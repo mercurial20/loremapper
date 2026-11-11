@@ -30,12 +30,15 @@ import { track } from '../analytics';
 import { TerrainModel } from '../terrain/TerrainModel';
 import { i18n, t } from '../i18n';
 import { selectedLake } from './lakes';
+import { watchBorders } from './regions';
 import { isOpenWater } from '../terrain/lakes';
 import { parseReliefLibrary, type ReliefLibrary } from '../terrain/reliefDetail';
 
 export interface Layers {
   objects: ObjectLayer;
   paths: PathLayer;
+  /** Political borders: drawn and shown with the territories they divide. */
+  borders: PathLayer;
   territories: TerritoryLayer;
   labels: LabelLayer;
   names: NameLayer;
@@ -217,6 +220,7 @@ class Editor {
     this.renderer = renderer;
     const objects = new ObjectLayer(() => renderer.requestRender());
     const paths = new PathLayer();
+    const borders = new PathLayer('border');
     const territories = new TerritoryLayer();
     const longSide = () => mapLong(model.W, model.H);
     // a label naming a landmass or body of water shows while that is still there
@@ -241,8 +245,8 @@ class Editor {
     const overlay = new OverlayLayer(model.geo, (id) => labels.bounds(id));
     // the tracing picture sits on the terrain, under borders, rivers and symbols
     const reference = new ReferenceLayer((id) => assetLibrary.referenceBlob(id), () => renderer.requestRender());
-    renderer.addLayers([reference, territories, paths, objects, names, labels, peaks], overlay);
-    this.layers = { objects, paths, territories, labels, names, peaks, overlay, reference };
+    renderer.addLayers([reference, territories, borders, paths, objects, names, labels, peaks], overlay);
+    this.layers = { objects, paths, borders, territories, labels, names, peaks, overlay, reference };
     // rivers are drawn by the terrain shader, as water
     this.rivers = new RiverField(model);
     renderer.terrain.setRivers(this.rivers.grid);
@@ -265,6 +269,7 @@ class Editor {
     let camTimer = 0;
 
     this.unsubs.push(
+      watchBorders(),
       useDoc.subscribe((s, prev) => {
         if (s.doc !== prev.doc) this.syncDoc(s.doc, prev.doc);
         if (s.meta !== prev.meta && s.meta && prev.meta && s.meta.planet !== prev.meta.planet) {
@@ -366,6 +371,7 @@ class Editor {
     if (!prev || doc.objects !== prev.objects || doc.objectLayers !== prev.objectLayers) L.objects.sync(doc);
     if (!prev || doc.paths !== prev.paths) {
       L.paths.sync(doc);
+      L.borders.sync(doc);
       const rect = this.rivers?.sync(doc.paths);
       if (rect) {
         this.renderer.terrain.riversChanged(rect);
@@ -411,6 +417,7 @@ class Editor {
     }
     const style = STYLE_PRESETS[doc.view.style] ?? STYLE_PRESETS.parchment;
     L.paths.setStyle(style);
+    L.borders.setStyle(style);
     L.territories.setStyle(style);
     L.labels.setStyle(style);
     L.names.setStyle(style);
@@ -426,6 +433,7 @@ class Editor {
     };
     vis(L.paths.container, sl.paths);
     vis(L.territories.container, sl.territories);
+    vis(L.borders.container, sl.territories);
     vis(L.objects.container, sl.objects);
     vis(L.labels.container, sl.labels);
     vis(L.peaks.container, sl.peaks);

@@ -10,6 +10,7 @@ import type {
   SelectionRef,
   Territory,
 } from '../model/types';
+import { joinRealm, leaveRealm, patchTerritory } from '../model/realms';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import type { ResolvedPeak } from '../terrain/peaks';
@@ -91,10 +92,24 @@ export function updateFeature<K extends keyof KindMap>(kind: K, id: string, patc
       const coll = d[key] as unknown as Record<string, KindMap[K]>;
       const cur = coll[id];
       if (!cur) return {};
+      // (a realm of several pieces keeps one name, one colour…)
+      if (kind === 'territory') return { territories: patchTerritory(d.territories, id, patch as Partial<Territory>) };
       return { [key]: { ...coll, [id]: { ...cur, ...patch } } };
     },
     mergeKey,
   );
+}
+
+// ---------------------------------------------------------------- realms of several pieces
+
+/** Make territories pieces of the realm of `into` (a land and its islands under one name). */
+export function combineRealm(ids: string[], into: string) {
+  commit(t('Combine into one realm'), (d) => ({ territories: joinRealm(d.territories, ids, into, () => uid('realm-')) }));
+}
+
+/** Take territories out of their realms: each stands alone again. */
+export function separatePieces(ids: string[]) {
+  commit(t('Separate from realm'), (d) => ({ territories: leaveRealm(d.territories, ids) }));
 }
 
 // ---------------------------------------------------------------- selection-wide
@@ -154,6 +169,8 @@ export function duplicateRefs(refs: SelectionRef[], offset: number) {
         labelPos: t.labelPos ? ([t.labelPos[0] + offset, t.labelPos[1] + offset] as [number, number]) : null,
         locked: false,
       };
+      // (a copy is a realm of its own, not one more piece)
+      delete n.realm;
       territories[n.id] = n;
       out.push({ kind: 'territory', id: n.id });
     } else if (r.kind === 'label' && d.labels[r.id]) {
@@ -183,7 +200,8 @@ export function moveRefs(refs: SelectionRef[], dx: number, dy: number, base = do
           objects[r.id] = { ...objects[r.id], x: o.x + dx, y: o.y + dy };
         } else if (r.kind === 'path' && base.paths[r.id] && !base.paths[r.id].locked) {
           paths[r.id] = { ...paths[r.id], points: base.paths[r.id].points.map(([x, y]) => [x + dx, y + dy] as [number, number]) };
-        } else if (r.kind === 'territory' && base.territories[r.id] && !base.territories[r.id].locked) {
+        } else if (r.kind === 'territory' && base.territories[r.id] && !base.territories[r.id].locked && !base.territories[r.id].seed) {
+          // (one filled between borders lies where they are: it does not move)
           const t = base.territories[r.id];
           territories[r.id] = {
             ...territories[r.id],

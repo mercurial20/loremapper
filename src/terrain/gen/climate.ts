@@ -32,6 +32,8 @@ export interface ClimateOptions {
    * of land; less on a region a few hundred km across, which its air crosses still moist).
    */
   rainScale?: number;
+  /** Several winds, each with its share of the rain, by the fuller model (see moistAir). */
+  winds2?: { fromDeg: number; share: number }[];
 }
 
 /** A prevailing wind (flat maps). */
@@ -129,6 +131,83 @@ function windRain(g: Grid, h: Float32Array, temp: Float32Array, cur: Float32Arra
     m[k] = mm;
     lifted[k] = lift;
     done[k] = 1;
+  }
+}
+
+/**
+ * Rain from moist air carried by several winds. What climbing air loses falls where it climbs, as a
+ * rate per km, so slopes facing the wind are the wettest land, most at low and middle heights (air
+ * high up holds little water). Behind a range the air is dry and sinks; further on it takes up water
+ * again from the land, so a rain shadow fades out rather than running on for ever.
+ */
+function moistAir(g: Grid, h: Float32Array, temp: Float32Array, cur: Float32Array, winds: { fromDeg: number; share: number }[], rain: Float32Array) {
+  const { w, h: gh } = g;
+  const N = w * gh;
+  rain.fill(0);
+  const m = new Float32Array(N);
+  const lifted = new Float32Array(N);
+  const done = new Uint8Array(N);
+  const order = new Int32Array(N);
+  const key = new Float32Array(N);
+  for (const wind of winds) {
+    const a = (wind.fromDeg * Math.PI) / 180;
+    const ux = -Math.sin(a);
+    const uy = Math.cos(a);
+    for (let k = 0; k < N; k++) {
+      order[k] = k;
+      key[k] = (k % w) * ux + Math.floor(k / w) * uy;
+    }
+    order.sort((p, q) => key[p] - key[q]);
+    done.fill(0);
+    const sample = (f: Float32Array, x: number, y: number, fallback: number) => {
+      const i0 = Math.floor(x);
+      const j0 = Math.floor(y);
+      let sum = 0;
+      let wt = 0;
+      for (let dj = 0; dj <= 1; dj++)
+        for (let di = 0; di <= 1; di++) {
+          const i = i0 + di;
+          const j = j0 + dj;
+          if (i < 0 || j < 0 || i >= w || j >= gh) continue;
+          const q = j * w + i;
+          if (!done[q]) continue;
+          const ww = (di ? x - i0 : 1 - (x - i0)) * (dj ? y - j0 : 1 - (y - j0));
+          sum += f[q] * ww;
+          wt += ww;
+        }
+      return wt > 1e-3 ? sum / wt : fallback;
+    };
+    for (let n = 0; n < N; n++) {
+      const k = order[n];
+      const i = k % w;
+      const j = (k / w) | 0;
+      const km = dxKm(g, j);
+      const x = i - ux;
+      const y = j - uy;
+      const edge = x < -0.5 || y < -0.5 || x > w - 0.5 || y > gh - 0.5;
+      let mm = edge ? 0.75 : sample(m, x, y, 0.75);
+      let lift = edge ? Math.max(0, h[k]) : sample(lifted, x, y, Math.max(0, h[k]));
+      let r: number;
+      if (h[k] <= 0) {
+        const evap = (0.04 + 0.1 * smoothstep(-5, 28, temp[k])) * Math.min(1.6, Math.max(0.25, 1 + 1.2 * cur[k]));
+        mm += (1.05 - mm) * Math.min(1, evap * (km / 25));
+        lift = 0;
+        r = mm;
+      } else {
+        const rise = Math.max(0, h[k] - lift);
+        lift = Math.max(h[k], lift - 1.5 * km);
+        const lost = mm * Math.min(0.6, rise * 0.00055 * Math.exp(-h[k] / 4500));
+        const along = mm * 0.0007 * km;
+        r = 0.45 * mm + (300 * lost + 70 * along) / km;
+        mm -= lost + 0.4 * along;
+        // the land gives water back to dry air
+        if (mm < 0.36) mm += (0.36 - mm) * Math.min(1, km / 900);
+      }
+      m[k] = mm;
+      lifted[k] = lift;
+      done[k] = 1;
+      rain[k] += wind.share * r;
+    }
   }
 }
 
@@ -251,12 +330,14 @@ export function climate(g: Grid, h: Float32Array, coastKm: Float32Array, o: Clim
   // the moisture a current brings (or withholds) carries much further inland than its warmth or chill
   const moist = new Float32Array(N);
   for (let k = 0; k < N; k++) {
-    const c = seaSum[k] > 0.02 ? curSum[k] / seaSum[k] : 0;
+    // (fading out with the share of sea around: a cut at one share draws a line along a straight coast)
+    const c = seaSum[k] > 0.002 ? (curSum[k] / seaSum[k]) * smoothstep(0.002, 0.08, seaSum[k]) : 0;
     current[k] = h[k] <= 0 ? cur[k] : c * Math.exp(-coastKm[k] / 400);
     moist[k] = h[k] <= 0 ? cur[k] : c * Math.exp(-coastKm[k] / 1100);
     temp[k] += 4.5 * current[k];
   }
-  if (o.winds && o.wind && !g.wrap) windRain(g, h, temp, cur, o.wind, rain);
+  if (o.winds && o.winds2) moistAir(g, h, temp, cur, o.winds2, rain);
+  else if (o.winds && o.wind && !g.wrap) windRain(g, h, temp, cur, o.wind, rain);
   else if (o.winds) {
     // sweep every row downwind: the air picks up moisture over the sea, rains
     // it out over land, and loses most of it climbing mountains

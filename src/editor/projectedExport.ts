@@ -1,5 +1,6 @@
 import { assetLibrary } from '../assets/library';
 import { polygonCentroid } from '../core/math';
+import { namedPieces } from '../model/realms';
 import { forwardUnwrapped, makeProjection, type Projection, type ProjectionParams } from '../core/projections';
 import { formatHeight } from '../core/units';
 import type { LabelFont, MapLabel, NameGroup, NameStyle, Vec2 } from '../model/types';
@@ -9,7 +10,7 @@ import { besidePath, pathAnchor } from '../render/NameLayer';
 import { isOpenWater } from '../terrain/lakes';
 import { FONT_STACK } from '../render/fonts';
 import { STYLE_PRESETS, type StylePreset } from '../render/styles';
-import { sampleSpline } from '../render/vectorGeometry';
+import { outlineCurve, sampleSpline } from '../render/vectorGeometry';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import { editor } from './Editor';
@@ -396,11 +397,12 @@ export function drawVectors(p: Painter, style: StylePreset, opts: VectorOptions)
     ctx.globalAlpha = sys.territories.opacity;
     for (const t of Object.values(doc.territories)) {
       if (t.hidden || t.points.length < 3) continue;
-      const pts = sampleSpline(t.points, p.cell, true, 6);
+      const pts = outlineCurve(t, p.cell);
       p.fillPolygon(pts, () => {
         ctx.fillStyle = t.color;
         ctx.globalAlpha = sys.territories.opacity * Math.min(1, t.fillOpacity * style.territoryFill);
         ctx.fill();
+        if (t.fillOnly) return;
         ctx.globalAlpha = sys.territories.opacity * 0.3;
         ctx.strokeStyle = t.color;
         ctx.lineWidth = 10 * u;
@@ -408,6 +410,8 @@ export function drawVectors(p: Painter, style: StylePreset, opts: VectorOptions)
         ctx.stroke();
         ctx.globalAlpha = sys.territories.opacity;
       });
+      // (its edge is the borders and the shore: no line of its own)
+      if (t.fillOnly) continue;
       const runs = p.runs([...pts, pts[0]]);
       const w = Math.max(t.borderWidth, 0.6) * u;
       ctx.lineJoin = 'round';
@@ -429,15 +433,16 @@ export function drawVectors(p: Painter, style: StylePreset, opts: VectorOptions)
     ctx.restore();
   }
 
-  // roads
-  if (opts.shapes && sys.paths.visible) {
+  // borders, with the territories they divide, then roads
+  for (const kind of ['border', 'road'] as const) {
+    const layer = kind === 'border' ? sys.territories : sys.paths;
+    if (!opts.shapes || !layer.visible) continue;
     ctx.save();
-    ctx.globalAlpha = sys.paths.opacity;
+    ctx.globalAlpha = layer.opacity;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    const paths = Object.values(doc.paths).filter((x) => !x.hidden && x.points.length >= 2);
-    // rivers are water: they come with the terrain
-    for (const path of paths.filter((x) => x.kind !== 'river')) {
+    // (rivers are water: they come with the terrain)
+    for (const path of Object.values(doc.paths).filter((x) => !x.hidden && x.points.length >= 2 && x.kind === kind)) {
       const pts = sampleSpline(path.points, p.cell, false, 4);
       const runs = p.runs(pts);
       const w = Math.max(path.width * p.cell, 1.2 * u);
@@ -483,15 +488,17 @@ export function drawVectors(p: Painter, style: StylePreset, opts: VectorOptions)
   }
 
   // realm names, then free labels
-  if (sys.territories.visible)
+  if (sys.territories.visible) {
+    const named = namedPieces(doc.territories);
     for (const t of Object.values(doc.territories)) {
-      if (t.hidden || !t.showLabel || t.points.length < 3) continue;
+      if (!named.has(t.id)) continue;
       const [lx, ly] = t.labelPos ?? polygonCentroid(t.points);
       const q = p.at(lx, ly);
       if (!q) continue;
       ctx.globalAlpha = sys.territories.opacity;
       drawText(ctx, q[0], q[1], { text: t.name, font: 'display', size: t.labelSize * p.cell, color: t.borderColor, halo: style.labelHalo, letterSpacing: 0.18, uppercase: true, italic: false, curve: 0, rotation: 0, alpha: 0.92 });
     }
+  }
   const model = editor.model!;
   const L = mapLong(model.W, model.H);
   // a name too small to read on the picture is left out, as on screen; an adaptive one keeps its

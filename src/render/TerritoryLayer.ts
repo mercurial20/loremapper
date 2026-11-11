@@ -1,12 +1,13 @@
 import { Container, Graphics } from 'pixi.js';
 import { polygonCentroid } from '../core/math';
+import { namedPieces } from '../model/realms';
 import { labelGroup, labelStyle, MIN_NAME_PX, readableAt, sameStyle, screenPx } from '../model/names';
 import type { LabelAnchor, MapDocument, MapLabel, NameGroup, NameStyle, Territory, Vec2 } from '../model/types';
 import type { Camera } from './Camera';
 import type { WorldLayer } from './MapRenderer';
 import { hexToNumber, type StylePreset } from './styles';
 import { TextLabel } from './TextLabel';
-import { dashes, dots, sampleSpline, strokePolyline } from './vectorGeometry';
+import { dashes, dots, outlineCurve, strokePolyline } from './vectorGeometry';
 
 interface TEntry {
   t: Territory;
@@ -29,6 +30,8 @@ export class TerritoryLayer implements WorldLayer {
   private entries = new Map<string, TEntry>();
   private zoom = 1;
   private style: StylePreset | null = null;
+  /** Territories whose names stand on the map (a piece of a realm may name itself only when far from the rest). */
+  private named: Set<string> = new Set();
 
   constructor() {
     this.container.addChild(this.shapes, this.labels);
@@ -47,6 +50,9 @@ export class TerritoryLayer implements WorldLayer {
 
   sync(doc: MapDocument) {
     const seen = new Set<string>();
+    const named = namedPieces(doc.territories);
+    const renamed = named !== this.named;
+    this.named = named;
     for (const t of Object.values(doc.territories)) {
       seen.add(t.id);
       let e = this.entries.get(t.id);
@@ -59,7 +65,7 @@ export class TerritoryLayer implements WorldLayer {
       } else if (e.t !== t) {
         e.t = t;
         this.draw(e);
-      }
+      } else if (renamed) e.label.renderable = named.has(t.id);
     }
     for (const [id, e] of this.entries)
       if (!seen.has(id)) {
@@ -85,15 +91,21 @@ export class TerritoryLayer implements WorldLayer {
     e.bucket = zoomBucket(zoom);
     g.clear();
     g.visible = !t.hidden;
-    e.label.renderable = !t.hidden && t.showLabel;
+    e.label.renderable = this.named.has(t.id);
     if (t.points.length < 3) return;
     const px = 1 / zoom;
-    const pts = sampleSpline(t.points, zoom, true, 6);
+    const pts = outlineCurve(t, zoom);
     const flat = pts.flat();
     const color = hexToNumber(t.color);
     const border = hexToNumber(t.borderColor);
     const fillMul = this.style?.territoryFill ?? 1;
     g.poly(flat).fill({ color, alpha: Math.min(1, t.fillOpacity * fillMul) });
+    if (t.fillOnly) {
+      const [fx, fy] = territoryLabelPos(t);
+      e.label.position.set(fx, fy);
+      e.label.update(this.labelOptions(t), zoom);
+      return;
+    }
     // soft inner band — the classic hand-tinted border wash
     g.poly(flat).stroke({ width: 10 * px, color, alpha: 0.3, join: 'round' });
     const w = Math.max(t.borderWidth * px, 0.6 * px);

@@ -5,15 +5,18 @@ import { formatHeight, formatLength } from '../../core/units';
 import { formatPlace } from '../format';
 import {
   annotatePeak,
+  combineRealm,
   deleteRefs,
   duplicateRefs,
   removePeak,
   reorderObjects,
+  separatePieces,
   updateFeature,
   updateObjects,
 } from '../../editor/commands';
 import { editor } from '../../editor/Editor';
 import { defaultName, ensureGeography, formatArea, freshGeography, landInside, regionName } from '../../editor/geography';
+import type { Geography } from '../../terrain/geography';
 import {
   TERRITORY_TYPES,
   TERRITORY_TYPE_LABELS,
@@ -26,14 +29,17 @@ import {
   type RoadStyle,
   type Territory,
   type TerritoryType,
+  type Vec2,
 } from '../../model/types';
+import { namedPieces, realmList, realmPieces } from '../../model/realms';
 import { objectSize } from '../../model/geometry';
 import { labelGroup, labelOwn, labelStyle, mapLong, mapSpan, PATH_SHARE_MAX, PATH_SHARE_MIN, objectNameGroup, objectNameStyle, pathNameGroup, pathNameStyle, peakNameGroup, peakNameStyle } from '../../model/names';
 import { labelResetPatch, labelStylePatch, ownStylePatch } from '../../editor/names';
 import { ItemNameStyle } from './NameStyles';
 import { useDoc } from '../../store/docStore';
 import { useEditor, useViewInfo } from '../../store/editorStore';
-import { sampleSpline } from '../../render/vectorGeometry';
+import { fixedOutline, outlineCurve, sampleSpline } from '../../render/vectorGeometry';
+import { retraceNow } from '../../editor/regions';
 import { ColorField, Hint, MeasureField, NumberField, Select, Slider, TextField, Toggle } from '../controls/controls';
 import { useTranslation } from 'react-i18next';
 import { t } from '../../i18n';
@@ -280,7 +286,7 @@ function PathInspector({ p }: { p: PathFeature }) {
   for (let i = 1; i < pts.length; i++) len += g.distanceKm(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]);
   return (
     <>
-      <TextField label={t('Name')} value={p.name} placeholder={p.kind === 'river' ? t('e.g. River Ael') : t('e.g. King’s Road')} onChange={(v) => upd({ name: v }, 'name')} />
+      <TextField label={t('Name')} value={p.name} placeholder={p.kind === 'river' ? t('e.g. River Ael') : p.kind === 'border' ? t('e.g. The Northern March') : t('e.g. King’s Road')} onChange={(v) => upd({ name: v }, 'name')} />
       {p.name.trim() && !p.oxbow && (
         <>
           <Toggle label={t('Show name on map')} checked={p.showName ?? true} onChange={(v) => upd({ showName: v }, 'showname')} />
@@ -335,9 +341,29 @@ function PathInspector({ p }: { p: PathFeature }) {
           )}
         </>
       ) : (
-        <ColorField label={t('Colour')} value={p.color} swatches={['#7a5532', '#4b3a2a', '#9a7b52', '#8a2e2e', '#2d2216', '#5c6b73']} onChange={(v) => upd({ color: v }, 'color')} />
+        <ColorField
+          label={t('Colour')}
+          value={p.color}
+          swatches={p.kind === 'border' ? ['#5a2a22', '#8a2e2e', '#2b2016', '#1f3550', '#4b3a2a', '#000000'] : ['#7a5532', '#4b3a2a', '#9a7b52', '#8a2e2e', '#2d2216', '#5c6b73']}
+          onChange={(v) => upd({ color: v }, 'color')}
+        />
       )}
-      {p.kind === 'road' ? (
+      {p.kind === 'border' ? (
+        <>
+          <Select<RoadStyle>
+            label={t('Line style')}
+            value={p.style}
+            options={[
+              { value: 'dashed', label: t('Dashed') },
+              { value: 'solid', label: t('Solid') },
+              { value: 'dotted', label: t('Dotted') },
+              { value: 'double', label: t('Double') },
+            ]}
+            onChange={(v) => upd({ style: v }, 'style')}
+          />
+          <Hint>{t('The realms filled on both sides share this line: move it, and they follow. It shows and hides with the Territories layer.')}</Hint>
+        </>
+      ) : p.kind === 'road' ? (
         <Select<RoadStyle>
           label={t('Line style')}
           value={p.style}
@@ -383,7 +409,7 @@ function TerritoryLand({ t: terr }: { t: Territory }) {
     void ensureGeography();
   });
   const g = geography ? freshGeography() : null;
-  const land = useMemo(() => (g ? landInside(g, sampleSpline(terr.points, 1, true, 2), (y) => geo().cellAreaKm2(y)) : null), [g, terr.points]);
+  const land = useMemo(() => (g ? landInside(g, outlineCurve(terr, 1, 2), (y) => geo().cellAreaKm2(y)) : null), [g, terr.points]);
   if (!land || !g || !geography) return null;
   const parts = [...land.byRegion.entries()]
     .sort((a, b) => b[1] - a[1])
@@ -405,14 +431,76 @@ function TerritoryLand({ t: terr }: { t: Territory }) {
   );
 }
 
+/** Land inside an outline, kept while neither the outline nor the land changes. */
+const landKm2Cache = new WeakMap<Vec2[], { g: Geography; km2: number }>();
+function landKm2(g: Geography, points: Vec2[]): number {
+  const hit = landKm2Cache.get(points);
+  if (hit && hit.g === g) return hit.km2;
+  const km2 = landInside(g, outlineCurve({ points }, 1, 2), (y) => geo().cellAreaKm2(y)).km2;
+  landKm2Cache.set(points, { g, km2 });
+  return km2;
+}
+
+/** The realm a territory is a piece of: which one, how many pieces, their land together. */
+function TerritoryRealm({ t: terr }: { t: Territory }) {
+  const { t } = useTranslation();
+  const territories = useDoc((s) => s.doc.territories);
+  const geography = useEditor((s) => s.geography);
+  const units = useEditor((s) => s.units);
+  const pieces = realmPieces(territories, terr);
+  const many = pieces.length > 1;
+  const g = geography ? freshGeography() : null;
+  // every realm but this territory standing alone
+  const others = realmList(territories).filter((r) => r.piece.id !== terr.id || many);
+  const own = many ? (others.find((r) => r.piece.realm === terr.realm)?.piece.id ?? '') : '';
+  if (!others.length) return null;
+  return (
+    <>
+      <Select<string>
+        label={t('Part of')}
+        value={own}
+        options={[
+          { value: '', label: t('A realm of its own') },
+          ...others.map((r) => ({ value: r.piece.id, label: (r.piece.name || t('Unnamed territory')) + (r.pieces > 1 ? ` (${r.pieces})` : '') })),
+        ]}
+        onChange={(v) => {
+          if (v === own) return;
+          if (v) combineRealm([terr.id], v);
+          else separatePieces([terr.id]);
+        }}
+      />
+      {many && (
+        <>
+          <div className="kv">
+            <span>{t('Pieces of the realm')}</span>
+            <b>{pieces.length}</b>
+          </div>
+          {g && (
+            <div className="kv">
+              <span>{t('Land in all pieces')}</span>
+              <b>{formatArea(pieces.reduce((sum, p) => sum + landKm2(g, p.points), 0), units)}</b>
+            </div>
+          )}
+          <button className="btn" onClick={() => useEditor.getState().select(pieces.map((p) => ({ kind: 'territory' as const, id: p.id })))}>
+            {t('Select all pieces')}
+          </button>
+          <Hint>{t('The name, type, colours, border and notes are the same for every piece. Each piece has its own name on the map: shown always, never, or only where the piece lies far from the rest.')}</Hint>
+        </>
+      )}
+    </>
+  );
+}
+
 function TerritoryInspector({ t: terr }: { t: Territory }) {
   const { t } = useTranslation();
   const zoom = useViewInfo((s) => s.zoom);
   const units = useEditor((s) => s.units);
   const upd = (patch: Partial<Territory>, key: string) => updateFeature('territory', terr.id, patch, t('Edit territory'), `${key}:${terr.id}`);
+  const territories = useDoc((s) => s.doc.territories);
+  const nameShown = terr.autoName ? namedPieces(territories).has(terr.id) : terr.showLabel;
   const g = geo();
   // area on the sphere: sum cell areas inside the polygon would be costly; use per-row trapezoids
-  const pts = sampleSpline(terr.points, 1, true, 4);
+  const pts = outlineCurve(terr, 1, 4);
   let area = 0;
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
     const [x1, y1] = pts[j];
@@ -430,8 +518,30 @@ function TerritoryInspector({ t: terr }: { t: Territory }) {
         <b>{formatArea(area, units)}</b>
       </div>
       <TerritoryLand t={terr} />
+      <TerritoryRealm t={terr} />
       <ColorField label={t('Fill colour')} value={terr.color} swatches={SWATCHES} onChange={(v) => upd({ color: v }, 'color')} />
       <Slider label={t('Fill opacity')} value={terr.fillOpacity} min={0} max={0.9} onChange={(v) => upd({ fillOpacity: v }, 'fill')} format={(v) => `${Math.round(v * 100)}%`} />
+      {terr.seed && (
+        <>
+          <Hint>{t('Filled between borders: its edge is the border lines around it and the shore. Move a border, and it follows.')}</Hint>
+          <div className="grid2">
+            <button className="btn" onClick={retraceNow} title={t('Fit it again to the borders and the shore as they are now')}>
+              {t('Trace again')}
+            </button>
+            <button className="btn" onClick={() => updateFeature('territory', terr.id, { seed: undefined }, t('Free the outline'))} title={t('Keep the outline as it is now and stop following the borders')}>
+              {t('Free the outline')}
+            </button>
+          </div>
+        </>
+      )}
+      <Toggle
+        label={t('A line of its own around it')}
+        checked={!terr.fillOnly}
+        onChange={(v) => upd({ fillOnly: !v || undefined }, 'fillonly')}
+        hint={terr.fillOnly ? t('Off: only the fill is drawn; the lines between realms are the borders drawn with the Border tool.') : undefined}
+      />
+      {!terr.fillOnly && (
+      <>
       <ColorField label={t('Border colour')} value={terr.borderColor} swatches={['#2b2016', '#5a1f14', '#1f3550', '#2a4d30', '#ffffff']} onChange={(v) => upd({ borderColor: v }, 'bcolor')} />
       <div className="grid2">
         <Select<BorderStyle>
@@ -447,8 +557,26 @@ function TerritoryInspector({ t: terr }: { t: Territory }) {
         />
         <NumberField label={t('Width')} value={terr.borderWidth} min={0.5} max={12} step={0.5} suffix="px" onChange={(v) => upd({ borderWidth: v }, 'bw')} />
       </div>
-      <Toggle label={t('Show name on map')} checked={terr.showLabel} onChange={(v) => upd({ showLabel: v }, 'showlabel')} />
-      {terr.showLabel && (
+      </>
+      )}
+      {terr.realm ? (
+        <>
+          <Select<'auto' | 'show' | 'hide'>
+            label={t('Name on the map')}
+            value={terr.autoName ? 'auto' : terr.showLabel ? 'show' : 'hide'}
+            options={[
+              { value: 'auto', label: t('When far from the rest') },
+              { value: 'show', label: t('Always') },
+              { value: 'hide', label: t('Never') },
+            ]}
+            onChange={(v) => upd({ autoName: v === 'auto', showLabel: v === 'show' }, 'showlabel')}
+          />
+          {terr.autoName && <Hint>{nameShown ? t('This piece carries the name now: it lies far from the realm’s other names, or another realm is closer.') : t('No name here now: the realm’s name stands close enough.')}</Hint>}
+        </>
+      ) : (
+        <Toggle label={t('Show name on map')} checked={terr.showLabel} onChange={(v) => upd({ showLabel: v }, 'showlabel')} />
+      )}
+      {nameShown && (
         <>
           <Slider label={t('Name size')} value={terr.labelSize * zoom} min={6} max={200} log onChange={(v) => upd({ labelSize: v / zoom }, 'lsize')} format={(v) => `${Math.round(v)} px`} />
           {terr.labelPos && (
@@ -459,7 +587,11 @@ function TerritoryInspector({ t: terr }: { t: Territory }) {
         </>
       )}
       <TextField label={t('Notes')} value={terr.description} multiline onChange={(v) => upd({ description: v }, 'desc')} />
-      <Hint>{t('Drag corner handles to reshape, the gold handle to move the name. Double-click the border to add a corner; Alt-click a corner to remove it.')}</Hint>
+      <Hint>
+        {fixedOutline(terr)
+          ? t('Drag the gold handle to move the name. An outline this detailed has no corners to drag.')
+          : t('Drag corner handles to reshape, the gold handle to move the name. Double-click the border to add a corner; Alt-click a corner to remove it.')}
+      </Hint>
       <Actions locked={terr.locked} hidden={terr.hidden} onLock={() => upd({ locked: !terr.locked }, 'lock')} onHide={() => upd({ hidden: !terr.hidden }, 'hide')} />
     </>
   );
@@ -588,6 +720,13 @@ function flowsInto(p: PathFeature): string {
   return t('nowhere (it ends on land)');
 }
 
+/** Area inside an outline, in cells (to tell the larger of two). */
+function outlineArea(pts: Vec2[]): number {
+  let a = 0;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1];
+  return Math.abs(a) / 2;
+}
+
 export function SelectionInspector() {
   const { t } = useTranslation();
   const sel = useEditor((s) => s.selection);
@@ -596,9 +735,30 @@ export function SelectionInspector() {
   if (sel.length > 1) {
     const objIds = sel.filter((r) => r.kind === 'object').map((r) => r.id);
     if (objIds.length === sel.length) return <MultiObjectInspector ids={objIds} />;
+    // territories alone: they can be the pieces of one realm
+    const terrs = sel.every((r) => r.kind === 'territory') ? sel.map((r) => doc.territories[r.id]).filter((x): x is Territory => !!x) : [];
+    const oneRealm = terrs.length > 1 && !!terrs[0].realm && terrs.every((x) => x.realm === terrs[0].realm);
     return (
       <>
         <Hint>{t('Items selected: {n}. Drag to move them together.', { n: sel.length })}</Hint>
+        {terrs.length > 1 && (
+          <div className="btn-row">
+            {!oneRealm && (
+              <button
+                className="btn"
+                title={t('The pieces take the name, colours and border of the largest one')}
+                onClick={() => combineRealm(terrs.map((x) => x.id), terrs.reduce((a, b) => (outlineArea(b.points) > outlineArea(a.points) ? b : a)).id)}
+              >
+                {t('Combine into one realm')}
+              </button>
+            )}
+            {terrs.some((x) => x.realm) && (
+              <button className="btn" onClick={() => separatePieces(terrs.map((x) => x.id))}>
+                {t('Separate from realm')}
+              </button>
+            )}
+          </div>
+        )}
         <div className="btn-row">
           <button className="btn" onClick={() => duplicateRefs(sel, 12 / editor.zoom)}>
             <Copy size={14} /> {t('Duplicate')}

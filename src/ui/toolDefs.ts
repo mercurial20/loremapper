@@ -11,6 +11,7 @@ import {
   RaiseIcon,
   RidgeIcon,
   RiverIcon,
+  BorderIcon,
   RoadIcon,
   SmoothIcon,
   TerritoryIcon,
@@ -53,6 +54,7 @@ export const TOOL_GROUPS: ToolDef[][] = [
     { id: 'road', name: N_('Road'), key: 'D', icon: RoadIcon, help: N_('Drag to draw freehand, or click points and double-click / Enter to finish.') },
     { id: 'object', name: N_('Place objects'), key: 'O', icon: Shapes, help: N_('Click to place the selected asset, or switch to stamp mode and drag.') },
     { id: 'label', name: N_('Label'), key: 'T', icon: Type, help: N_('Click to add a text label. Click a label to edit it.') },
+    { id: 'border', name: N_('Border'), key: 'N', icon: BorderIcon, help: N_('Draw a border between realms: drag freehand, or click points and double-click / Enter to finish. It can follow a mountain crest or a river.') },
     { id: 'territory', name: N_('Territory'), key: 'G', icon: TerritoryIcon, help: N_('Draw a realm: drag a lasso, or click corners and click the first point / Enter to close.') },
   ],
   [

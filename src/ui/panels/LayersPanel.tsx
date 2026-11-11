@@ -17,7 +17,7 @@ const SYSTEM: { id: SystemLayerId; name: string; lockable: boolean; note: string
   { id: 'labels', name: N_('Labels'), lockable: false, note: N_('Map text') },
   { id: 'objects', name: N_('Objects'), lockable: false, note: N_('All placed assets') },
   { id: 'paths', name: N_('Rivers & roads'), lockable: false, note: N_('Editable splines') },
-  { id: 'territories', name: N_('Territories'), lockable: false, note: N_('Political borders') },
+  { id: 'territories', name: N_('Territories'), lockable: false, note: N_('Realms and their borders') },
   { id: 'biomes', name: N_('Biomes'), lockable: true, note: N_('Painted forests, deserts…') },
   { id: 'terrain', name: N_('Elevation'), lockable: true, note: N_('Heightmap in metres') },
 ];

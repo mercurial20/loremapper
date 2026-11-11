@@ -7,6 +7,7 @@ import { BIOMES } from '../../core/planet';
 import { restoreSuppressedPeaks } from '../../editor/commands';
 import { bakeRange, deleteRange, updateRange } from '../../editor/ranges';
 import { editor } from '../../editor/Editor';
+import type { BorderFollow } from '../../model/borderRoute';
 import { TERRITORY_TYPES, TERRITORY_TYPE_LABELS, type BorderStyle, type MountainRange, type RoadStyle, type TerritoryType } from '../../model/types';
 import { STYLE_PRESETS } from '../../render/styles';
 import { useDoc } from '../../store/docStore';
@@ -25,6 +26,8 @@ import { useTranslation } from 'react-i18next';
 const pathSpanKm = () => (editor.model ? mapSpan(editor.model.W, editor.model.H) * editor.model.geo.kmPerCellY : 1000);
 
 const SWATCHES = ['#b5452f', '#2f5d9a', '#3f8f5a', '#c79a2e', '#7a4aa0', '#2a8a8a', '#8f3a5c', '#5a5a5a'];
+/** (the dark reds and browns of a political map, and black) */
+const BORDER_SWATCHES = ['#5a2a22', '#8a2e2e', '#2b2016', '#1f3550', '#4b3a2a', '#000000'];
 const PATH_SWATCHES = ['#4f86ad', '#2e5f86', '#6aa5c8', '#7a5532', '#4b3a2a', '#9a7b52', '#8a2e2e', '#2b2016'];
 
 /** Kind-of-land presets for the raise brush: plains by default. */
@@ -472,7 +475,7 @@ export function ToolOptions() {
       {tool === 'ridge' && st.rangeMode === 'brush' && <Hint>{t('Tip: drag slowly along the spine of the range; repeat strokes to push summits towards 10,000 m.')}</Hint>}
       {(tool === 'raise' || tool === 'lower') && <Hint>{t('Raising is boosted below sea level so new land emerges quickly from the deep ocean floor.')}</Hint>}
       {tool === 'object' && <ObjectToolControls />}
-      {((tool === 'river' && st.riverMode === 'path') || tool === 'road') && (
+      {((tool === 'river' && st.riverMode === 'path') || tool === 'road' || tool === 'border') && (
         <>
           <Slider
             label={t('Width on the map')}
@@ -483,14 +486,47 @@ export function ToolOptions() {
             onChange={(v) => st.set({ pathDefaults: { ...st.pathDefaults, [tool]: { ...st.pathDefaults[tool], share: v } } })}
             format={(v) => formatLength(v * pathSpanKm(), st.units)}
           />
-          <Hint>{tool === 'river' ? t('New rivers are this wide on the map, whatever the zoom; one joining another river starts narrower than it. Change a river’s width after in its panel.') : t('New roads are this wide on the map, whatever the zoom.')}</Hint>
+          <Hint>
+            {tool === 'river'
+              ? t('New rivers are this wide on the map, whatever the zoom; one joining another river starts narrower than it. Change a river’s width after in its panel.')
+              : tool === 'border'
+                ? t('New borders are this wide on the map, whatever the zoom.')
+                : t('New roads are this wide on the map, whatever the zoom.')}
+          </Hint>
           <ColorField
             label={t('Colour')}
             value={st.pathDefaults[tool].color}
-            swatches={PATH_SWATCHES}
+            swatches={tool === 'border' ? BORDER_SWATCHES : PATH_SWATCHES}
             onChange={(v) => st.set({ pathDefaults: { ...st.pathDefaults, [tool]: { ...st.pathDefaults[tool], color: v } } })}
           />
-          {tool === 'road' ? (
+          {tool === 'border' ? (
+            <>
+              <Select<RoadStyle>
+                label={t('Line style')}
+                value={st.pathDefaults.border.style}
+                options={[
+                  { value: 'dashed', label: t('Dashed') },
+                  { value: 'solid', label: t('Solid') },
+                  { value: 'dotted', label: t('Dotted') },
+                  { value: 'double', label: t('Double') },
+                ]}
+                onChange={(v) => st.set({ pathDefaults: { ...st.pathDefaults, border: { ...st.pathDefaults.border, style: v } } })}
+              />
+              <Segmented<BorderFollow>
+                label={t('Lead the line')}
+                value={st.pathDefaults.border.follow}
+                onChange={(v) => st.set({ pathDefaults: { ...st.pathDefaults, border: { ...st.pathDefaults.border, follow: v } } })}
+                options={[
+                  { value: 'free', label: t('As drawn'), title: t('The border runs exactly where you draw it') },
+                  { value: 'ridge', label: t('Along a crest'), title: t('Between your points the border climbs to the crest of the mountains and follows it') },
+                  { value: 'river', label: t('Along a river'), title: t('Between your points the border takes the nearest river and follows it') },
+                ]}
+              />
+              {st.pathDefaults.border.follow === 'ridge' && <Hint>{t('Click a few points along the mountains: between them the border finds the crest itself. Rough strokes will do.')}</Hint>}
+              {st.pathDefaults.border.follow === 'river' && <Hint>{t('Click a point near the river where the border meets it and one where it leaves: between them it follows the water.')}</Hint>}
+              <Hint>{t('End a border at the shore or on another border. Then, with the Territory tool, fill the land between borders: neighbours share the line, with no gaps and no overlaps.')}</Hint>
+            </>
+          ) : tool === 'road' ? (
             <Select<RoadStyle>
               label={t('Line style')}
               value={st.pathDefaults.road.style}
@@ -509,6 +545,16 @@ export function ToolOptions() {
       )}
       {tool === 'territory' && (
         <>
+          <Segmented<'draw' | 'fill'>
+            label={t('Make a territory')}
+            value={st.territoryDefaults.method}
+            onChange={(v) => st.set({ territoryDefaults: { ...st.territoryDefaults, method: v } })}
+            options={[
+              { value: 'draw', label: t('Draw'), title: t('Draw the outline yourself') },
+              { value: 'fill', label: t('Fill between borders'), title: t('Click land: it becomes a realm as far as the borders and the shore') },
+            ]}
+          />
+          {st.territoryDefaults.method === 'fill' && <Hint>{t('Click land: it is filled as far as the borders around it and the shore. Move a border after, and the realms on both sides follow it.')}</Hint>}
           <Select<TerritoryType>
             label={t('Type')}
             value={st.territoryDefaults.type}
@@ -516,17 +562,21 @@ export function ToolOptions() {
             onChange={(v) => st.set({ territoryDefaults: { ...st.territoryDefaults, type: v } })}
           />
           <ColorField label={t('Colour')} value={st.territoryDefaults.color} swatches={SWATCHES} onChange={(v) => st.set({ territoryDefaults: { ...st.territoryDefaults, color: v } })} />
-          <Select<BorderStyle>
-            label={t('Border')}
-            value={st.territoryDefaults.borderStyle}
-            options={[
-              { value: 'dashed', label: t('Dashed') },
-              { value: 'solid', label: t('Solid') },
-              { value: 'dotted', label: t('Dotted') },
-              { value: 'double', label: t('Double') },
-            ]}
-            onChange={(v) => st.set({ territoryDefaults: { ...st.territoryDefaults, borderStyle: v } })}
-          />
+          {st.territoryDefaults.method === 'draw' && (
+            <Select<BorderStyle>
+              label={t('Border')}
+              value={st.territoryDefaults.borderStyle}
+              options={[
+                { value: 'dashed', label: t('Dashed') },
+                { value: 'solid', label: t('Solid') },
+                { value: 'dotted', label: t('Dotted') },
+                { value: 'double', label: t('Double') },
+              ]}
+              onChange={(v) => st.set({ territoryDefaults: { ...st.territoryDefaults, borderStyle: v } })}
+            />
+          )}
+          <Toggle label={t('Add to the selected realm')} checked={st.territoryDefaults.piece} onChange={(v) => st.set({ territoryDefaults: { ...st.territoryDefaults, piece: v } })} />
+          {st.territoryDefaults.piece && <Hint>{t('What you draw becomes one more piece of the selected territory’s realm, an island of it for one: the same name and colours.')}</Hint>}
         </>
       )}
       {tool === 'label' && (

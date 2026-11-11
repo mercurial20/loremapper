@@ -35,7 +35,8 @@ export interface MapObject {
   meta: Record<string, string>;
 }
 
-export type PathKind = 'river' | 'road';
+/** A border is a line between realms: drawn with the territories, and the outlines of realms filled between borders follow it. */
+export type PathKind = 'river' | 'road' | 'border';
 export type RoadStyle = 'solid' | 'dashed' | 'dotted' | 'double';
 
 export type PathOutlet = { kind: 'water' } | { kind: 'path'; id: string; t: number };
@@ -172,12 +173,28 @@ export interface Territory {
   borderStyle: BorderStyle;
   borderWidth: number;
   showLabel: boolean;
+  /**
+   * A piece of a realm that names itself when needed: its name stands on the map only where the
+   * piece lies far from the realm's other names or closer to another realm (`namedPieces`), and
+   * `showLabel` is not asked.
+   */
+  autoName?: boolean;
   labelSize: number;
   /** Label anchor; null = polygon centroid. */
   labelPos: Vec2 | null;
   description: string;
   hidden: boolean;
   locked: boolean;
+  /** Fill only: no wash or line along the outline (its borders are drawn apart, none along a shore). */
+  fillOnly?: boolean;
+  /**
+   * Filled between borders: the outline is not drawn by hand but is the land around this point
+   * as far as the borders and the shore, and is traced again when a border moves. Neighbours
+   * filled so meet exactly along their border.
+   */
+  seed?: Vec2;
+  /** Pieces of one realm (a land and its islands) carry the same value here and share what `REALM_SHARED` lists. */
+  realm?: string;
 }
 
 export type LabelFont = 'display' | 'serif' | 'script' | 'sans';

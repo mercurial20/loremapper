@@ -3,6 +3,7 @@ import { Simplex3, subSeed } from '../../core/noise3';
 import { rangeRelief, type RangeJobRange } from '../rangeUplift';
 import { components, distanceField, thresholdForFraction, type Grid } from './grid';
 import { accumulate, drain, steepest } from './hydrology';
+import { applyBelts, type RealBelt } from './realBelts';
 
 /*
  * A region's land at its true size (a flat map up to a few thousand km across): every form as
@@ -37,12 +38,122 @@ export interface RegionalRelief {
   ranges: RegionRange[];
   /** Distance to the coast, km: positive on land, negative at sea (smooth across the coast). */
   coastSigned: Float32Array;
+  /** A drawn layout's broad surfaces, metres. */
+  base?: Float32Array;
 }
 
 /**
  * How the land lies on the map: wholly inside it (sea all round the edges) as one or several
  * landmasses, or running on past its edges as part of a larger land (`part`).
  */
+/**
+ * A layout the map maker drew: their land and their crest lines take the place of the random ones;
+ * water, rock and climate still make the relief.
+ */
+export interface RegionPlan {
+  /** 1 land, 0 sea, row by row across the whole map. */
+  land: Uint8Array;
+  landW: number;
+  landH: number;
+  ranges: (RegionRange & { marine?: boolean })[];
+  /** Broad land at its own height (a plateau, a tilted tableland): an outline in map fractions, a height, or heights from one point to another. */
+  surfaces?: { pts: MapPoint[]; h0: number; h1?: number; from?: MapPoint; to?: MapPoint; softKm?: number; warpKm?: number }[];
+  /** Valleys laid out by hand: a river's course and the level it falls by along it (a border river, a gorge through a range). */
+  troughs?: { pts: MapPoint[]; widthKm: number; h0: number; h1: number }[];
+  /** Rifts where the land is pulled apart: a sunken floor between raised shoulders. */
+  rifts?: { pts: MapPoint[]; widthKm: number; depthM: number; shoulderM: number }[];
+  /** Depth of the open ocean, metres. */
+  abyssM?: number;
+  /** Seas of their own depth. */
+  seas?: { pts: MapPoint[]; depthM: number; softKm?: number }[];
+  /** Deep trenches along a line, metres below the sea floor around them. */
+  trenches?: { pts: MapPoint[]; widthKm: number; depthM: number }[];
+  /** Volcanoes and small hill islands that stand above the sea. */
+  isles?: { u: number; v: number; rKm: number; hM: number; stretch?: number; deg?: number; ring?: number; rough?: number }[];
+  /** Mountains that stay below the sea, metres above the floor. */
+  seamounts?: { u: number; v: number; rKm: number; hM: number }[];
+  /** How much of a marine range's relief lies under water, metres. */
+  marineDropM?: number;
+  /** Hollows for lakes, dug into the finished relief. */
+  basins?: { u: number; v: number; rxKm: number; ryKm: number; deg: number; depthM: number }[];
+  /** How far the sea has risen into the valleys along the coast, metres (estuaries, rias). */
+  drownM?: number;
+  /** How many of the largest rivers end in a delta. */
+  deltas?: number;
+  /** Real mountain systems laid along lines on the map. */
+  belts?: RealBelt[];
+  /** Winds that bring water, and how much of the rain each makes (else the one wind alone). */
+  winds?: { fromDeg: number; share: number }[];
+  /** Regions with their own climate (see Sketch.climate). */
+  climate?: { pts: MapPoint[]; rain?: number; temp?: number }[];
+  /** Round watered fields, whatever the climate. */
+  oases?: { u: number; v: number; rKm: number }[];
+}
+
+type MapPoint = [u: number, v: number];
+
+/** Point in polygon. */
+function insidePoly(poly: MapPoint[], u: number, v: number): boolean {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [ui, vi] = poly[i];
+    const [uj, vj] = poly[j];
+    if (vi > v !== vj > v && u < ((uj - ui) * (v - vi)) / (vj - vi) + ui) c = !c;
+  }
+  return c;
+}
+
+/** A hand-drawn line made to wander: subdivided, each point off the line by noise. */
+function wobbleLine(pts: MapPoint[], cellKm: number, g: Grid, ampKm: number, noiseAt: (xKm: number, yKm: number, z: number) => number): MapPoint[] {
+  const Wkm = g.W * cellKm;
+  const Hkm = g.H * cellKm;
+  const out: MapPoint[] = [];
+  for (let i = 1; i < pts.length; i++) {
+    const ax = pts[i - 1][0] * Wkm;
+    const ay = pts[i - 1][1] * Hkm;
+    const bx = pts[i][0] * Wkm;
+    const by = pts[i][1] * Hkm;
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 20));
+    for (let s = i === 1 ? 0 : 1; s <= n; s++) {
+      const x = ax + ((bx - ax) * s) / n;
+      const y = ay + ((by - ay) * s) / n;
+      out.push([(x + ampKm * noiseAt(x, y, 121.3)) / Wkm, (y + ampKm * noiseAt(x, y, 123.9)) / Hkm]);
+    }
+  }
+  return out;
+}
+
+/** Stamp a polyline across a grid: for each cell within reach, its distance (km) and how far along the line it lies (0 … 1). */
+function stampLine(pts: MapPoint[], g: Grid, cellKm: number, reachKm: number, visit: (k: number, dKm: number, t: number) => void) {
+  const Wkm = g.W * cellKm;
+  const Hkm = g.H * cellKm;
+  const km = pts.map(([u, v]) => [u * Wkm, v * Hkm]);
+  let total = 0;
+  for (let i = 1; i < km.length; i++) total += Math.hypot(km[i][0] - km[i - 1][0], km[i][1] - km[i - 1][1]);
+  const stepKm = cellKm * g.step;
+  const r = Math.ceil(reachKm / stepKm) + 1;
+  let run = 0;
+  for (let i = 1; i < km.length; i++) {
+    const [ax, ay] = km[i - 1];
+    const [bx, by] = km[i];
+    const len = Math.hypot(bx - ax, by - ay);
+    const n = Math.max(1, Math.ceil(len / (0.5 * Math.max(stepKm, reachKm / 4))));
+    for (let s = 0; s <= n; s++) {
+      const f = s / n;
+      const x = ax + (bx - ax) * f;
+      const y = ay + (by - ay) * f;
+      const ci = Math.round(x / stepKm - g.x0 / g.step);
+      const cj = Math.round(y / stepKm - g.y0 / g.step);
+      for (let j = Math.max(0, cj - r); j <= Math.min(g.h - 1, cj + r); j++)
+        for (let q = Math.max(0, ci - r); q <= Math.min(g.w - 1, ci + r); q++) {
+          const d = Math.hypot((q + 0.5) * stepKm - x, (j + 0.5) * stepKm - y);
+          if (d <= reachKm) visit(j * g.w + q, d, (run + f * len) / Math.max(1e-6, total));
+        }
+    }
+    run += len;
+  }
+}
+
 export type RegionLayout = 'part' | 'coast' | 'peninsula' | 'inland' | 'isle' | 'crater' | 'continents' | 'pangaea' | 'mainland' | 'archipelago' | 'innerSea' | 'shattered';
 
 /** What kind of mountains each layout has: belts where plates collide, island arcs, rifts. */
@@ -74,6 +185,7 @@ export interface RegionalOptions {
   maxElevation: number;
   /** Deepest sea floor, metres below sea level. */
   maxDepth: number;
+  plan?: RegionPlan;
   progress?: (stage: string, f: number) => void;
 }
 
@@ -124,6 +236,7 @@ export function regionalRelief(g: Grid, o: RegionalOptions): RegionalRelief {
   const yKm = (j: number) => (g.y0 + (j + 0.5) * g.step) * o.cellKm;
   const mountains = clamp(o.mountains, 0, 1);
   const rough = clamp(o.roughness, 0, 1);
+  const plan = o.plan;
 
   // ---- land and sea: fields as large as the region, a fractal coast down to the cell
   o.progress?.('Shaping coasts', 0);
@@ -146,7 +259,22 @@ export function regionalRelief(g: Grid, o: RegionalOptions): RegionalRelief {
   // (its outline not ruled: its radius wanders by some per cent around it)
   const craterD = (x: number, y: number) => Math.hypot(x - craterX, y - craterY) / craterR + 0.07 * n2(x, y, 0.35 * craterR, 3, 24.1);
   // inland and crater maps are land wherever their own shape says (no share of sea to meet)
-  const fixedShore = o.layout === 'inland' || o.layout === 'crater';
+  const fixedShore = o.layout === 'inland' || o.layout === 'crater' || !!plan;
+  // a drawn coast: how far each cell lies inside its land, km (negative at sea)
+  let planKm: Float32Array | null = null;
+  if (plan) {
+    const isLand = new Uint8Array(N);
+    for (let j = 0; j < h; j++)
+      for (let i = 0; i < w; i++) {
+        const lx = Math.min(plan.landW - 1, Math.floor(((g.x0 + (i + 0.5) * g.step) / g.W) * plan.landW));
+        const ly = Math.min(plan.landH - 1, Math.floor(((g.y0 + (j + 0.5) * g.step) / g.H) * plan.landH));
+        isLand[j * w + i] = plan.land[ly * plan.landW + lx];
+      }
+    const toSea = distanceField(g, Uint8Array.from(isLand, (v) => 1 - v)).dist;
+    const toLand = distanceField(g, isLand).dist;
+    planKm = new Float32Array(N);
+    for (let k = 0; k < N; k++) planKm[k] = isLand[k] ? toSea[k] : -toLand[k];
+  }
   // ---- big maps (over 3000 km): the land placed as bodies of their true size: continents of
   // their own (or a supercontinent split by rifts, or groups of islands), set apart across the map
   type Body = { x: number; y: number; r: number; e: number; a: number; group: number };
@@ -352,6 +480,8 @@ export function regionalRelief(g: Grid, o: RegionalOptions): RegionalRelief {
         L = d < 0.82 + 0.04 * n2(x, y, 0.1 * fk, 2, 21.1) ? -1 : 1;
         if (d < 0.12) L = 1;
       }
+      // (the drawn coast, as fractal as a generated one: its bays and capes some tens of km deep)
+      if (planKm) L = clamp(planKm[k] / 200, -1.5, 1.5) + 0.75 * n2(x, y, 420, 8, 111.7, 0.68) + 0.3 * n2(x, y, 90, 5, 113.3, 0.62);
       landness[k] = L;
     }
   // ---- plates parting and plates sinking: rifts and island arcs
@@ -362,10 +492,20 @@ export function regionalRelief(g: Grid, o: RegionalOptions): RegionalRelief {
   const rift = new Float32Array(N);
   /** The rift's deepest basins (its lakes). */
   const riftShoulder = new Float32Array(N);
-  const cones: { x: number; y: number; r: number; hM: number }[] = [];
+  const cones: { x: number; y: number; r: number; hM: number; stretch?: number; deg?: number; ring?: number; rough?: number; id?: number }[] = [];
+  /** How far (x, y) is from a cone's middle, in its radii: an elongated cone's along and across, its outline uneven. */
+  const coneDist = (c: (typeof cones)[number], x: number, y: number) => {
+    const dx = x - c.x;
+    const dy = y - c.y;
+    if (c.stretch === undefined) return Math.hypot(dx, dy) / c.r;
+    const a = ((c.deg ?? 0) * Math.PI) / 180;
+    const al = (dx * Math.cos(a) + dy * Math.sin(a)) / c.stretch;
+    const ac = (-dx * Math.sin(a) + dy * Math.cos(a)) * c.stretch;
+    return (Math.hypot(al, ac) / c.r) * (1 + (c.rough ?? 0.4) * n2(x, y, c.r * 0.7, 4, 131.3 + (c.id ?? 0), 0.6));
+  };
   {
-    const nRift = rnd() < (0.15 + 0.1 * (fk / 1000)) * style.rifts ? (big && rnd() < 0.4 ? 2 : 1) : 0;
-    const nArc = rnd() < 0.5 * style.arcs + 0.4 * Math.max(0, style.arcs - 0.6) ? (style.arcs >= 1 && rnd() < 0.5 ? 2 : 1) : 0;
+    const nRift = plan ? 0 : rnd() < (0.15 + 0.1 * (fk / 1000)) * style.rifts ? (big && rnd() < 0.4 ? 2 : 1) : 0;
+    const nArc = plan ? 0 : rnd() < 0.5 * style.arcs + 0.4 * Math.max(0, style.arcs - 0.6) ? (style.arcs >= 1 && rnd() < 0.5 ? 2 : 1) : 0;
     for (let b = 0; b < nRift; b++) {
       const cx = (0.25 + 0.5 * rnd()) * g.W * o.cellKm;
       const cy = (0.25 + 0.5 * rnd()) * g.H * o.cellKm;
@@ -413,20 +553,44 @@ export function regionalRelief(g: Grid, o: RegionalOptions): RegionalRelief {
         cones.push({ x: x + j2, y: y - j2, r: big ? 6 + 10 * rnd() : 3 + 5 * rnd(), hM: 500 + 2000 * rnd() * (0.4 + 0.6 * mountains) });
       }
     }
+    if (plan?.isles) plan.isles.forEach((q, id) => cones.push({ x: q.u * g.W * o.cellKm, y: q.v * g.H * o.cellKm, r: q.rKm, hM: q.hM, stretch: q.stretch ?? 1, deg: q.deg, ring: q.ring, rough: q.rough, id }));
     for (const c of cones)
       for (let j = 0; j < h; j++) {
         const dy = yKm(j) - c.y;
-        if (Math.abs(dy) > c.r * 3) continue;
+        const far = c.r * 3 * Math.max(c.stretch ?? 1, 1);
+        if (Math.abs(dy) > far) continue;
         for (let i = 0; i < w; i++) {
           const dx = xKm(i) - c.x;
-          if (Math.abs(dx) > c.r * 3) continue;
-          const d = Math.hypot(dx, dy) / c.r;
+          if (Math.abs(dx) > far) continue;
+          const d = c.stretch === undefined ? Math.hypot(dx, dy) / c.r : coneDist(c, xKm(i), yKm(j));
           const k = j * w + i;
+          // (a caldera or an atoll: the sea inside its ring)
+          if (c.ring && d < c.ring) continue;
           landness[k] = Math.max(landness[k], 2 * Math.exp(-d * d) - 0.6 + 0.35 * n2(xKm(i), yKm(j), 6, 3, 13.3));
         }
       }
   }
 
+  // (a drawn rift: a sunken floor, and shoulders raised on both sides of it)
+  const planRiftDepth = plan?.rifts ? new Float32Array(N) : null;
+  const planShoulder = plan?.rifts ? new Float32Array(N) : null;
+  if (plan?.rifts)
+    for (const q of plan.rifts) {
+      const half = q.widthKm / 2;
+      // (a chain of basins, each a little off the last, narrowing between them: no canal)
+      const line = wobbleLine(q.pts, o.cellKm, g, 110, (x, y, z) => n2(x, y, 420, 3, z));
+      stampLine(line, g, o.cellKm, 6 * half, (k, d) => {
+        const x = xKm(k % w);
+        const y = yKm((k / w) | 0);
+        const here = half * (0.45 + 0.9 * smoothstep(-0.35, 0.35, n2(x, y, 210, 2, 95.9)));
+        const dk = d + 0.4 * here * n2(x, y, 40, 2, 95.1);
+        const floor = (1 - smoothstep(0.7, 1.1, dk / here)) * (0.35 + 0.65 * smoothstep(-0.3, 0.2, n2(x, y, 260, 2, 96.7)));
+        if (floor > rift[k]) rift[k] = floor;
+        if (floor * q.depthM > planRiftDepth![k]) planRiftDepth![k] = floor * q.depthM;
+        const sh = smoothstep(0.8, 1.3, dk / here) * (1 - smoothstep(1.4, 5.5, dk / here)) * q.shoulderM * (0.35 + 0.85 * smoothstep(-0.4, 0.4, n2(x, y, 180, 3, 97.7)));
+        if (sh > planShoulder![k]) planShoulder![k] = sh;
+      });
+    }
   const t = fixedShore ? 0 : thresholdForFraction(landness, g, o.landFraction);
   const land = new Uint8Array(N);
   for (let k = 0; k < N; k++) land[k] = landness[k] > t ? 1 : 0;
@@ -450,6 +614,7 @@ export function regionalRelief(g: Grid, o: RegionalOptions): RegionalRelief {
   if (!count && amount >= 0.2 && mountains >= 0.05 && style.belts >= 0.8) count = 1;
   // an island: half of them have a massif (Corsica, Kyushu), the rest a volcano or two
   if (!count && amount >= 0.2 && mountains >= 0.05 && o.layout === 'isle' && rnd() < 0.5) count = 1;
+  if (plan) count = 0;
   const beltWidth = !count ? 0 : big ? clamp((cover * style.belts * o.landFraction * mapKm * mapKm) / (1.4 * count * beltLen), 40, 200) : clamp((cover * style.belts * mapKm) / (1.4 * count), 40, 200);
   // where the land is (belts rise where continents collide: across land, not along coasts)
   const landAt = (mx: number, my: number) => {
@@ -516,12 +681,28 @@ export function regionalRelief(g: Grid, o: RegionalOptions): RegionalRelief {
     ranges.push({ points: pts, heightM: Math.round(peak / 10) * 10, widthKm: Math.round(width), asymmetry: Math.round((rnd() * 1.2 - 0.6) * 100) / 100, seed: Math.floor(rnd() * 1e9) });
   }
 
+  // (drawn crests bend a little on their way, tens of km over hundreds: no ruled mountain fronts, and
+  // lines that meet still meet, the bend being the map's)
+  if (plan)
+    for (const r of plan.ranges)
+      ranges.push({
+        ...r,
+        points: r.points.map(([cx, cy]) => {
+          const kx = cx * o.cellKm;
+          const ky = cy * o.cellKm;
+          return [cx + (95 * n2(kx, ky, 600, 3, 81.3)) / o.cellKm, cy + (95 * n2(kx, ky, 600, 3, 83.9)) / o.cellKm] as [number, number];
+        }),
+      });
+
   // distance (km) from every cell to the nearest crest, and that range's half width
   const crestD = new Float32Array(N).fill(1e9);
   const crestHalf = new Float32Array(N).fill(1);
+  // (a drawn layout: the land rising toward its ranges, the higher the range the higher its piedmont)
+  const piedmont = plan ? new Float32Array(N) : null;
   if (ranges.length) {
     const isCrest = new Uint8Array(N);
     const half = new Float32Array(N);
+    const peakOf = new Float32Array(N);
     for (const r of ranges)
       for (let q = 1; q < r.points.length; q++) {
         const [ax, ay] = r.points[q - 1];
@@ -533,13 +714,17 @@ export function regionalRelief(g: Grid, o: RegionalOptions): RegionalRelief {
           if (i < 0 || j < 0 || i >= w || j >= h) continue;
           isCrest[j * w + i] = 1;
           half[j * w + i] = r.widthKm / 2;
+          peakOf[j * w + i] = Math.max(peakOf[j * w + i], r.heightM);
         }
       }
     const df = distanceField(g, isCrest);
     for (let k = 0; k < N; k++) {
       crestD[k] = df.dist[k];
       if (df.near[k] >= 0) crestHalf[k] = half[df.near[k]];
+      if (piedmont && df.near[k] >= 0) piedmont[k] = 0.05 * peakOf[df.near[k]] * Math.exp(-Math.max(0, df.dist[k] - crestHalf[k]) / 300);
     }
+    // (smoothed: two ranges' piedmonts meet without a step)
+    if (piedmont) blurGrid(piedmont, w, h, Math.max(1, Math.round(50 / kmCell)));
   }
   // the belts (1 on the crest, 0 beyond them), and the foothills around them
   const belt = new Float32Array(N);
@@ -550,8 +735,79 @@ export function regionalRelief(g: Grid, o: RegionalOptions): RegionalRelief {
     // (the ranges have foothills of their own: this is only the land rising toward them)
     foot[k] = 1 - smoothstep(0.9, 1.7, q);
   }
+  /** The ranges' relief as rivers carve it, on the whole grid, land and sea alike. */
+  const carveRanges = () => {
+    o.progress?.('Raising mountains', 0);
+    const rf = Math.max(1, Math.ceil(Math.sqrt(N / EROSION_CELLS)));
+    const rw = Math.ceil(w / rf);
+    const rh = Math.ceil(h / rf);
+    const peakM = Math.max(...ranges.map((r) => r.heightM));
+    const lineOf = (r: RegionRange, f: number) => ({
+      pts: Float32Array.from(r.points.flatMap(([x, y]) => [(x - g.x0) / (g.step * rf), (y - g.y0) / (g.step * rf)])),
+      h0: f,
+      h1: f,
+      freeStart: true,
+      freeEnd: true,
+    });
+    // (a drawn layout's many small marine ridges share a job by width: each range of a job costs a
+    // field the size of the map)
+    const single = ranges.filter((r) => !((r as { marine?: boolean }).marine && r.widthKm < 140));
+    const small = ranges.filter((r) => !single.includes(r));
+    const bins = [45, 70, 100, 140].map((top, i, all) => small.filter((r) => r.widthKm < top && r.widthKm >= (i ? all[i - 1] : 0))).filter((b) => b.length);
+    const jobRanges: RangeJobRange[] = [
+      ...single.map((r) => ({ height: r.heightM / peakM, seed: r.seed % 1_000_003, halfWidth: r.widthKm / 2 / (kmCell * rf), irregularity: 0.6, asymmetry: r.asymmetry, lines: [lineOf(r, 1)] })),
+      ...bins.map((b) => {
+        const top = Math.max(...b.map((r) => r.heightM));
+        return { height: top / peakM, seed: b[0].seed % 1_000_003, halfWidth: b.reduce((m, r) => m + r.widthKm, 0) / b.length / 2 / (kmCell * rf), irregularity: 0.8, asymmetry: 0, lines: b.map((r) => lineOf(r, r.heightM / top)) };
+      }),
+    ];
+    const { relief } = rangeRelief({ w: rw, h: rh, cellKm: kmCell * rf, ox: g.x0, oy: g.y0, scale: g.step * rf, ranges: jobRanges, peakM, seed: 0, steps: 32, coarseToFine: true, refineSteps: 10, sharp: !!plan });
+    const out = new Float32Array(N);
+    for (let j = 0; j < h; j++)
+      for (let i = 0; i < w; i++) {
+        const fx = Math.min(rw - 1, (i + 0.5) / rf - 0.5);
+        const fy = Math.min(rh - 1, (j + 0.5) / rf - 0.5);
+        const ix = Math.max(0, Math.floor(fx));
+        const iy = Math.max(0, Math.floor(fy));
+        const tx = Math.max(0, fx - ix);
+        const ty = Math.max(0, fy - iy);
+        const at = (x: number, y: number) => relief[Math.min(rh - 1, y) * rw + Math.min(rw - 1, x)];
+        out[j * w + i] = (at(ix, iy) * (1 - tx) + at(ix + 1, iy) * tx) * (1 - ty) + (at(ix, iy + 1) * (1 - tx) + at(ix + 1, iy + 1) * tx) * ty;
+      }
+    return out;
+  };
+  // (a drawn layout's marine ranges rise from the sea: the shore is where their relief, carved by
+  // the same rivers before the sea came in, stands above the water; their valleys are straits)
+  const planRaw = plan && ranges.length ? carveRanges() : null;
+  const marine = plan && ranges.some((r) => (r as { marine?: boolean }).marine) ? new Float32Array(N) : null;
+  const marineDrop = plan?.marineDropM ?? 700;
+  if (marine) {
+    const isCrest = new Uint8Array(N);
+    const halfM = new Float32Array(N);
+    for (const r of ranges) {
+      if (!(r as { marine?: boolean }).marine) continue;
+      for (let q = 1; q < r.points.length; q++) {
+        const [ax, ay] = r.points[q - 1];
+        const [bx, by] = r.points[q];
+        const steps = Math.ceil(Math.hypot(bx - ax, by - ay) / g.step) + 1;
+        for (let s = 0; s <= steps; s++) {
+          const i = Math.floor((ax + ((bx - ax) * s) / steps - g.x0) / g.step);
+          const j = Math.floor((ay + ((by - ay) * s) / steps - g.y0) / g.step);
+          if (i < 0 || j < 0 || i >= w || j >= h) continue;
+          isCrest[j * w + i] = 1;
+          halfM[j * w + i] = r.widthKm / 2;
+        }
+      }
+    }
+    const df = distanceField(g, isCrest);
+    for (let k = 0; k < N; k++) {
+      const half = df.near[k] >= 0 ? halfM[df.near[k]] : 1;
+      marine[k] = 1 - smoothstep(0.7, 1.6, df.dist[k] / half);
+      if (marine[k] > 0.3 && planRaw![k] > marineDrop) land[k] = 1;
+    }
+  }
   // the belts stand on land: the land widens a little around them (its coast as fractal as any)
-  if (ranges.length) {
+  if (ranges.length && !plan) {
     // (on a big map only where there is land already: a range does not bridge the strait between
     // two continents)
     for (let k = 0; k < N; k++) landness[k] += 0.3 * (1 - smoothstep(0.6, 3, crestD[k] / crestHalf[k])) * (big ? smoothstep(t - 0.2, t + 0.1, landness[k]) : 1);
@@ -569,7 +825,7 @@ export function regionalRelief(g: Grid, o: RegionalOptions): RegionalRelief {
   // Black Sea): of those not open to the ocean round the map, the largest is kept if broad and not
   // too big (an inner-sea map: its sea); the rest, and every hole the noise left, are land; rift
   // lakes stay
-  if (big && !fixedShore) {
+  if (big && (!fixedShore || plan)) {
     const water = Uint8Array.from(land, (v) => 1 - v);
     const wc = components(g, water);
     const open = new Uint8Array(wc.count);
@@ -646,53 +902,21 @@ export function regionalRelief(g: Grid, o: RegionalOptions): RegionalRelief {
     for (const c of cones) {
       const dx = x - c.x;
       const dy = y - c.y;
-      if (Math.abs(dx) > c.r * 2 || Math.abs(dy) > c.r * 2) continue;
-      const d = (Math.hypot(dx, dy) / c.r) * (1 + 0.15 * n2(x, y, c.r * 1.2, 2, 29.3));
-      if (d < 1.6) v = Math.max(v, c.hM * (1 - d / 1.6) ** 1.6);
+      const reach2 = c.r * 2 * Math.max(c.stretch ?? 1, 1);
+      if (Math.abs(dx) > reach2 || Math.abs(dy) > reach2) continue;
+      const d = c.stretch === undefined ? (Math.hypot(dx, dy) / c.r) * (1 + 0.15 * n2(x, y, c.r * 1.2, 2, 29.3)) : coneDist(c, x, y);
+      // (a ring stands highest on its rim)
+      const on = c.ring ? Math.abs(d - c.ring - 0.25) / 0.75 : d / 1.6;
+      if (d < 1.6 && on < 1) v = Math.max(v, c.hM * (1 - on) ** 1.6);
     }
     return v;
   };
   // ---- the belts: ranges carved by rivers, as drawn ranges are
   const rangeRel = new Float32Array(N);
   if (ranges.length) {
-    o.progress?.('Raising mountains', 0);
-    const rf = Math.max(1, Math.ceil(Math.sqrt(N / EROSION_CELLS)));
-    const rw = Math.ceil(w / rf);
-    const rh = Math.ceil(h / rf);
-    const peakM = Math.max(...ranges.map((r) => r.heightM));
-    const jobRanges: RangeJobRange[] = ranges.map((r) => ({
-      height: r.heightM / peakM,
-      seed: r.seed % 1_000_003,
-      halfWidth: r.widthKm / 2 / (kmCell * rf),
-      irregularity: 0.6,
-      asymmetry: r.asymmetry,
-      lines: [
-        {
-          pts: Float32Array.from(r.points.flatMap(([x, y]) => [(x - g.x0) / (g.step * rf), (y - g.y0) / (g.step * rf)])),
-          h0: 1,
-          h1: 1,
-          freeStart: true,
-          freeEnd: true,
-        },
-      ],
-    }));
-    const { relief } = rangeRelief({ w: rw, h: rh, cellKm: kmCell * rf, ox: g.x0, oy: g.y0, scale: g.step * rf, ranges: jobRanges, peakM, seed: 0, steps: 32, coarseToFine: true, refineSteps: 10 });
-    for (let j = 0; j < h; j++)
-      for (let i = 0; i < w; i++) {
-        const k = j * w + i;
-        const fx = Math.min(rw - 1, (i + 0.5) / rf - 0.5);
-        const fy = Math.min(rh - 1, (j + 0.5) / rf - 0.5);
-        const ix = Math.max(0, Math.floor(fx));
-        const iy = Math.max(0, Math.floor(fy));
-        const tx = Math.max(0, fx - ix);
-        const ty = Math.max(0, fy - iy);
-        const lerp = (a: Float32Array) => {
-          const at = (x: number, y: number) => a[Math.min(rh - 1, y) * rw + Math.min(rw - 1, x)];
-          return (at(ix, iy) * (1 - tx) + at(ix + 1, iy) * tx) * (1 - ty) + (at(ix, iy + 1) * (1 - tx) + at(ix + 1, iy + 1) * tx) * ty;
-        };
-        // on land only, easing down to the coast over some km (no cliff where a belt meets the sea)
-        rangeRel[k] = land[k] ? lerp(relief) * smoothstep(0, COAST_EASE_KM, coastKm[k]) : 0;
-      }
+    const raw = planRaw ?? carveRanges();
+    // on land only, easing down to the coast over some km (no cliff where a belt meets the sea)
+    for (let k = 0; k < N; k++) rangeRel[k] = marine && marine[k] > 0.3 && land[k] && raw[k] > marineDrop ? raw[k] - marineDrop : land[k] ? raw[k] * smoothstep(0, COAST_EASE_KM, coastKm[k]) : 0;
     // the foothills are worn by creep like the hills beyond them: rounded where the land is gentle
     // (the "Hills" setting), sharp-cut where it is rugged; the main ranges keep their valleys
     const soft = Float32Array.from(rangeRel);
@@ -712,6 +936,45 @@ export function regionalRelief(g: Grid, o: RegionalOptions): RegionalRelief {
   // volcanoes and a crater's rim, and the ranges themselves (their rivers run on into the plains).
   const cone = new Float32Array(N);
   const surf = new Float32Array(N);
+  // (a drawn layout's broad surfaces: plateaus and tablelands at their own heights)
+  const planBase = plan ? new Float32Array(N) : null;
+  if (plan?.surfaces)
+    for (const q of plan.surfaces) {
+      const m = new Float32Array(N);
+      const us = q.pts.map((p2) => p2[0]);
+      const vs = q.pts.map((p2) => p2[1]);
+      const [u0, u1, v0, v1] = [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)];
+      for (let j = 0; j < h; j++) {
+        const v = (g.y0 + (j + 0.5) * g.step) / g.H;
+        if (v < v0 - 0.08 || v > v1 + 0.08) continue;
+        for (let i = 0; i < w; i++) {
+          const u = (g.x0 + (i + 0.5) * g.step) / g.W;
+          if (u < u0 - 0.08 || u > u1 + 0.08) continue;
+          // (its outline bends with the ranges along it, and wanders on its own)
+          const kx = u * g.W * o.cellKm;
+          const ky = v * g.H * o.cellKm;
+          const wk = q.warpKm ?? 60;
+          const wu = u - (95 * n2(kx, ky, 600, 3, 81.3) + wk * n2(kx, ky, 260, 4, 115.1, 0.6)) / (g.W * o.cellKm);
+          const wv = v - (95 * n2(kx, ky, 600, 3, 83.9) + wk * n2(kx, ky, 260, 4, 117.3, 0.6)) / (g.H * o.cellKm);
+          if (insidePoly(q.pts, wu, wv)) m[j * w + i] = 1;
+        }
+      }
+      blurGrid(m, w, h, Math.max(1, Math.round((q.softKm ?? 60) / kmCell / 2)));
+      const [fu, fv] = q.from ?? [0, 0];
+      const [tu, tv] = q.to ?? [1, 0];
+      const den = Math.max(1e-9, (tu - fu) ** 2 + (tv - fv) ** 2);
+      for (let k = 0; k < N; k++) {
+        if (m[k] <= 0) continue;
+        const u = (g.x0 + ((k % w) + 0.5) * g.step) / g.W;
+        const v = (g.y0 + (((k / w) | 0) + 0.5) * g.step) / g.H;
+        const kx = u * g.W * o.cellKm;
+        const ky = v * g.H * o.cellKm;
+        // (never an even slope: on one, water runs down in parallel lines. Its level lines bend, and
+        // broad swells and troughs gather the water into river systems)
+        const f = clamp(((u - fu) * (tu - fu) + (v - fv) * (tv - fv)) / den + 0.3 * n2(kx, ky, 800, 3, 127.1), 0, 1);
+        planBase![k] += m[k] * (q.h0 + ((q.h1 ?? q.h0) - q.h0) * f) * (1 + 0.14 * n2(kx, ky, 520, 3, 119.9) + 0.2 * n2(kx, ky, 230, 3, 129.7));
+      }
+    }
   // how deep the valleys may cut here, metres
   const cutM = new Float32Array(N);
   const headAt = new Float32Array(N);
@@ -725,7 +988,8 @@ export function regionalRelief(g: Grid, o: RegionalOptions): RegionalRelief {
       // hill country here and there, gentler land between
       const hills = 0.3 + 0.7 * smoothstep(-0.1, 0.45, n2(x, y, 160, 3, 5.1));
       // tablelands: broad, raised, their margins easing down over tens of km
-      const pl = smoothstep(-0.05, 0.6, n2(x, y, 300, 2, 7.7)) * (1 - foot[k]) * smoothstep(5, 60, coastKm[k]);
+      // (across a drawn plain thousands of km wide, broad uplands easing down over hundreds of km)
+      const pl = (plan ? smoothstep(0, 0.8, n2(x, y, 1000, 3, 7.7)) : smoothstep(-0.05, 0.6, n2(x, y, 300, 2, 7.7))) * (1 - foot[k]) * smoothstep(5, 60, coastKm[k]);
       // swells between the valleys, tens of km across, and a little unevenness that lets the
       // drainage branch instead of running in parallel lines
       // (low next to the valleys cut into them: on plains the valleys draw the land, not the swells)
@@ -735,14 +999,20 @@ export function regionalRelief(g: Grid, o: RegionalOptions): RegionalRelief {
       // from their shores (an island is the top of a high block, or a volcano's)
       // (the islands of an archipelago are the tops of drowned hills and blocks: small, but steep,
       // hundreds of metres high a few km in, as in the Aegean or the Philippines)
-      const rise = o.layout === 'archipelago'
+      // (a drawn layout may hold thousands of km of plain: it rises slowly all the way to its ranges,
+      // as the Amazon and the Ganges do, then up the piedmont)
+      // (with broad swells and troughs a thousand km and more across, which gather its water into a
+      // few great rivers rather than many running side by side)
+      const rise = piedmont
+        ? Math.max(3, 3 + 0.09 * coastKm[k] + 45 * (1 - Math.exp(-coastKm[k] / 35)) + piedmont[k] + planBase![k] + 130 * n2(x, y, 1500, 2, 87.1) * smoothstep(0, 400, coastKm[k]))
+        : o.layout === 'archipelago'
         ? 3 + 28 * Math.min(coastKm[k], 20) * (1 + 0.45 * n2(x, y, 12, 2, 47.7))
         : isles
           ? 3 + 8 * Math.min(coastKm[k], 50) * (1 + 0.35 * n2(x, y, 25, 2, 47.7))
           : 3 + 0.7 * Math.min(coastKm[k], 350);
       // (steep ground is uneven in proportion: water on it branches instead of running straight down)
       const wobble = (isles ? 0.08 * rise : 0) + 0.08 * cone[k];
-      let v = rise + pl * plateauH + swell + footAmp * foot[k] * (1 - belt[k]) + cone[k] + wobble * n2(x, y, 3, 3, 49.3);
+      let v = rise + pl * plateauH + swell + footAmp * foot[k] * (1 - belt[k]) * (plan ? 0.2 + 0.8 * smoothstep(-0.3, 0.45, n2(x, y, 280, 3, 125.3)) : 1) + cone[k] + wobble * n2(x, y, 3, 3, 49.3);
       if (o.layout === 'crater') {
         // the rim a ring of steep hills, the ejecta thinning outward; the central peak
         const d = craterD(x, y);
@@ -752,12 +1022,30 @@ export function regionalRelief(g: Grid, o: RegionalOptions): RegionalRelief {
       }
       // a rift's floor is low and level: the land's own swells and hills dropped away
       v = Math.max(2, v * (1 - 0.55 * rift[k]) - (pl * plateauH + swell) * 0.8 * rift[k]);
+      if (planRiftDepth) v = Math.max(8, v - planRiftDepth[k] + planShoulder![k]);
       surf[k] = v + rangeRel[k];
       // (the ranges have their own valleys; the land rising toward them and the volcanoes are cut deeper)
       cutM[k] = (hillAmp * hills + 0.6 * footAmp * foot[k] + 0.5 * cone[k] + (isles ? 0.4 * rise : 0)) * (1 - belt[k]);
+      // (the great rivers of a drawn plain run well below it, whatever the hills around)
+      if (plan) cutM[k] = Math.max(cutM[k], (1 - belt[k]) * Math.max(40, 0.75 * (v - planBase![k]) + 0.16 * planBase![k]));
       // (on a volcano's flanks gullies start high up)
       headAt[k] = cone[k] > 50 ? 0.25 : 1;
     }
+  // (drawn valleys: a river's course at its own level, whatever stands there)
+  if (plan?.troughs) {
+    const dT = new Float32Array(N).fill(1e9);
+    const wT = new Float32Array(N);
+    const lT = new Float32Array(N);
+    for (const q of plan.troughs)
+      stampLine(wobbleLine(q.pts, o.cellKm, g, 95, (x, y, z) => n2(x, y, 260, 4, z, 0.55)), g, o.cellKm, q.widthKm, (k, d, f) => {
+        if (d < dT[k]) {
+          dT[k] = d;
+          wT[k] = q.widthKm;
+          lT[k] = q.h0 + (q.h1 - q.h0) * f;
+        }
+      });
+    for (let k = 0; k < N; k++) if (land[k] && dT[k] < 1e9 && surf[k] > lT[k]) surf[k] = lT[k] + (surf[k] - lT[k]) * smoothstep(0.15, 1, dT[k] / wT[k]);
+  }
   // The valley network: drained on a grid of about a kilometre (the smallest valleys it draws are
   // a few km apart), its channels then smoothed into curves and drawn on the map's own grid, so the
   // valleys follow curves, not the grid's eight directions.
@@ -810,7 +1098,7 @@ export function regionalRelief(g: Grid, o: RegionalOptions): RegionalRelief {
         const slopeCell = Math.hypot(gx, gy) / 2;
         const x = xKm(ic * fc + fc / 2);
         const y = yKm(jc * fc + fc / 2);
-        add[kc] = slopeCell * (2.5 * n2(x, y, 5 * fcKm, 3, 51.7) + 1.2 * n2(x, y, 12 * fcKm, 2, 57.1));
+        add[kc] = slopeCell * (2.5 * n2(x, y, 5 * fcKm, 3, 51.7) + 1.2 * n2(x, y, 12 * fcKm, 2, 57.1) + (plan ? 22 * n2(x, y, 100, 3, 59.3) : 0));
       }
     for (let kc = 0; kc < NC; kc++) if (sc[kc] > 0) sc[kc] = Math.max(0.5, sc[kc] + add[kc]);
   }
@@ -818,7 +1106,9 @@ export function regionalRelief(g: Grid, o: RegionalOptions): RegionalRelief {
   const dr = steepest(gc, routed, drain(gc, routed, true));
   const area = accumulate(gc, dr, null);
   // a valley begins where this much land drains to it, km²: a few on rugged land, tens on gentle
-  const headKm2 = 2 + 22 * (1 - rough) ** 2;
+  // (a drawn layout: valleys only where a good deal of water gathers; the land between them stays
+  // the land it was, not drawn down to their floors)
+  const headKm2 = plan ? 500 : 2 + 22 * (1 - rough) ** 2;
   // the slope of the valley sides: a few degrees on gentle land, steep in rugged hills
   // (balkas of the steppe: 3–6°; dales of hill country: 10–20°)
   const sideTan = Math.tan(((2.5 + 18 * rough ** 1.5) * Math.PI) / 180);
@@ -831,9 +1121,12 @@ export function regionalRelief(g: Grid, o: RegionalOptions): RegionalRelief {
     if (routed[k] <= 0) continue;
     const A = area[k];
     const head = headKm2 * headC[k];
-    const cut = A < head ? 0 : cutC[k] * Math.min(1, Math.log(A / head) / Math.log(400)) ** 0.6;
+    // (on a drawn plain the depth keeps growing with the water: great rivers stand out from their
+    // tributaries, as the Amazon's do)
+    const cut = A < head ? 0 : cutC[k] * Math.min(1, Math.log(A / head) / Math.log(plan ? 60000 : 400)) ** (plan ? 0.7 : 0.6);
     const r = dr.rcv[k];
-    const below = r >= 0 && routed[r] > 0 ? bed[r] + 0.05 * fcKm : 1;
+    // (a drawn layout: a bed keeps a share of the land's own fall, so a valley's floor is never a shelf)
+    const below = r >= 0 && routed[r] > 0 ? bed[r] + (plan ? Math.max(0.05 * fcKm, 0.4 * Math.max(0, routed[k] - routed[r])) : 0.05 * fcKm) : 1;
     bed[k] = Math.min(routed[k], Math.max(below, routed[k] - cut));
     depth[k] = routed[k] - bed[k];
     if (A >= head) chan[k] = 1;
@@ -909,24 +1202,40 @@ export function regionalRelief(g: Grid, o: RegionalOptions): RegionalRelief {
   // (a hundred km and more), a few tens of km round an island out in the ocean, which drops to the
   // deep sea on its flanks (Hawaii, the Azores); a region keeps its shelf of 140 km all round.
   let shelfKm: Float32Array | null = null;
+  let planShare: Float32Array | null = null;
   if (big) {
     const share = Float32Array.from(land);
     blurGrid(share, w, h, Math.max(1, Math.round(200 / kmCell)));
     shelfKm = new Float32Array(N);
     const shelfTop = o.layout === 'archipelago' ? 25 : 125;
-    for (let k = 0; k < N; k++) shelfKm[k] = (12 + shelfTop * smoothstep(0.15, 0.55, share[k])) * (0.7 + 0.6 * smoothstep(-0.5, 0.5, n2(xKm(k % w), yKm((k / w) | 0), 400, 2, 61.3)));
+    for (let k = 0; k < N; k++)
+      shelfKm[k] = plan
+        ? (5 + 260 * smoothstep(0.2, 0.6, share[k]) * (0.06 + 0.94 * smoothstep(-0.3, 0.45, n2(xKm(k % w), yKm((k / w) | 0), 520, 4, 61.3, 0.6)) ** 1.5))
+        : (12 + shelfTop * smoothstep(0.15, 0.55, share[k])) * (0.7 + 0.6 * smoothstep(-0.5, 0.5, n2(xKm(k % w), yKm((k / w) | 0), 400, 2, 61.3)));
+    if (plan) planShare = share;
     blurGrid(shelfKm, w, h, Math.max(1, Math.round(60 / kmCell)));
   }
+  // (a drawn layout's ocean: its own depth, and seas of other depths)
+  const planFloor = plan ? new Float32Array(N).fill(plan.abyssM ?? 4800) : null;
+  if (plan?.seas)
+    for (const q of plan.seas) {
+      const m = new Float32Array(N);
+      for (let j = 0; j < h; j++)
+        for (let i = 0; i < w; i++) if (insidePoly(q.pts, (g.x0 + (i + 0.5) * g.step) / g.W, (g.y0 + (j + 0.5) * g.step) / g.H)) m[j * w + i] = 1;
+      blurGrid(m, w, h, Math.max(1, Math.round((q.softKm ?? 120) / kmCell / 2)));
+      for (let k = 0; k < N; k++) planFloor![k] += (q.depthM - planFloor![k]) * m[k];
+    }
   for (let k = 0; k < N; k++) {
     if (!land[k]) {
+      const seaFloor2 = planFloor ? planFloor[k] : seaFloor;
       // shelves: about a metre deeper every km, then down the slope to the deep sea
       const d = coastKm[k] < 20 ? coastKm[k] : coastKm[k] + (seaKm[k] - coastKm[k]) * smoothstep(20, 60, coastKm[k]);
       if (shelfKm) {
         const sw = shelfKm[k];
         // (the shelf's break a bend over tens of km, not a ledge; the slope about 1.5 %)
         const e = Math.max(0, d - sw);
-        height[k] = -Math.min(seaFloor, 3 + 137 * smoothstep(0, 1, Math.min(d, sw) / sw) * 0.6 + (82 * Math.min(d, sw)) / sw + (15 * e * e) / (e + 60));
-      } else height[k] = -Math.min(seaFloor, 3 + 1.1 * Math.min(d, 140) + 18 * Math.max(0, d - 140));
+        height[k] = -Math.min(seaFloor2, 3 + 137 * smoothstep(0, 1, Math.min(d, sw) / sw) * 0.6 + (82 * Math.min(d, sw)) / sw + ((planShare ? 12 + 60 * (1 - smoothstep(0.03, 0.25, planShare[k])) : 15) * e * e) / (e + 60));
+      } else height[k] = -Math.min(seaFloor2, 3 + 1.1 * Math.min(d, 140) + 18 * Math.max(0, d - 140));
       continue;
     }
     let v = surf[k];
@@ -936,8 +1245,8 @@ export function regionalRelief(g: Grid, o: RegionalOptions): RegionalRelief {
       const b = cBed[c];
       const D = cDepth[c];
       // a flat floor where a big river wanders (its width grows as the root of the water it carries)
-      const floorKm = 0.045 * Math.sqrt(cArea[c]);
-      const sideKm = Math.max(0.6 * fcKm, D / 1000 / sideTan);
+      const floorKm = (plan ? 0.016 : 0.045) * Math.sqrt(cArea[c]);
+      const sideKm = plan ? Math.max(7, (2.5 * D) / 1000 / sideTan) : Math.max(0.6 * fcKm, D / 1000 / sideTan);
       const t = Math.max(0, dKm - floorKm) / sideKm;
       if (t < 1 && v > b) {
         const carved = b + (v - b) * smoothstep(0, 1, t);
@@ -954,7 +1263,122 @@ export function regionalRelief(g: Grid, o: RegionalOptions): RegionalRelief {
   // channel it was measured from)
   blurGrid(cutBy, w, h, 1);
   for (let k = 0; k < N; k++) if (land[k]) height[k] = Math.max(1, surf[k] - cutBy[k]);
+  if (plan?.belts) applyBelts(g, o.cellKm, plan.belts, height, subSeed(o.seed, 411));
+  if (plan) {
+    const trenchAt = new Float32Array(N);
+    const seamountAt = new Float32Array(N);
+    // the sea floor: abyssal hills, trenches, seamounts, and the marine ranges' roots
+    for (let k = 0; k < N; k++) {
+      if (land[k]) continue;
+      const depth = -height[k];
+      height[k] += Math.min(1, depth / 1500) * (260 * n2(xKm(k % w), yKm((k / w) | 0), 160, 4, 97.3, 0.55) + 90 * n2(xKm(k % w), yKm((k / w) | 0), 30, 2, 98.1));
+    }
+    for (const q of plan.trenches ?? [])
+      stampLine(q.pts, g, o.cellKm, q.widthKm * 2.2, (k, d, f) => {
+        if (land[k]) return;
+        // (held once a cell: the deepest value, not one for each stamp of the line)
+        const want = -q.depthM * Math.exp(-((d / q.widthKm) ** 2)) * Math.sin(Math.PI * Math.min(1, f + 0.08)) ** 0.5;
+        if (want < trenchAt[k]) trenchAt[k] = want;
+      });
+    for (let k = 0; k < N; k++) if (!land[k] && trenchAt[k] < 0) height[k] = Math.max(-11000, height[k] + trenchAt[k]);
+    for (const q of plan.seamounts ?? []) {
+      stampLine([[q.u, q.v], [q.u + 1e-6, q.v]], g, o.cellKm, q.rKm * 2.2, (k, d) => {
+        if (land[k]) return;
+        const want = q.hM * Math.exp(-((d / q.rKm) ** 2));
+        if (want > seamountAt[k]) seamountAt[k] = want;
+      });
+    }
+    for (let k = 0; k < N; k++) if (!land[k] && seamountAt[k] > 0) height[k] = Math.min(-12, height[k] + seamountAt[k]);
+    if (marine && planRaw)
+      for (let k = 0; k < N; k++) if (!land[k] && marine[k] > 0) height[k] += (Math.min(-8, planRaw[k] - marineDrop) - height[k]) * marine[k];
+    // the sea rose into the valleys along the coast: estuaries and rias, up from the sea only
+    const rise = plan.drownM ?? 0;
+    if (rise > 0) {
+      const S = new Float32Array(N);
+      for (let k = 0; k < N; k++) S[k] = land[k] && coastKm[k] < 200 ? rise * (0.55 + 0.45 * smoothstep(-0.5, 0.5, n2(xKm(k % w), yKm((k / w) | 0), 300, 2, 99.7))) * (1 - smoothstep(90, 200, coastKm[k])) : 0;
+      const stack: number[] = [];
+      for (let k = 0; k < N; k++) if (!land[k]) stack.push(k);
+      const seen = new Uint8Array(N);
+      while (stack.length) {
+        const k = stack.pop()!;
+        const i = k % w;
+        const j = (k / w) | 0;
+        for (let d = 0; d < 4; d++) {
+          const ii = i + (d === 0 ? 1 : d === 1 ? -1 : 0);
+          const jj = j + (d === 2 ? 1 : d === 3 ? -1 : 0);
+          if (ii < 0 || jj < 0 || ii >= w || jj >= h) continue;
+          const q = jj * w + ii;
+          if (seen[q] || !land[q] || height[q] >= S[q]) continue;
+          seen[q] = 1;
+          stack.push(q);
+        }
+      }
+      for (let k = 0; k < N; k++) {
+        if (seen[k]) {
+          height[k] = Math.min(-2, height[k] - S[k]);
+          land[k] = 0;
+        } else if (land[k]) height[k] = Math.max(1, height[k] - S[k]);
+      }
+    }
+    // the largest rivers build deltas out into the sea
+    if (plan.deltas) {
+      const mouths: { x: number; y: number; A: number }[] = [];
+      for (let kc = 0; kc < NC; kc++) {
+        if (routed[kc] <= 0) continue;
+        const r = dr.rcv[kc];
+        if (r < 0 || routed[r] > 0) continue;
+        mouths.push({ x: (kc % cw) * fcKm, y: ((kc / cw) | 0) * fcKm, A: area[kc] });
+      }
+      mouths.sort((a, b) => b.A - a.A);
+      const chosen: typeof mouths = [];
+      for (const m of mouths) {
+        if (chosen.length >= plan.deltas) break;
+        if (chosen.every((c) => Math.hypot(c.x - m.x, c.y - m.y) > 500)) chosen.push(m);
+      }
+      for (const m of chosen) {
+        const R = Math.min(190, 0.2 * Math.sqrt(m.A));
+        const ci = Math.round(m.x / kmCell);
+        const cj = Math.round(m.y / kmCell);
+        const reach = Math.ceil((R * 2) / kmCell);
+        // which way the sea lies from the mouth
+        let sx = 0;
+        let sy = 0;
+        for (let j = Math.max(0, cj - reach); j <= Math.min(h - 1, cj + reach); j++)
+          for (let i = Math.max(0, ci - reach); i <= Math.min(w - 1, ci + reach); i++)
+            if (!land[j * w + i]) {
+              sx += i - ci;
+              sy += j - cj;
+            }
+        const sl = Math.max(1, Math.hypot(sx, sy));
+        sx /= sl;
+        sy /= sl;
+        for (let j = Math.max(0, cj - reach); j <= Math.min(h - 1, cj + reach); j++)
+          for (let i = Math.max(0, ci - reach); i <= Math.min(w - 1, ci + reach); i++) {
+            const k = j * w + i;
+            if (land[k]) continue;
+            const dx = (i - ci) * kmCell;
+            const dy = (j - cj) * kmCell;
+            const r = Math.hypot(dx, dy);
+            const c = (dx * sx + dy * sy) / Math.max(1, r);
+            const lim = R * (0.4 + 0.6 * Math.max(0, c)) * (1 + 0.45 * n2(xKm(i), yKm(j), R * 0.6, 4, 101.3, 0.6));
+            if (c > 0.05 && r < lim && Math.abs(n2(xKm(i), yKm(j), 70, 1, 103.9)) > 0.018) {
+              land[k] = 1;
+              height[k] = 1.5 + 4 * (1 - r / lim);
+            } else if (c > -0.2 && r < lim * 1.7) height[k] = Math.max(height[k], -3 - 35 * Math.max(0, r / lim - 0.6));
+          }
+      }
+    }
+    // the coast as it now stands
+    isCoast.fill(0);
+    for (let j = 0; j < h; j++)
+      for (let i = 0; i < w; i++) {
+        const k = j * w + i;
+        if (i + 1 < w && land[k] !== land[k + 1]) isCoast[k] = isCoast[k + 1] = 1;
+        if (j + 1 < h && land[k] !== land[k + w]) isCoast[k] = isCoast[k + w] = 1;
+      }
+    coastKm.set(distanceField(g, isCoast).dist);
+  }
   const coastSigned = new Float32Array(N);
   for (let k = 0; k < N; k++) coastSigned[k] = (land[k] ? 1 : -1) * (coastKm[k] + 0.5 * kmCell);
-  return { land, h: height, rangeRelief: rangeRel, ranges, coastSigned };
+  return { land, h: height, rangeRelief: rangeRel, ranges, coastSigned, base: planBase ?? undefined };
 }

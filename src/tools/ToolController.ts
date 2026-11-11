@@ -22,6 +22,7 @@ import {
 import { editor } from '../editor/Editor';
 import { handleCursor, HANDLE_DIRS, objectSize, rotateHandle } from '../model/geometry';
 import { territoryLabelPos } from '../render/TerritoryLayer';
+import { autoNameSize, joinRealm } from '../model/realms';
 import { history } from '../model/history';
 import { track } from '../analytics';
 import { NAME_GROUP } from '../model/types';
@@ -38,7 +39,9 @@ import { riverSnapAt, snapRiver, type SnappedRiver } from '../editor/riverSnap';
 import { addCrestLine, snapToCrest } from '../editor/ranges';
 import { addSource, deleteSource, previewSource, setWater, sourceAt, sourcesFollowGround, updateSource } from '../editor/sources';
 import { crestCurve } from '../terrain/ranges';
-import { sampleSpline } from '../render/vectorGeometry';
+import { fixedOutline, sampleSpline } from '../render/vectorGeometry';
+import { routeThrough } from '../model/borderRoute';
+import { fillAt } from '../editor/regions';
 import type { TerrainModel, TileChange } from '../terrain/TerrainModel';
 import { curveLengths, riverCurve, riverNet, widthAt } from '../model/rivers';
 import { groupStyle, ICON_SHARE_MAX, ICON_SHARE_MIN, mapLong, mapSpan, nameGroup } from '../model/names';
@@ -378,8 +381,13 @@ export class ToolController {
         break;
       case 'river':
       case 'road':
+      case 'border':
       case 'territory':
       case 'ridge':
+        if (tool === 'territory' && st.territoryDefaults.method === 'fill') {
+          this.fillRealm(x, y);
+          break;
+        }
         if (tool === 'river' && st.riverMode === 'source') {
           const id = sourceAt([x, y], SOURCE_HIT_PX / editor.zoom);
           // Alt-click: away with it
@@ -730,6 +738,8 @@ export class ToolController {
       const doc = useDoc.getState().doc;
       const item = ref.kind === 'path' ? doc.paths[ref.id] : ref.kind === 'territory' ? doc.territories[ref.id] : null;
       if (!item || item.locked) return;
+      // (an outline traced between borders, or a very long one, has no points to edit by hand)
+      if (ref.kind === 'territory' && fixedOutline(item as Territory)) return;
       const px = nearX(editor.model!.geo, item.points[0][0], x);
       const idx = insertionIndex(item.points, px, y, ref.kind === 'territory');
       const pts = item.points.slice();
@@ -1077,7 +1087,7 @@ export class ToolController {
       if ((ref.kind === 'path' || ref.kind === 'territory') && !e.shiftKey) {
         const item = ref.kind === 'path' ? doc.paths[ref.id] : doc.territories[ref.id];
         if (item && !item.locked) {
-          const vi = hitVertex(ctx.geo, item.points, x, y, ctx.zoom);
+          const vi = ref.kind === 'territory' && fixedOutline(item as Territory) ? -1 : hitVertex(ctx.geo, item.points, x, y, ctx.zoom);
           if (vi >= 0) {
             if (e.altKey) {
               const min = ref.kind === 'path' ? 2 : 3;
@@ -1413,8 +1423,8 @@ export class ToolController {
     const color =
       t === 'river'
         ? hexToNumber(st.pathDefaults.river.color)
-        : t === 'road'
-          ? hexToNumber(st.pathDefaults.road.color)
+        : t === 'road' || t === 'border'
+          ? hexToNumber(st.pathDefaults[t].color)
           : t === 'ridge'
             ? 0x3b2a1e
             : hexToNumber(st.territoryDefaults.color);
@@ -1426,7 +1436,9 @@ export class ToolController {
     const tool = this.tool;
     if (d.moved && d.points.length >= 2) {
       // freehand stroke → simplified, editable spline
-      let pts = simplifyPath(d.points, 2.2 / editor.zoom);
+      // (a border led along a crest or a river is drawn roughly: the line between its points is found on the land)
+      const loose = tool === 'border' && useEditor.getState().pathDefaults.border.follow !== 'free';
+      let pts = simplifyPath(d.points, (loose ? 14 : 2.2) / editor.zoom);
       if (tool === 'territory' && pts.length > 3) {
         // a lasso that ends where it began must not repeat its first point
         const [fx, fy] = pts[0];
@@ -1507,6 +1519,25 @@ export class ToolController {
     if (tool === 'ridge' && pts.length >= 2) {
       addCrestLine(pts, CREST_SNAP_PX / zoom);
       this.overlay().set({ snap: null });
+    } else if (tool === 'border' && pts.length >= 2) {
+      const def = st.pathDefaults.border;
+      const model = editor.model!;
+      const rivers = def.follow === 'river' ? Object.values(useDoc.getState().doc.paths).filter((p) => p.kind === 'river' && !p.hidden && p.points.length >= 2).map((p) => riverCurve(p.points)) : [];
+      const land = { w: model.W, h: model.H, seaLevel: model.seaLevel, heightAt: (x: number, y: number) => model.heightAt(x, y) };
+      const border: PathFeature = {
+        id: uid('path-'),
+        kind: 'border',
+        points: routeThrough(land, pts, def.follow, rivers),
+        width: def.share * mapSpan(model.W, model.H),
+        color: def.color,
+        style: def.style,
+        taper: false,
+        name: '',
+        hidden: false,
+        locked: false,
+      };
+      addFeature('path', border, t('Draw border'));
+      st.select([{ kind: 'path', id: border.id }]);
     } else if ((tool === 'river' || tool === 'road') && pts.length >= 2) {
       const def = tool === 'river' ? st.pathDefaults.river : st.pathDefaults.road;
       // a river's mouth meets the sea, a lake or another river; one drawn on through a lake
@@ -1543,29 +1574,59 @@ export class ToolController {
       else if (all.length > 1) addFeatures('path', all, t('Draw river'));
       else addFeature('path', all[0], tool === 'river' ? t('Draw river') : t('Draw road'));
       st.select(all.map((p) => ({ kind: 'path' as const, id: p.id })));
-    } else if (tool === 'territory' && pts.length >= 3) {
-      const d = st.territoryDefaults;
-      const count = Object.keys(useDoc.getState().doc.territories).length;
-      const terr: Territory = {
-        id: uid('terr-'),
-        name: t('New realm {n}', { n: count + 1 }),
-        type: d.type,
-        points: pts,
-        color: d.color,
-        fillOpacity: 0.22,
-        borderColor: darken(d.color),
-        borderStyle: d.borderStyle,
-        borderWidth: 2,
-        showLabel: true,
-        labelSize: 26 / zoom,
-        labelPos: null,
-        description: '',
-        hidden: false,
-        locked: false,
-      };
-      addFeature('territory', terr, t('Draw territory'));
-      st.select([{ kind: 'territory', id: terr.id }]);
+    } else if (tool === 'territory' && pts.length >= 3) this.addTerritory(pts);
+  }
+
+  /** A new territory with this outline; with `seed`, one filled between the borders around that point. */
+  private addTerritory(pts: Vec2[], seed?: Vec2) {
+    const st = useEditor.getState();
+    const zoom = editor.zoom;
+    const d = st.territoryDefaults;
+    const count = Object.keys(useDoc.getState().doc.territories).length;
+    const terr: Territory = {
+      id: uid('terr-'),
+      name: t('New realm {n}', { n: count + 1 }),
+      type: d.type,
+      points: pts,
+      color: d.color,
+      fillOpacity: 0.22,
+      borderColor: darken(d.color),
+      borderStyle: d.borderStyle,
+      borderWidth: 2,
+      showLabel: true,
+      labelSize: 26 / zoom,
+      labelPos: null,
+      description: '',
+      hidden: false,
+      locked: false,
+      // (its edge is the borders and the shore: no line of its own over them)
+      ...(seed ? { seed, fillOnly: true } : {}),
+    };
+    // one more piece of the selected territory's realm (an island of it): its name and colours, and its name on the map only where it lies far from the rest
+    const host = d.piece && st.selection.length === 1 && st.selection[0].kind === 'territory' ? useDoc.getState().doc.territories[st.selection[0].id] : null;
+    if (host) {
+      terr.showLabel = false;
+      terr.labelSize = autoNameSize(pts, host.labelSize);
+      useDoc.getState().commit(t('Draw territory'), (doc) => ({ territories: joinRealm({ ...doc.territories, [terr.id]: terr }, [terr.id], host.id, () => uid('realm-')) }));
+    } else addFeature('territory', terr, t('Draw territory'));
+    st.select([{ kind: 'territory', id: terr.id }]);
+  }
+
+  /** Territory tool, filling: the land under the click, as far as the borders and the shore, becomes a realm. */
+  private fillRealm(x: number, y: number) {
+    const st = useEditor.getState();
+    const px = editor.model!.geo.wrapX(x);
+    const { region, taken } = fillAt(px, y);
+    if (taken) {
+      st.select([{ kind: 'territory', id: taken.id }]);
+      st.notify(t('This land is a realm already: {name}.', { name: taken.name }));
+      return;
     }
+    if (!region || region.points.length < 3) {
+      st.notify(t('Click on land: a realm is filled as far as the borders and the shore.'));
+      return;
+    }
+    this.addTerritory(region.points, [px, y]);
   }
 
   // ------------------------------------------------------------ measuring
@@ -1824,6 +1885,7 @@ export class ToolController {
       w: 'river',
       k: 'lake',
       d: 'road',
+      n: 'border',
       o: 'object',
       t: 'label',
       g: 'territory',

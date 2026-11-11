@@ -1,13 +1,14 @@
 import { clamp, mulberry32, smoothstep } from '../core/math';
 import { Simplex3, subSeed } from '../core/noise3';
 import { BIOME_CHANNELS } from '../core/planet';
-import { BIOME_DESERT, BIOME_ROCK, BIOME_SNOW, biomeWeights, climate, type Climate, type Wind } from './gen/climate';
+import { BIOME_DESERT, BIOME_FARM, BIOME_ROCK, BIOME_SNOW, biomeWeights, climate, type Climate, type Wind } from './gen/climate';
 import { sketchClimate, sketchShape, type Shape, type Sketch } from './gen/sketch';
 import { blurKm, cellAreaKm2, components, distanceField, dxKm, dyKm, latOf, lonOf, makeGrid, mercatorPatch, radPerCell, resample, resampleFromSphere, sampleAt, sphereTables, thresholdForFraction, type Grid } from './gen/grid';
 import { accumulate, diffuse, drain, erode, steadyState, steepest, traceRivers, type Drainage } from './gen/hydrology';
 import { layoutMismatch, plateBase, tectonics, type Layout, type Tectonics } from './gen/plates';
 import { crestLines } from './gen/crests';
-import { regionalRelief, type RegionLayout } from './gen/region';
+import { applyBelts } from './gen/realBelts';
+import { regionalRelief, type RegionLayout, type RegionPlan } from './gen/region';
 import { widthForFlow } from '../model/rivers';
 
 /**
@@ -63,6 +64,8 @@ export interface GenParams {
   wind?: Wind;
   /** A drawn layout (built-in worlds): replaces the plate layout; `landFraction` is ignored. */
   sketch?: Sketch;
+  /** A drawn layout at true size (flat maps): the map maker's coast and crest lines. */
+  plan?: RegionPlan;
   /**
    * A world without water, all one surface: the ocean basins become dry
    * lowlands (sand seas, frozen plains), rivers are left out, and biomes are
@@ -412,6 +415,16 @@ function paintBiomes(
   bg: { x0: number; y0: number; w: number; h: number },
 ): Uint8Array {
   const N = mid.w * mid.h;
+  // round watered fields, whatever the climate (a drawn layout)
+  const fields = p.plan?.oases ? new Uint8Array(bg.w * bg.h) : null;
+  if (fields)
+    for (const q of p.plan!.oases!) {
+      const cx = (q.u * p.W) / 2;
+      const cy = (q.v * p.H) / 2;
+      const r = q.rKm / (2 * p.flat!.cellKm!);
+      for (let j = Math.max(0, Math.floor(cy - r)); j <= Math.min(bg.h - 1, Math.ceil(cy + r)); j++)
+        for (let i = Math.max(0, Math.floor(cx - r)); i <= Math.min(bg.w - 1, Math.ceil(cx + r)); i++) if (Math.hypot(i + 0.5 - cx, j + 0.5 - cy) <= r) fields[j * bg.w + i] = 1;
+    }
   // slope (m per km) on the working grid
   const slope = new Float32Array(N);
   for (let j = 0; j < mid.h; j++) {
@@ -472,7 +485,11 @@ function paintBiomes(
       biomeWeights(
         {
           t: sampleAt(clim.temp, mid, wx, wy),
-          r: sampleAt(clim.rain, mid, wx, wy),
+          // (a drawn layout: moisture uneven at every scale, wetter along rivers, so forest gives way to
+          // steppe through groves and strips, not along one edge)
+          r: p.plan
+            ? sampleAt(clim.rain, mid, wx, wy) * (1 + 0.5 * patchN.fbm((wx * p.flat!.cellKm!) / 350, (wy * p.flat!.cellKm!) / 350, 5.5, 1, 5, 0.6)) + 0.3 * Math.exp(-dRiver / 16)
+            : sampleAt(clim.rain, mid, wx, wy),
           elev: e,
           slope: slope[mk],
           flow: flow[mk] > 1 ? Math.max(0, Math.log(flow[mk]) / logMax) : 0,
@@ -485,6 +502,10 @@ function paintBiomes(
         },
         wts,
       );
+      if (fields?.[j * bg.w + i]) {
+        wts.fill(0);
+        wts[BIOME_FARM] = 1;
+      }
       let total = 0;
       for (let c = 0; c < BIOME_CHANNELS; c++) total += wts[c];
       total = Math.max(1, total);
@@ -942,11 +963,14 @@ function generateRegion(p: GenParams, rg: Grid, mid: Grid, full: Grid, progress:
     roughness: p.roughness,
     maxElevation: p.maxElevation,
     maxDepth: Math.max(200, p.seaLevel - p.minElevation),
+    plan: p.plan,
     progress,
   });
   // the relief on the working grid: averaged over its cells
   const f = Math.round(mid.step / rg.step);
-  const h = f === 1 ? reg.h : new Float32Array(N);
+  // (always a copy: tracing the rivers fills every hollow up to its spill, and on the map itself each
+  // would stand as a level shelf)
+  const h = f === 1 ? reg.h.slice() : new Float32Array(N);
   if (f > 1)
     for (let j = 0; j < mid.h; j++)
       for (let i = 0; i < mid.w; i++) {
@@ -975,7 +999,8 @@ function generateRegion(p: GenParams, rg: Grid, mid: Grid, full: Grid, progress:
   // (a region's rain is smoothed over tens of km, not a planet's hundred and more: a range's rain
   // shadow shows)
   const regionKm = Math.max(full.W, full.H) * p.flat!.cellKm!;
-  const clim = climate(mid, h, coastKm, { warmth: p.warmth ?? 0, wetness: p.wetness ?? 0, winds: true, seed: subSeed(p.seed, 50), climateLat, wind: p.wind, rainBlurKm: Math.min(80, Math.max(25, regionKm * 0.08)), rainScale: 0.95 + 0.5 * smoothstep(500, 3000, regionKm) });
+  const clim = climate(mid, h, coastKm, { warmth: p.warmth ?? 0, wetness: p.wetness ?? 0, winds: true, seed: subSeed(p.seed, 50), climateLat, wind: p.wind, rainBlurKm: p.plan ? 40 : Math.min(80, Math.max(25, regionKm * 0.08)), rainScale: p.plan?.winds ? 1.15 : 0.95 + 0.5 * smoothstep(500, 3000, regionKm), winds2: p.plan?.winds });
+  if (p.plan?.climate) sketchClimate({ land: [], climate: p.plan.climate }, mid, clim.temp, clim.rain);
 
   // ---- rivers: as wide as the water they carry (about 4.5·√Q metres; 300 mm a year of runoff)
   progress('Tracing rivers', 0);
@@ -1017,12 +1042,13 @@ function generateRegion(p: GenParams, rg: Grid, mid: Grid, full: Grid, progress:
   // round the ranges, where the cut shows)
   if (rg.step > 1 && reg.ranges.length) {
     progress('Carving fine valleys', 0);
+    const carveBy = relief;
     let x0 = full.w;
     let y0 = full.h;
     let x1 = -1;
     let y1 = -1;
     for (let k = 0; k < relief.length; k++)
-      if (relief[k] > 30) {
+      if (carveBy[k] > 30) {
         const x = k % full.w;
         const y = (k / full.w) | 0;
         if (x < x0) x0 = x;
@@ -1035,20 +1061,57 @@ function generateRegion(p: GenParams, rg: Grid, mid: Grid, full: Grid, progress:
       const hw = new Float32Array(win.w * win.h);
       for (let j = 0; j < win.h; j++) for (let i = 0; i < win.w; i++) hw[j * win.w + i] = height[(y0 + j) * full.w + x0 + i];
       const before = hw.slice();
-      erode(win, hw, null, 8, 0.045, (i) => progress('Carving fine valleys', (i + 1) / 8));
+      // (a drawn layout: its ground uneven in proportion to its slope, so water on it branches rather
+      // than running in parallel lines, and cut harder: its valleys as fine as the map's own cell)
+      if (p.plan) {
+        const pn = new Simplex3(subSeed(p.seed, 64));
+        const at = (i: number, j: number) => before[Math.min(win.h - 1, Math.max(0, j)) * win.w + Math.min(win.w - 1, Math.max(0, i))];
+        for (let j = 0; j < win.h; j++)
+          for (let i = 0; i < win.w; i++) {
+            const k = j * win.w + i;
+            if (before[k] <= 0) continue;
+            const slopeCell = Math.hypot(at(i + 1, j) - at(i - 1, j), at(i, j + 1) - at(i, j - 1)) / 2;
+            hw[k] += slopeCell * (1.5 * pn.fbm((x0 + i) / 5, (y0 + j) / 5, 0.5, 1, 2) + 1.2 * pn.fbm((x0 + i) / 14, (y0 + j) / 14, 3.5, 1, 2));
+          }
+      }
+      const iters = p.plan ? 12 : 8;
+      erode(win, hw, null, iters, p.plan ? 0.08 : 0.045, (i) => progress('Carving fine valleys', (i + 1) / iters));
       for (let j = 0; j < win.h; j++)
         for (let i = 0; i < win.w; i++) {
           const k = (y0 + j) * full.w + x0 + i;
           if (height[k] <= 0) continue;
           // in the ranges, fading out over their foothills
-          const t = smoothstep(30, 400, relief[k]);
+          const t = smoothstep(30, 400, carveBy[k]);
           const cut = (before[j * win.w + i] - hw[j * win.w + i]) * t;
           height[k] -= cut;
           relief[k] = Math.max(0, relief[k] - cut);
         }
     }
   }
+  // (real mountains again at the map's own cell: the same land as on the coarser grid, finer)
+  if (p.plan?.belts) applyBelts(full, p.flat!.cellKm!, p.plan.belts, height, subSeed(p.seed, 411));
   carveRivers(full, height, rivers, cellKm);
+  // hollows for a drawn layout's lakes, dug after the rivers: a river across one is its outlet
+  if (p.plan?.basins) {
+    const bn = new Simplex3(subSeed(p.seed, 65));
+    for (const q of p.plan.basins) {
+      const cx = q.u * full.w;
+      const cy = q.v * full.h;
+      const a = (q.deg * Math.PI) / 180;
+      const r = Math.ceil((1.6 * Math.max(q.rxKm, q.ryKm)) / cellKm);
+      for (let j = Math.max(0, Math.floor(cy) - r); j <= Math.min(full.h - 1, Math.floor(cy) + r); j++)
+        for (let i = Math.max(0, Math.floor(cx) - r); i <= Math.min(full.w - 1, Math.floor(cx) + r); i++) {
+          const k = j * full.w + i;
+          if (height[k] <= 0) continue;
+          const dx = (i + 0.5 - cx) * cellKm;
+          const dy = (j + 0.5 - cy) * cellKm;
+          const al = (dx * Math.cos(a) + dy * Math.sin(a)) / q.rxKm;
+          const ac = (-dx * Math.sin(a) + dy * Math.cos(a)) / q.ryKm;
+          const d = Math.hypot(al, ac) * (1 + 0.3 * bn.fbm((i * cellKm) / Math.max(12, q.ryKm), (j * cellKm) / Math.max(12, q.ryKm), 7.5, 1, 3, 0.55));
+          if (d < 1.5) height[k] = Math.max(3, height[k] - q.depthM * (1 - smoothstep(0.55, 1.5, d)));
+        }
+    }
+  }
 
   progress('Painting biomes', 0);
   const bw = Math.ceil(full.w / 2);
@@ -1065,8 +1128,9 @@ function generateRegion(p: GenParams, rg: Grid, mid: Grid, full: Grid, progress:
     biomeRegion: { x0: 0, y0: 0, w: bw, h: bh },
     region: { x0: 0, y0: 0, w: full.w, h: full.h },
     rivers,
-    ranges: reg.ranges.map((r) => ({ points: r.points, heightM: r.heightM, widthKm: r.widthKm })),
-    relief,
+    // (a drawn layout's mountains are plain terrain: there is more to them than lines could rebuild)
+    ranges: p.plan ? [] : reg.ranges.map((r) => ({ points: r.points, heightM: r.heightM, widthKm: r.widthKm })),
+    relief: p.plan ? undefined : relief,
   };
 }
 

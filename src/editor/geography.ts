@@ -354,10 +354,15 @@ export function landInside(g: Geography, poly: Vec2[], cellArea: (y: number) => 
 /** Territories whose centre lies on this landmass. */
 export function realmsOn(g: Geography, r: RegionInfo): string[] {
   const out: string[] = [];
+  // (a realm of several pieces is named once)
+  const seen = new Set<string>();
   for (const terr of Object.values(useDoc.getState().doc.territories)) {
+    if (terr.realm && seen.has(terr.realm)) continue;
     const [x, y] = polygonCentroid(terr.points);
     const at = regionAt(g, x, y);
-    if (at && at.land === r.land && at.id === r.id) out.push(terr.name || t('Unnamed territory'));
+    if (!at || at.land !== r.land || at.id !== r.id) continue;
+    if (terr.realm) seen.add(terr.realm);
+    out.push(terr.name || t('Unnamed territory'));
   }
   return out;
 }

@@ -25,6 +25,7 @@ export function RightPanel() {
   const region = useInspectedRegion();
   const readOnly = useEditor((s) => s.readOnly);
   const set = useEditor((s) => s.set);
+  const border = useDoc((s) => sel.length === 1 && sel[0].kind === 'path' && s.doc.paths[sel[0].id]?.kind === 'border');
   const objectCount = useDoc((s) => Object.keys(s.doc.objects).length);
   const def = ALL_TOOLS.find((t) => t.id === tool);
   const lake = useEditor((s) => s.selectedLake);
@@ -53,7 +54,7 @@ export function RightPanel() {
       <aside className="right-panel viewer-panel">
         <div className="right-scroll">
           {sel.length > 0 && (
-            <Section title={selectionTitle(sel[0]?.kind, sel.length)} className="selection-section" actions={closeViewer}>
+            <Section title={selectionTitle(sel[0]?.kind, sel.length, border)} className="selection-section" actions={closeViewer}>
               <ViewerInfo />
             </Section>
           )}
@@ -75,7 +76,7 @@ export function RightPanel() {
     <aside className="right-panel">
       <div className="right-scroll">
         {sel.length > 0 && (
-          <Section title={selectionTitle(sel[0]?.kind, sel.length)} className="selection-section" actions={closeRegion}>
+          <Section title={selectionTitle(sel[0]?.kind, sel.length, border)} className="selection-section" actions={closeRegion}>
             <SelectionInspector />
           </Section>
         )}

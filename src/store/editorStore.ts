@@ -6,6 +6,7 @@ import type { RegionInfo } from '../terrain/geography';
 import type { BrushParams } from '../terrain/brushes';
 import type { ResolvedPeak } from '../terrain/peaks';
 import type { BorderStyle, RoadStyle, SelectionRef, TerritoryType, Vec2 } from '../model/types';
+import type { BorderFollow } from '../model/borderRoute';
 import { N_, t } from '../i18n';
 
 export type ToolId =
@@ -21,6 +22,7 @@ export type ToolId =
   | 'river'
   | 'lake'
   | 'road'
+  | 'border'
   | 'object'
   | 'label'
   | 'territory'
@@ -89,8 +91,17 @@ interface EditorState {
   activeObjectLayer: string;
   /** Default widths are in screen pixels at the zoom where the path is drawn. */
   /** New rivers and roads: their width on the map, as a share of its shorter side (the same at any zoom). */
-  pathDefaults: { river: { share: number; color: string; taper: boolean }; road: { share: number; color: string; style: RoadStyle } };
-  territoryDefaults: { type: TerritoryType; color: string; borderStyle: BorderStyle };
+  pathDefaults: {
+    river: { share: number; color: string; taper: boolean };
+    road: { share: number; color: string; style: RoadStyle };
+    /** (`follow`: the line between the points set is led along the crest of the mountains or along a river) */
+    border: { share: number; color: string; style: RoadStyle; follow: BorderFollow };
+  };
+  /**
+   * (`piece`: what is drawn next becomes one more piece of the selected territory's realm;
+   * `method`: draw the outline by hand, or click land to fill it as far as the borders and the shore)
+   */
+  territoryDefaults: { type: TerritoryType; color: string; borderStyle: BorderStyle; piece: boolean; method: 'draw' | 'fill' };
   /** Label tool: the name group a new label joins (and takes its style from). */
   labelDefaults: { group: string };
   selection: SelectionRef[];
@@ -246,8 +257,9 @@ export const useEditor = create<EditorState>((set, get) => ({
   pathDefaults: {
     river: { share: 1 / 800, color: '#4f86ad', taper: true },
     road: { share: 1 / 1500, color: '#7a5532', style: 'dashed' },
+    border: { share: 1 / 1100, color: '#5a2a22', style: 'dashed', follow: 'free' },
   },
-  territoryDefaults: { type: 'kingdom', color: '#b5452f', borderStyle: 'dashed' },
+  territoryDefaults: { type: 'kingdom', color: '#b5452f', borderStyle: 'dashed', piece: false, method: 'draw' },
   labelDefaults: { group: 'names-labels' },
   selection: [],
   cursor: null,
@@ -330,7 +342,7 @@ function keptOnSwitch(s: EditorState, tool: ToolId): Partial<EditorState> {
   if (s.readOnly || tool === 'select') return {};
   const none = { selection: [], inspect: null, selectedLake: null };
   if (tool === 'lake') return { selection: [], inspect: s.selectedLake ? s.inspect : null };
-  const kinds: Partial<Record<ToolId, SelectionRef['kind']>> = { river: 'path', road: 'path', object: 'object', label: 'label', territory: 'territory', peak: 'peak' };
+  const kinds: Partial<Record<ToolId, SelectionRef['kind']>> = { river: 'path', road: 'path', border: 'path', object: 'object', label: 'label', territory: 'territory', peak: 'peak' };
   const kind = kinds[tool];
   if (kind && s.selection.length && s.selection.every((r) => r.kind === kind)) return { inspect: null, selectedLake: null };
   return none;

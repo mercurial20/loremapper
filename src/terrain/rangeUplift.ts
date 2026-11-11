@@ -73,6 +73,8 @@ export interface RangeJob {
    */
   coarseToFine?: boolean;
   refineSteps?: number;
+  /** Less soil creep on cells over a kilometre or two: the valleys stay crisp at the map's own cell. */
+  sharp?: boolean;
 }
 
 /** The uplift of all ranges in the window, 0 … 1. */
@@ -311,7 +313,7 @@ export function rangeRelief(job: RangeJob): { relief: Float32Array; uplift: Floa
     }
     // (soil creep over about 1.7 km whatever the cell: valleys sit a few km apart, as in real
     // ranges, not in every other fine cell; passes spread it as their square root)
-    const zc = upliftRelief({ w: W, h: H, uplift: cc.uplift, cellKm: job.cellKm * 2, peakM: 1, erodibility: cc.erod, initial: init0, raw: true, steps, creep: creepFor(job.cellKm * 2) });
+    const zc = upliftRelief({ w: W, h: H, uplift: cc.uplift, cellKm: job.cellKm * 2, peakM: 1, erodibility: cc.erod, initial: init0, raw: true, steps, creep: creepFor(job.cellKm * 2, job.sharp) });
     const init = new Float32Array(w * h);
     for (let y = 0; y < h; y++)
       for (let x = 0; x < w; x++) {
@@ -326,7 +328,7 @@ export function rangeRelief(job: RangeJob): { relief: Float32Array; uplift: Floa
         // (with the full grid's own roughness, so its small channels pick their own ways)
         init[y * w + x] = c.uplift[y * w + x] > 0 ? v + c.initial[y * w + x] * 0.05 : 0;
       }
-    const relief = upliftRelief({ w, h, uplift: c.uplift, cellKm: job.cellKm, peakM: job.peakM, erodibility: c.erod, initial: init, steps: job.refineSteps ?? 10, creep: creepFor(job.cellKm) });
+    const relief = upliftRelief({ w, h, uplift: c.uplift, cellKm: job.cellKm, peakM: job.peakM, erodibility: c.erod, initial: init, steps: job.refineSteps ?? 10, creep: creepFor(job.cellKm, job.sharp) });
     return { relief, uplift: belt };
   }
   const relief = upliftRelief({ w, h, uplift: c.uplift, cellKm: job.cellKm, peakM: job.peakM, erodibility: c.erod, initial: c.initial, steps: job.steps });
@@ -355,4 +357,4 @@ function upsample(a: Float32Array, sw: number, sh: number, w: number, h: number,
 }
 
 /** Passes of soil creep that spread it over about 1.7 km on cells of `cellKm` (4 … 12). */
-const creepFor = (cellKm: number) => Math.max(4, Math.min(12, Math.round((1.7 / cellKm) ** 2)));
+const creepFor = (cellKm: number, sharp = false) => Math.max(sharp ? 1 : 4, Math.min(12, Math.round((1.7 / cellKm) ** 2)));

@@ -7,7 +7,7 @@ import { brushWeight } from '../terrain/brushes';
 import { FONT_FAMILY } from './fonts';
 import type { WorldLayer } from './MapRenderer';
 import { territoryLabelPos } from './TerritoryLayer';
-import { sampleSpline, strokePolyline } from './vectorGeometry';
+import { fixedOutline, outlineCurve, sampleSpline, strokePolyline } from './vectorGeometry';
 
 export interface BrushCursor {
   x: number;
@@ -202,10 +202,11 @@ export class OverlayLayer implements WorldLayer {
         } else if (ref.kind === 'territory') {
           const t = doc.territories[ref.id];
           if (!t || t.points.length < 3) continue;
-          const pts = sampleSpline(t.points, this.zoom, true, 6);
+          const pts = outlineCurve(t, this.zoom);
           g.poly(pts.flat()).stroke({ width: 3 * px, color, alpha: 0.8 * alpha });
           if (!isHover) {
-            for (const [x, y] of t.points) this.handle(x, y, 4);
+            // (a traced outline is not moved corner by corner)
+            if (!fixedOutline(t)) for (const [x, y] of t.points) this.handle(x, y, 4);
             const [lx, ly] = territoryLabelPos(t);
             this.handle(lx, ly, 5, ACCENT);
           }

@@ -5,6 +5,7 @@ import type { MapDocument, MapObject, PathFeature } from '../model/types';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import type { Wind } from '../terrain/gen/climate';
+import type { RegionPlan } from '../terrain/gen/region';
 import type { Sketch } from '../terrain/gen/sketch';
 import type { GenParams, GenResult, GenType, Realism, Surface, Template } from '../terrain/generator';
 import type { WorkerReply, WorkerRequest } from '../terrain/generator.worker';
@@ -39,6 +40,8 @@ export interface GenerateOptions {
   climateLat?: number;
   /** A built-in world's layout (replaces the plate layout). */
   sketch?: Sketch;
+  /** A drawn layout at true size: the map maker's coast and crest lines. */
+  plan?: RegionPlan;
   /** A waterless world of one surface (sand or snow). */
   surface?: Surface;
   /** Flat maps: the prevailing wind. */
@@ -105,6 +108,7 @@ export function genParams(o: GenerateOptions, size?: { W: number; H: number }): 
     rivers: size || o.surface ? 0 : RIVERS[o.rivers][whole ? 0 : 1],
     flat,
     sketch: whole ? o.sketch : undefined,
+    plan: whole ? o.plan : undefined,
     surface: whole ? o.surface : undefined,
     wind: geo.flat ? o.wind : undefined,
   };

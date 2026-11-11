@@ -47,7 +47,7 @@ export function ViewerInfo() {
     for (let i = 1; i < pts.length; i++) len += geo.distanceKm(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]);
     return (
       <>
-        <h4 className="viewer-title">{p.name || (p.kind === 'river' ? t('Unnamed river') : t('Unnamed road'))}</h4>
+        <h4 className="viewer-title">{p.name || (p.kind === 'river' ? t('Unnamed river') : p.kind === 'border' ? t('Unnamed border') : t('Unnamed road'))}</h4>
         {row(t('Length'), formatLength(len, units))}
       </>
     );

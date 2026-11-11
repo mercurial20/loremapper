@@ -148,6 +148,8 @@ export function addWorldFeatures(f: WorldFeatures) {
       .sort((p, q) => p.a - q.a);
     if (!outer.length) return;
     const biggest = -outer[0].a;
+    // (a land and its islands are one realm)
+    const realm = outer.filter((x) => -x.a >= Math.max(6, biggest * 0.03)).length > 1 ? uid('realm-') : undefined;
     outer.forEach(({ ring, a }, n) => {
       if (-a < Math.max(6, biggest * 0.03)) return;
       const pts = simplifyPath(ring, 0.7).map(([x, y]) => [x * step, y * step] as Vec2);
@@ -169,6 +171,8 @@ export function addWorldFeatures(f: WorldFeatures) {
         description: '',
         hidden: false,
         locked: false,
+        // (an island of it names itself where it lies far off)
+        ...(realm ? { realm, ...(n > 0 ? { autoName: true } : {}) } : {}),
       };
       territories[t.id] = t;
     });

@@ -23,6 +23,11 @@ interface DocState {
   setMeta(patch: Partial<ProjectMeta>): void;
   /** Undoable content edit. */
   commit(label: string, fn: (doc: MapDocument) => Partial<Content>, mergeKey?: string): void;
+  /**
+   * A change that follows from the last one (realms traced again after their border moved): it
+   * makes no step of its own in the history. Follow it with `history.refreshTop()`.
+   */
+  amend(fn: (doc: MapDocument) => Partial<Content>): void;
   /** Non-undoable view settings. */
   setView(patch: Partial<ViewSettings>): void;
   setSystemLayer(id: SystemLayerId, patch: Partial<SystemLayerState>): void;
@@ -63,6 +68,9 @@ export const useDoc = create<DocState>((set, get) => ({
       cost: 2048,
       undo: () => apply(before),
       redo: () => apply(after),
+      refresh() {
+        after = content(get().doc);
+      },
       merge(next) {
         // keep our `before`, adopt the newer `after`
         after = content(get().doc);
@@ -70,6 +78,11 @@ export const useDoc = create<DocState>((set, get) => ({
       },
     });
     track('first_edit');
+  },
+
+  amend(fn) {
+    if (useEditor.getState().readOnly) return;
+    set((s) => ({ doc: { ...s.doc, ...fn(s.doc) }, revision: s.revision + 1 }));
   },
 
   setView(patch) {

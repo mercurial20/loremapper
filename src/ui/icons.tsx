@@ -63,6 +63,14 @@ export const RoadIcon = (p: SVGProps<SVGSVGElement>) => (
   </svg>
 );
 
+export const BorderIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <path d="M4 5 C9 7 7 12 12 12 C17 12 15 17 20 19" strokeDasharray="4 2.4" />
+    <circle cx="6" cy="16" r="1.4" fill="currentColor" opacity=".4" stroke="none" />
+    <circle cx="17" cy="8" r="1.4" fill="currentColor" opacity=".4" stroke="none" />
+  </svg>
+);
+
 export const TerritoryIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)}>
     <path d="M4 7 L10 3 L18 5 L21 12 L16 20 L7 19 L3 13 Z" strokeDasharray="3 2.2" />

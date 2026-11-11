@@ -7,6 +7,8 @@ export interface HistoryEntry {
   /** Entries with the same merge key, committed close together, coalesce. */
   mergeKey?: string;
   time?: number;
+  /** Take the state as it is now for what redo brings back (after a change that follows from this one). */
+  refresh?(): void;
   /** Fold a newer entry into this one (when merge keys match). */
   merge?(next: HistoryEntry): void;
 }
@@ -63,6 +65,11 @@ export class History {
     this.redoStack = [];
     this.trim();
     this.emit();
+  }
+
+  /** The last step takes in what has changed since it was made. */
+  refreshTop() {
+    this.undoStack.at(-1)?.refresh?.();
   }
 
   private trim() {

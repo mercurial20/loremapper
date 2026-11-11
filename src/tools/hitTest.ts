@@ -3,7 +3,7 @@ import { distToSegment, pointInPolygon } from '../core/math';
 import { objectHandles, toLocal } from '../model/geometry';
 import type { MapDocument, SelectionRef, Vec2 } from '../model/types';
 import type { ResolvedPeak } from '../terrain/peaks';
-import { sampleSpline } from '../render/vectorGeometry';
+import { outlineCurve, sampleSpline } from '../render/vectorGeometry';
 import { objectSize } from '../model/geometry';
 
 /** Shift x so it is the copy of `x` nearest to `ref` (longitude wrap). */
@@ -83,7 +83,7 @@ export function hitTerritory(ctx: HitContext, x: number, y: number): string | nu
   let bestArea = Infinity;
   for (const t of ts) {
     const px = nearX(ctx.geo, t.points[0][0], x);
-    const poly = sampleSpline(t.points, ctx.zoom, true, 10);
+    const poly = outlineCurve(t, ctx.zoom, 10);
     if (!pointInPolygon(px, y, poly)) continue;
     let area = 0;
     for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) area += poly[j][0] * poly[i][1] - poly[i][0] * poly[j][1];

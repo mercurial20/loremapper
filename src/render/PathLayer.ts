@@ -13,11 +13,17 @@ interface Entry {
 const zoomBucket = (z: number) => Math.round(Math.log2(z) * 3);
 
 /**
- * Roads drawn as smooth splines; rebuilt when they change or zoom shifts. (Rivers are water:
- * the terrain shader draws them with the sea and lakes, see RiverField.)
+ * Roads, or borders, drawn as smooth splines; rebuilt when they change or zoom shifts. (Rivers
+ * are water: the terrain shader draws them with the sea and lakes, see RiverField.)
  */
 export class PathLayer implements WorldLayer {
   readonly container = new Container();
+  private readonly kind: 'road' | 'border';
+
+  constructor(kind: 'road' | 'border' = 'road') {
+    this.kind = kind;
+  }
+
   private entries = new Map<string, Entry>();
   private zoom = 1;
   private style: StylePreset | null = null;
@@ -31,7 +37,7 @@ export class PathLayer implements WorldLayer {
   sync(doc: MapDocument) {
     const seen = new Set<string>();
     for (const p of Object.values(doc.paths)) {
-      if (p.kind === 'river') continue;
+      if (p.kind !== this.kind) continue;
       seen.add(p.id);
       let e = this.entries.get(p.id);
       if (!e) {
