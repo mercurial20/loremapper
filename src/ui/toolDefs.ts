@@ -1,7 +1,7 @@
 /** Toolbar tool definitions (name, shortcut, icon, help text). */
-import { Eraser, Hand, MousePointer2, Ruler, Shapes, Type, Waves } from 'lucide-react';
+import { CaseSensitive, CloudSun, Droplets, Eraser, Flag, Frame, Globe, Hand, Mountain, MousePointer2, Ruler, Shapes, Type, Waves } from 'lucide-react';
 import type { ComponentType, SVGProps } from 'react';
-import type { ToolId } from '../store/editorStore';
+import type { TaskId, ToolId } from '../store/editorStore';
 import {
   BiomeIcon,
   FlattenIcon,
@@ -65,3 +65,23 @@ export const TOOL_GROUPS: ToolDef[][] = [
 ];
 
 export const ALL_TOOLS = TOOL_GROUPS.flat();
+
+export interface TaskDef {
+  id: TaskId;
+  name: string;
+  icon: ComponentType<SVGProps<SVGSVGElement> & { size?: number }>;
+  help: string;
+}
+
+/** The tasks on the rail, top to bottom; their tools are in `TASK_TOOLS`. */
+export const TASKS: TaskDef[] = [
+  { id: 'world', name: N_('World'), icon: Globe, help: N_('Generate a world, the map’s size and planet, its lands and seas, a picture to trace from.') },
+  { id: 'relief', name: N_('Relief'), icon: Mountain, help: N_('Raise and lower land, mountain ranges, smoothing and flattening.') },
+  { id: 'water', name: N_('Water'), icon: Droplets, help: N_('Rivers, their sources, and lakes.') },
+  { id: 'climate', name: N_('Climate'), icon: CloudSun, help: N_('Forests, deserts, steppe and the rest of the land’s cover.') },
+  { id: 'realms', name: N_('Countries'), icon: Flag, help: N_('Realms and their borders, roads, towns and other objects.') },
+  { id: 'names', name: N_('Names'), icon: CaseSensitive, help: N_('Labels, named peaks and how names look on the map.') },
+  { id: 'show', name: N_('Display'), icon: Frame, help: N_('Map style, what the map shows, fog of war, all layers, export.') },
+];
+
+export const toolDef = (id: ToolId) => ALL_TOOLS.find((d) => d.id === id)!;

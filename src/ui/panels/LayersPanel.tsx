@@ -46,8 +46,14 @@ export function ViewerLayers() {
   );
 }
 
-export function LayersPanel() {
+/**
+ * The map's layers: all of them, or (`only`) a task's own, with the tracing picture where
+ * `reference` asks for it (above the biomes, or last when they are not listed).
+ */
+export function LayersPanel({ only, reference = !only }: { only?: SystemLayerId[]; reference?: boolean } = {}) {
   const { t } = useTranslation();
+  const listed = only ? SYSTEM.filter((l) => only.includes(l.id)) : SYSTEM;
+  const refAbove = reference && listed.some((l) => l.id === 'biomes');
   const doc = useDoc((s) => s.doc);
   const setSystemLayer = useDoc((s) => s.setSystemLayer);
   const active = useEditor((s) => s.activeObjectLayer);
@@ -60,12 +66,12 @@ export function LayersPanel() {
   return (
     <div className="layers">
       <ul className="layer-list">
-        {SYSTEM.map((l) => {
+        {listed.map((l) => {
           const st = doc.systemLayers[l.id];
           return (
             <Fragment key={l.id}>
             {/* the tracing picture is drawn just above the terrain and its biomes */}
-            {l.id === 'biomes' && <ReferenceItem />}
+            {l.id === 'biomes' && refAbove && <ReferenceItem />}
             <li className={'layer-item' + (st.visible ? '' : ' off')}>
               <div className="layer-row">
                 <button className="icon-btn small" onClick={() => setSystemLayer(l.id, { visible: !st.visible })} title={st.visible ? t('Hide layer') : t('Show layer')}>
@@ -169,6 +175,7 @@ export function LayersPanel() {
             </Fragment>
           );
         })}
+        {reference && !refAbove && <ReferenceItem />}
       </ul>
     </div>
   );

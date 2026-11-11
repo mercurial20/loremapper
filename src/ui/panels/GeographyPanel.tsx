@@ -123,7 +123,15 @@ export function RegionInspector({ r }: { r: RegionInfo }) {
             <Type size={13} /> {onMap ? t('Name on the map') : t('Write name on map')}
           </button>
         )}
-        <button className="btn small" onClick={() => useEditor.getState().set({ geoListOpen: true })}>
+        <button
+          className="btn small"
+          onClick={() => {
+            const st = useEditor.getState();
+            st.set({ geoListOpen: true });
+            // in the editor the list is in the World task's panel
+            if (!st.readOnly) st.set({ task: 'world', taskPanelOpen: true });
+          }}
+        >
           <List size={13} /> {t('All lands & seas')}
         </button>
       </div>

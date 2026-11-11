@@ -23,7 +23,7 @@ import { Modal } from './ui/dialogs/Modal';
 import { AssetPanel } from './ui/panels/AssetPanel';
 import { RightPanel } from './ui/RightPanel';
 import { ScaleBar, StatusBar } from './ui/StatusBar';
-import { Toolbar } from './ui/Toolbar';
+import { TaskPanel, TaskRail } from './ui/TaskPanel';
 import { TopBar } from './ui/TopBar';
 
 function Toast() {
@@ -185,6 +185,7 @@ export default function App() {
   // the whole tree re-renders when the language changes, so texts formatted outside React (units, notices) follow too
   const { t } = useTranslation();
   const panelHidden = useEditor((s) => s.panelHidden);
+  const taskPanelOpen = useEditor((s) => s.taskPanelOpen);
   const projected = useEditor((s) => s.viewProjection !== null);
   const style = useDoc((s) => s.doc.view.style);
   const preset = STYLE_PRESETS[style] ?? STYLE_PRESETS.parchment;
@@ -194,7 +195,12 @@ export default function App() {
         <TopBar />
       </ErrorBoundary>
       <div className="workspace">
-        {!readOnly && <Toolbar />}
+        {!readOnly && <TaskRail />}
+        {!readOnly && taskPanelOpen && !panelHidden && (
+          <ErrorBoundary label={t('Tools')}>
+            <TaskPanel />
+          </ErrorBoundary>
+        )}
         {assetPanelOpen && !readOnly && (
           <ErrorBoundary label={t('Asset library')}>
             <AssetPanel />

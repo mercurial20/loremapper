@@ -143,7 +143,7 @@ function ProjectionControls() {
   );
 }
 
-function ViewMenu() {
+export function ViewMenu() {
   const { t } = useTranslation();
   const view = useDoc((s) => s.doc.view);
   const setView = useDoc((s) => s.setView);

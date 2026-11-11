@@ -71,12 +71,41 @@ export interface CursorInfo {
   lake: number | null;
 }
 
+/** What the user is working on; the left panel holds that task's tools, their settings and its layers. */
+export type TaskId = 'world' | 'relief' | 'water' | 'climate' | 'realms' | 'names' | 'show';
+
+/** The tools of each task, in the order the panel shows them. */
+export const TASK_TOOLS: Record<TaskId, ToolId[]> = {
+  world: [],
+  relief: ['raise', 'lower', 'ridge', 'smooth', 'flatten'],
+  water: ['river', 'lake'],
+  climate: ['paint'],
+  realms: ['territory', 'border', 'road', 'object'],
+  names: ['label', 'peak'],
+  show: ['fog'],
+};
+
+/** Tools at hand in every task (the rail above the tasks). */
+export const UNIVERSAL_TOOLS: ToolId[] = ['select', 'pan', 'erase', 'measure'];
+
+/** The task a tool belongs to; null for the tools at hand everywhere. */
+export function taskOf(tool: ToolId): TaskId | null {
+  for (const id of Object.keys(TASK_TOOLS) as TaskId[]) if (TASK_TOOLS[id].includes(tool)) return id;
+  return null;
+}
+
+/** The tool last used in each task, taken up again when the task is opened. */
+const lastTool: Partial<Record<TaskId, ToolId>> = {};
+
 export type DialogId = null | 'projects' | 'export' | 'generate' | 'planet' | 'shortcuts' | 'newProject' | 'share' | 'whatsNew';
 
 export type SaveStatus = 'saved' | 'saving' | 'pending' | 'error';
 
 interface EditorState {
   tool: ToolId;
+  task: TaskId;
+  /** The task panel beside the rail is open (clicking the open task again folds it away). */
+  taskPanelOpen: boolean;
   prevTool: ToolId | null;
   brushes: Record<BrushGroup, BrushParams>;
   flattenMode: 'sample' | 'fixed';
@@ -173,6 +202,8 @@ interface EditorState {
   upliftPeak: number;
 
   setTool(t: ToolId): void;
+  /** Open a task: its last tool is taken up again (a tool at hand everywhere stays). */
+  setTask(task: TaskId): void;
   /** Let go of whatever is selected: objects, a landmass or water body, a lake. */
   deselect(): void;
   setBrush(g: BrushGroup, p: Partial<BrushParams>): void;
@@ -237,6 +268,8 @@ function storedUnits(): Units {
 
 export const useEditor = create<EditorState>((set, get) => ({
   tool: detectViewer() ? 'select' : 'raise',
+  task: 'relief',
+  taskPanelOpen: true,
   prevTool: null,
   brushes: {
     terrain: { ...TERRAIN_PRESETS.plains.params, radiusKm: 260 },
@@ -314,7 +347,20 @@ export const useEditor = create<EditorState>((set, get) => ({
       set({ viewProjection: null });
       get().notify(t('Back to the editable map: editing works in the equirectangular view'));
     }
-    set({ tool, prevTool: cur, assetPanelOpen: tool === 'object' ? true : get().assetPanelOpen, referenceEdit: false, ...keptOnSwitch(get(), tool) });
+    const task = taskOf(tool);
+    if (task) lastTool[task] = tool;
+    set({ tool, task: task ?? get().task, prevTool: cur, assetPanelOpen: tool === 'object' ? true : get().assetPanelOpen, referenceEdit: false, ...keptOnSwitch(get(), tool) });
+  },
+  setTask(task) {
+    const s = get();
+    if (s.readOnly) return;
+    if (task === s.task) return set({ taskPanelOpen: !s.taskPanelOpen });
+    set({ task, taskPanelOpen: true });
+    const last = lastTool[task];
+    if (last) return s.setTool(last);
+    if (UNIVERSAL_TOOLS.includes(s.tool)) return;
+    // a task with no tools of its own (the world) is looked at with Select
+    s.setTool(TASK_TOOLS[task][0] ?? 'select');
   },
   deselect() {
     set({ selection: [], inspect: null, selectedLake: null });

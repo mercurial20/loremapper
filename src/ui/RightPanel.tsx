@@ -4,30 +4,22 @@ import { togglePanel, useEditor } from '../store/editorStore';
 import { Section } from './controls/controls';
 import { clearInspect, kindLabel, useInspectedRegion } from '../editor/geography';
 import { LandsList, RegionInspector } from './panels/GeographyPanel';
-import { LayersPanel, ViewerLayers } from './panels/LayersPanel';
+import { ViewerLayers } from './panels/LayersPanel';
 import { ViewerInfo } from './panels/ViewerInfo';
 import { SelectionInspector } from './panels/SelectionInspector';
 import { LakeControls } from './panels/LakeInspector';
 import { selectionTitle } from './panels/selectionTitle';
-import { ToolOptions } from './panels/ToolOptions';
-import { NameGroupsPanel } from './panels/NameStyles';
-import { ALL_TOOLS } from './toolDefs';
 import { useTranslation } from 'react-i18next';
 
 export function RightPanel() {
   const { t } = useTranslation();
-  const tool = useEditor((s) => s.tool);
   const sel = useEditor((s) => s.selection);
-  const inspectorOpen = useEditor((s) => s.inspectorOpen);
   const layersOpen = useEditor((s) => s.layersOpen);
-  const namesOpen = useEditor((s) => s.namesOpen);
   const geoListOpen = useEditor((s) => s.geoListOpen);
   const region = useInspectedRegion();
   const readOnly = useEditor((s) => s.readOnly);
   const set = useEditor((s) => s.set);
   const border = useDoc((s) => sel.length === 1 && sel[0].kind === 'path' && s.doc.paths[sel[0].id]?.kind === 'border');
-  const objectCount = useDoc((s) => Object.keys(s.doc.objects).length);
-  const def = ALL_TOOLS.find((t) => t.id === tool);
   const lake = useEditor((s) => s.selectedLake);
   const closeRegion = (
     <button className="icon-btn small" onClick={clearInspect} title={t('Close (Esc)')} aria-label={t('Close')}>
@@ -72,6 +64,8 @@ export function RightPanel() {
         </div>
       </aside>
     );
+  // in the editor the panel holds only what is selected; with nothing selected it steps aside for the map
+  if (!sel.length && !lake && !region) return null;
   return (
     <aside className="right-panel">
       <div className="right-scroll">
@@ -91,18 +85,6 @@ export function RightPanel() {
             <RegionInspector r={region} />
           </Section>
         )}
-        <Section title={def ? t(def.name) : t('Tool')} open={inspectorOpen} onToggle={(v) => set({ inspectorOpen: v })}>
-          <ToolOptions />
-        </Section>
-        <Section title={t('Lands & seas')} open={geoListOpen} onToggle={(v) => set({ geoListOpen: v })}>
-          <LandsList />
-        </Section>
-        <Section title={t('Names on the map')} open={namesOpen} onToggle={(v) => set({ namesOpen: v })}>
-          <NameGroupsPanel />
-        </Section>
-        <Section title={t('Layers · {n} objects', { n: objectCount })} open={layersOpen} onToggle={(v) => set({ layersOpen: v })}>
-          <LayersPanel />
-        </Section>
       </div>
     </aside>
   );

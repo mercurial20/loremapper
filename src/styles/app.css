@@ -576,6 +576,139 @@ code {
   display: flex;
 }
 
+/* ------------------------------------------------------------------ tasks: rail and panel */
+
+.task-rail {
+  width: 62px;
+}
+.task-rail .tool-tip {
+  left: 70px;
+}
+.tool-group.tasks {
+  gap: 2px;
+}
+.task-btn {
+  width: 54px;
+  padding: 6px 0 5px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  background: none;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.1;
+  transition: background 0.12s, color 0.12s;
+}
+.task-btn:hover {
+  background: var(--panel-3);
+  color: var(--text);
+}
+.task-btn.active {
+  background: var(--accent-soft);
+  border-color: rgba(230, 169, 79, 0.55);
+  color: var(--accent-2);
+}
+.task-btn.folded {
+  background: none;
+}
+
+.task-panel {
+  width: 318px;
+  flex-shrink: 0;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.task-head {
+  height: 38px;
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+}
+.task-head h2 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+.task-scroll {
+  overflow-y: auto;
+  flex: 1;
+  padding: 12px 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.task-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.task-tool {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 31px;
+  padding: 0 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 12.5px;
+  text-align: left;
+}
+.task-tool span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-tool kbd {
+  opacity: 0.6;
+}
+.task-tool:hover {
+  background: var(--panel-3);
+  color: var(--text);
+}
+.task-tool.active {
+  background: var(--accent-soft);
+  border-color: rgba(230, 169, 79, 0.55);
+  color: var(--accent-2);
+}
+.task-part {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.task-part > h3 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.task-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.task-actions > .btn {
+  justify-content: center;
+}
+
 /* ------------------------------------------------------------------ panels */
 
 .right-panel {
