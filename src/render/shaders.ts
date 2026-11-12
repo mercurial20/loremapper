@@ -621,6 +621,9 @@ void main() {
     float hws[18];
     float sd = 1e6;
     float rhw = 0.0;
+    // the half width on screen, px, under which a river is not drawn (and twice which it is drawn in
+    // full): from afar a great map shows its great rivers, and the rest as one comes nearer
+    const float RIVER_MIN_PX = 0.006;
     // never thinner than a fine line when zoomed out
     float minHw = 0.7 * px * (uPixel > 0.0 ? uPixel : 1.0);
     for (int k = 0; k < 18; k++) {
@@ -667,7 +670,11 @@ void main() {
         u = clamp(u - g / max(hh, 0.3), -behind, ahead);
       }
       float kk = u >= 0.0 ? kA : kB;
-      sds[k] = length(vec2(x - u, y - 0.5 * kk * u * u)) - max(hw0 + slope * u, minHw);
+      // a river too thin to tell at this zoom is left out (the least of a great map's many rivers,
+      // from afar), coming in as a line that thickens over a doubling of the zoom
+      float shown = smoothstep(RIVER_MIN_PX, 2.0 * RIVER_MIN_PX, (hw0 + slope * u) / px);
+      if (shown <= 0.0) continue;
+      sds[k] = length(vec2(x - u, y - 0.5 * kk * u * u)) - max(hw0 + slope * u, minHw * shown);
       hws[k] = hw0;
       vec2 o = abs(w - cc);
       float r = max(0.0, 1.0 - max(o.x, o.y) / 1.5);

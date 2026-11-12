@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { flatMap } from '../core/planet';
+import { defaultPlanet, flatMap } from '../core/planet';
 import type { PathFeature, Vec2 } from '../model/types';
 import { TerrainModel } from '../terrain/TerrainModel';
 import { riverNet, riverShape } from '../model/rivers';
-import { packOffset, packWidth, riverDistance, RiverField, slopeBits, slopeOf, unpackOffset, unpackWidth } from './riverField';
+import { keptOffset, keptWidth, packOffset, packWidth, riverDistance, RiverField, slopeBits, slopeOf, unpackOffset, unpackWidth } from './riverField';
 
 const river = (id: string, points: Vec2[], extra: Partial<PathFeature> = {}): PathFeature => ({
   id,
@@ -32,6 +32,37 @@ const at = (f: RiverField, x: number, y: number) => {
   return v === 0 ? 0 : unpackWidth(v)[0];
 };
 
+/** A number that changes with anything in the field. */
+function fieldHash(f: RiverField): string {
+  let h = 2166136261;
+  for (const k of [...f.grid.tiles.keys()].sort((a, b) => a - b)) {
+    const t = new Uint32Array(f.grid.tiles.get(k)!.buffer);
+    h = Math.imul(h ^ k, 16777619);
+    for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t[i], 16777619);
+  }
+  return `${f.grid.tiles.size}:${h >>> 0}`;
+}
+
+/** Rivers wandering across one another near (500, 500): more than two of them near many a cell. */
+function tangle(seed: number) {
+  let s = seed;
+  const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const wander = (id: string): PathFeature => {
+    const pts: Vec2[] = [];
+    let x = 420 + rnd() * 160;
+    let y = 420 + rnd() * 160;
+    let a = rnd() * Math.PI * 2;
+    for (let k = 0; k < 30; k++) {
+      pts.push([x, y]);
+      a += (rnd() - 0.5) * 0.9;
+      x += Math.cos(a) * 4;
+      y += Math.sin(a) * 4;
+    }
+    return river(id, pts, { width: 0.1 + rnd() * 3 });
+  };
+  return { rnd, wander };
+}
+
 describe('river field', () => {
   it('draws again only what changed', () => {
     const f = new RiverField(coast());
@@ -58,6 +89,78 @@ describe('river field', () => {
     // a removed: nothing of it stays
     f.sync({ b });
     expect(at(f, 500, 260)).toBe(0);
+  });
+
+  it('comes out the same however its rivers came to be drawn', () => {
+    const { rnd, wander } = tangle(7);
+    let paths: Record<string, PathFeature> = {};
+    for (let i = 0; i < 40; i++) paths[`r${i}`] = wander(`r${i}`);
+    const f = new RiverField(coast());
+    f.sync(paths);
+    // rivers removed, drawn anew and moved, one after another
+    for (let i = 0; i < 12; i++) {
+      const id = `r${Math.floor(rnd() * 40)}`;
+      const next = { ...paths };
+      if (i % 3 === 0) delete next[id];
+      else if (i % 3 === 1 || !next[id]) next[id] = wander(id);
+      else next[id] = { ...next[id], points: next[id].points.map(([x, y]) => [x + 1.3, y - 0.7] as Vec2) };
+      paths = next;
+      expect(f.sync(paths)).not.toBeNull();
+    }
+    const fresh = new RiverField(coast());
+    fresh.sync(paths);
+    expect(fieldHash(f)).toBe(fieldHash(fresh));
+    // and nothing is left of rivers that are gone
+    f.sync({});
+    expect(f.grid.tiles.size).toBe(0);
+  });
+
+  it('draws a map\'s rivers a few at a time when asked to, and the same in the end', async () => {
+    const { wander } = tangle(11);
+    const paths: Record<string, PathFeature> = {};
+    for (let i = 0; i < 6; i++) paths[`r${i}`] = wander(`r${i}`);
+    const whole = new RiverField(coast());
+    whole.sync(paths);
+    const f = new RiverField(coast());
+    let shown = 0;
+    f.onDrawn = () => shown++;
+    // (one river at a stretch)
+    f.sliceMs = 0;
+    expect(f.sync(paths)).not.toBeNull();
+    // the widest is drawn at once, the others wait their turn
+    const widest = Object.values(paths).reduce((a, b) => (b.width > a.width ? b : a));
+    expect(at(f, Math.floor(widest.points[15][0]), Math.floor(widest.points[15][1]))).not.toBe(0);
+    expect(fieldHash(f)).not.toBe(fieldHash(whole));
+    await new Promise((r) => setTimeout(r, 80));
+    expect(shown).toBeGreaterThan(0);
+    expect(fieldHash(f)).toBe(fieldHash(whole));
+    // all at once, when a picture of the whole map is wanted
+    const g = new RiverField(coast());
+    g.onDrawn = () => {};
+    g.sliceMs = 0;
+    g.sync(paths);
+    expect(g.flush()).not.toBeNull();
+    expect(fieldHash(g)).toBe(fieldHash(whole));
+    g.dispose();
+  });
+
+  it('draws a river across the edge where a planet wraps round, and again when it moves', () => {
+    const planet = () => new TerrainModel(defaultPlanet());
+    const W = planet().W;
+    // (x runs on past the map's width: the river is one line across the edge)
+    const across = river('a', [[W - 30, 500], [W - 10, 504], [W + 12, 498], [W + 30, 503]], { width: 1.2 });
+    const other = river('b', [[W - 20, 520], [W - 6, 500], [W + 8, 480]], { width: 0.6 });
+    const f = new RiverField(planet());
+    f.sync({ a: across, b: other });
+    expect(at(f, W - 20, 501)).not.toBe(0);
+    expect(at(f, 20, 500)).not.toBe(0);
+    const moved = { ...across, points: across.points.map(([x, y]) => [x + 3, y + 40] as Vec2) };
+    f.sync({ a: moved, b: other });
+    expect(at(f, 20, 500)).toBe(0);
+    expect(at(f, 20, 540)).not.toBe(0);
+    const fresh = new RiverField(planet());
+    fresh.sync({ a: moved, b: other });
+    expect(fieldHash(f)).toBe(fieldHash(fresh));
   });
 
   it('opens a mouth only while it meets water', () => {
@@ -201,6 +304,9 @@ describe('river field', () => {
         expect(Math.abs(h / Math.max(hw, 1 / 1024) - 1)).toBeLessThan(0.003);
         expect(Math.abs(kk - k)).toBeLessThan(0.005);
       }
+    // (what the field reads back of a width and an offset, worked out without packing them)
+    for (const hw of [0.0001, 0.001, 0.0437, 0.3, 1, 7.5, 60, 300]) expect(keptWidth(hw)).toBe(unpackWidth(packWidth(hw, 0))[0]);
+    for (const off of [-40, -31.9, -2.3, -0.0004, 0, 0.71, 12.34567, 31.9, 40]) expect(keptOffset(off)).toBe(unpackOffset(packOffset(off, 0))[0]);
     for (const off of [-31.9, -2.3, -0.0004, 0, 0.71, 31.9])
       for (const r of [0, 0.03, 0.5, 0.999, 1])
         for (const bits of [0, 3, 7]) {

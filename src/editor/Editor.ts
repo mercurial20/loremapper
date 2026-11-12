@@ -194,6 +194,8 @@ class Editor {
     this.projView?.destroy();
     this.projView = null;
     this.layers?.objects.dispose();
+    this.rivers?.dispose();
+    this.rivers = null;
     this.renderer?.destroy();
     this.renderer = null;
     this.layers = null;
@@ -249,6 +251,11 @@ class Editor {
     this.layers = { objects, paths, borders, territories, labels, names, peaks, overlay, reference };
     // rivers are drawn by the terrain shader, as water
     this.rivers = new RiverField(model);
+    // (a map's many rivers are drawn a few at a time, so opening it does not hold the page)
+    this.rivers.onDrawn = (rect) => {
+      renderer.terrain.riversChanged(rect);
+      renderer.requestRender();
+    };
     renderer.terrain.setRivers(this.rivers.grid);
     // the fine relief of real land, drawn when zoomed in: off (patches laid over the land read as
     // noise and ignore its rivers; see generator-rethink)
@@ -557,6 +564,12 @@ class Editor {
 
   /** The rivers as the terrain shader draws them. */
   rivers: RiverField | null = null;
+
+  /** Draw the rivers still waiting to be drawn (see RiverField.onDrawn), before a picture of the map is taken. */
+  finishRivers() {
+    const rect = this.rivers?.flush();
+    if (rect) this.renderer?.terrain.riversChanged(rect);
+  }
   /** The live view in another projection, while one is chosen (planets only). */
   projView: ProjectedView | null = null;
 

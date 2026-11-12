@@ -55,6 +55,18 @@ export const REGION_KM = 10000;
 /** Flat maps smaller than this (km) are a region of a land: they have presets of their own. */
 export const SMALL_MAP_KM = 3000;
 
+/** The most rivers a map is given: more would hold the page while they are drawn. */
+const MOST_RIVERS = 1500;
+
+/**
+ * How many rivers a whole flat map is given: a region's count up to SMALL_MAP_KM, then growing with
+ * the map's area (a land four times as large has four times the rivers).
+ */
+export function riverCount(amount: RiverAmount, sizeKm: number): number {
+  const n = RIVERS[amount][0];
+  return sizeKm < SMALL_MAP_KM ? n : Math.min(MOST_RIVERS, Math.round(n * (sizeKm / SMALL_MAP_KM) ** 2));
+}
+
 /** Generator parameters for options on the current map (`size` overrides the grid, for previews). */
 export function genParams(o: GenerateOptions, size?: { W: number; H: number }): GenParams {
   const model = editor.model!;
@@ -104,8 +116,8 @@ export function genParams(o: GenerateOptions, size?: { W: number; H: number }): 
     oceanFloor: p.oceanFloor,
     region,
     biomes: o.biomes,
-    // a waterless world has no rivers
-    rivers: size || o.surface ? 0 : RIVERS[o.rivers][whole ? 0 : 1],
+    // a waterless world has no rivers; a great map has as many as its land holds
+    rivers: size || o.surface ? 0 : whole && regional ? riverCount(o.rivers, sizeKm) : RIVERS[o.rivers][whole ? 0 : 1],
     flat,
     sketch: whole ? o.sketch : undefined,
     plan: whole ? o.plan : undefined,
@@ -307,6 +319,8 @@ export async function generateWorld(o: GenerateOptions, opts: { sample?: boolean
       const d = useDoc.getState().doc;
       const p2 = { ...d.paths };
       const objs = { ...d.objects };
+      const mapKm = Math.max(model.geo.W, model.geo.H) * model.geo.cellKm;
+      const greatMap = whole && model.geo.flat && mapKm >= SMALL_MAP_KM && mapKm < REGION_KM;
       for (const river of res.rivers) {
         const simp = evenSpacing(simplifyPath(chaikin(river.points, 2), 0.6), 5);
         if (simp.length < 2) continue;
@@ -315,7 +329,9 @@ export async function generateWorld(o: GenerateOptions, opts: { sample?: boolean
           id: uid('path-'),
           kind: 'river',
           points: simp.map(([x, y]) => [x + shift, y]),
-          width: Math.max(0.6, river.widthCells),
+          // (on a great map a river keeps its true width: the map shows it as a fine line from afar,
+          // and leaves out the least of them, see RIVER_MIN_PX in shaders.ts)
+          width: greatMap ? Math.max(0.004, river.widthKm / model.geo.cellKm) : Math.max(0.6, river.widthCells),
           color: st.pathDefaults.river.color,
           style: 'solid',
           taper: true,

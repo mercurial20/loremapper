@@ -131,6 +131,8 @@ const UPLIFT = { plain: 20, hills: 110, range: 700, old: 180, arc: 300 };
 const THETA = 0.45;
 /** A region's relief is carved on its full grid up to this many cells (beyond, on one half as fine). */
 const REGION_FULL_CELLS = 4_300_000;
+/** More rivers than this are asked for only of a great map (the most a region is given). */
+export const MANY_RIVERS = 70;
 /** About 35°: steeper hillslopes fail. */
 const MAX_SLOPE_M_PER_KM = 700;
 
@@ -1009,10 +1011,22 @@ function generateRegion(p: GenParams, rg: Grid, mid: Grid, full: Grid, progress:
   let maxFlow = 1;
   for (let k = 0; k < N; k++) if (h[k] > 0 && flow[k] > maxFlow) maxFlow = flow[k];
   const cellKm = dyKm(full);
+  const manyRivers = p.rivers > MANY_RIVERS;
   const rivers: GenRiver[] =
     p.rivers <= 0
       ? []
-      : traceRivers(mid, drained, flow, h, p.rivers, Math.max(40, maxFlow * 0.004)).map((r) => {
+      : traceRivers(
+          mid,
+          drained,
+          flow,
+          h,
+          p.rivers,
+          // a great map is asked for many more rivers than a region (as many as its land holds): the
+          // least of them drain less of it in proportion, and their heads stand some 20 km apart on
+          // the ground, not a share of the map
+          Math.max(40, maxFlow * 0.004 * (manyRivers ? MANY_RIVERS / p.rivers : 1)),
+          manyRivers ? Math.max(3, Math.round(20 / dyKm(mid))) : undefined,
+        ).map((r) => {
           const q = 0.01 * r.area;
           return { points: r.points, widthKm: 0.0045 * Math.sqrt(q), widthCells: widthForFlow(q, cellKm) };
         });

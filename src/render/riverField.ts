@@ -80,6 +80,10 @@ export function unpackWidth(v: number): [number, number] {
   return [HW_MIN * Math.pow(2, hq / 128), ((a - hq * 4096) / 4094) * 2 * MAX_CURVATURE - MAX_CURVATURE];
 }
 
+/** An offset and a half width as the field keeps them: what unpackOffset and unpackWidth read back of them packed. */
+export const keptOffset = (off: number) => (Math.max(-OFF_MID + 1, Math.min(OFF_MID - 1, Math.round(off * OFF_Q))) + OFF_MID - OFF_MID) / OFF_Q;
+export const keptWidth = (hw: number) => HW_MIN * Math.pow(2, Math.max(0, Math.min(2047, Math.round(Math.log2(Math.max(hw, HW_MIN) / HW_MIN) * 128))) / 128);
+
 /** How far a river must go away from a cell and come back to it to count as another piece of it, cells. */
 const PIECE = 0.15;
 /** The most pieces of one river kept apart near a cell. */
@@ -124,56 +128,192 @@ const idOf = (o: object) => {
   return n;
 };
 
-/** One river as drawn: what it depends on, its shape and the cells it reaches. */
+/** One river as drawn: what it depends on, its shape, the cells it reaches and the blocks of cells it is written in. */
 interface Drawn {
   key: string;
   shape: RiverShape;
   box: CellRect;
+  blocks: Int32Array;
+}
+
+/** A river to draw, and what its drawing depends on. */
+interface Waiting {
+  p: PathFeature;
+  key: string;
 }
 
 const union = (a: CellRect | null, b: CellRect | null): CellRect | null =>
   !a ? b : !b ? a : { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) };
-const meets = (a: CellRect, b: CellRect) => a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1;
+
+/** How long new rivers are drawn at a stretch before the page gets its turn, ms (see RiverField.onDrawn). */
+const SLICE_MS = 8;
+/** How often the rivers drawn in the background are shown, ms (each time their tiles go to the GPU again). */
+const SHOW_MS = 250;
+const now = () => performance.now();
+/**
+ * Call `fn` once the page has had its turn (its events, a frame), and at once after: a message to
+ * itself where there is a page, since timers are held back there (to 4 ms, and far longer in a
+ * window out of sight). Returns how to call it off.
+ */
+function afterTurn(fn: () => void): () => void {
+  if (typeof window === 'undefined' || typeof MessageChannel === 'undefined') {
+    const t = setTimeout(fn, 0);
+    return () => clearTimeout(t);
+  }
+  const ch = new MessageChannel();
+  let off = false;
+  ch.port1.onmessage = () => {
+    ch.port1.close();
+    if (!off) fn();
+  };
+  ch.port2.postMessage(0);
+  return () => {
+    off = true;
+    ch.port1.close();
+  };
+}
 
 export class RiverField {
   readonly grid: TileGrid<Float32Array>;
   private model: TerrainModel;
   private drawn = new Map<string, Drawn>();
+  /** Blocks of BS × BS cells across the map. */
+  private readonly BW: number;
+  /** Scratch: the blocks being drawn again, by block. */
+  private readonly again: Uint8Array;
+  /** New rivers not drawn yet, the widest first; `at` is the next of them. What they are drawn from: */
+  private waiting: Waiting[] = [];
+  private at = 0;
+  private paths: Record<string, PathFeature> = {};
+  private net: RiverNet | null = null;
+  /** Calls off the next stretch of drawing in the background, while one is due. */
+  private due: (() => void) | null = null;
+  /** The area drawn in the background and not shown yet, and when the last was. */
+  private unshown: CellRect | null = null;
+  private shownAt = 0;
+  /** How long rivers are drawn at a stretch in the background, ms. */
+  sliceMs = SLICE_MS;
+  /**
+   * Set, a map's new rivers are drawn a few at a time (a map of thousands of rivers would hold the
+   * page for seconds drawn all at once): `sync` draws what it can in a moment and the rest follows
+   * in the background, this being called with each area drawn since. Unset, `sync` draws them all.
+   * Rivers edited or removed are always drawn at once.
+   */
+  onDrawn: ((rect: CellRect) => void) | null = null;
 
   constructor(model: TerrainModel) {
     this.model = model;
     this.grid = new TileGrid(model.W, model.H, model.TS, RIVER_CHANNELS, (n) => new Float32Array(n), 0, 1, model.height.wrap);
+    this.BW = Math.ceil(model.W / BS);
+    this.again = new Uint8Array(this.BW * Math.ceil(model.H / BS));
   }
 
   /**
    * Draw what changed: rivers edited, added or removed, rivers whose tributaries or main river
    * changed, and mouths that now meet water or no longer do (a lake filled or removed). Only the
-   * cells those rivers reach are drawn again. Returns the area that changed, or null.
+   * cells under a river that changed are drawn again: the other rivers there, and the river as it
+   * is now. Returns the area that changed, or null.
    */
   sync(paths: Record<string, PathFeature>): CellRect | null {
     const rivers = Object.values(paths).filter((p) => p.kind === 'river' && !p.hidden && p.points.length >= 2);
     const net = riverNet(paths);
+    this.paths = paths;
+    this.net = net;
     const next = new Map<string, Drawn>();
-    let dirty: CellRect | null = null;
+    const live = new Set<string>();
+    const changed: Waiting[] = [];
+    const added: Waiting[] = [];
+    // the blocks of the rivers that changed or went: forgotten, then drawn again
+    const again = this.again;
+    const blocks: number[] = [];
+    const forget = (d: Drawn) => {
+      for (const b of d.blocks)
+        if (!again[b]) {
+          again[b] = 1;
+          blocks.push(b);
+        }
+    };
     for (const p of rivers) {
+      live.add(p.id);
       const key = this.keyOf(p, paths, net);
       const old = this.drawn.get(p.id);
-      if (old && old.key === key) {
-        next.set(p.id, old);
-        continue;
-      }
-      const shape = riverShape(p, paths, net, stepFor(p), key.endsWith('|open'));
-      if (!shape) continue;
-      const d = { key, shape, box: boxOf(shape) };
-      next.set(p.id, d);
-      dirty = union(dirty, union(old?.box ?? null, d.box));
+      if (old && old.key === key) next.set(p.id, old);
+      else if (old) {
+        forget(old);
+        changed.push({ p, key });
+      } else added.push({ p, key });
     }
-    for (const [id, d] of this.drawn) if (!next.has(id)) dirty = union(dirty, d.box);
+    for (const [id, d] of this.drawn) if (!live.has(id)) forget(d);
     this.drawn = next;
-    if (!dirty) return null;
-    this.clear(dirty);
-    for (const d of next.values()) if (meets(d.box, dirty)) this.draw(d.shape, dirty);
+    let dirty: CellRect | null = null;
+    if (blocks.length) {
+      dirty = this.clear(blocks);
+      for (const d of next.values()) if (d.blocks.some((b) => again[b])) this.draw(d.shape, again);
+      for (const b of blocks) again[b] = 0;
+    }
+    for (const w of changed) dirty = union(dirty, this.add(w));
+    // the new ones: the widest first, so a map filling with rivers shows its great ones at once
+    added.sort((a, b) => b.p.width - a.p.width);
+    this.waiting = added;
+    this.at = 0;
+    dirty = union(dirty, this.drawWaiting(this.onDrawn ? this.sliceMs : Infinity));
+    this.later();
     return dirty;
+  }
+
+  /** Draw the rivers still waiting, now (for a picture of the whole map). Returns the area drawn and not shown yet, or null. */
+  flush(): CellRect | null {
+    const rect = union(this.unshown, this.drawWaiting(Infinity));
+    this.unshown = null;
+    return rect;
+  }
+
+  /** Stop drawing in the background (the map is closed). */
+  dispose() {
+    this.due?.();
+    this.due = null;
+    this.waiting = [];
+    this.at = 0;
+  }
+
+  /** Draw a river that is not drawn (new, or forgotten because it changed). Returns the cells it reaches, or null if it has no shape. */
+  private add(w: Waiting): CellRect | null {
+    const shape = riverShape(w.p, this.paths, this.net!, stepFor(w.p), w.key.endsWith('|open'));
+    if (!shape) return null;
+    const box = boxOf(shape);
+    this.drawn.set(w.p.id, { key: w.key, shape, box, blocks: this.draw(shape, null) });
+    return box;
+  }
+
+  /** Draw waiting rivers for up to `ms` (one at least). Returns the area drawn, or null. */
+  private drawWaiting(ms: number): CellRect | null {
+    let rect: CellRect | null = null;
+    const t0 = now();
+    while (this.at < this.waiting.length) {
+      rect = union(rect, this.add(this.waiting[this.at++]));
+      if (now() - t0 >= ms) break;
+    }
+    if (this.at >= this.waiting.length) {
+      this.waiting = [];
+      this.at = 0;
+    }
+    return rect;
+  }
+
+  /** Go on drawing the waiting rivers once the page has had its turn. */
+  private later() {
+    if (this.due || !this.waiting.length) return;
+    this.due = afterTurn(() => {
+      this.due = null;
+      this.unshown = union(this.unshown, this.drawWaiting(this.sliceMs));
+      if (this.unshown && (!this.waiting.length || now() - this.shownAt >= SHOW_MS)) {
+        const rect = this.unshown;
+        this.unshown = null;
+        this.shownAt = now();
+        this.onDrawn?.(rect);
+      }
+      this.later();
+    });
   }
 
   /** What a river's drawing depends on: itself, the tributaries joining it, the river it joins, whether its mouth meets water. */
@@ -193,26 +333,33 @@ export class RiverField {
     return `${idOf(p)}|${from}|${into}${mouth}`;
   }
 
-  /** Forget the rivers in a rect (the cells there are drawn again). */
-  private clear(r: CellRect) {
+  /** Forget the rivers in these blocks of cells (they are drawn again). Returns the cells forgotten. */
+  private clear(blocks: number[]): CellRect {
     const g = this.grid;
-    const { W } = this.model;
+    const { W, H } = this.model;
     const TS = g.TS;
     const C = RIVER_CHANNELS;
-    for (let y = Math.max(0, r.y0); y <= Math.min(this.model.H - 1, r.y1); y++)
-      for (let x = r.x0; x <= r.x1; x++) {
-        let wx = x;
-        if (g.wrap) wx = ((x % W) + W) % W;
-        else if (x < 0 || x >= W) continue;
-        const t = g.getTile((wx / TS) | 0, (y / TS) | 0);
-        if (!t) continue;
-        const c = (y % TS) * TS + (wx % TS);
-        t.fill(0, c * C, c * C + C);
-      }
-    // tiles left empty are dropped, so the map stops drawing rivers there
+    const rect: CellRect = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
     const keys = new Set<number>();
-    for (let ty = Math.max(0, Math.floor(r.y0 / TS)); ty <= Math.min(g.NY - 1, Math.floor(r.y1 / TS)); ty++)
-      for (let tx = Math.floor(r.x0 / TS); tx <= Math.floor(r.x1 / TS); tx++) keys.add(g.key(g.wrapTileX(tx), ty));
+    for (const b of blocks) {
+      const bx = (b % this.BW) * BS;
+      const by = Math.floor(b / this.BW) * BS;
+      const ex = Math.min(W, bx + BS);
+      const ey = Math.min(H, by + BS);
+      rect.x0 = Math.min(rect.x0, bx);
+      rect.y0 = Math.min(rect.y0, by);
+      rect.x1 = Math.max(rect.x1, ex - 1);
+      rect.y1 = Math.max(rect.y1, ey - 1);
+      for (let y = by; y < ey; y++)
+        for (let x = bx; x < ex; x++) {
+          const t = g.getTile((x / TS) | 0, (y / TS) | 0);
+          if (!t) continue;
+          const c = (y % TS) * TS + (x % TS);
+          t.fill(0, c * C, c * C + C);
+          keys.add(g.key((x / TS) | 0, (y / TS) | 0));
+        }
+    }
+    // tiles left empty are dropped, so the map stops drawing rivers there
     for (const k of keys) {
       const t = g.tiles.get(k);
       if (!t) continue;
@@ -226,13 +373,16 @@ export class RiverField {
         g.tiles.delete(k);
       }
     }
+    return rect;
   }
 
   /**
-   * Write a river's cells inside `clip`: in each cell it takes the first slot if its bank is the
-   * nearest, the second if it is the next nearest after another river's.
+   * Write a river's cells: in each cell it takes the first slot if its bank is the nearest, the
+   * second if it is the next nearest after another river's. With `only`, just the cells in the
+   * blocks marked there (those forgotten, of a river drawn before). Returns the blocks it is
+   * written in.
    */
-  private draw(shape: RiverShape, clip: CellRect) {
+  private draw(shape: RiverShape, only: Uint8Array | null): Int32Array {
     const g = this.grid;
     const { W, H } = this.model;
     const TS = g.TS;
@@ -361,7 +511,7 @@ export class RiverField {
     // away and comes back, round a hairpin or a loop, nears a cell again as another piece); then
     // each cell keeps the two nearest pieces among those and what it held, of other rivers
     const blocks = new Map<number, Block>();
-    const BW = Math.ceil(W / BS);
+    const BW = this.BW;
     // stamped every eighth of a cell or so: which point a cell keeps hardly matters, its arcs reach
     const stride = Math.max(1, Math.floor(0.12 / Math.max(1e-6, total / Math.max(1, n - 1))));
     for (let k = 0; ; k = Math.min(n - 1, k + stride)) {
@@ -369,19 +519,33 @@ export class RiverField {
       const qy = pts[2 * k + 1];
       const h = hw[k];
       const R = h + REACH;
-      const x0 = Math.max(clip.x0, Math.floor(qx - R));
-      const x1 = Math.min(clip.x1, Math.floor(qx + R));
-      const y0 = Math.max(clip.y0, 0, Math.floor(qy - R));
-      const y1 = Math.min(clip.y1, H - 1, Math.floor(qy + R));
-      for (let y = y0; y <= y1; y++)
+      const x0 = Math.floor(qx - R);
+      const x1 = Math.floor(qx + R);
+      const y0 = Math.max(0, Math.floor(qy - R));
+      const y1 = Math.min(H - 1, Math.floor(qy + R));
+      // (most of a river drawn again lies outside the blocks asked for: passed over quickly)
+      let wanted = !only;
+      if (only)
+        for (let by = Math.floor(y0 / BS); by <= Math.floor(y1 / BS) && !wanted; by++)
+          for (let bx = Math.floor(x0 / BS); bx <= Math.floor(x1 / BS); bx++) {
+            let wbx = bx;
+            if (g.wrap) wbx = ((bx % BW) + BW) % BW;
+            else if (bx < 0 || bx >= BW) continue;
+            if (only[by * BW + wbx]) {
+              wanted = true;
+              break;
+            }
+          }
+      for (let y = y0; wanted && y <= y1; y++)
         for (let x = x0; x <= x1; x++) {
-          // (inside a river counts as nearer still)
-          const score = Math.hypot(qx - x - 0.5, qy - y - 0.5) - h;
-          if (score > REACH) continue;
           let wx = x;
           if (g.wrap) wx = ((x % W) + W) % W;
           else if (x < 0 || x >= W) continue;
           const bk = Math.floor(y / BS) * BW + Math.floor(wx / BS);
+          if (only && !only[bk]) continue;
+          // (inside a river counts as nearer still)
+          const score = Math.hypot(qx - x - 0.5, qy - y - 0.5) - h;
+          if (score > REACH) continue;
           let bl = blocks.get(bk);
           if (!bl) blocks.set(bk, (bl = takeBlock()));
           const c = (y % BS) * BS + (wx % BS);
@@ -424,7 +588,12 @@ export class RiverField {
         // the two nearest of this river's pieces and what the slots hold
         cands.length = 0;
         cands.push({ score: held(t, o), k: -1 }, { score: held(t, o + 4), k: -2 });
-        for (let p = 0; p <= bl.cur[c]; p++) cands.push({ score: bl.bestS[c * PIECES + p], k: bl.bestK[c * PIECES + p] });
+        // (its pieces are measured as they will be kept, so that against another river's they come
+        // out the same whichever was drawn first: the field does not depend on the order of drawing)
+        for (let p = 0; p <= bl.cur[c]; p++) {
+          const k = bl.bestK[c * PIECES + p];
+          cands.push({ score: Math.hypot(keptOffset(pts[2 * k] - wx - 0.5), keptOffset(pts[2 * k + 1] - y - 0.5)) - keptWidth(hw[k]), k });
+        }
         cands.sort((a, b) => a.score - b.score);
         const o0 = t[o], o1 = t[o + 1], o2 = t[o + 2], o3 = t[o + 3], o4 = t[o + 4], o5 = t[o + 5], o6 = t[o + 6], o7 = t[o + 7];
         for (let s = 0; s < 2; s++) {
@@ -446,6 +615,7 @@ export class RiverField {
       }
       giveBlock(bl);
     }
+    return Int32Array.from(blocks.keys());
   }
 }
 

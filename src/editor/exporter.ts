@@ -44,6 +44,7 @@ export function exportSize(o: Pick<ImageExportOptions, 'region' | 'width'>): { w
 async function renderToPng(x0: number, y0: number, x1: number, y1: number, outW: number, outH: number, o: ImageExportOptions, text?: Record<string, string>) {
   const r = editor.renderer!;
   const L = editor.layers!;
+  editor.finishRivers();
   const zoom = outW / (x1 - x0);
   const overlayVisible = L.overlay.container.visible;
   const fogVisible = r.fog.container.visible;
@@ -143,6 +144,7 @@ export async function renderWorldPixels(outW: number, outH: number, what: 'terra
   const r = editor.renderer!;
   const L = editor.layers!;
   const m = editor.model!;
+  editor.finishRivers();
   const vectorRoots = (what === 'map' ? [L.objects, L.names, L.labels, L.peaks, L.overlay] : [L.territories, L.borders, L.paths, L.objects, L.names, L.labels, L.peaks, L.overlay]).map((l) => l.container);
   // exports include the tracing picture only when asked to; the fog pass never does
   if (what === 'fog' || (what === 'terrain' && !useDoc.getState().doc.reference?.inExport)) vectorRoots.push(L.reference.container);

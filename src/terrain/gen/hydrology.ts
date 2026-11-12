@@ -393,7 +393,7 @@ export interface River {
  * upstream along the largest tributary), then their largest side branches,
  * each ending where it joins its parent.
  */
-export function traceRivers(g: Grid, d: Drainage, A: Float32Array, h: Float32Array, max: number, minArea: number): River[] {
+export function traceRivers(g: Grid, d: Drainage, A: Float32Array, h: Float32Array, max: number, minArea: number, sepCells?: number): River[] {
   if (max <= 0) return [];
   const { w } = g;
   const N = w * g.h;
@@ -429,7 +429,8 @@ export function traceRivers(g: Grid, d: Drainage, A: Float32Array, h: Float32Arr
   // and no nearer than this to another river (several rivers springing from one point read as
   // one spring feeding them all); cells
   // (about 2 % of the map across: a hundred km or more on a planet, ten on a region)
-  const sep = Math.max(3, Math.min(24, Math.round(0.02 * Math.max(g.w, g.h))));
+  // (a great map of many rivers gives the spacing on the ground instead: `sepCells`)
+  const sep = sepCells ?? Math.max(3, Math.min(24, Math.round(0.02 * Math.max(g.w, g.h))));
   const near = new Uint8Array(N);
   const stamp = (k: number) => {
     const j0 = (k / w) | 0;
