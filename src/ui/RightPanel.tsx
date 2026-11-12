@@ -11,6 +11,14 @@ import { LakeControls } from './panels/LakeInspector';
 import { selectionTitle } from './panels/selectionTitle';
 import { useTranslation } from 'react-i18next';
 
+/** The editor's panel on the right has something to show: a selection, a lake, a land or sea. */
+export function useInspecting(): boolean {
+  const sel = useEditor((s) => s.selection.length > 0);
+  const lake = useEditor((s) => !!s.selectedLake);
+  const region = useInspectedRegion();
+  return sel || lake || !!region;
+}
+
 export function RightPanel() {
   const { t } = useTranslation();
   const sel = useEditor((s) => s.selection);
@@ -21,6 +29,7 @@ export function RightPanel() {
   const set = useEditor((s) => s.set);
   const border = useDoc((s) => sel.length === 1 && sel[0].kind === 'path' && s.doc.paths[sel[0].id]?.kind === 'border');
   const lake = useEditor((s) => s.selectedLake);
+  const hidden = useEditor((s) => s.panelHidden);
   const closeRegion = (
     <button className="icon-btn small" onClick={clearInspect} title={t('Close (Esc)')} aria-label={t('Close')}>
       <X size={14} />
@@ -64,10 +73,12 @@ export function RightPanel() {
         </div>
       </aside>
     );
-  // in the editor the panel holds only what is selected; with nothing selected it steps aside for the map
-  if (!sel.length && !lake && !region) return null;
+  // in the editor the panel holds only what is selected; it slides in over the map, which stays
+  // where it is, and away again when nothing is selected
+  const open = (sel.length > 0 || !!lake || !!region) && !hidden;
   return (
-    <aside className="right-panel">
+    <aside className={'right-panel inspector' + (open ? ' open' : '')} aria-hidden={!open}>
+      {open && (
       <div className="right-scroll">
         {sel.length > 0 && (
           <Section title={selectionTitle(sel[0]?.kind, sel.length, border)} className="selection-section" actions={closeRegion}>
@@ -86,6 +97,7 @@ export function RightPanel() {
           </Section>
         )}
       </div>
+      )}
     </aside>
   );
 }

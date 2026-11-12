@@ -21,7 +21,7 @@ import { MiniGlobe } from './ui/MiniGlobe';
 import { NewMapFlow, WelcomeScreen } from './ui/NewMap';
 import { Modal } from './ui/dialogs/Modal';
 import { AssetPanel } from './ui/panels/AssetPanel';
-import { RightPanel } from './ui/RightPanel';
+import { RightPanel, useInspecting } from './ui/RightPanel';
 import { ScaleBar, StatusBar } from './ui/StatusBar';
 import { TaskPanel, TaskRail } from './ui/TaskPanel';
 import { TopBar } from './ui/TopBar';
@@ -186,17 +186,20 @@ export default function App() {
   const { t } = useTranslation();
   const panelHidden = useEditor((s) => s.panelHidden);
   const taskPanelOpen = useEditor((s) => s.taskPanelOpen);
+  // the editor's inspector lies over the map; what sits at the map's right edge makes room for it
+  const hasInspector = useInspecting();
+  const inspecting = hasInspector && !readOnly && !panelHidden;
   const projected = useEditor((s) => s.viewProjection !== null);
   const style = useDoc((s) => s.doc.view.style);
   const preset = STYLE_PRESETS[style] ?? STYLE_PRESETS.parchment;
   return (
-    <div className={'app' + (readOnly ? ' viewer' : '') + (panelHidden ? ' panel-hidden' : '') + (projected ? ' projected' : '')}>
+    <div className={'app' + (readOnly ? ' viewer' : '') + (panelHidden ? ' panel-hidden' : '') + (inspecting ? ' inspecting' : '') + (projected ? ' projected' : '')}>
       <ErrorBoundary label={t('Top bar')}>
         <TopBar />
       </ErrorBoundary>
       <div className="workspace">
         {!readOnly && <TaskRail />}
-        {!readOnly && taskPanelOpen && !panelHidden && (
+        {!readOnly && taskPanelOpen && (
           <ErrorBoundary label={t('Tools')}>
             <TaskPanel />
           </ErrorBoundary>
@@ -215,14 +218,19 @@ export default function App() {
           <div className="map-chrome scale">
             <ScaleBar />
           </div>
-          <PanelToggle />
+          {(readOnly || hasInspector) && <PanelToggle />}
           <ProjectionBanner />
           <MiniGlobe />
           <Toast />
           {readOnly ? <ViewerNotice /> : <Welcome />}
           <Busy />
+          {!readOnly && (
+            <ErrorBoundary label={t('Inspector')}>
+              <RightPanel />
+            </ErrorBoundary>
+          )}
         </main>
-        {!panelHidden && (
+        {readOnly && !panelHidden && (
           <ErrorBoundary label={t('Inspector')}>
             <RightPanel />
           </ErrorBoundary>

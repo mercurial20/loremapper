@@ -576,6 +576,40 @@ code {
   display: flex;
 }
 
+/* the editor's inspector: over the map at its right edge, sliding in and out; the map stays put */
+.right-panel.inspector {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 6;
+  box-shadow: -14px 0 32px rgba(0, 0, 0, 0.32);
+  transform: translateX(100%);
+  opacity: 0;
+  visibility: hidden;
+  transition: transform 0.2s ease, opacity 0.2s ease, visibility 0s linear 0.2s;
+}
+.right-panel.inspector.open {
+  transform: none;
+  opacity: 1;
+  visibility: visible;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+.app:not(.viewer) .map-chrome.compass,
+.app:not(.viewer) .panel-toggle,
+.app:not(.viewer) .mini-globe {
+  transition: right 0.2s ease;
+}
+.app.inspecting .map-chrome.compass {
+  right: calc(18px + 318px);
+}
+.app.inspecting .panel-toggle {
+  right: calc(10px + 318px);
+}
+.app.inspecting .mini-globe {
+  right: calc(12px + 318px);
+}
+
 /* ------------------------------------------------------------------ tasks: rail and panel */
 
 .task-rail {
