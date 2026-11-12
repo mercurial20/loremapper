@@ -55,6 +55,12 @@ export const REGION_KM = 10000;
 /** Flat maps smaller than this (km) are a region of a land: they have presets of their own. */
 export const SMALL_MAP_KM = 3000;
 
+/** The most settlements a map is given. */
+const MOST_SETTLEMENTS = 400;
+
+/** How many settlements a great flat map is given: a region's 26 at SMALL_MAP_KM, growing with the map's area. */
+export const settlementCount = (sizeKm: number) => Math.min(MOST_SETTLEMENTS, Math.round(26 * (sizeKm / SMALL_MAP_KM) ** 2));
+
 /** The most rivers a map is given: more would hold the page while they are drawn. */
 const MOST_RIVERS = 1500;
 
@@ -164,6 +170,7 @@ const SUFFIXES: Record<string, string[]> = {
   castle: ['guard', 'spire', 'helm', 'rock', 'wall', 'mount'],
   tower: ['watch', 'beacon', 'sight'],
   ruin: ['dust', 'grave', 'shade'],
+  river: ['water', 'run', 'burn', 'rill', 'flow', 'wash', 'bourne'],
 };
 export function makeName(kind: keyof typeof SUFFIXES, rnd: () => number = Math.random): string {
   const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)];
@@ -341,7 +348,16 @@ export async function generateWorld(o: GenerateOptions, opts: { sample?: boolean
         };
         p2[f.id] = f;
       }
-      if (o.settlements) for (const ob of scatterSettlements(whole ? 26 : 7, res.region, o.seed, res.rivers)) objs[ob.id] = ob;
+      const placed = o.settlements ? scatterSettlements(whole ? (greatMap ? settlementCount(mapKm) : 26) : 7, res.region, o.seed, res.rivers, greatMap) : [];
+      for (const ob of placed) objs[ob.id] = ob;
+      if (greatMap) {
+        // a great map's rivers have names, the greatest of them (a third). (Roads between its towns
+        // are not made yet: model/roadNet.ts finds them, to be joined in with the generator's rethink.)
+        const nameRnd = mulberry32(o.seed ^ 0x51f15e);
+        const rivers = Object.values(p2).filter((f) => f.kind === 'river' && !before.paths[f.id]);
+        rivers.sort((a, b) => b.width - a.width);
+        for (const f of rivers.slice(0, Math.ceil(rivers.length / 3))) p2[f.id] = { ...f, name: makeName('river', nameRnd) };
+      }
       useDoc.setState((s0) => ({ doc: { ...s0.doc, paths: p2, objects: objs }, revision: s0.revision + 1 }));
     }
     const after = useDoc.getState().doc;
@@ -385,7 +401,7 @@ function presetOf(o: GenerateOptions) {
  * that watch over rivers and coasts; watchtowers in mountain passes. Never in
  * deserts far from water, on ice, or in swamps.
  */
-function scatterSettlements(count: number, region: GenResult['region'], seed: number, rivers: GenResult['rivers']): MapObject[] {
+function scatterSettlements(count: number, region: GenResult['region'], seed: number, rivers: GenResult['rivers'], great = false): MapObject[] {
   const model = editor.model!;
   const geo = model.geo;
   const sea = model.seaLevel;
@@ -441,16 +457,28 @@ function scatterSettlements(count: number, region: GenResult['region'], seed: nu
     return s.biome === 2 ? 1.3 : s.biome === 1 ? 0.8 : 1;
   };
   const water = (s: Site) => (s.river < 3 && s.coast <= 8 ? 2.2 : s.river < 3 ? 1.7 : s.river < 8 ? 1.2 : s.coast <= 4 ? 1.3 : 0.35);
-  const kinds: { asset: string; kind: 'town' | 'castle' | 'tower'; n: number; score: (s: Site) => number; scale: number; sep: number }[] = [
+  const town = (s: Site) => (s.e < 1400 && s.flat < 160 ? livable(s) * water(s) : 0);
+  // A great map's many settlements are of four ranks, each a good deal smaller on the map than the
+  // one above, so that from afar the capitals and cities show and the towns and villages come in as
+  // one nears (a symbol too small to make out is not drawn); the higher the rank, the further apart.
+  const ranked: typeof kinds = [
+    { asset: 'builtin:city-capital', kind: 'town', rank: 0, n: Math.max(1, Math.round(count * 0.04)), scale: 1, sep: 2.6, score: (s) => (s.e < 700 && s.flat < 90 ? livable(s) * water(s) * (1.2 - s.flat / 120) : 0) },
+    { asset: 'builtin:city-fortified', kind: 'town', rank: 1, n: Math.round(count * 0.1), scale: 0.55, sep: 1.6, score: (s) => (s.e < 1000 && s.flat < 120 ? livable(s) * water(s) : 0) },
+    { asset: 'builtin:city-merchant', kind: 'town', rank: 2, n: Math.round(count * 0.22), scale: 0.3, sep: 1, score: town },
+    { asset: 'builtin:village', kind: 'town', rank: 3, n: Math.round(count * 0.4), scale: 0.16, sep: 0.6, score: town },
+    { asset: 'builtin:castle', kind: 'castle', rank: 2, n: Math.round(count * 0.14), scale: 0.3, sep: 0.8, score: (s) => (s.e > 120 && s.e < 2800 && s.flat > 8 ? livable(s) * (s.river < 10 || s.coast <= 8 ? 1.5 : 0.8) * Math.min(1, 0.3 + s.flat / 80) : 0) },
+    { asset: 'builtin:watchtower', kind: 'tower', rank: 3, n: Math.round(count * 0.1), scale: 0.16, sep: 0.5, score: (s) => (s.e > 600 && s.e < 4200 && s.biome !== 5 ? 0.6 + Math.min(1, s.flat / 200) : 0) },
+  ];
+  const kinds: { asset: string; kind: 'town' | 'castle' | 'tower'; rank?: number; n: number; score: (s: Site) => number; scale: number; sep: number }[] = [
     { asset: 'builtin:city-capital', kind: 'town', n: Math.max(1, Math.round(count * 0.08)), scale: 1.4, sep: 1, score: (s) => (s.e < 700 && s.flat < 90 ? livable(s) * water(s) * (1.2 - s.flat / 120) : 0) },
     { asset: 'builtin:village', kind: 'town', n: Math.round(count * 0.45), scale: 0.9, sep: 0.8, score: (s) => (s.e < 1400 && s.flat < 160 ? livable(s) * water(s) : 0) },
     { asset: 'builtin:castle', kind: 'castle', n: Math.round(count * 0.22), scale: 1, sep: 0.65, score: (s) => (s.e > 120 && s.e < 2800 && s.flat > 8 ? livable(s) * (s.river < 10 || s.coast <= 8 ? 1.5 : 0.8) * Math.min(1, 0.3 + s.flat / 80) : 0) },
     { asset: 'builtin:watchtower', kind: 'tower', n: Math.round(count * 0.15), scale: 0.8, sep: 0.5, score: (s) => (s.e > 600 && s.e < 4200 && s.biome !== 5 ? 0.6 + Math.min(1, s.flat / 200) : 0) },
   ];
-  for (const k of kinds) {
-    const ranked = sites.map((s) => ({ s, v: k.score(s) * (0.75 + 0.5 * s.jitter) })).filter((r) => r.v > 0.05).sort((a, b) => b.v - a.v);
+  for (const k of great ? ranked : kinds) {
+    const best = sites.map((s) => ({ s, v: k.score(s) * (0.75 + 0.5 * s.jitter) })).filter((r) => r.v > 0.05).sort((a, b) => b.v - a.v);
     let done = 0;
-    for (const { s } of ranked) {
+    for (const { s } of best) {
       if (done >= k.n) break;
       if (out.some((o) => Math.hypot(geo.deltaX(o.x, s.x), o.y - s.y) < minSep * k.sep)) continue;
       out.push(
@@ -460,6 +488,7 @@ function scatterSettlements(count: number, region: GenResult['region'], seed: nu
           y: s.y,
           size: size * k.scale,
           name: makeName(k.kind, rnd),
+          ...(k.rank !== undefined ? { rank: k.rank } : {}),
           layerId: 'layer-settlements',
           z: out.length + 1,
         }),

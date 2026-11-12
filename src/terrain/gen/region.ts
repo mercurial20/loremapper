@@ -554,6 +554,7 @@ export function regionalRelief(g: Grid, o: RegionalOptions): RegionalRelief {
       }
     }
     if (plan?.isles) plan.isles.forEach((q, id) => cones.push({ x: q.u * g.W * o.cellKm, y: q.v * g.H * o.cellKm, r: q.rKm, hM: q.hM, stretch: q.stretch ?? 1, deg: q.deg, ring: q.ring, rough: q.rough, id }));
+    const roundFoot = !plan && big;
     for (const c of cones)
       for (let j = 0; j < h; j++) {
         const dy = yKm(j) - c.y;
@@ -566,7 +567,10 @@ export function regionalRelief(g: Grid, o: RegionalOptions): RegionalRelief {
           const k = j * w + i;
           // (a caldera or an atoll: the sea inside its ring)
           if (c.ring && d < c.ring) continue;
-          landness[k] = Math.max(landness[k], 2 * Math.exp(-d * d) - 0.6 + 0.35 * n2(xKm(i), yKm(j), 6, 3, 13.3));
+          // (on a big map the cone ends in a round foot, sinking away over its last radius: the
+          // window it is laid in is square, and on shallow ground its edge stood as a square island)
+          const foot = roundFoot ? (d >= 3 ? Infinity : 4 * smoothstep(2, 3, d)) : 0;
+          landness[k] = Math.max(landness[k], 2 * Math.exp(-d * d) - 0.6 + 0.35 * n2(xKm(i), yKm(j), 6, 3, 13.3) - foot);
         }
       }
   }

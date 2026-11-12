@@ -33,6 +33,8 @@ export interface MapObject {
   name: string;
   description: string;
   meta: Record<string, string>;
+  /** A settlement's rank among a great map's many: 0 a capital, 1 a city, 2 a town or a castle, 3 a village or a tower. */
+  rank?: number;
 }
 
 /** A border is a line between realms: drawn with the territories, and the outlines of realms filled between borders follow it. */
