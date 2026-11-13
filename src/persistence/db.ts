@@ -1,6 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { MapDocument, ProjectMeta } from '../model/types';
 import type { RasterLayer } from '../terrain/TerrainModel';
+import type { TileEncoding } from './tileCodec';
 
 export interface ProjectRecord {
   id: string;
@@ -17,9 +18,12 @@ export interface ProjectRecord {
 
 export interface TileRecord {
   projectId: string;
-  layer: RasterLayer;
+  /** A raster layer of the world, or a detail area's heights (`area:<id>`, see areaTiles). */
+  layer: RasterLayer | `area:${string}`;
   index: number;
   data: ArrayBuffer;
+  /** How `data` is packed (see tileCodec); without one it holds the tile's bytes as they are. */
+  enc?: TileEncoding;
 }
 
 /**

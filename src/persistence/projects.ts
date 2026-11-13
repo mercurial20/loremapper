@@ -3,6 +3,7 @@ import type { MapDocument, ProjectMeta } from '../model/types';
 import { RASTER_LAYERS, TerrainModel, WATER_DETAIL, type RasterLayer } from '../terrain/TerrainModel';
 import type { RasterArray } from '../terrain/TileGrid';
 import { db, dehydrateProject, hydrateProject, type ProjectRecord, type TileRecord } from './db';
+import { decodeTile } from './tileCodec';
 
 export interface ProjectSummary {
   id: string;
@@ -51,10 +52,12 @@ export async function loadProject(id: string): Promise<{ record: ProjectRecord; 
   const model = new TerrainModel(record.meta.planet);
   for (const l of RASTER_LAYERS) model.grid(l).defaultValue = record.rasterDefaults?.[l] ?? model.grid(l).defaultValue;
   const d = await db();
-  const tiles = await d.getAllFromIndex('tiles', 'byProject', id);
+  // the world's layers, one by one (a detail area's tiles are read when it is shown)
+  const tiles: TileRecord[] = [];
+  for (const l of RASTER_LAYERS) tiles.push(...(await d.getAll('tiles', IDBKeyRange.bound([id, l, -Infinity], [id, l, Infinity]))));
   for (const t of tiles) {
-    const g = model.grid(t.layer);
-    const arr = tileArray(t.layer, t.data);
+    const g = model.grid(t.layer as RasterLayer);
+    const arr = tileArray(t.layer as RasterLayer, decodeTile(t.enc, t.data));
     if (arr.length === g.TS * g.TS * g.channels) g.tiles.set(t.index, arr);
     // water painted with a 1.2.3 preview build, at the terrain's resolution
     else if (t.layer === 'water' && arr.length === model.TS * model.TS) g.tiles.set(t.index, upsample(arr as Uint8Array, model.TS, WATER_DETAIL));

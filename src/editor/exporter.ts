@@ -4,10 +4,12 @@ import { assetLibrary } from '../assets/library';
 import { FORMAT_VERSION, migrateProject } from '../model/serialization';
 import type { AssetRecord, ProjectRecord, TileRecord } from '../persistence/db';
 import { getProjectRecord, writeFullProject } from '../persistence/projects';
+import { shuffleBytes, unshuffleBytes, type TileEncoding } from '../persistence/tileCodec';
+import { allAreaTiles } from '../persistence/areaTiles';
 import { Camera } from '../render/Camera';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
-import { RASTER_LAYERS, type RasterLayer } from '../terrain/TerrainModel';
+import { RASTER_LAYERS } from '../terrain/TerrainModel';
 import { APP_VERSION } from '../version';
 import { editor } from './Editor';
 import { downloadBlob, encodePng, safeFileName } from './png';
@@ -306,35 +308,6 @@ export async function exportHeightmap(bits: 8 | 16, width?: number) {
 
 // ---------------------------------------------------------------- project archive
 
-/**
- * Pre-compression transform for 32-bit tiles: XOR each value's bits with its
- * left neighbour's (smooth terrain → mostly zero high bits), then split the
- * bytes into planes. Lossless; typically halves the deflated size.
- */
-function shuffleBytes(src: Uint8Array, size: number): Uint8Array {
-  const n = src.length / size;
-  let data = src;
-  if (size === 4) {
-    const u = new Uint32Array(src.buffer.slice(src.byteOffset, src.byteOffset + src.byteLength));
-    for (let i = n - 1; i > 0; i--) u[i] ^= u[i - 1];
-    data = new Uint8Array(u.buffer);
-  }
-  const out = new Uint8Array(src.length);
-  for (let b = 0; b < size; b++) for (let i = 0; i < n; i++) out[b * n + i] = data[i * size + b];
-  return out;
-}
-
-function unshuffleBytes(src: Uint8Array, size: number): Uint8Array {
-  const n = src.length / size;
-  const out = new Uint8Array(src.length);
-  for (let b = 0; b < size; b++) for (let i = 0; i < n; i++) out[i * size + b] = src[b * n + i];
-  if (size === 4) {
-    const u = new Uint32Array(out.buffer);
-    for (let i = 1; i < n; i++) u[i] ^= u[i - 1];
-  }
-  return out;
-}
-
 const EXT: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/svg+xml': 'svg' };
 
 interface Manifest {
@@ -344,8 +317,11 @@ interface Manifest {
   appVersion?: string;
   exportedAt: string;
   record: Omit<ProjectRecord, 'thumbnail'>;
-  /** `shuffle` = bytes per element when stored byte-plane shuffled (better compression). */
-  tiles: { layer: RasterLayer; index: number; file: string; shuffle?: number }[];
+  /**
+   * `shuffle` = bytes per element when stored byte-plane shuffled (better compression); `enc`: kept
+   * packed as in the browser (a detail area's heights, layer `area:<id>`).
+   */
+  tiles: { layer: TileRecord['layer']; index: number; file: string; shuffle?: number; enc?: TileEncoding }[];
   assets: (Omit<AssetRecord, 'blob'> & { file?: string })[];
 }
 
@@ -371,6 +347,12 @@ export async function exportProject(o: { includeReference?: boolean } = {}) {
         files[file] = size > 1 ? shuffleBytes(bytes, size) : bytes;
         tiles.push({ layer, index: k, file, shuffle: size > 1 ? size : undefined });
       }
+    }
+    // the detail areas' heights, as they are kept
+    for (const r of await allAreaTiles(meta.id)) {
+      const file = `tiles/${r.layer.replace(':', '/')}/${r.index}.bin`;
+      files[file] = new Uint8Array(r.data);
+      tiles.push({ layer: r.layer, index: r.index, file, enc: r.enc });
     }
     const used = new Set(Object.values(rec.doc.objects).map((o) => o.assetId));
     // the tracing picture travels with the project
@@ -432,8 +414,8 @@ export async function importProject(file: File) {
     for (const t of manifest.tiles) {
       const raw = files[t.file];
       if (!raw) continue;
-      const data = t.shuffle ? unshuffleBytes(raw, t.shuffle) : raw.slice();
-      tiles.push({ projectId: id, layer: t.layer, index: t.index, data: data.buffer as ArrayBuffer });
+      const data = !t.enc && t.shuffle ? unshuffleBytes(raw, t.shuffle) : raw.slice();
+      tiles.push({ projectId: id, layer: t.layer, index: t.index, data: data.buffer as ArrayBuffer, ...(t.enc ? { enc: t.enc } : {}) });
     }
     const assets: AssetRecord[] = [];
     for (const a of manifest.assets) {
