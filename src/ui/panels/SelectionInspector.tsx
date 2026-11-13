@@ -27,6 +27,8 @@ import {
   type MapObject,
   type PathFeature,
   type RoadStyle,
+  type RoadClass,
+  type RoadSurface,
   type Territory,
   type TerritoryType,
   type Vec2,
@@ -45,6 +47,7 @@ import { useTranslation } from 'react-i18next';
 import { t } from '../../i18n';
 import { riverEnd, tributaries } from '../../editor/waterLinks';
 import { RiverSource } from './SourceControls';
+import { ROAD_CLASS_M, ROAD_MAX_M, ROAD_MIN_M, roadClass, roadSurface, roadWidthM } from '../../model/roads';
 import { nameAt } from '../../editor/geography';
 
 const SWATCHES = ['#b5452f', '#2f5d9a', '#3f8f5a', '#c79a2e', '#7a4aa0', '#2a8a8a', '#8f3a5c', '#5a5a5a'];
@@ -364,17 +367,44 @@ function PathInspector({ p }: { p: PathFeature }) {
           <Hint>{t('The realms filled on both sides share this line: move it, and they follow. It shows and hides with the Territories layer.')}</Hint>
         </>
       ) : p.kind === 'road' ? (
-        <Select<RoadStyle>
-          label={t('Line style')}
-          value={p.style}
-          options={[
-            { value: 'dashed', label: t('Dashed track') },
-            { value: 'solid', label: t('Paved') },
-            { value: 'dotted', label: t('Footpath (dotted)') },
-            { value: 'double', label: t('Highway (double)') },
-          ]}
-          onChange={(v) => upd({ style: v }, 'style')}
-        />
+        <>
+          <Select<RoadStyle>
+            label={t('Line style from afar')}
+            value={p.style}
+            options={[
+              { value: 'dashed', label: t('Dashed track') },
+              { value: 'solid', label: t('Paved') },
+              { value: 'dotted', label: t('Footpath (dotted)') },
+              { value: 'double', label: t('Highway (double)') },
+            ]}
+            onChange={(v) => upd({ style: v }, 'style')}
+          />
+          {/* what the road is, close up: its class, its true width, what it is paved with */}
+          <Select<RoadClass>
+            label={t('Class')}
+            value={roadClass(p)}
+            options={[
+              { value: 'trail', label: t('Trail') },
+              { value: 'road', label: t('Road') },
+              { value: 'highway', label: t('Highway') },
+            ]}
+            // (a new class brings its own width, unless one was set by hand)
+            onChange={(v) => upd({ roadClass: v, ...(p.widthM === undefined || p.widthM === ROAD_CLASS_M[roadClass(p)] ? { widthM: undefined } : {}) }, 'class')}
+          />
+          <MeasureField label={t('True width')} kind="height" value={roadWidthM(p)} min={ROAD_MIN_M} max={ROAD_MAX_M} step={{ metric: 0.5, imperial: 1 }} onChange={(v) => upd({ widthM: v }, 'widthM')} />
+          <Select<RoadSurface>
+            label={t('Surface')}
+            value={roadSurface(p)}
+            options={[
+              { value: 'stone', label: t('Stone') },
+              { value: 'gravel', label: t('Gravel') },
+              { value: 'dirt', label: t('Dirt') },
+              { value: 'asphalt', label: t('Asphalt') },
+            ]}
+            onChange={(v) => upd({ surface: v }, 'surface')}
+          />
+          <Hint>{t('From afar a road is a line no thicker than its class allows (trails fade out first); close up, once it is a few pixels wide, it is drawn as itself, as wide as it truly is.')}</Hint>
+        </>
       ) : (
         // a river from a source is as wide as the water it carries, and runs the way the water does
         <>

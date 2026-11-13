@@ -224,6 +224,8 @@ class Editor {
     this.renderer = renderer;
     const objects = new ObjectLayer(() => renderer.requestRender());
     const paths = new PathLayer();
+    // (roads' true widths are in metres)
+    paths.setScale(model.geo.kmPerCellY);
     const borders = new PathLayer('border');
     const territories = new TerritoryLayer();
     const longSide = () => mapLong(model.W, model.H);
@@ -291,6 +293,7 @@ class Editor {
         if (s.meta !== prev.meta && s.meta && prev.meta && s.meta.planet !== prev.meta.planet) {
           model.updatePlanet(s.meta.planet);
           overlay.setGeo(model.geo);
+          paths.setScale(model.geo.kmPerCellY);
           this.applyView();
           this.schedulePeaks();
         }

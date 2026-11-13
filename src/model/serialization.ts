@@ -8,7 +8,7 @@ import { t } from '../i18n';
  * Project serialisation version. Bump when the stored shape changes and add a
  * step to `MIGRATIONS` that upgrades records from the previous version.
  */
-export const FORMAT_VERSION = 8;
+export const FORMAT_VERSION = 9;
 
 type Migration = (rec: Record<string, unknown>) => Record<string, unknown>;
 
@@ -50,6 +50,9 @@ const MIGRATIONS: Record<number, Migration> = {
   // 7 → 8: detail areas, rectangles of the world with a finer grid of their own. Older maps have none.
   // (A build that does not know them must not open a map that has them and save it without them.)
   7: (rec) => ({ ...rec, formatVersion: 8, doc: { areas: {}, ...((rec.doc ?? {}) as Record<string, unknown>) } }),
+  // 8 → 9: roads have a class, a true width in metres and a surface. Older roads have none and take
+  // the defaults (a stone road 6 m wide). (A build that does not know them must not drop them.)
+  8: (rec) => ({ ...rec, formatVersion: 9 }),
 };
 
 function riverWidthsAtMouth(doc: Record<string, unknown>): Record<string, unknown> {

@@ -4,6 +4,7 @@ import { simplifyPath } from '../core/math';
 import { objectCorners, objectHandles, rotateHandle } from '../model/geometry';
 import type { MapDocument, SelectionRef, Vec2 } from '../model/types';
 import { brushWeight } from '../terrain/brushes';
+import { roadLook } from '../model/roads';
 import { FONT_FAMILY } from './fonts';
 import type { WorldLayer } from './MapRenderer';
 import { territoryLabelPos } from './TerritoryLayer';
@@ -267,7 +268,13 @@ export class OverlayLayer implements WorldLayer {
           if (!p || p.points.length < 2) continue;
           const pts = sampleSpline(p.points, this.zoom);
           strokePolyline(g, pts);
-          g.stroke({ width: Math.max(p.width + 4 * px, 5 * px), color, alpha: 0.35 * alpha, cap: 'round', join: 'round' });
+          // (a road as wide as it is drawn: its line, or itself close up)
+          let w = p.width;
+          if (p.kind === 'road') {
+            const look = roadLook(p, this.zoom, this.geo.kmPerCellY);
+            w = look.surface > 0.5 ? look.real : look.line;
+          }
+          g.stroke({ width: Math.max(w + 4 * px, 5 * px), color, alpha: 0.35 * alpha, cap: 'round', join: 'round' });
           if (!isHover) {
             strokePolyline(g, p.points);
             g.stroke({ width: 1 * px, color: 0xffffff, alpha: 0.6 });

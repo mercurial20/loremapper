@@ -40,6 +40,10 @@ export interface MapObject {
 /** A border is a line between realms: drawn with the territories, and the outlines of realms filled between borders follow it. */
 export type PathKind = 'river' | 'road' | 'border';
 export type RoadStyle = 'solid' | 'dashed' | 'dotted' | 'double';
+/** What a road is: a trail, a road, a highway (see model/roads). */
+export type RoadClass = 'trail' | 'road' | 'highway';
+/** What a road is paved with, drawn close up. */
+export type RoadSurface = 'dirt' | 'gravel' | 'stone' | 'asphalt';
 
 export type PathOutlet = { kind: 'water' } | { kind: 'path'; id: string; t: number };
 
@@ -78,6 +82,15 @@ export interface PathFeature {
   nameStyle?: Partial<NameStyle>;
   /** Where along it the name sits, 0 (start) … 1 (end); default the middle. */
   nameAt?: number;
+  /**
+   * Roads: what it is (default a road). The class sets how thick its line is on screen at most and
+   * from how far it shows; `width`, `style` and `color` are how its line is drawn from afar.
+   */
+  roadClass?: RoadClass;
+  /** Roads: how wide it truly is, metres (default by its class); close up it is drawn that wide. */
+  widthM?: number;
+  /** Roads: what it is paved with, drawn close up (default stone). */
+  surface?: RoadSurface;
 }
 
 /** How a source's water ended: in the sea, a lake, a lake of its own with no outflow, … */

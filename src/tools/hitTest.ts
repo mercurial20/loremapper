@@ -1,3 +1,4 @@
+import { roadLook } from '../model/roads';
 import type { Geo } from '../core/geo';
 import { distToSegment, pointInPolygon } from '../core/math';
 import { objectHandles, toLocal } from '../model/geometry';
@@ -63,7 +64,13 @@ export function hitPath(ctx: HitContext, x: number, y: number): string | null {
     if (p.hidden || p.points.length < 2) continue;
     const px = nearX(ctx.geo, p.points[0][0], x);
     const pts = sampleSpline(p.points, ctx.zoom, false, 8);
-    const tol = Math.max(p.width / 2, 6 / ctx.zoom);
+    // (a road is as wide as it is drawn: its line, no thicker than its class allows, or itself close up)
+    let w = p.width;
+    if (p.kind === 'road') {
+      const look = roadLook(p, ctx.zoom, ctx.geo.kmPerCellY);
+      w = look.surface > 0.5 ? look.real : look.line;
+    }
+    const tol = Math.max(w / 2, 6 / ctx.zoom);
     for (let i = 1; i < pts.length; i++) {
       const d = distToSegment(px, y, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]);
       if (d < tol && d < bestD) {

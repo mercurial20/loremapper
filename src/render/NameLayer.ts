@@ -288,7 +288,9 @@ export function pathAnchor(p: PathFeature): { x: number; y: number; rotation: nu
 /** A river's or road's name of letter size `size` beside its line at `at`, above it as read. */
 export function besidePath(p: PathFeature, at: { x: number; y: number; rotation: number }, size: number): { x: number; y: number; rotation: number } {
   const r = (at.rotation * Math.PI) / 180;
-  const off = p.width / 2 + size * 0.85;
+  // (a road's line is no thicker on screen than a fraction of its name's letters, however near)
+  const half = p.kind === 'road' ? Math.min(p.width / 2, size * 0.3) : p.width / 2;
+  const off = half + size * 0.85;
   return { x: at.x + Math.sin(r) * off, y: at.y - Math.cos(r) * off, rotation: at.rotation };
 }
 
