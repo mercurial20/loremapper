@@ -1,5 +1,5 @@
 /** Toolbar tool definitions (name, shortcut, icon, help text). */
-import { CaseSensitive, CloudSun, Droplets, Eraser, Flag, Frame, Globe, Hand, Mountain, MousePointer2, Ruler, Shapes, Type, Waves } from 'lucide-react';
+import { CaseSensitive, CloudSun, Droplets, Eraser, Flag, Frame, Globe, Hand, Mountain, MousePointer2, Ruler, Shapes, SquareDashed, Type, Waves } from 'lucide-react';
 import type { ComponentType, SVGProps } from 'react';
 import type { TaskId, ToolId } from '../store/editorStore';
 import {
@@ -61,6 +61,15 @@ export const TOOL_GROUPS: ToolDef[][] = [
     { id: 'fog', name: N_('Fog of war'), key: 'X', icon: FogIcon, help: N_('Paint fog to hide areas, or switch to reveal. Shift/Alt inverts.') },
     { id: 'peak', name: N_('Peaks'), key: 'P', icon: PeakIcon, help: N_('Click a summit to name it, click elsewhere on land to designate one, Alt-click to remove.') },
     { id: 'measure', name: N_('Measure distance'), key: 'U', icon: Ruler, help: N_('Click points to measure great-circle distances. Double-click / Enter to finish, Esc to clear.') },
+  ],
+  [
+    {
+      id: 'area',
+      name: N_('Detail area'),
+      key: 'A',
+      icon: SquareDashed,
+      help: N_('A place with a much finer grid of its own, for a city, a battle site or close-up relief. Click to place the frame, or drag to draw it; Alt + mouse wheel changes its size. From afar a click first brings you near the place. Drag a corner of the chosen area to resize it.'),
+    },
   ],
 ];
 

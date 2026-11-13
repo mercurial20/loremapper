@@ -1,0 +1,481 @@
+import { areaGrid } from '../model/areas';
+import { riverNet, riverShape } from '../model/rivers';
+import type { DetailArea, PathFeature, Vec2 } from '../model/types';
+import { RiverField } from '../render/riverField';
+import { bedDepthM, cutBeds, enlarge, KERNEL_V1, type KernelRiver } from '../terrain/detail/v1';
+import { NO_WATER, TerrainModel, type CellRect, type RasterLayer, type TileChange } from '../terrain/TerrainModel';
+import type { RasterArray } from '../terrain/TileGrid';
+
+/** The version of the detail kernel new areas are made with (see terrain/detail). */
+export const KERNEL_VERSION = KERNEL_V1;
+
+/** An area grid's tiles, cells (as the world's). */
+const AREA_TS = 256;
+/** The step along a river at which its line and widths are worked out for areas, world cells. */
+const RIVER_STEP = 0.05;
+/**
+ * Rivers up to this wide on an area's grid (cells) are drawn by the rivers' field, as in the world;
+ * wider ones (its work grows with the square of the width) as water standing in their beds.
+ */
+const FIELD_MAX_CELLS = 24;
+
+/**
+ * The land of a detail area while it is open: a terrain model of its own on its fine grid, laid
+ * over the world's in its frame. Its heights are the world's relief as the kernel makes it here,
+ * plus the hand detail sculpted in it (the only part kept); its biomes, lakes and painted water are
+ * the world's, enlarged; its rivers are the world's lines.
+ */
+export class AreaLand {
+  readonly id: string;
+  /** The frame it was made for (an area with relief is not moved or resized). */
+  readonly rect: { x: number; y: number; w: number; h: number };
+  readonly model: TerrainModel;
+  /** Cells of its own along each side (its model's grid is rounded up to whole tiles). */
+  readonly nx: number;
+  readonly ny: number;
+  /** Area cells per world cell, east–west and north–south. */
+  readonly sx: number;
+  readonly sy: number;
+  readonly cellKm: number;
+  /** Its rivers as the terrain shader draws them, on its grid. */
+  readonly rivers: RiverField;
+  /** Made by the kernel this session and not kept yet: it weighs nothing until the first edit. */
+  fresh = true;
+  /** Edited this session: kept in memory, as the history may still need it. */
+  edited = false;
+  private world: TerrainModel;
+
+  constructor(world: TerrainModel, area: DetailArea) {
+    this.world = world;
+    this.id = area.id;
+    this.rect = { x: area.x, y: area.y, w: area.w, h: area.h };
+    const g = areaGrid(world.geo, area, area.cells);
+    this.nx = g.nx;
+    this.ny = g.ny;
+    this.cellKm = g.cellKm;
+    this.sx = g.nx / area.w;
+    this.sy = g.ny / area.h;
+    const up = (n: number) => Math.max(AREA_TS, Math.ceil(n / AREA_TS) * AREA_TS);
+    this.model = new TerrainModel({ ...world.planet, mapType: 'flat', cellKm: g.cellKm, gridWidth: up(g.nx), gridHeight: up(g.ny), tileSize: AREA_TS });
+    this.rivers = new RiverField(this.model);
+  }
+
+  /** A world position in the area's cells. */
+  toArea(x: number, y: number): Vec2 {
+    return [this.world.geo.deltaX(this.rect.x, x) * this.sx, (y - this.rect.y) * this.sy];
+  }
+
+  /** A position in the area's cells in the world. */
+  toWorld(ax: number, ay: number): Vec2 {
+    return [this.rect.x + ax / this.sx, this.rect.y + ay / this.sy];
+  }
+
+  /** Whether a world position lies in the area. */
+  holds(x: number, y: number): boolean {
+    const [ax, ay] = this.toArea(x, y);
+    return ax >= 0 && ay >= 0 && ax < this.nx && ay < this.ny;
+  }
+
+  /** The area cells of a rect of world cells. */
+  areaRect(r: CellRect): CellRect {
+    const [x0, y0] = this.toArea(r.x0, r.y0);
+    return { x0: Math.floor(x0), y0: Math.floor(y0), x1: Math.ceil(x0 + (r.x1 - r.x0 + 1) * this.sx), y1: Math.ceil(y0 + (r.y1 - r.y0 + 1) * this.sy) };
+  }
+
+  /** The world cells of a rect of area cells. */
+  worldRect(r: CellRect): CellRect {
+    const [x0, y0] = this.toWorld(r.x0, r.y0);
+    const [x1, y1] = this.toWorld(r.x1 + 1, r.y1 + 1);
+    return { x0: Math.floor(x0), y0: Math.floor(y0), x1: Math.ceil(x1) - 1, y1: Math.ceil(y1) - 1 };
+  }
+
+  /**
+   * Its base: the world's relief as the kernel makes it here (the world's heights enlarged, the
+   * rivers' beds cut), over the model's whole grid. The area's heights are this base plus the hand
+   * detail sculpted in it; only the detail is kept.
+   */
+  private base: Float32Array | null = null;
+
+  /** The kernel's relief here, from the world as it is now. */
+  private kernel(paths: Record<string, PathFeature>): Float32Array {
+    const w = this.world;
+    const m = this.model;
+    const h = enlarge((ix, iy) => w.height.get(ix, iy), { x: this.rect.x, y: this.rect.y, sx: this.sx, sy: this.sy }, m.W, m.H);
+    cutBeds(h, m.W, m.H, this.kernelRivers(paths));
+    return h;
+  }
+
+  /** Its heights made by the kernel, with no detail of its own yet. */
+  bake(paths: Record<string, PathFeature>) {
+    const m = this.model;
+    this.base = this.kernel(paths);
+    m.height.loadFull(this.base);
+    m.changed('height', null);
+    m.persistReset.clear();
+    m.persistDirty.height.clear();
+  }
+
+  /**
+   * Its heights from what was kept: the hand detail, laid over the kernel's relief of the world as it
+   * is now (`whole`: tiles kept as whole heights by builds before 13 Nov 2026; their detail is what
+   * they hold above the kernel's relief, and they are kept as detail from now on).
+   */
+  load(tiles: Map<number, Float32Array>, paths: Record<string, PathFeature>, whole = false) {
+    const m = this.model;
+    const g = m.height;
+    this.base = this.kernel(paths);
+    g.loadFull(this.base);
+    const TS = g.TS;
+    for (const [k, t] of tiles) {
+      if (t.length !== TS * TS) continue;
+      const [tx, ty] = g.tileXY(k);
+      const dst = g.ensureTile(tx, ty);
+      if (whole) dst.set(t);
+      else
+        for (let j = 0; j < TS; j++) {
+          const o = (ty * TS + j) * m.W + tx * TS;
+          for (let i = 0; i < TS; i++) dst[j * TS + i] = this.base[o + i] + t[j * TS + i];
+        }
+    }
+    m.changed('height', null);
+    m.persistReset.clear();
+    m.persistDirty.height.clear();
+    // (kept as detail from now on)
+    if (whole) for (const k of g.tiles.keys()) m.persistDirty.height.add(k);
+    this.fresh = false;
+  }
+
+  /** The hand detail of a tile of its grid, as it is kept: its heights less the kernel's relief. */
+  detailTile(k: number): Float32Array | null {
+    const g = this.model.height;
+    const t = g.tiles.get(k);
+    if (!t || !this.base) return null;
+    const TS = g.TS;
+    const W = this.model.W;
+    const [tx, ty] = g.tileXY(k);
+    const out = new Float32Array(TS * TS);
+    for (let j = 0; j < TS; j++) {
+      const o = (ty * TS + j) * W + tx * TS;
+      for (let i = 0; i < TS; i++) out[j * TS + i] = t[j * TS + i] - this.base[o + i];
+    }
+    return out;
+  }
+
+  /**
+   * The world (or a river) changed under the area: its base is made again, and its hand detail
+   * either rides on the new land as it was (`keep`) or goes where the land changed (`reset`: wholly
+   * where it changed by half a metre or more, less where by less). Returns the area's undo record.
+   */
+  rebase(paths: Record<string, PathFeature>, mode: 'keep' | 'reset'): TileChange | null {
+    const old = this.base;
+    const nb = this.kernel(paths);
+    this.base = nb;
+    if (!old) return null;
+    const m = this.model;
+    const g = m.height;
+    const TS = g.TS;
+    const W = m.W;
+    const before = new Map<number, RasterArray | null>();
+    for (const [k, t] of g.tiles) {
+      const [tx, ty] = g.tileXY(k);
+      // (a tile whose base did not change stays as it is)
+      let moved = false;
+      for (let j = 0; j < TS && !moved; j++) {
+        const o = (ty * TS + j) * W + tx * TS;
+        for (let i = 0; i < TS; i++)
+          if (Math.abs(nb[o + i] - old[o + i]) > 1e-3) {
+            moved = true;
+            break;
+          }
+      }
+      if (!moved) continue;
+      before.set(k, t.slice());
+      for (let j = 0; j < TS; j++) {
+        const o = (ty * TS + j) * W + tx * TS;
+        for (let i = 0; i < TS; i++) {
+          const li = j * TS + i;
+          let d = t[li] - old[o + i];
+          if (mode === 'reset') d *= 1 - Math.min(1, Math.abs(nb[o + i] - old[o + i]) / 0.5);
+          t[li] = nb[o + i] + d;
+        }
+      }
+      m.persistDirty.height.add(k);
+    }
+    if (!before.size) return null;
+    const after = new Map<number, RasterArray | null>();
+    for (const k of before.keys()) after.set(k, g.tiles.get(k)!.slice());
+    m.changed('height', null);
+    return { layer: 'height', before, after };
+  }
+
+  /** Its base made again from the world as it is (after an undo restored the world and the area). */
+  resetBase(paths: Record<string, PathFeature>) {
+    this.base = this.kernel(paths);
+  }
+
+  /**
+   * How much of a brush's stroke reaches a cell of the area (0 … 1): all of it inside, less over a
+   * band at its edge, none at the edge, so the hand detail meets the world's land without a seam.
+   */
+  edgeWeight(ax: number, ay: number): number {
+    const band = Math.max(8, Math.max(this.nx, this.ny) * 0.04);
+    const d = Math.min(ax, ay, this.nx - ax, this.ny - ay);
+    const t = Math.min(1, Math.max(0, d / band));
+    return t * t * (3 - 2 * t);
+  }
+
+  /** The world's river lines last cut for the area, and the pieces cut from them (kept while the rivers stay as they are). */
+  private riverCache: { src: PathFeature[]; field: Record<string, PathFeature>; kernel: KernelRiver[]; wide: KernelRiver[] } | null = null;
+
+  /**
+   * The rivers over the area: each river's line and widths as the map draws them (worked out in the
+   * world, at a fixed step), cut to the stretches over the area and laid on its grid. Only the
+   * stretches over it: a river hundreds of km long is a few km of line here.
+   */
+  private riverPieces(paths: Record<string, PathFeature>): { field: Record<string, PathFeature>; kernel: KernelRiver[]; wide: KernelRiver[] } {
+    const geo = this.world.geo;
+    const r = this.rect;
+    // the rivers that come near, with the rivers they flow into (their joins and widths need them)
+    const near: Record<string, PathFeature> = {};
+    const keep = (p: PathFeature) => {
+      if (near[p.id]) return;
+      near[p.id] = p;
+      if (p.outlet?.kind === 'path' && paths[p.outlet.id]) keep(paths[p.outlet.id]);
+    };
+    const touching: PathFeature[] = [];
+    for (const p of Object.values(paths)) {
+      if (p.kind !== 'river' || p.points.length < 2) continue;
+      const m = p.width * 2 + 1;
+      let x0 = Infinity;
+      let x1 = -Infinity;
+      let y0 = Infinity;
+      let y1 = -Infinity;
+      for (const [x, y] of p.points) {
+        const dx = geo.deltaX(r.x, x);
+        x0 = Math.min(x0, dx);
+        x1 = Math.max(x1, dx);
+        y0 = Math.min(y0, y);
+        y1 = Math.max(y1, y);
+      }
+      if (x1 < -m || x0 > r.w + m || y1 < r.y - m || y0 > r.y + r.h + m) continue;
+      touching.push(p);
+      keep(p);
+    }
+    const src = Object.values(near);
+    const c = this.riverCache;
+    if (c && c.src.length === src.length && c.src.every((p, i) => p === src[i])) return c;
+    const net = riverNet(near);
+    const field: Record<string, PathFeature> = {};
+    const kernel: KernelRiver[] = [];
+    const wide: KernelRiver[] = [];
+    for (const p of touching) {
+      // (a fixed step in the world's cells: where a river runs does not depend on the area)
+      const shape = riverShape(p, near, net, RIVER_STEP);
+      if (!shape) continue;
+      const n = shape.hw.length;
+      let maxHw = 0;
+      for (let i = 0; i < n; i++) maxHw = Math.max(maxHw, shape.hw[i]);
+      const m = maxHw + 2 / Math.min(this.sx, this.sy) + RIVER_STEP;
+      // the stretches over the area (with a point past each end)
+      let run: number[] = [];
+      const runs: number[][] = [];
+      for (let i = 0; i < n; i++) {
+        const dx = geo.deltaX(r.x, shape.pts[i * 2]);
+        const y = shape.pts[i * 2 + 1];
+        if (dx >= -m && dx <= r.w + m && y >= r.y - m && y <= r.y + r.h + m) run.push(i);
+        else if (run.length) {
+          runs.push(run);
+          run = [];
+        }
+      }
+      if (run.length) runs.push(run);
+      runs.forEach((idx, k) => {
+        const first = Math.max(0, idx[0] - 1);
+        const last = Math.min(n - 1, idx[idx.length - 1] + 1);
+        const points: [number, number][] = [];
+        const widths: number[] = [];
+        // (points no closer than a quarter of the river's width, in the world's terms: a wide river's
+        // bed is not cut over the same cells again and again)
+        let lx = NaN;
+        let ly = NaN;
+        for (let i = first; i <= last; i++) {
+          const x = shape.pts[i * 2];
+          const y = shape.pts[i * 2 + 1];
+          if (i !== last && i !== first && Math.hypot(geo.deltaX(lx, x), y - ly) < Math.max(RIVER_STEP, shape.hw[i] / 2)) continue;
+          lx = x;
+          ly = y;
+          points.push(this.toArea(x, y));
+          widths.push(shape.hw[i] * 2 * this.sx);
+        }
+        if (points.length < 2) return;
+        const piece = { points, widths, cellM: this.cellKm * 1000 };
+        kernel.push(piece);
+        const wMax = Math.max(...widths);
+        if (wMax > FIELD_MAX_CELLS) {
+          wide.push(piece);
+          return;
+        }
+        // drawn as water by the field: its widths along it given as the water it carries (width ∝ flow^0.4)
+        field[`${p.id}#${k}`] = {
+          ...p,
+          id: `${p.id}#${k}`,
+          points,
+          width: wMax,
+          taper: false,
+          widenBelowTributaries: undefined,
+          outlet: undefined,
+          source: undefined,
+          flow: widths.map((w) => (w / wMax) ** 2.5),
+        };
+      });
+    }
+    this.riverCache = { src, field, kernel, wide };
+    return this.riverCache;
+  }
+
+  /** The rivers as the kernel cuts their beds. */
+  private kernelRivers(paths: Record<string, PathFeature>): KernelRiver[] {
+    return this.riverPieces(paths).kernel;
+  }
+
+  /** Its rivers drawn again from the world's lines (nothing to do while they stay as they were). */
+  syncRivers(paths: Record<string, PathFeature>, standWater = true): CellRect | null {
+    const { field } = this.riverPieces(paths);
+    if (field === this.drawnField) return null;
+    // (the rivers over the area changed)
+    this.drawnField = field;
+    // (the wide rivers' water stands in the lakes' layer: taken from the world again, with theirs)
+    if (standWater) this.deriveLayer('lake', null);
+    return this.rivers.sync(field);
+  }
+
+  /**
+   * The water of rivers too wide for the field, standing in their beds: on each cell of a bed, a level
+   * a tenth of the bed's depth below its banks (the bottom at the middle of the bed there, plus nine
+   * tenths of its depth). The terrain shader draws water where the ground is below it, as a lake's.
+   */
+  private standWideRivers() {
+    const wide = this.riverCache?.wide;
+    if (!wide?.length) return;
+    const g = this.model.lake;
+    const h = this.model.height;
+    let any = false;
+    for (const r of wide) {
+      const pts = r.points;
+      for (let s = 1; s < pts.length; s++) {
+        const [ax, ay] = pts[s - 1];
+        const [bx, by] = pts[s];
+        const wa = r.widths[s - 1];
+        const wb = r.widths[s];
+        const hw = Math.max(wa, wb) / 2;
+        const dx = bx - ax;
+        const dy = by - ay;
+        const len2 = dx * dx + dy * dy;
+        const x0 = Math.max(0, Math.floor(Math.min(ax, bx) - hw - 1));
+        const x1 = Math.min(g.W - 1, Math.ceil(Math.max(ax, bx) + hw + 1));
+        const y0 = Math.max(0, Math.floor(Math.min(ay, by) - hw - 1));
+        const y1 = Math.min(g.H - 1, Math.ceil(Math.max(ay, by) + hw + 1));
+        // the level at the stretch's ends (between them it runs straight)
+        const la = h.sample(ax, ay) + 0.9 * bedDepthM(wa * r.cellM);
+        const lb = h.sample(bx, by) + 0.9 * bedDepthM(wb * r.cellM);
+        for (let y = y0; y <= y1; y++)
+          for (let x = x0; x <= x1; x++) {
+            const px = x + 0.5 - ax;
+            const py = y + 0.5 - ay;
+            let t = len2 > 0 ? (px * dx + py * dy) / len2 : 0;
+            t = t < 0 ? 0 : t > 1 ? 1 : t;
+            const ex = px - t * dx;
+            const ey = py - t * dy;
+            const half = (wa + (wb - wa) * t) / 2;
+            if (half <= 0 || ex * ex + ey * ey >= half * half) continue;
+            const level = la + (lb - la) * t;
+            const tx = (x / g.TS) | 0;
+            const ty = (y / g.TS) | 0;
+            const tile = g.ensureTile(tx, ty);
+            const li = (y - ty * g.TS) * g.TS + (x - tx * g.TS);
+            const cur = tile[li];
+            if (cur === NO_WATER || level > cur) tile[li] = level;
+            any = true;
+          }
+      }
+    }
+    if (any) this.model.changed('lake', null);
+    this.model.persistReset.delete('lake');
+    this.model.persistDirty.lake.clear();
+  }
+
+  /** The pieces of rivers the field holds now. */
+  private drawnField: Record<string, PathFeature> | null = null;
+
+  /**
+   * Its biomes, lakes and painted water taken from the world again (in a rect of world cells, or
+   * all): it has none of its own, as they are not painted finer than the world's grid.
+   */
+  derive(rect: CellRect | null = null) {
+    const ar = rect ? this.areaRect(rect) : null;
+    for (const layer of ['biome', 'lake', 'water'] as const) this.deriveLayer(layer, ar);
+  }
+
+  private deriveLayer(layer: Extract<RasterLayer, 'biome' | 'lake' | 'water'>, ar: CellRect | null) {
+    const src = this.world.grid(layer);
+    const dst = this.model.grid(layer);
+    const ws = src.scale;
+    const ds = dst.scale;
+    const C = dst.channels;
+    const TS = dst.TS;
+    const span = TS * ds;
+    const smooth = layer !== 'lake';
+    // whether the world has anything of this layer around a rect of world cells
+    const has = (x0: number, y0: number, x1: number, y1: number) => {
+      const st = src.TS * ws;
+      for (let ty = Math.max(0, Math.floor(y0 / st)); ty <= Math.min(src.NY - 1, Math.floor(y1 / st)); ty++)
+        for (let tx = Math.floor(x0 / st); tx <= Math.floor(x1 / st); tx++) {
+          if (!src.wrap && (tx < 0 || tx >= src.NX)) continue;
+          if (src.tiles.has(src.key(src.wrapTileX(tx), ty))) return true;
+        }
+      return false;
+    };
+    let changed = false;
+    for (let ty = 0; ty < dst.NY; ty++)
+      for (let tx = 0; tx < dst.NX; tx++) {
+        const ax0 = tx * span;
+        const ay0 = ty * span;
+        if (ar && (ax0 > ar.x1 + ds || ax0 + span < ar.x0 - ds || ay0 > ar.y1 + ds || ay0 + span < ar.y0 - ds)) continue;
+        const [wx0, wy0] = this.toWorld(ax0, ay0);
+        const [wx1, wy1] = this.toWorld(ax0 + span, ay0 + span);
+        const key = dst.key(tx, ty);
+        // (a tile under which the world has none of this layer stays empty)
+        if (!has(wx0 - 2, wy0 - 2, wx1 + 2, wy1 + 2)) {
+          if (dst.tiles.delete(key)) changed = true;
+          continue;
+        }
+        const t = dst.ensureTile(tx, ty);
+        for (let j = 0; j < TS; j++) {
+          const [, wy] = this.toWorld(0, ay0 + (j + 0.5) * ds);
+          for (let i = 0; i < TS; i++) {
+            const [wx] = this.toWorld(ax0 + (i + 0.5) * ds, 0);
+            const li = (j * TS + i) * C;
+            // biomes and water blend between the world's cells; a lake's level is the nearest cell's
+            for (let c = 0; c < C; c++) t[li + c] = smooth ? src.sample(wx / ws, wy / ws, c) : src.get(Math.floor(wx / ws), Math.floor(wy / ws), c);
+          }
+        }
+        changed = true;
+      }
+    if (changed) this.model.changed(layer, null);
+    this.model.persistReset.delete(layer);
+    this.model.persistDirty[layer].clear();
+    if (layer === 'lake') this.standWideRivers();
+  }
+
+  dispose() {
+    this.rivers.dispose();
+  }
+}
+
+/**
+ * How much of the usual raising a dab inside a detail area does: the usual rates suit brushes of
+ * tens of km (about 150 m a dab); a brush of 100 m raises under a metre.
+ */
+export function areaRate(radiusKm: number): number {
+  return Math.min(1, Math.max(1e-4, radiusKm / 20));
+}

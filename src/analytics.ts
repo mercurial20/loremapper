@@ -44,7 +44,7 @@ const SCHEMA = {
   projection_viewed: { projection: ['mercator', 'mollweide', 'equalEarth', 'orthographic', 'azimuthal', 'gott'] },
   style_changed: { style: ['parchment', 'atlas', 'political', 'relief', 'anime', 'strategy', 'pixel', 'antique'] },
   tool_used: {
-    tool: ['select', 'info', 'pan', 'raise', 'lower', 'ridge', 'smooth', 'flatten', 'paint', 'erase', 'river', 'lake', 'road', 'border', 'object', 'label', 'territory', 'fog', 'peak', 'measure'],
+    tool: ['select', 'info', 'pan', 'raise', 'lower', 'ridge', 'smooth', 'flatten', 'paint', 'erase', 'river', 'lake', 'road', 'border', 'object', 'label', 'territory', 'fog', 'peak', 'measure', 'area'],
   },
   operation_failed: { op: ['generate', 'export', 'import'] },
   whats_new: { action: ['shown', 'close', 'generate', 'wind', 'sources', 'ranges'] },

@@ -1,0 +1,78 @@
+import type { TerrainModel } from '../terrain/TerrainModel';
+import { db, type TileRecord } from './db';
+import { decodeTile, encodeTile } from './tileCodec';
+
+/**
+ * A detail area's heights live in the project's tile store beside the world's layers, under a
+ * layer of their own (`area:<id>`), packed to the centimetre. Deleting or copying a project takes
+ * them along as it takes every tile of the project.
+ */
+
+export const areaLayer = (id: string): `area:${string}` => `area:${id}`;
+export const isAreaLayer = (layer: string) => layer.startsWith('area:');
+
+const range = (projectId: string, id: string) => IDBKeyRange.bound([projectId, areaLayer(id), -Infinity], [projectId, areaLayer(id), Infinity]);
+
+/**
+ * Keep the area's changed tiles (all of them with `all`), each as `tile(k)` gives it (its hand
+ * detail; by default its heights). Returns how many were written.
+ */
+export async function saveAreaTiles(projectId: string, id: string, model: TerrainModel, tile: (k: number) => Float32Array | null = (k) => model.height.tiles.get(k) ?? null, all = false): Promise<number> {
+  const g = model.height;
+  const keys = all ? [...g.tiles.keys()] : [...model.persistDirty.height];
+  model.persistDirty.height.clear();
+  model.persistReset.delete('height');
+  if (!keys.length) return 0;
+  // packed before the transaction opens: it closes on its own while nothing is asked of it
+  const recs: (TileRecord | number)[] = keys.map((k) => {
+    const t = tile(k);
+    if (!t) return k;
+    const { enc, data } = encodeTile(t, 'cm');
+    return { projectId, layer: areaLayer(id), index: k, data, enc };
+  });
+  const tx = (await db()).transaction('tiles', 'readwrite');
+  await Promise.all(recs.map((r) => (typeof r === 'number' ? tx.store.delete([projectId, areaLayer(id), r]) : tx.store.put(r))));
+  await tx.done;
+  return keys.length;
+}
+
+/** The area's kept height tiles, by tile key (none: the area has no relief kept). */
+export async function loadAreaTiles(projectId: string, id: string): Promise<Map<number, Float32Array>> {
+  const rows = await (await db()).getAll('tiles', range(projectId, id));
+  const out = new Map<number, Float32Array>();
+  for (const r of rows) out.set(r.index, new Float32Array(decodeTile(r.enc, r.data)));
+  return out;
+}
+
+/** The bytes the area's tiles take in the store, as kept. */
+export async function areaTileBytes(projectId: string, id: string): Promise<number> {
+  let n = 0;
+  let c = await (await db()).transaction('tiles').store.openCursor(range(projectId, id));
+  while (c) {
+    n += c.value.data.byteLength;
+    c = await c.continue();
+  }
+  return n;
+}
+
+/** Remove the tiles of areas the document no longer has (an area deleted in an earlier session). */
+export async function dropOrphanAreaTiles(projectId: string, keep: Set<string>): Promise<number> {
+  const d = await db();
+  const tx = d.transaction('tiles', 'readwrite');
+  let c = await tx.store.index('byProject').openKeyCursor(IDBKeyRange.only(projectId));
+  const dels: Promise<unknown>[] = [];
+  while (c) {
+    const [, layer] = c.primaryKey as [string, string, number];
+    if (isAreaLayer(layer) && !keep.has(layer.slice(5))) dels.push(tx.store.delete(c.primaryKey));
+    c = await c.continue();
+  }
+  await Promise.all(dels);
+  await tx.done;
+  return dels.length;
+}
+
+/** Every area tile of a project, as kept (for the project file). */
+export async function allAreaTiles(projectId: string): Promise<TileRecord[]> {
+  const rows = await (await db()).getAllFromIndex('tiles', 'byProject', projectId);
+  return rows.filter((r) => isAreaLayer(r.layer));
+}

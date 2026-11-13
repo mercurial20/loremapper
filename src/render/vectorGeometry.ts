@@ -60,13 +60,18 @@ export function polylineLength(pts: Vec2[]): number {
   return l;
 }
 
-/** Split a polyline into dash segments. */
-export function dashes(pts: Vec2[], dash: number, gap: number, closed = false): Vec2[][] {
+/**
+ * Split a polyline into dash segments. `offset`: how far along a longer line this piece of it starts,
+ * so that the pieces of one line cut separately keep its rhythm of dashes.
+ */
+export function dashes(pts: Vec2[], dash: number, gap: number, closed = false, offset = 0): Vec2[][] {
   const path = closed && pts.length > 2 ? [...pts, pts[0]] : pts;
   const out: Vec2[][] = [];
   let cur: Vec2[] = [];
-  let on = true;
-  let remain = dash;
+  const period = dash + gap;
+  const phase = ((offset % period) + period) % period;
+  let on = phase < dash;
+  let remain = on ? dash - phase : period - phase;
   for (let i = 1; i < path.length; i++) {
     let [ax, ay] = path[i - 1];
     const [bx, by] = path[i];
@@ -98,11 +103,11 @@ export function dashes(pts: Vec2[], dash: number, gap: number, closed = false): 
   return out;
 }
 
-/** Points spaced evenly along a polyline (for dotted lines). */
-export function dots(pts: Vec2[], spacing: number, closed = false): Vec2[] {
+/** Points spaced evenly along a polyline (for dotted lines); `offset` as in `dashes`. */
+export function dots(pts: Vec2[], spacing: number, closed = false, offset = 0): Vec2[] {
   const path = closed && pts.length > 2 ? [...pts, pts[0]] : pts;
   const out: Vec2[] = [];
-  let carry = 0;
+  let carry = (spacing - (((offset % spacing) + spacing) % spacing)) % spacing;
   for (let i = 1; i < path.length; i++) {
     const [ax, ay] = path[i - 1];
     const [bx, by] = path[i];
@@ -125,3 +130,91 @@ export function strokePolyline(g: Graphics, pts: Vec2[], closed = false) {
   if (closed) g.closePath();
 }
 
+
+/** The part of the world in view (x unwrapped around the camera); `wrapW` is the map's width when it repeats east–west, else 0. */
+export interface ViewRect {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  wrapW: number;
+}
+
+/**
+ * The most dashes or dots a line is cut into as a whole. Their number grows with the zoom (they are
+ * a few pixels long), so close up a long border would be millions of them: past this, only the
+ * stretch of the line near the view is cut, and cut again when the view leaves it.
+ */
+export const MOST_MARKS = 20000;
+
+/**
+ * The stretch of the world a line is cut in when it is too long to cut whole: the view and two more
+ * views on each side, so it is cut again only after the view has moved well away.
+ */
+export function windowAround(v: ViewRect): ViewRect {
+  const w = v.x1 - v.x0;
+  const h = v.y1 - v.y0;
+  return { x0: v.x0 - 2 * w, x1: v.x1 + 2 * w, y0: v.y0 - 2 * h, y1: v.y1 + 2 * h, wrapW: v.wrapW };
+}
+
+/** `x` moved by whole turns of the map to lie nearest `c`. */
+function nearX(x: number, c: number, wrapW: number): number {
+  return wrapW ? x + Math.round((c - x) / wrapW) * wrapW : x;
+}
+
+/** Whether the view lies wholly in the window (on a repeating map, in any of its copies). */
+export function viewInside(win: ViewRect, v: ViewRect): boolean {
+  const cx = nearX((v.x0 + v.x1) / 2, (win.x0 + win.x1) / 2, win.wrapW);
+  const hw = (v.x1 - v.x0) / 2;
+  return cx - hw >= win.x0 && cx + hw <= win.x1 && v.y0 >= win.y0 && v.y1 <= win.y1;
+}
+
+/** The length of a polyline. */
+export function lineLength(pts: Vec2[], closed = false): number {
+  let len = 0;
+  for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  if (closed && pts.length > 2) len += Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]);
+  return len;
+}
+
+/**
+ * The stretches of a polyline that pass through the window, each with how far along the line it
+ * starts (for `dashes` and `dots`). A stretch keeps its ends just outside the window.
+ */
+export function stretchesIn(pts: Vec2[], closed: boolean, win: ViewRect): { pts: Vec2[]; at: number }[] {
+  const path = closed && pts.length > 2 ? [...pts, pts[0]] : pts;
+  const cx = (win.x0 + win.x1) / 2;
+  const out: { pts: Vec2[]; at: number }[] = [];
+  let cur: { pts: Vec2[]; at: number } | null = null;
+  let along = 0;
+  for (let i = 1; i < path.length; i++) {
+    const [ax, ay] = path[i - 1];
+    const [bx, by] = path[i];
+    const len = Math.hypot(bx - ax, by - ay);
+    const sx = nearX(ax, cx, win.wrapW) - ax;
+    const meets = Math.max(ax, bx) + sx >= win.x0 && Math.min(ax, bx) + sx <= win.x1 && Math.max(ay, by) >= win.y0 && Math.min(ay, by) <= win.y1;
+    if (meets) {
+      if (!cur) {
+        cur = { pts: [path[i - 1]], at: along };
+        out.push(cur);
+      }
+      cur.pts.push(path[i]);
+    } else cur = null;
+    along += len;
+  }
+  return out;
+}
+
+/**
+ * A line cut into dashes (or dots) the way `cut` does it, whole while that makes few enough marks,
+ * else only near the view. Returns the window it was cut in (null: cut whole).
+ */
+export function cutNearView<T>(pts: Vec2[], closed: boolean, period: number, view: ViewRect | null, cut: (pts: Vec2[], closed: boolean, offset: number) => T[]): { marks: T[]; window: ViewRect | null } {
+  if (lineLength(pts, closed) / period <= MOST_MARKS) return { marks: cut(pts, closed, 0), window: null };
+  // (no view known yet: nothing now, and a window no view lies in, so the line is cut at the next frame)
+  if (!view) return { marks: [], window: { x0: 0, y0: 0, x1: 0, y1: 0, wrapW: 0 } };
+  const window = windowAround(view);
+  const marks: T[] = [];
+  for (const s of stretchesIn(pts, closed, window)) for (const m of cut(s.pts, false, s.at)) marks.push(m);
+  return { marks, window };
+}

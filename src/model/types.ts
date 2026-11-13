@@ -351,6 +351,44 @@ export interface ReferenceImage {
   inExport: boolean;
 }
 
+/**
+ * What a detail area is for. Only `relief` is made now; the others are kept for later kinds of
+ * area (a city with streets and quarters, a battle site, a fort), which take the same area on.
+ */
+export type AreaKind = 'relief' | 'city' | 'battle' | 'fort';
+
+/**
+ * A detail area: a rectangle of the world, its sides along the map's, with a grid of its own much
+ * finer than the world's. It weighs nothing until its relief is made (on the first edit inside).
+ */
+export interface DetailArea {
+  id: string;
+  name: string;
+  kind: AreaKind;
+  /** The west and north edges and the size, in world cells (on a planet `x` may run past the map's east edge). */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Cells of its own grid along its longer side (cells are square, on a planet at its centre's latitude). */
+  cells: number;
+  /** The area it lies in, when it lies inside another. */
+  parent?: string;
+  /**
+   * With what its relief was made: the detail seed and the version of the detail kernel. Absent while
+   * it has none. `detail`: its tiles hold the hand detail over the kernel's relief of the world (absent:
+   * whole heights, as kept before 13 Nov 2026).
+   */
+  baked?: { seed: number; kernel: number; detail?: boolean };
+  /** The symbol on the world map this area belongs to (a city's), if any. */
+  objectId?: string;
+  /** What a kind of area holds beside relief (a city's streets and quarters), in that kind's own format. Not made yet. */
+  content?: { format: number; data: unknown };
+  /** What the world map draws of it from afar (a city's footprint, walls, main streets, landmarks). Not made yet. */
+  summary?: unknown;
+  createdAt: number;
+}
+
 export interface MapDocument {
   objects: Record<string, MapObject>;
   paths: Record<string, PathFeature>;
@@ -360,6 +398,8 @@ export interface MapDocument {
   labels: Record<string, MapLabel>;
   peaks: Record<string, PeakAnnotation>;
   regionNames: Record<string, RegionName>;
+  /** Detail areas, by id. */
+  areas: Record<string, DetailArea>;
   /** Groups of names with a shared style: the built-in ones, then the user's own. */
   nameGroups: NameGroup[];
   objectLayers: ObjectLayer[];
@@ -412,6 +452,7 @@ export function emptyDocument(): MapDocument {
     labels: {},
     peaks: {},
     regionNames: {},
+    areas: {},
     nameGroups: defaultNameGroups(),
     reference: null,
     objectLayers: [

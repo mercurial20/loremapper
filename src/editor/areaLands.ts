@@ -1,0 +1,362 @@
+import { t } from '../i18n';
+import { brushRange } from '../ui/format';
+import { history } from '../model/history';
+import type { DetailArea } from '../model/types';
+import { areaTileBytes, dropOrphanAreaTiles, loadAreaTiles, saveAreaTiles } from '../persistence/areaTiles';
+import { AreaTerrainLayer } from '../render/AreaTerrainLayer';
+import type { MapRenderer } from '../render/MapRenderer';
+import { useDoc } from '../store/docStore';
+import { useEditor } from '../store/editorStore';
+import type { CellRect, TerrainModel, TileChange } from '../terrain/TerrainModel';
+import { AreaLand, KERNEL_VERSION } from './areaLand';
+
+/** An area is shown with its relief once it is this wide on screen (px); narrower, the world's cells under it show what it holds. */
+const SHOW_PX = 48;
+/** How many areas with relief are kept open besides the one being worked in and those edited this session. */
+const KEEP_OPEN = 3;
+
+/**
+ * The detail areas' land while the map is open: which are loaded and shown, the one being worked
+ * in, the first edit that makes an area's relief, and keeping it.
+ */
+class AreaLands {
+  private lands = new Map<string, AreaLand>();
+  private loading = new Map<string, Promise<AreaLand | null>>();
+  private layer: AreaTerrainLayer | null = null;
+  private renderer: MapRenderer | null = null;
+  private world: TerrainModel | null = null;
+  private projectId: string | null = null;
+  private unsubs: (() => void)[] = [];
+  /** Areas by when they were last seen, latest last. */
+  private seen: string[] = [];
+  private timer = 0;
+  /** The brushes as they were before entering an area (given back on leaving). */
+  private worldBrushes: ReturnType<typeof useEditor.getState>['brushes'] | null = null;
+  private insideId: string | null = null;
+  /** Called when an area's land changes (to keep the project). */
+  onChange: (() => void) | null = null;
+  /** Areas whose world changed under them, waiting to have their base made again. */
+  private stale = new Set<string>();
+  private rebaseTimer = 0;
+
+  /** A relief stroke on the world is going on: the areas follow when it ends, in its step of the history. */
+  private worldStroke = false;
+
+  private scheduleRebase() {
+    if (this.worldStroke) return;
+    clearTimeout(this.rebaseTimer);
+    this.rebaseTimer = window.setTimeout(() => this.rebaseStale(), 250);
+  }
+
+  /** Make the base of the areas whose world changed again; their detail rides or goes by the brush's setting. Returns their undo records. */
+  private rebaseStale(): { land: AreaLand; change: TileChange }[] {
+    clearTimeout(this.rebaseTimer);
+    const out: { land: AreaLand; change: TileChange }[] = [];
+    const paths = useDoc.getState().doc.paths;
+    const mode = useEditor.getState().areaUnderWorld;
+    for (const id of this.stale) {
+      const land = this.lands.get(id);
+      if (!land) continue;
+      // (an area with no detail of its own yet is the kernel's relief, made again whatever the setting)
+      const change = land.rebase(paths, land.fresh ? 'keep' : mode);
+      if (change) out.push({ land, change });
+    }
+    this.stale.clear();
+    if (out.length) this.onChange?.();
+    return out;
+  }
+
+  mount(renderer: MapRenderer, world: TerrainModel, projectId: string) {
+    this.unmount();
+    this.renderer = renderer;
+    this.world = world;
+    this.projectId = projectId;
+    this.layer = new AreaTerrainLayer(renderer);
+    renderer.insertAfterTerrain(this.layer);
+    this.unsubs.push(
+      // the world's biomes, lakes and painted water show through the areas over it
+      world.subscribe((layer, rect) => {
+        // the world's relief changed under an area: its base is made again (soon after, once)
+        if (layer === 'height') {
+          for (const land of this.lands.values()) if (!rect || this.meets(land, { x0: rect.x0 - 2, y0: rect.y0 - 2, x1: rect.x1 + 2, y1: rect.y1 + 2 })) this.stale.add(land.id);
+          if (this.stale.size) this.scheduleRebase();
+          return;
+        }
+        if (layer !== 'biome' && layer !== 'lake' && layer !== 'water') return;
+        for (const land of this.lands.values()) if (!rect || this.meets(land, rect)) land.derive(rect);
+      }),
+      renderer.onView(() => this.schedule()),
+      useDoc.subscribe((s, prev) => {
+        if (s.doc.paths !== prev.doc.paths)
+          for (const land of this.lands.values())
+            // (a river moved over an area moves its bed: its base is made again)
+            if (land.syncRivers(s.doc.paths)) {
+              this.stale.add(land.id);
+              this.scheduleRebase();
+            }
+        if (s.doc.areas !== prev.doc.areas) this.schedule(0);
+      }),
+    );
+    // tiles of areas deleted in an earlier session go
+    void dropOrphanAreaTiles(projectId, new Set(Object.keys(useDoc.getState().doc.areas))).catch((e) => console.warn('Could not tidy the areas’ tiles', e));
+    this.schedule(0);
+  }
+
+  unmount() {
+    clearTimeout(this.timer);
+    for (const u of this.unsubs) u();
+    this.unsubs = [];
+    for (const land of this.lands.values()) land.dispose();
+    this.lands.clear();
+    this.loading.clear();
+    this.layer?.destroy();
+    this.layer = null;
+    this.renderer = null;
+    this.world = null;
+    this.insideId = null;
+    this.worldBrushes = null;
+    this.seen = [];
+  }
+
+  /** The land of the area being worked in, if any. */
+  get inside(): AreaLand | null {
+    return this.insideId ? (this.lands.get(this.insideId) ?? null) : null;
+  }
+
+  get(id: string): AreaLand | undefined {
+    return this.lands.get(id);
+  }
+
+  /** Whether a rect of world cells meets an area's frame. */
+  private meets(land: AreaLand, r: CellRect): boolean {
+    const geo = this.world!.geo;
+    const dx = geo.deltaX(land.rect.x, r.x0);
+    return dx <= land.rect.w && dx + (r.x1 - r.x0 + 1) >= 0 && r.y0 <= land.rect.y + land.rect.h && r.y1 + 1 >= land.rect.y;
+  }
+
+  private schedule(ms = 120) {
+    clearTimeout(this.timer);
+    this.timer = window.setTimeout(() => void this.update(), ms);
+  }
+
+  /** Whether an area is in view and wide enough on screen to be shown with its relief. */
+  private wanted(a: DetailArea): boolean {
+    const cam = this.renderer?.camera;
+    if (!cam || !this.world) return false;
+    if (Math.max(a.w, a.h) * cam.zoom < SHOW_PX) return false;
+    const v = cam.visible;
+    const dx = this.world.geo.deltaX(v.x0, a.x);
+    return dx < v.x1 - v.x0 && dx + a.w > 0 && a.y < v.y1 && a.y + a.h > v.y0;
+  }
+
+  /** Load the areas in view, show those that exist, let go of those not wanted. */
+  private async update() {
+    if (!this.layer || !this.world) return;
+    const areas = useDoc.getState().doc.areas;
+    for (const a of Object.values(areas)) {
+      if (!a.baked || !this.wanted(a)) continue;
+      this.seen = [...this.seen.filter((id) => id !== a.id), a.id];
+      if (!this.lands.has(a.id)) void this.open(a.id);
+    }
+    for (const [id, land] of this.lands) {
+      const a = areas[id];
+      // (an area deleted is hidden, not dropped: undoing the deletion brings it back as it was)
+      if (!a) this.layer.remove(id);
+      else if (land.fresh && id !== this.insideId) this.close(id);
+      else this.layer.add(land);
+    }
+    // the least lately seen go, unless worked in or edited
+    const idle = this.seen.filter((id) => this.lands.has(id) && id !== this.insideId && !this.lands.get(id)!.edited && !(areas[id] && this.wanted(areas[id])));
+    for (const id of idle.slice(0, Math.max(0, idle.length - KEEP_OPEN))) this.close(id);
+  }
+
+  private close(id: string) {
+    this.layer?.remove(id);
+    this.lands.get(id)?.dispose();
+    this.lands.delete(id);
+    this.seen = this.seen.filter((x) => x !== id);
+  }
+
+  /** An area's land: as it was kept, or (without relief yet) made by the kernel, not kept until edited. */
+  open(id: string): Promise<AreaLand | null> {
+    const have = this.lands.get(id);
+    if (have) return Promise.resolve(have);
+    const busy = this.loading.get(id);
+    if (busy) return busy;
+    const p = (async () => {
+      const world = this.world;
+      const area = useDoc.getState().doc.areas[id];
+      if (!world || !area || !this.projectId) return null;
+      const land = new AreaLand(world, area);
+      const paths = useDoc.getState().doc.paths;
+      const kept = area.baked ? await loadAreaTiles(this.projectId, id) : null;
+      if (this.world !== world) return null;
+      if (kept && kept.size) {
+        // (an area kept by builds before 13 Nov 2026 holds whole heights: kept as detail from now on)
+        const whole = !area.baked?.detail;
+        land.load(kept, paths, whole);
+        if (whole && area.baked) useDoc.getState().amend((doc) => (doc.areas[id] ? { areas: { ...doc.areas, [id]: { ...doc.areas[id], baked: { ...area.baked!, detail: true } } } } : {}));
+      } else land.bake(paths);
+      // (rivers first: the wide ones' water stands in the lakes' layer, which deriving lays out)
+      land.syncRivers(paths, false);
+      land.derive();
+      land.model.subscribe(() => this.onChange?.());
+      this.lands.set(id, land);
+      if (useDoc.getState().doc.areas[id]) this.layer?.add(land);
+      return land;
+    })().finally(() => this.loading.delete(id));
+    this.loading.set(id, p);
+    return p;
+  }
+
+  /** Work inside an area: its land is opened and shown, the view kept to it, the brushes sized to it. */
+  async enter(id: string) {
+    const st = useEditor.getState();
+    const area = useDoc.getState().doc.areas[id];
+    if (!area || !this.renderer) return;
+    if (this.insideId && this.insideId !== id) this.leave();
+    st.set({ busy: area.baked ? t('Opening the area…') : t('Making the area’s relief…'), busyCancel: null });
+    let land: AreaLand | null = null;
+    try {
+      land = await this.open(id);
+    } finally {
+      st.set({ busy: null });
+    }
+    if (!land || useEditor.getState().insideArea !== id) return;
+    this.insideId = id;
+    this.layer?.add(land);
+    const cam = this.renderer.camera;
+    cam.setBounds(area);
+    const zoom = (Math.min(cam.viewW, cam.viewH) * 0.8) / Math.max(area.w, area.h);
+    cam.centerOn(this.world!.geo.wrapX(area.x + area.w / 2), area.y + area.h / 2, zoom);
+    this.renderer.viewChanged();
+    // brushes of the area's scale: about a tenth of it across
+    this.worldBrushes = st.brushes;
+    const geo = land.model.geo;
+    const longKm = Math.max(land.nx, land.ny) * land.cellKm;
+    for (const g of ['terrain'] as const) {
+      const r = brushRange(geo, g);
+      st.setBrush(g, { radiusKm: Math.min(r.max, Math.max(r.min, longKm / 12)) });
+    }
+    st.notify(t('Inside “{name}”: brushes shape its own fine grid. Esc leaves it.', { name: area.name }));
+  }
+
+  /** Leave the area being worked in: the view is free again, the brushes as they were. */
+  leave() {
+    const id = this.insideId;
+    if (!id) return;
+    this.insideId = null;
+    this.renderer?.camera.setBounds(null);
+    this.renderer?.viewChanged();
+    if (this.worldBrushes) useEditor.getState().set({ brushes: this.worldBrushes });
+    this.worldBrushes = null;
+    const land = this.lands.get(id);
+    // (entered and left without an edit: it was never kept, and goes)
+    if (land?.fresh) this.close(id);
+    this.schedule(0);
+  }
+
+  /**
+   * A brush stroke inside an area ended: the first edit makes the area's relief its own, kept from
+   * now on (as the detail over the world's relief). One step in the history.
+   */
+  strokeEnded(land: AreaLand, change: TileChange, label: string) {
+    const first = land.fresh;
+    const areasBefore = useDoc.getState().doc.areas;
+    let areasAfter = areasBefore;
+    if (first) {
+      land.fresh = false;
+      for (const k of land.model.height.tiles.keys()) land.model.persistDirty.height.add(k);
+      const seed = (useDoc.getState().meta?.seed ?? 1) >>> 0;
+      const a = areasBefore[land.id];
+      if (a) areasAfter = { ...areasBefore, [land.id]: { ...a, baked: { seed, kernel: KERNEL_VERSION, detail: true } } };
+      setAreas(areasAfter);
+    }
+    land.edited = true;
+    let bytes = 0;
+    for (const v of [...change.before.values(), ...change.after.values()]) bytes += v?.byteLength ?? 0;
+    history.push({
+      label,
+      cost: bytes,
+      undo: () => {
+        land.model.applyTiles(change, 'before');
+        if (first) {
+          land.fresh = true;
+          setAreas(areasBefore);
+        }
+      },
+      redo: () => {
+        land.model.applyTiles(change, 'after');
+        if (first) {
+          land.fresh = false;
+          setAreas(areasAfter);
+        }
+      },
+    });
+    this.onChange?.();
+  }
+
+  /**
+   * A stroke on the world ended: the areas it went over have their base made again now, their
+   * detail riding on the new land or going where it changed (the brush's setting), in the stroke's
+   * own step of the history. Returns what its undo and redo do besides the world's.
+   */
+  afterWorldStroke(): { undo(): void; redo(): void } | null {
+    this.worldStroke = false;
+    const done = this.rebaseStale();
+    if (!done.length) return null;
+    const paths = () => useDoc.getState().doc.paths;
+    return {
+      undo: () => {
+        // (the world is back as it was: the areas too, and their base made from it)
+        for (const { land, change } of done) {
+          this.stale.delete(land.id);
+          land.model.applyTiles(change, 'before');
+          land.resetBase(paths());
+        }
+      },
+      redo: () => {
+        for (const { land, change } of done) {
+          this.stale.delete(land.id);
+          land.model.applyTiles(change, 'after');
+          land.resetBase(paths());
+        }
+      },
+    };
+  }
+
+  /** Before a stroke on the world: the areas with relief that it may go over are opened, so their detail can follow. */
+  openAround(x: number, y: number, reachCells: number) {
+    const geo = this.world?.geo;
+    if (!geo) return;
+    this.worldStroke = true;
+    for (const a of Object.values(useDoc.getState().doc.areas)) {
+      if (!a.baked || this.lands.has(a.id)) continue;
+      const dx = geo.deltaX(x, a.x + a.w / 2);
+      const dy = a.y + a.h / 2 - y;
+      if (Math.abs(dx) < reachCells + a.w && Math.abs(dy) < reachCells + a.h) void this.open(a.id);
+    }
+  }
+
+  /** Whether an area's land has changes not kept yet. */
+  dirty(): boolean {
+    for (const land of this.lands.values()) if (!land.fresh && land.model.persistDirty.height.size) return true;
+    return false;
+  }
+
+  /** Keep the areas' changed tiles. */
+  async save(projectId: string) {
+    for (const land of this.lands.values()) if (!land.fresh && land.model.persistDirty.height.size) await saveAreaTiles(projectId, land.id, land.model, (k) => land.detailTile(k));
+  }
+
+  /** What an area's relief takes on disk, as kept. */
+  bytes(id: string): Promise<number> {
+    return this.projectId ? areaTileBytes(this.projectId, id) : Promise.resolve(0);
+  }
+}
+
+function setAreas(areas: Record<string, DetailArea>) {
+  useDoc.setState((s) => ({ doc: { ...s.doc, areas }, revision: s.revision + 1 }));
+}
+
+export const areaLands = new AreaLands();

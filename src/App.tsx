@@ -10,6 +10,7 @@ import { togglePanel, useEditor } from './store/editorStore';
 import { ExportDialog } from './ui/dialogs/ExportDialog';
 import { GenerateDialog } from './ui/dialogs/GenerateDialog';
 import { PlanetDialog } from './ui/dialogs/PlanetDialog';
+import { AreaDialog } from './ui/dialogs/AreaDialog';
 import { ProjectsDialog } from './ui/dialogs/ProjectsDialog';
 import { ShareDialog } from './ui/dialogs/ShareDialog';
 import { ShortcutsDialog } from './ui/dialogs/ShortcutsDialog';
@@ -173,6 +174,8 @@ function Dialogs() {
       return <ShareDialog />;
     case 'whatsNew':
       return <WhatsNewDialog />;
+    case 'area':
+      return <AreaDialog />;
     default:
       return null;
   }

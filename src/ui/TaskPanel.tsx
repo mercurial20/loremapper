@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { SystemLayerId } from '../model/types';
 import { TASK_TOOLS, UNIVERSAL_TOOLS, taskOf, useEditor, type TaskId, type ToolId } from '../store/editorStore';
 import { Toggle } from './controls/controls';
+import { AreasList } from './panels/AreasPanel';
 import { LandsList } from './panels/GeographyPanel';
 import { LayersPanel } from './panels/LayersPanel';
 import { NameGroupsPanel } from './panels/NameStyles';
@@ -116,6 +117,9 @@ function WorldPart() {
           </button>
         </div>
       </div>
+      <Part title={t('Detail areas')}>
+        <AreasList />
+      </Part>
       <Part title={t('Lands & seas')}>
         <LandsList />
       </Part>

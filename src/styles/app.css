@@ -2183,6 +2183,35 @@ input[type='range']::-moz-range-thumb {
   color: var(--muted);
   font-size: 11px;
 }
+.area-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.area-row > button:first-child,
+.area-row > .area-rename {
+  flex: 1;
+  min-width: 0;
+}
+.region-list .area-row .icon-btn {
+  width: auto;
+  flex: none;
+  padding: 6px;
+}
+.area-rename input {
+  width: 100%;
+  font: inherit;
+  font-size: 12.5px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--accent);
+  background: var(--panel-2);
+  color: var(--text);
+}
+.modal .error-text {
+  color: var(--danger);
+  font-size: 12.5px;
+}
 .region-size {
   font-size: 12px;
   font-variant-numeric: tabular-nums;

@@ -5,6 +5,7 @@ import type { TerrainModel } from '../terrain/TerrainModel';
 import type { MapDocument, ProjectMeta } from '../model/types';
 import { Camera } from './Camera';
 import { RasterTileLayer } from './RasterTileLayer';
+import type { ViewRect } from './vectorGeometry';
 import { RAMP_ROWS, RAMP_W, STYLE_PRESETS, buildRamp, hexToVec3, type StylePreset } from './styles';
 
 export interface FrameInfo {
@@ -17,8 +18,8 @@ export interface FrameInfo {
 /** A drawable layer living in world space. */
 export interface WorldLayer {
   readonly container: Container;
-  /** Called once per rendered frame before drawing. */
-  prepare?(zoom: number, zoomChanged: boolean): void;
+  /** Called once per rendered frame before drawing, with the part of the world in view. */
+  prepare?(zoom: number, zoomChanged: boolean, view: ViewRect): void;
   /** Called for each wrap copy, with that copy's visible world rect. */
   cull?(x0: number, y0: number, x1: number, y1: number): void;
 }
@@ -114,6 +115,8 @@ export class MapRenderer {
       uShadowTint: { value: new Float32Array(3), type: 'vec3<f32>' },
       uWorldSize: { value: new Float32Array([this.model.W, this.model.H]), type: 'vec2<f32>' },
       uSeed: { value: 0, type: 'f32' },
+      uPatScale: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },
+      uPatOrigin: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
       uLakeSelLevel: { value: -30000, type: 'f32' },
       uDetailOn: { value: 0, type: 'f32' },
       uDetailScale: { value: new Float32Array([250, 2000]), type: 'vec2<f32>' },
@@ -153,6 +156,33 @@ export class MapRenderer {
     this.camera.fitWorld();
     this.lastT = performance.now();
     this.loop();
+  }
+
+  /**
+   * A terrain layer for a detail area's own model, drawn with the map's style: it gets its own copy
+   * of the style's uniforms, which the caller keeps in step with the map's (and sets to its scale).
+   */
+  createAreaTerrain(model: TerrainModel): { layer: RasterTileLayer; uniforms: UniformGroup } {
+    const src = this.styleUniforms;
+    const defs: Record<string, { value: unknown; type: string }> = {};
+    for (const [k, v] of Object.entries(src.uniformStructures as Record<string, { type: string }>)) {
+      const val = (src.uniforms as Record<string, unknown>)[k];
+      defs[k] = { value: val instanceof Float32Array ? val.slice() : val, type: v.type };
+    }
+    const uniforms = new UniformGroup(defs as never);
+    return { layer: new RasterTileLayer(model, 'terrain', uniforms, this.ramp), uniforms };
+  }
+
+  /** The map's style uniforms as they are now (read by the areas' copies). */
+  get styleValues(): Record<string, unknown> {
+    return this.styleUniforms.uniforms as Record<string, unknown>;
+  }
+
+  /** A world layer drawn right over the terrain, under everything else (the detail areas' relief). */
+  insertAfterTerrain(layer: WorldLayer) {
+    this.layers.push(layer);
+    const i = this.roots.findIndex((r) => r.container === this.terrain.container);
+    this.roots.splice(i + 1, 0, { container: layer.container, cull: layer.cull?.bind(layer) });
   }
 
   /** Insert world layers (in draw order) between terrain and fog. */
@@ -312,12 +342,13 @@ export class MapRenderer {
     (this.styleUniforms.uniforms as Record<string, unknown>).uZoom = zoom;
     this.terrain.sync();
     this.fog.sync();
-    for (const l of this.layers) l.prepare?.(zoom, zoomChanged);
     const W = this.model.W;
     const x0 = cx - vw / 2 / zoom;
     const x1 = cx + vw / 2 / zoom;
     const y0 = cy - vh / 2 / zoom;
     const y1 = cy + vh / 2 / zoom;
+    const view: ViewRect = { x0, y0, x1, y1, wrapW: this.camera.wrap ? W : 0 };
+    for (const l of this.layers) l.prepare?.(zoom, zoomChanged, view);
     // one copy when the map doesn't repeat (flat maps, or planets with repeat off)
     const k0 = this.camera.wrap ? Math.floor(x0 / W) : 0;
     const k1 = this.camera.wrap ? Math.floor(x1 / W) : 0;

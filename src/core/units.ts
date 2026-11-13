@@ -17,10 +17,13 @@ const num = formatNumber;
 export function formatLength(km: number, u: Units): string {
   if (u === 'imperial') {
     const mi = km / KM_PER_MI;
-    if (mi < 0.2) return `${num(km * 1000 * FT_PER_M)} ${t('ft')}`;
+    // (close up a pixel is a fraction of a foot)
+    if (mi < 0.2) return `${num(km * 1000 * FT_PER_M, km * 1000 * FT_PER_M < 1 ? 2 : 0)} ${t('ft')}`;
     if (mi < 10) return `${num(mi, 1)} ${t('mi')}`;
     return `${num(mi)} ${t('mi')}`;
   }
+  // (close up a pixel is a fraction of a metre)
+  if (km < 0.001) return `${num(km * 1000, 2)} ${t('m')}`;
   if (km < 1) return `${num(km * 1000)} ${t('m')}`;
   if (km < 10) return `${num(km, 1)} ${t('km')}`;
   return `${num(km)} ${t('km')}`;

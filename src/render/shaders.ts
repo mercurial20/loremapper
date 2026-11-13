@@ -156,6 +156,10 @@ uniform vec3 uContourColor;
 uniform vec3 uShadowTint;
 uniform vec2 uWorldSize;
 uniform float uSeed;
+// where the patterns (paper, grass, trees, noise) are laid: a detail area draws on its own fine grid
+// but lays its patterns in the world's cells, so they run on across its edge (the world: 1, 0)
+uniform vec2 uPatScale;
+uniform vec2 uPatOrigin;
 // stylisation: cel-shaded light bands, colour levels, screen-pixel blocks, engraved hatching
 uniform float uCel;
 uniform float uPosterize;
@@ -291,7 +295,7 @@ float coastDetail(vec2 w) {
   float a = 0.75;
   float f = 0.45;
   for (int i = 0; i < 9; i++) {
-    float periodPx = uZoom / f;
+    float periodPx = uZoom / uPatScale.y / f;
     float fade = smoothstep(2.5, 7.0, periodPx);
     if (fade <= 0.0) break;
     s += a * fade * (vn(w, f, float(i) * 17.31 + uSeed) - 0.5);
@@ -400,7 +404,7 @@ float realRelief(vec2 w, int s, float pc, float reliefK, int salt, float cellMy)
 
 // symbols kept at a readable screen size: blend two power-of-two densities
 float lodLevel(float targetPx) {
-  return log2(max(uZoom, 1e-3) / targetPx);
+  return log2(max(uZoom / uPatScale.y, 1e-3) / targetPx);
 }
 
 void main() {
@@ -412,6 +416,9 @@ void main() {
   }
   float W = uWorldSize.x;
   float px = 1.0 / uZoom; // cells per screen pixel
+  // the patterns' place in the world's cells, and screen pixels per world cell
+  vec2 wp = w * uPatScale + uPatOrigin;
+  float zp = uZoom / uPatScale.y;
 
   // height and gradient (m per cell) for hillshade and coast detail
   float h;
@@ -463,7 +470,7 @@ void main() {
   // fractal detail so coastlines and contours stay crisp & organic when zoomed in;
   // it fades out in deeper water so steep undersea slopes never sprout phantom coasts
   float nearSurface = h < uSea ? 1.0 - smoothstep(15.0, 150.0, uSea - h) : 1.0;
-  float hD = h + coastDetail(w) * min(gmag, 3000.0) * 1.3 * nearSurface;
+  float hD = h + coastDetail(wp) * min(gmag / uPatScale.y, 3000.0) * 1.3 * nearSurface;
 
   float s = hD - uSea;
   // in pixel art the height is constant inside a block, so measure the coast in blocks from the gradient
@@ -503,29 +510,29 @@ void main() {
   // ---------- land ----------
   float elev = max(s, 0.0) / uMaxElev;
   vec3 land = ramp(0.0, elev);
-  land *= 0.96 + 0.08 * vn(w, 0.35, 3.0);
+  land *= 0.96 + 0.08 * vn(wp, 0.35, 3.0);
 
   // biome weights are stored at half resolution
   vec2 bioUV = (w * 0.5 - uBioOrigin) / uBioSize;
   vec4 bA = texture(uBiomeA, bioUV);
   vec4 bB = texture(uBiomeB, bioUV);
   // ragged noise along biome edges; softer edges keep less of it
-  float edgeN = fbmW(w, 1.3, 41.0, 3) - 0.5;
+  float edgeN = fbmW(wp, 1.3, 41.0, 3) - 0.5;
   float edgeK = 0.9 * (1.0 - 0.75 * uBiomeSoft);
   bA = clamp(bA + edgeN * edgeK * bA * (1.0 - bA) * 2.0, 0.0, 1.0) * uBiomeOpacity;
   bB = clamp(bB + edgeN * edgeK * bB * (1.0 - bB) * 2.0, 0.0, 1.0) * uBiomeOpacity;
 
   float lod = uBiomePattern;
-  float lodFine = smoothstep(7.0, 22.0, uZoom) * uBiomePattern;
+  float lodFine = smoothstep(7.0, 22.0, zp) * uBiomePattern;
 
   // grassland
-  vec3 grass = biomeColor(0.0) * (0.9 + 0.2 * fbmW(w, 2.3, 0.0, 3));
-  grass *= 1.0 - 0.12 * lodFine * step(0.82, hashP(floor(w * 6.0), W * 6.0));
+  vec3 grass = biomeColor(0.0) * (0.9 + 0.2 * fbmW(wp, 2.3, 0.0, 3));
+  grass *= 1.0 - 0.12 * lodFine * step(0.82, hashP(floor(wp * 6.0), W * 6.0));
   land = mix(land, grass, bA.r);
   // steppe: dry, pale grass with wind-combed streaks and sparse tufts
   if (bB.a > 0.003) {
-    vec3 steppe = biomeColor(7.0) * (0.92 + 0.14 * fbmW(w * vec2(0.35, 1.6), 1.4, 23.0, 3));
-    float tuft = step(0.9, hashP(floor(w * 5.0), W * 5.0)) * lodFine;
+    vec3 steppe = biomeColor(7.0) * (0.92 + 0.14 * fbmW(wp * vec2(0.35, 1.6), 1.4, 23.0, 3));
+    float tuft = step(0.9, hashP(floor(wp * 5.0), W * 5.0)) * lodFine;
     steppe = mix(steppe, steppe * 0.78, tuft);
     land = mix(land, steppe, bB.a);
   }
@@ -534,30 +541,30 @@ void main() {
     float fl = lodLevel(26.0);
     float f0 = floor(fl);
     float s0 = exp2(f0);
-    vec3 fa = fields(w * s0, W * s0, biomeColor(2.0), lod);
-    vec3 fb = fields(w * s0 * 2.0, W * s0 * 2.0, biomeColor(2.0), lod);
+    vec3 fa = fields(wp * s0, W * s0, biomeColor(2.0), lod);
+    vec3 fb = fields(wp * s0 * 2.0, W * s0 * 2.0, biomeColor(2.0), lod);
     land = mix(land, mix(fa, fb, smoothstep(0.25, 0.75, fl - f0)), bA.b);
   }
   // desert with dune ridges
   vec3 sand = biomeColor(3.0);
   float dl = exp2(floor(lodLevel(14.0)));
-  float dune = sin(fbmW(w, 0.08 * dl, 5.0, 2) * 40.0 + fbmW(w, 0.8 * dl, 9.0, 3) * 6.0);
+  float dune = sin(fbmW(wp, 0.08 * dl, 5.0, 2) * 40.0 + fbmW(wp, 0.8 * dl, 9.0, 3) * 6.0);
   sand *= 1.0 + lod * (0.08 * smoothstep(0.6, 1.0, dune) - 0.07 * smoothstep(0.2, -0.6, dune));
   land = mix(land, sand, bA.a);
   // swamp: muddy greens, pools and reeds
-  vec3 swamp = biomeColor(4.0) * (0.85 + 0.25 * fbmW(w, 3.0, 0.0, 3));
-  float pool = smoothstep(0.62, 0.66, fbmW(w, 2.2, 9.0, 3));
+  vec3 swamp = biomeColor(4.0) * (0.85 + 0.25 * fbmW(wp, 3.0, 0.0, 3));
+  float pool = smoothstep(0.62, 0.66, fbmW(wp, 2.2, 9.0, 3));
   swamp = mix(swamp, ramp(1.0, 0.08) * 0.85, pool * (0.4 + 0.5 * lod));
-  float reed = step(0.86, hashP(floor(w * 7.0), W * 7.0)) * lodFine;
+  float reed = step(0.86, hashP(floor(wp * 7.0), W * 7.0)) * lodFine;
   swamp = mix(swamp, swamp * 0.55, reed);
   land = mix(land, swamp, bB.r);
   // rock
-  vec3 rock = biomeColor(6.0) * (0.8 + 0.35 * fbmW(w, 2.7, 2.0, 5));
-  float crack = 1.0 - smoothstep(0.0, 0.05, abs(fbmW(w, 1.6, 70.0, 3) - 0.5));
+  vec3 rock = biomeColor(6.0) * (0.8 + 0.35 * fbmW(wp, 2.7, 2.0, 5));
+  float crack = 1.0 - smoothstep(0.0, 0.05, abs(fbmW(wp, 1.6, 70.0, 3) - 0.5));
   rock *= 1.0 - 0.25 * crack * lod;
   land = mix(land, rock, bB.b);
   // snow & ice
-  vec3 snow = biomeColor(5.0) * (0.97 + 0.04 * vn(w, 5.0, 0.0));
+  vec3 snow = biomeColor(5.0) * (0.97 + 0.04 * vn(wp, 5.0, 0.0));
   land = mix(land, snow, bB.g);
   // forest: painted crowns at a readable screen size
   float fd = bA.g;
@@ -565,14 +572,14 @@ void main() {
     vec3 fbase = biomeColor(1.0);
     // trees thin out towards the edge; how far the fringe reaches depends on the edge softness
     float fringe = mix(0.35, 0.85, uBiomeSoft);
-    float dens = smoothstep(0.03, fringe, fd + (fbmW(w, 0.9, 0.0, 3) - 0.5) * 0.3);
+    float dens = smoothstep(0.03, fringe, fd + (fbmW(wp, 0.9, 0.0, 3) - 0.5) * 0.3);
     float tl = lodLevel(9.0);
     float t0 = floor(tl);
     float sa = exp2(t0);
     float sha;
     float shb;
-    vec4 ta = trees(w * sa, W * sa, dens, fbase, sha);
-    vec4 tb = trees(w * sa * 2.0 + vec2(0.0, 0.37), W * sa * 2.0, dens, fbase, shb);
+    vec4 ta = trees(wp * sa, W * sa, dens, fbase, sha);
+    vec4 tb = trees(wp * sa * 2.0 + vec2(0.0, 0.37), W * sa * 2.0, dens, fbase, shb);
     float tm = smoothstep(0.3, 0.7, tl - t0);
     vec4 tr = mix(ta, tb, tm);
     float tsh = mix(sha, shb, tm);
@@ -580,7 +587,7 @@ void main() {
     float floorAmt = smoothstep(0.1, mix(0.5, 0.95, uBiomeSoft), fd);
     vec3 floorCol = mix(land, fbase * (0.74 - 0.16 * tsh), floorAmt);
     vec3 withTrees = mix(floorCol, tr.rgb, tr.a);
-    vec3 forestFlat = mix(land, fbase * (0.84 + 0.22 * fbmW(w, 2.0, 0.0, 3)), smoothstep(0.05, fringe, fd));
+    vec3 forestFlat = mix(land, fbase * (0.84 + 0.22 * fbmW(wp, 2.0, 0.0, 3)), smoothstep(0.05, fringe, fd));
     vec3 fcol = mix(forestFlat, withTrees, lod);
     land = mix(land, fcol, smoothstep(0.0, mix(0.35, 0.6, uBiomeSoft), fd));
   }
@@ -590,7 +597,7 @@ void main() {
   sh = sh / (1.0 + abs(sh) * 0.9);
   if (uHatch > 0.0) {
     // engraving: shadows drawn as diagonal hatching, crossed where darkest; lines are tied to the map
-    vec2 fc = w * uZoom;
+    vec2 fc = wp * zp;
     float S = 5.0;
     float dark = clamp(-sh * 1.7 + 0.12 * mtn, 0.0, 1.0);
     float d1 = abs(fract((fc.x + fc.y) / S) - 0.5) * S;
@@ -700,14 +707,14 @@ void main() {
     // a thread of a river (a few pixels wide, without banks) is drawn in deeper water, so it reads
     rcol = ramp(1.0, 0.04 + 0.1 * clamp(rhw / 6.0, 0.0, 1.0) + 0.45 * (1.0 - smoothstep(1.2, 3.0, riverHwPx)));
     rcol *= 1.0 + shade * 0.05 * uHillshade;
-    rcol *= 0.99 + 0.02 * fbmW(w, 0.3, 100.0, 3);
+    rcol *= 0.99 + 0.02 * fbmW(wp, 0.3, 100.0, 3);
   }
 
   // ---------- water ----------
   float depth = max(-s, 0.0) / 6000.0;
   vec3 water = ramp(1.0, pow(depth, 0.55));
   water *= 1.0 + shade * 0.12 * uHillshade;
-  water *= 0.99 + 0.02 * fbmW(w, 0.3, 100.0, 3);
+  water *= 0.99 + 0.02 * fbmW(wp, 0.3, 100.0, 3);
   // coastline ripples
   float rip = 0.0;
   if (distPx < 0.0 && uRipples > 0.0) {
@@ -734,7 +741,7 @@ void main() {
       float fwv = max(fwidth(wv), 1e-4);
       float wdist = (wv - 0.5) / fwv;
       float wa = uPixel > 0.0 ? step(0.5, wv) : smoothstep(-0.6, 0.6, wdist);
-      vec3 rc = ramp(1.0, 0.1) * (0.97 + 0.05 * fbmW(w, 0.6, 77.0, 2));
+      vec3 rc = ramp(1.0, 0.1) * (0.97 + 0.05 * fbmW(wp, 0.6, 77.0, 2));
       col = mix(col, rc, wa * uWaterVis * landA);
       float bank = 1.0 - smoothstep(uCoastWidth * 0.4 - 0.35, uCoastWidth * 0.4 + 0.6, abs(wdist));
       col = mix(col, uCoastInk, bank * 0.7 * uWaterVis * landA);
@@ -794,7 +801,7 @@ void main() {
       }
       float pg = length(ph.yz);
       // the same fractal detail as the sea's coasts, a little calmer on a lake's gentle shelf
-      float phiD = ph.x - coastDetail(w) * min(pg, 3000.0) * 0.9;
+      float phiD = ph.x - coastDetail(wp) * min(pg / uPatScale.y, 3000.0) * 0.9;
       // measured from phi's own slope: fwidth is not defined inside a branch only some pixels take
       float lfw = max(pg * px * (uPixel > 0.0 ? uPixel : 1.0), 1e-3);
       float lpx = phiD / lfw;
@@ -803,7 +810,7 @@ void main() {
       // deeper water is darker, as in the sea
       vec3 lc = ramp(1.0, 0.03 + 0.55 * pow(clamp(ph.x / 400.0, 0.0, 1.0), 0.6));
       lc *= 1.0 + shade * 0.05 * uHillshade;
-      lc *= 0.99 + 0.02 * fbmW(w, 0.3, 100.0, 3);
+      lc *= 0.99 + 0.02 * fbmW(wp, 0.3, 100.0, 3);
       // ripples along the shore, as at sea
       if (lpx > 0.0 && uRipples > 0.0) {
         float k = (lpx - 5.0) / 6.5;
@@ -864,11 +871,11 @@ void main() {
   // ---------- graticule ----------
   if (uGraticule > 0.5) {
     // planets: meridians and parallels every 15° with a stronger equator; flat maps: a km grid
-    vec2 g = uFlat > 0.5 ? w / uGridStep : vec2(w.x / (uWorldSize.x / 24.0), w.y / (uWorldSize.y / 12.0));
+    vec2 g = uFlat > 0.5 ? wp / uGridStep : vec2(wp.x / (uWorldSize.x / 24.0), wp.y / (uWorldSize.y / 12.0));
     vec2 gw = max(fwidth(g), vec2(1e-5));
     vec2 gd = abs(fract(g + 0.5) - 0.5) / gw;
     float l = 1.0 - smoothstep(0.3, 1.1, min(gd.x, gd.y));
-    float eq = uFlat > 0.5 ? 0.0 : 1.0 - smoothstep(0.5, 1.6, abs(w.y - uWorldSize.y * 0.5) / (px));
+    float eq = uFlat > 0.5 ? 0.0 : 1.0 - smoothstep(0.5, 1.6, abs(wp.y - uWorldSize.y * 0.5) / (1.0 / zp));
     col = mix(col, uCoastInk, max(l * 0.28, eq * 0.45));
   }
 
@@ -877,9 +884,9 @@ void main() {
 
   // ---------- paper ----------
   col = mix(col, uPaper, uPaperAmount);
-  float stain = fbmW(w, 0.05, 11.0, 3);
+  float stain = fbmW(wp, 0.05, 11.0, 3);
   col *= 1.0 - uStains * smoothstep(0.45, 0.8, stain);
-  float grain = hash12(floor(mod(w, 256.0) * max(uZoom, 1.0)) + 0.5) - 0.5;
+  float grain = hash12(floor(mod(wp, 256.0) * max(zp, 1.0)) + 0.5) - 0.5;
   col *= 1.0 + grain * uGrain;
 
   finalColor = vec4(col, 1.0);

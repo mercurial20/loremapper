@@ -30,6 +30,7 @@ import { track } from '../analytics';
 import { TerrainModel } from '../terrain/TerrainModel';
 import { i18n, t } from '../i18n';
 import { selectedLake } from './lakes';
+import { areaLands } from './areaLands';
 import { watchBorders } from './regions';
 import { isOpenWater } from '../terrain/lakes';
 import { parseReliefLibrary, type ReliefLibrary } from '../terrain/reliefDetail';
@@ -194,6 +195,7 @@ class Editor {
     this.projView?.destroy();
     this.projView = null;
     this.layers?.objects.dispose();
+    areaLands.unmount();
     this.rivers?.dispose();
     this.rivers = null;
     this.renderer?.destroy();
@@ -210,7 +212,7 @@ class Editor {
     this.model = model;
     resetGeography();
     fitBrushesToMap(model);
-    useEditor.getState().set({ selection: [], peaks: [], saveStatus: 'saved', lastSavedAt: Date.now() });
+    useEditor.getState().set({ selection: [], peaks: [], activeArea: null, areaPending: null, insideArea: null, saveStatus: 'saved', lastSavedAt: Date.now() });
     useDoc.getState().load(meta, doc);
 
     const renderer = new MapRenderer(model);
@@ -245,6 +247,10 @@ class Editor {
     const peaks = new PeakLayer(renderer.camera, model.W, longSide);
     peaks.avoid = names;
     const overlay = new OverlayLayer(model.geo, (id) => labels.bounds(id));
+    {
+      const st = useEditor.getState();
+      overlay.set({ areas: { show: st.task === 'world' || st.tool === 'area', active: null, hover: null, handles: st.tool === 'area' } });
+    }
     // the tracing picture sits on the terrain, under borders, rivers and symbols
     const reference = new ReferenceLayer((id) => assetLibrary.referenceBlob(id), () => renderer.requestRender());
     renderer.addLayers([reference, territories, borders, paths, objects, names, labels, peaks], overlay);
@@ -257,6 +263,9 @@ class Editor {
       renderer.requestRender();
     };
     renderer.terrain.setRivers(this.rivers.grid);
+    // the detail areas' relief, laid over the terrain
+    areaLands.mount(renderer, model, meta.id);
+    areaLands.onChange = () => this.scheduleSave();
     // the fine relief of real land, drawn when zoomed in: off (patches laid over the land read as
     // noise and ignore its rivers; see generator-rethink)
     if (RELIEF_DETAIL)
@@ -295,6 +304,19 @@ class Editor {
           this.layers?.labels.setSelected(ids);
           this.pushPeaks();
           renderer.requestRender();
+        }
+        // detail areas show while the world task or the area tool is open, or one is worked in
+        if (s.task !== prev.task || s.tool !== prev.tool || s.activeArea !== prev.activeArea || s.insideArea !== prev.insideArea) {
+          const inside = s.insideArea ? useDoc.getState().doc.areas[s.insideArea] : null;
+          overlay.set({
+            areas: { ...overlay.state.areas, show: s.task === 'world' || s.tool === 'area' || !!inside, active: s.insideArea ?? s.activeArea, handles: s.tool === 'area' },
+            dim: inside ? { x: inside.x, y: inside.y, w: inside.w, h: inside.h } : null,
+          });
+          renderer.requestRender();
+        }
+        if (s.insideArea !== prev.insideArea) {
+          if (s.insideArea) void areaLands.enter(s.insideArea);
+          else areaLands.leave();
         }
         if (s.fogPreview !== prev.fogPreview) renderer.setFogPreview(s.fogPreview);
         if (s.selectedLake !== prev.selectedLake || s.lakeRev !== prev.lakeRev) renderer.setLakeSelection(selectedLake());
@@ -532,7 +554,7 @@ class Editor {
     const { meta, doc } = useDoc.getState();
     if (!model || !meta) return;
     const dirty =
-      useEditor.getState().saveStatus === 'pending' || model.persistReset.size > 0 || Object.values(model.persistDirty).some((s) => s.size > 0);
+      useEditor.getState().saveStatus === 'pending' || model.persistReset.size > 0 || Object.values(model.persistDirty).some((s) => s.size > 0) || areaLands.dirty();
     if (!dirty) return;
     useEditor.getState().set({ saveStatus: 'saving' });
     this.saving = (async () => {
@@ -544,6 +566,7 @@ class Editor {
         }
         await putProjectRecord({ ...meta, updatedAt: Date.now() }, doc, model, thumb);
         await saveDirtyTiles(meta.id, model);
+        await areaLands.save(meta.id);
         useEditor.getState().set({ saveStatus: 'saved', lastSavedAt: Date.now() });
       } catch (e) {
         console.error(e);

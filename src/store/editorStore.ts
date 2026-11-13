@@ -28,7 +28,8 @@ export type ToolId =
   | 'territory'
   | 'fog'
   | 'measure'
-  | 'peak';
+  | 'peak'
+  | 'area';
 
 export type BrushGroup = 'terrain' | 'paint' | 'fog' | 'erase' | 'water';
 
@@ -76,7 +77,7 @@ export type TaskId = 'world' | 'relief' | 'water' | 'climate' | 'realms' | 'name
 
 /** The tools of each task, in the order the panel shows them. */
 export const TASK_TOOLS: Record<TaskId, ToolId[]> = {
-  world: [],
+  world: ['area'],
   relief: ['raise', 'lower', 'ridge', 'smooth', 'flatten'],
   water: ['river', 'lake'],
   climate: ['paint'],
@@ -97,7 +98,7 @@ export function taskOf(tool: ToolId): TaskId | null {
 /** The tool last used in each task, taken up again when the task is opened. */
 const lastTool: Partial<Record<TaskId, ToolId>> = {};
 
-export type DialogId = null | 'projects' | 'export' | 'generate' | 'planet' | 'shortcuts' | 'newProject' | 'share' | 'whatsNew';
+export type DialogId = null | 'projects' | 'export' | 'generate' | 'planet' | 'shortcuts' | 'newProject' | 'share' | 'whatsNew' | 'area';
 
 export type SaveStatus = 'saved' | 'saving' | 'pending' | 'error';
 
@@ -137,6 +138,19 @@ interface EditorState {
   cursor: CursorInfo | null;
   peaks: ResolvedPeak[];
   dialog: DialogId;
+  /** Area tool: the size a new area is placed at (km), changed with Alt + the mouse wheel. */
+  areaSize: { wKm: number; hKm: number };
+  /** The detail area picked in the list or just made (its frame in the accent, with handles). */
+  activeArea: string | null;
+  /** A rectangle placed with the area tool, waiting to be confirmed as an area (the area dialog). */
+  areaPending: { x: number; y: number; w: number; h: number } | null;
+  /** The detail area being worked inside (its relief brushes shape its own grid), if any. */
+  insideArea: string | null;
+  /**
+   * When the world's relief changes under a detail area: its hand detail rides on the new land as it
+   * was (`keep`), or goes where the land changed (`reset`).
+   */
+  areaUnderWorld: 'keep' | 'reset';
   assetPanelOpen: boolean;
   inspectorOpen: boolean;
   layersOpen: boolean;
@@ -298,6 +312,11 @@ export const useEditor = create<EditorState>((set, get) => ({
   cursor: null,
   peaks: [],
   dialog: null,
+  areaSize: { wKm: 1, hKm: 1 },
+  activeArea: null,
+  areaPending: null,
+  insideArea: null,
+  areaUnderWorld: 'keep',
   assetPanelOpen: false,
   inspectorOpen: true,
   layersOpen: true,
@@ -359,8 +378,8 @@ export const useEditor = create<EditorState>((set, get) => ({
     const last = lastTool[task];
     if (last) return s.setTool(last);
     if (UNIVERSAL_TOOLS.includes(s.tool)) return;
-    // a task with no tools of its own (the world) is looked at with Select
-    s.setTool(TASK_TOOLS[task][0] ?? 'select');
+    // the world is looked at with Select (its one tool, for detail areas, is taken up when wanted)
+    s.setTool(task === 'world' ? 'select' : (TASK_TOOLS[task][0] ?? 'select'));
   },
   deselect() {
     set({ selection: [], inspect: null, selectedLake: null });

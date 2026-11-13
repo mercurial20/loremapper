@@ -44,6 +44,13 @@ export interface StrokeOptions {
   /** Target elevation (m, datum) for 'flatten'. Defaults to height under the first dab. */
   flattenTarget?: number;
   seed?: number;
+  /**
+   * How much of the usual height a dab raises or lowers, and of the stroke's cap: the usual rates
+   * suit a world's brushes tens of km wide; a detail area's brushes of metres take a share of them.
+   */
+  rateScale?: number;
+  /** How much of the brush reaches a cell (0 … 1, at its centre): a detail area's brush fades out at its edge. */
+  weightAt?: (x: number, y: number) => number;
 }
 
 const LAYER_OF: Record<TerrainOp, RasterLayer> = {
@@ -165,8 +172,9 @@ export class Stroke {
       this.flattenTarget = model.heightAt(cx, cy);
 
     // pre-compute ops constants
-    const rate = raiseRate(strength) * amount;
-    const heightCap = opacity * STROKE_HEIGHT_CAP;
+    const rateScale = this.opts.rateScale ?? 1;
+    const rate = raiseRate(strength) * amount * rateScale;
+    const heightCap = opacity * STROKE_HEIGHT_CAP * rateScale;
     const smoothK = Math.max(1, Math.round(ry / 10));
     const ridgeScale = Math.max(2, ry * 0.42);
     const rough =
@@ -205,7 +213,8 @@ export class Stroke {
         const dxKm = ((xu + 0.5) * gs - cx) * kmX;
         const d = Math.sqrt(dxKm * dxKm + dyKm * dyKm) / radiusKm;
         if (d >= 1) continue;
-        const w = brushWeight(d, falloff);
+        let w = brushWeight(d, falloff);
+        if (this.opts.weightAt) w *= this.opts.weightAt((xu + 0.5) * gs, wy);
         if (w <= 0) continue;
         let x = xu;
         if (grid.wrap) {

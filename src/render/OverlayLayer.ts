@@ -41,7 +41,20 @@ export interface OverlayState {
   sources: { at: Vec2; active: boolean }[] | null;
   /** Where the water of a source being placed or moved would go: its courses, and its lakes' cells (corners). */
   waterPreview: { lines: Vec2[][]; lakes: Vec2[] } | null;
+  /**
+   * The document's detail areas, shown while they are worked with: the active one (picked in the
+   * list or with the area tool) in the accent, with handles to resize it when `handles`.
+   */
+  areas: { show: boolean; active: string | null; hover: string | null; handles: boolean };
+  /** A rectangle being placed or changed as an area: whether it can be one, and what to write by it. */
+  areaDraft: { x: number; y: number; w: number; h: number; ok: boolean; text: string } | null;
+  /** While working inside a detail area: its frame; the world around it is dimmed. */
+  dim: { x: number; y: number; w: number; h: number } | null;
 }
+
+/** An area smaller than this on screen (px) is marked by a dot, so it can be found from afar. */
+export const AREA_DOT_PX = 8;
+const AREA_BAD = 0xff6b5b;
 
 const ACCENT = 0xf2b14a;
 
@@ -61,7 +74,7 @@ export class OverlayLayer implements WorldLayer {
     fill: '#ffffff',
     stroke: { color: '#1b1612', width: 3.5, join: 'round' },
   });
-  state: OverlayState = { brush: null, draft: null, measure: null, marquee: null, hover: null, stampPreview: null, region: null, crests: null, snap: null, sources: null, waterPreview: null };
+  state: OverlayState = { brush: null, draft: null, measure: null, marquee: null, hover: null, stampPreview: null, region: null, crests: null, snap: null, sources: null, waterPreview: null, areas: { show: false, active: null, hover: null, handles: false }, areaDraft: null, dim: null };
   private doc: MapDocument | null = null;
   private selection: SelectionRef[] = [];
   private dirty = true;
@@ -155,6 +168,67 @@ export class OverlayLayer implements WorldLayer {
     }
   }
 
+  /** A frame of an area: a dark edge under a coloured line, dashed while it is only being placed. */
+  private frame(x: number, y: number, w: number, h: number, color: number, width: number, alpha = 1) {
+    const px = 1 / this.zoom;
+    this.g.rect(x, y, w, h).stroke({ width: (width + 2) * px, color: 0x1b1612, alpha: 0.45 * alpha });
+    this.g.rect(x, y, w, h).stroke({ width: width * px, color, alpha });
+  }
+
+  /** Detail areas and the one being placed; returns the next free text. */
+  private drawAreas(ti: number): number {
+    const s = this.state;
+    const px = 1 / this.zoom;
+    const g = this.g;
+    if (s.dim) {
+      // the world around the area worked in, dimmed (far enough out to cover any view of it)
+      const { x, y, w, h } = s.dim;
+      const m = Math.max(this.geo.W, this.geo.H);
+      g.rect(x - m, y - m, w + 2 * m, m)
+        .rect(x - m, y + h, w + 2 * m, m)
+        .rect(x - m, y, m, h)
+        .rect(x + w, y, m, h)
+        .fill({ color: 0x14110e, alpha: 0.45 });
+    }
+    if (s.areas.show && this.doc) {
+      for (const a of Object.values(this.doc.areas)) {
+        const on = a.id === s.areas.active;
+        const hover = a.id === s.areas.hover;
+        const color = on ? ACCENT : 0xffffff;
+        if (Math.max(a.w, a.h) * this.zoom < AREA_DOT_PX) {
+          const cx = a.x + a.w / 2;
+          const cy = a.y + a.h / 2;
+          g.circle(cx, cy, 4.5 * px).fill({ color, alpha: on || hover ? 1 : 0.85 }).stroke({ width: 1.5 * px, color: 0x1b1612 });
+          if (on || hover) this.text(ti++, a.name, cx, cy - 5 * px);
+          continue;
+        }
+        g.rect(a.x, a.y, a.w, a.h).fill({ color, alpha: hover || on ? 0.1 : 0.04 });
+        this.frame(a.x, a.y, a.w, a.h, color, on ? 2 : 1.4, on || hover ? 1 : 0.8);
+        this.text(ti++, a.name, a.x + a.w / 2, a.y - 2 * px);
+        if (on && s.areas.handles)
+          for (const [hx, hy] of [
+            [a.x, a.y],
+            [a.x + a.w, a.y],
+            [a.x + a.w, a.y + a.h],
+            [a.x, a.y + a.h],
+          ])
+            this.square(hx, hy, 4);
+      }
+    }
+    const d = s.areaDraft;
+    if (d) {
+      const color = d.ok ? ACCENT : AREA_BAD;
+      const small = Math.max(d.w, d.h) * this.zoom < AREA_DOT_PX;
+      if (small) g.circle(d.x + d.w / 2, d.y + d.h / 2, 5 * px).stroke({ width: 2 * px, color });
+      else {
+        g.rect(d.x, d.y, d.w, d.h).fill({ color, alpha: 0.12 });
+        this.frame(d.x, d.y, d.w, d.h, color, 2);
+      }
+      if (d.text) this.text(ti++, d.text, d.x + d.w / 2, small ? d.y + d.h / 2 - 6 * px : d.y - 2 * px);
+    }
+    return ti;
+  }
+
   private draw() {
     const g = this.g;
     const px = 1 / this.zoom;
@@ -227,6 +301,8 @@ export class OverlayLayer implements WorldLayer {
         }
       }
     }
+
+    ti = this.drawAreas(ti);
 
     // stamp preview
     if (s.stampPreview) {

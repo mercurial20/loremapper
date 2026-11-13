@@ -7,6 +7,8 @@ import { BIOMES } from '../../core/planet';
 import { restoreSuppressedPeaks } from '../../editor/commands';
 import { bakeRange, deleteRange, updateRange } from '../../editor/ranges';
 import { editor } from '../../editor/Editor';
+import { areaLands } from '../../editor/areaLands';
+import { areaRate } from '../../editor/areaLand';
 import type { BorderFollow } from '../../model/borderRoute';
 import { TERRITORY_TYPES, TERRITORY_TYPE_LABELS, type BorderStyle, type MountainRange, type RoadStyle, type TerritoryType } from '../../model/types';
 import { STYLE_PRESETS } from '../../render/styles';
@@ -194,10 +196,15 @@ function BrushControls({ group, showOpacity = true }: { group: BrushGroup; showO
   // painting uplift has no ragged edges or stroke cap: the rivers shape it
   const uplift = useEditor((s) => tool === 'raise' && group === 'terrain' && s.raiseMethod === 'erosion');
   useDoc((s) => s.meta);
-  const range = editor.model ? brushRange(editor.model.geo, group) : { min: 5, max: 6000 };
+  // (inside a detail area the relief brushes are of its scale)
+  const insideArea = useEditor((s) => s.insideArea);
+  const geo = (group === 'terrain' && insideArea && areaLands.inside?.model.geo) || editor.model?.geo;
+  const range = geo ? brushRange(geo, group) : { min: 5, max: 6000 };
+  const inArea = group === 'terrain' && !!insideArea;
   return (
     <>
-      {tool === 'raise' && group === 'terrain' && <RaiseMethod />}
+      {tool === 'raise' && group === 'terrain' && !inArea && <RaiseMethod />}
+      {group === 'terrain' && !inArea && <AreaUnderWorld />}
       <Slider
         label={t('Radius')}
         value={Math.min(range.max, Math.max(range.min, b.radiusKm))}
@@ -214,7 +221,7 @@ function BrushControls({ group, showOpacity = true }: { group: BrushGroup; showO
         min={0.01}
         max={1}
         onChange={(v) => setBrush(group, { strength: v })}
-        format={(v) => (tool === 'raise' || tool === 'lower' || tool === 'ridge' ? t('{h} per dab', { h: formatHeight(raiseRate(v), units) }) : `${Math.round(v * 100)}%`)}
+        format={(v) => (tool === 'raise' || tool === 'lower' || tool === 'ridge' ? t('{h} per dab', { h: formatHeight(raiseRate(v) * (inArea ? areaRate(b.radiusKm) : 1), units) }) : `${Math.round(v * 100)}%`)}
         hint={t('Shift + [ / ]')}
       />
       <Slider label={t('Falloff (softness)')} value={b.falloff} min={0} max={1} onChange={(v) => setBrush(group, { falloff: v })} format={(v) => `${Math.round(v * 100)}%`} />
@@ -595,7 +602,50 @@ export function ToolOptions() {
         </>
       )}
       {tool === 'measure' && <Hint>{t('Distances follow great circles on a sphere of the planet\'s radius, so they stay correct at any latitude and across the date line.')}</Hint>}
+      {tool === 'area' && <AreaToolControls />}
     </div>
   );
 }
 
+/** Sizes an area is often placed at (km): a fort or battle site, a town, a city, a great city. */
+const AREA_SIZES = [0.5, 1, 5, 20];
+
+function AreaToolControls() {
+  const { t } = useTranslation();
+  const size = useEditor((s) => s.areaSize);
+  const units = useEditor((s) => s.units);
+  const set = useEditor((s) => s.set);
+  const square = Math.abs(size.wKm - size.hKm) < 1e-6;
+  const current = square ? AREA_SIZES.find((k) => Math.abs(k - size.wKm) < 1e-6) : undefined;
+  return (
+    <>
+      <Segmented
+        label={t('Frame: {w} × {h}', { w: formatLength(size.wKm, units), h: formatLength(size.hKm, units) })}
+        value={current === undefined ? '' : String(current)}
+        options={AREA_SIZES.map((k) => ({ value: String(k), label: formatLength(k, units) }))}
+        onChange={(v) => set({ areaSize: { wKm: Number(v), hKm: Number(v) } })}
+      />
+    </>
+  );
+}
+
+
+/** What a relief brush on the world does to the detail areas it goes over (shown while the map has areas with relief). */
+function AreaUnderWorld() {
+  const { t } = useTranslation();
+  const any = useDoc((s) => Object.values(s.doc.areas).some((a) => a.baked));
+  const mode = useEditor((s) => s.areaUnderWorld);
+  const set = useEditor((s) => s.set);
+  if (!any) return null;
+  return (
+    <Segmented
+      label={t('Detail areas under the brush')}
+      value={mode}
+      options={[
+        { value: 'keep', label: t('Keep their detail'), title: t('The detail sculpted in an area rides on the new land, as it was') },
+        { value: 'reset', label: t('Reset them'), title: t('The detail sculpted in an area goes where the brush changed the land') },
+      ]}
+      onChange={(v) => set({ areaUnderWorld: v })}
+    />
+  );
+}

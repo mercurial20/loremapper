@@ -20,6 +20,9 @@ import {
   setReference,
 } from '../editor/commands';
 import { editor } from '../editor/Editor';
+import { areaCancel, areaCursor, areaDown, areaMove, areaUp, areaWheel } from './areaTool';
+import { areaLands } from '../editor/areaLands';
+import { areaRate, type AreaLand } from '../editor/areaLand';
 import { handleCursor, HANDLE_DIRS, objectSize, rotateHandle } from '../model/geometry';
 import { territoryLabelPos } from '../render/TerritoryLayer';
 import { autoNameSize, joinRealm } from '../model/realms';
@@ -53,7 +56,8 @@ type Drag =
   // the Info tool pans too; a press that does not move is a click on `info`
   | { kind: 'reference'; corner: number; start: Vec2; orig: { x: number; y: number; w: number; h: number }; key: string }
   | { kind: 'pan'; sx: number; sy: number }
-  | { kind: 'stroke'; stroke: Stroke; last: Vec2; lastDab: number; erase?: EraseState; lakeErase?: boolean; start?: Vec2 }
+  // (`land`: a relief stroke inside a detail area, on its grid; `last` and `start` are then in its cells)
+  | { kind: 'stroke'; stroke: Stroke; last: Vec2; lastDab: number; erase?: EraseState; lakeErase?: boolean; start?: Vec2; land?: AreaLand }
   | { kind: 'move'; start: Vec2; base: MapDocument; refs: SelectionRef[]; moved: boolean; key: string; toggle?: boolean }
   | { kind: 'marquee'; start: Vec2; additive: boolean }
   | { kind: 'rotate'; id: string; key: string }
@@ -237,6 +241,7 @@ export class ToolController {
     else if (tool === 'select') c = this.handleCursor ?? 'default';
     else if (brushGroupOf(tool)) c = 'none';
     else if (tool === 'label') c = 'text';
+    else if (tool === 'area') c = areaCursor(this.pointer.x, this.pointer.y);
     this.canvas.style.cursor = c;
   }
 
@@ -279,6 +284,7 @@ export class ToolController {
   private onToolChanged(prev: ToolId) {
     if (this.draft && this.draft.tool === prev) this.finishDraft();
     if (prev === 'measure' && this.tool !== 'measure') this.clearMeasure();
+    if (prev === 'area' && this.tool !== 'area') areaCancel();
     this.overlay().set({ hover: null });
     this.updateCursorStyle();
   }
@@ -321,7 +327,7 @@ export class ToolController {
   private onLeave = () => {
     this.clearPreview();
     this.pointer.inside = false;
-    this.overlay()?.set({ brush: null, stampPreview: null, hover: null });
+    this.overlay()?.set({ brush: null, stampPreview: null, hover: null, areaDraft: null });
     useEditor.getState().set({ cursor: null });
     editor.requestRender();
   };
@@ -411,6 +417,9 @@ export class ToolController {
         break;
       case 'peak':
         this.peakClick(x, y, e.altKey);
+        break;
+      case 'area':
+        areaDown(x, y, e.clientX, e.clientY);
         break;
     }
   };
@@ -532,6 +541,10 @@ export class ToolController {
       if (this.tool === 'river' && useEditor.getState().riverMode === 'source') this.schedulePreview(x, y);
       if (this.tool === 'measure' && this.measure.length && !this.measureDone) this.showMeasure([x, y]);
     }
+    if (this.tool === 'area' && d?.kind !== 'pan') {
+      areaMove(x, y, e.clientX, e.clientY);
+      this.updateCursorStyle();
+    }
     this.updateBrushCursor();
   };
 
@@ -557,6 +570,10 @@ export class ToolController {
     }
     const d = this.drag;
     this.drag = null;
+    if (!d && this.tool === 'area' && editor.model) {
+      const [x, y] = this.world(e);
+      areaUp(x, y);
+    }
     if (!d || !editor.model) {
       this.updateCursorStyle();
       return;
@@ -574,7 +591,7 @@ export class ToolController {
             selectLake([Math.floor(editor.model.geo.wrapX(d.start![0])), Math.floor(d.start![1])]);
           } else this.endLakeStroke(d.stroke, !!d.lakeErase);
         }
-        else this.endStroke(d.stroke, d.erase);
+        else this.endStroke(d.stroke, d.erase, d.land);
         break;
       case 'marquee':
         this.finishMarquee(d);
@@ -698,6 +715,11 @@ export class ToolController {
       return;
     }
     const dy = e.deltaY * unit;
+    if (e.altKey && this.tool === 'area') {
+      areaWheel(dy);
+      areaMove(this.pointer.x, this.pointer.y, this.pointer.sx, this.pointer.sy);
+      return;
+    }
     if (e.altKey && brushGroupOf(this.tool)) {
       const g = brushGroupOf(this.tool)!;
       const b = useEditor.getState().brushes[g];
@@ -756,7 +778,7 @@ export class ToolController {
     if (d?.kind === 'stroke') {
       const now = performance.now();
       if (now - d.lastDab > 55) {
-        const { x, y } = this.pointer;
+        const [x, y] = d.land ? d.land.toArea(this.pointer.x, this.pointer.y) : [this.pointer.x, this.pointer.y];
         d.stroke.dab(x, y, 0.6);
         if (d.erase) this.eraseFeaturesAt(x, y, d.erase);
         d.lastDab = now;
@@ -780,8 +802,14 @@ export class ToolController {
 
   private beginStroke(tool: ToolId, x: number, y: number) {
     const st = useEditor.getState();
-    const model = editor.model!;
     const g = brushGroupOf(tool)!;
+    // inside a detail area the relief brushes shape its own grid (and nothing outside it)
+    const land = g === 'terrain' ? areaLands.inside : null;
+    if (land) {
+      if (!land.holds(x, y)) return;
+      [x, y] = land.toArea(x, y);
+    }
+    const model = land?.model ?? editor.model!;
     const inv = this.shift || this.alt;
     let op: TerrainOp;
     switch (tool) {
@@ -817,24 +845,30 @@ export class ToolController {
         op = 'erase';
     }
     const flattenTarget = tool === 'flatten' && st.flattenMode === 'fixed' ? model.seaLevel + st.flattenHeight : undefined;
-    const stroke = new Stroke(model, op, this.strokeParams(op, g), {
+    // (a relief stroke on the world: the detail areas near it are opened, so their detail can follow the land)
+    if (!land && g === 'terrain') areaLands.openAround(x, y, (st.brushes[g].radiusKm / model.geo.kmPerCellY) * 4);
+    const stroke = new Stroke(model, op, this.strokeParams(op, g, land), {
       biome: st.biome,
       flattenTarget,
       seed: (useDoc.getState().meta?.seed ?? 1) % 9973,
+      rateScale: land ? areaRate(st.brushes[g].radiusKm) : undefined,
+      // (inside an area the brush fades out towards its edge, so its detail meets the world without a seam)
+      weightAt: land ? (ax, ay) => land.edgeWeight(ax, ay) : undefined,
     });
     const erase: EraseState | undefined = tool === 'erase' ? { before: null } : undefined;
     if (tool !== 'erase' || st.eraseTargets.biomes) stroke.dab(x, y);
     if (erase) this.eraseFeaturesAt(x, y, erase);
-    this.drag = { kind: 'stroke', stroke, last: [x, y], lastDab: performance.now(), erase, lakeErase: tool === 'lake' && inv, start: [x, y] };
+    this.drag = { kind: 'stroke', stroke, last: [x, y], lastDab: performance.now(), erase, lakeErase: tool === 'lake' && inv, start: [x, y], land: land ?? undefined };
   }
 
   private strokeTo(x: number, y: number) {
     const d = this.drag;
     if (d?.kind !== 'stroke') return;
-    const model = editor.model!;
+    if (d.land) [x, y] = d.land.toArea(x, y);
+    const model = d.land?.model ?? editor.model!;
     const st = useEditor.getState();
     const g = brushGroupOf(this.tool) ?? 'terrain';
-    d.stroke.setParams(this.strokeParams(d.stroke.op, g));
+    d.stroke.setParams(this.strokeParams(d.stroke.op, g, d.land));
     const geo = model.geo;
     const rCells = st.brushes[g].radiusKm / geo.kmPerCellY;
     // dabs overlap at least by half, so even the finest river brush leaves no gaps
@@ -856,18 +890,27 @@ export class ToolController {
   }
 
   /** Raising by uplift paints its preview as smooth land up to a third of the peak, with no ragged edge. */
-  private strokeParams(op: TerrainOp, g: NonNullable<ReturnType<typeof brushGroupOf>>) {
+  private strokeParams(op: TerrainOp, g: NonNullable<ReturnType<typeof brushGroupOf>>, land?: AreaLand | null) {
     const st = useEditor.getState();
     const b = st.brushes[g];
+    // (in an area, no ceiling of the plains preset and no ragged coast: the land is shaped as it is)
+    if (land) return { ...b, ceiling: undefined, ceilingVar: 0, roughness: 0 };
     if (!this.upliftStroke(op)) return b;
     return { ...b, ceiling: st.upliftPeak * 0.35, ceilingVar: 0, roughness: 0 };
   }
 
   private upliftStroke(op: TerrainOp) {
-    return op === 'raise' && this.tool === 'raise' && useEditor.getState().raiseMethod === 'erosion';
+    return !areaLands.inside && op === 'raise' && this.tool === 'raise' && useEditor.getState().raiseMethod === 'erosion';
   }
 
-  private endStroke(stroke: Stroke, erase?: EraseState) {
+  private endStroke(stroke: Stroke, erase?: EraseState, land?: AreaLand) {
+    if (land) {
+      const change = stroke.finish();
+      if (change) areaLands.strokeEnded(land, change, STROKE_NAMES()[stroke.op]);
+      return;
+    }
+    // (the detail areas the stroke went over follow the new land now, in its step of the history)
+    const areas = stroke.layer === 'height' ? areaLands.afterWorldStroke() : null;
     if (this.upliftStroke(stroke.op)) {
       void this.endUpliftStroke(stroke);
       return;
@@ -913,11 +956,12 @@ export class ToolController {
     if (stroke.op === 'waterPaint' && useEditor.getState().riverCarve) {
       const carve = erodeRiver(model, { fresh: newWaterCells(model, change), wet: (x, y) => waterIn(model, x, y) });
       if (carve) {
-        pushTileChanges([change, carve], names[stroke.op], model);
+        pushTileChanges([change, carve], names[stroke.op], model, areas);
         return;
       }
     }
-    pushTileChange(change, names[stroke.op], model);
+    // (the detail areas it went over follow the new land, in the same step)
+    pushTileChanges([change], names[stroke.op], model, areas);
   }
 
   /** Raise by uplift: rivers carve the stroke's uplift into mountains, in one undo step with it. */
@@ -1815,8 +1859,11 @@ export class ToolController {
       return;
     }
     if (k === 'Escape') {
+      if (st.tool === 'area') areaCancel();
       if (this.draft) this.cancelDraft();
       else if (this.tool === 'measure') this.clearMeasure();
+      // (working inside a detail area: Esc leaves it, once nothing is selected)
+      else if (st.insideArea && !st.selection.length) st.set({ insideArea: null });
       else st.deselect();
       return;
     }
@@ -1893,6 +1940,7 @@ export class ToolController {
       i: 'select',
       u: 'measure',
       p: 'peak',
+      a: 'area',
     };
     const tool = map[k.toLowerCase()];
     if (tool && !e.altKey) {
@@ -1941,8 +1989,11 @@ function withLakes(changes: TileChange[], model: TerrainModel): TileChange[] {
   return out;
 }
 
-/** Push several raster changes (e.g. water and the valley it cut) as one undo step. */
-export function pushTileChanges(changes: TileChange[], label: string, model = editor.model!) {
+/**
+ * Push several raster changes (e.g. water and the valley it cut) as one undo step (`extra`: what
+ * else its undo and redo do, after the rasters: the detail areas that followed the land).
+ */
+export function pushTileChanges(changes: TileChange[], label: string, model = editor.model!, extra: { undo(): void; redo(): void } | null = null) {
   changes = withLakes(changes, model);
   // water sources whose water the edit touched run again, in the same undo step
   const water = model === editor.model ? sourcesFollowGround(model, changes) : null;
@@ -1955,10 +2006,12 @@ export function pushTileChanges(changes: TileChange[], label: string, model = ed
     undo: () => {
       for (const c of changes.slice().reverse()) model.applyTiles(c, 'before');
       if (water) setWater(water.before);
+      extra?.undo();
     },
     redo: () => {
       for (const c of changes) model.applyTiles(c, 'after');
       if (water) setWater(water.after);
+      extra?.redo();
     },
   });
   track('first_edit');
@@ -2012,8 +2065,24 @@ useEditor.subscribe((s, prev) => {
 });
 
 /** Keep a brush radius within what makes sense for the open map. */
+/** The names of the brushes' steps in the history. */
+const STROKE_NAMES = (): Record<TerrainOp, string> => ({
+  raise: t('Raise terrain'),
+  lower: t('Lower terrain'),
+  smooth: t('Smooth terrain'),
+  flatten: t('Flatten terrain'),
+  ridge: t('Build mountains'),
+  paint: t('Paint biome'),
+  erase: t('Erase biome'),
+  fogHide: t('Hide with fog'),
+  fogReveal: t('Reveal fog'),
+  waterPaint: t('Paint river'),
+  waterErase: t('Erase water'),
+});
+
 function clampRadius(km: number, group: string): number {
-  const r = editor.model ? brushRange(editor.model.geo, group) : { min: 5, max: 6000 };
+  const geo = (group === 'terrain' && areaLands.inside?.model.geo) || editor.model?.geo;
+  const r = geo ? brushRange(geo, group) : { min: 5, max: 6000 };
   return clamp(km, r.min, r.max);
 }
 

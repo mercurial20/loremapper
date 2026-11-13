@@ -7,13 +7,19 @@ import type { Camera } from './Camera';
 import type { WorldLayer } from './MapRenderer';
 import { hexToNumber, type StylePreset } from './styles';
 import { TextLabel } from './TextLabel';
-import { dashes, dots, outlineCurve, strokePolyline } from './vectorGeometry';
+import { cutNearView, dashes, dots, outlineCurve, strokePolyline, viewInside, type ViewRect } from './vectorGeometry';
 
 interface TEntry {
   t: Territory;
   g: Graphics;
   label: TextLabel;
   bucket: number;
+  /** Its dashed or dotted border, apart from the rest: cut again near the view without drawing the realm again. */
+  marks: Graphics;
+  /** The outline the border is cut along (as last drawn). */
+  pts: Vec2[];
+  /** Where a long dashed or dotted border was cut, when it was cut only near the view (null: whole). */
+  window: ViewRect | null;
 }
 
 const zoomBucket = (z: number) => Math.round(Math.log2(z) * 3);
@@ -29,6 +35,7 @@ export class TerritoryLayer implements WorldLayer {
   private labels = new Container();
   private entries = new Map<string, TEntry>();
   private zoom = 1;
+  private view: ViewRect | null = null;
   private style: StylePreset | null = null;
   /** Territories whose names stand on the map (a piece of a realm may name itself only when far from the rest). */
   private named: Set<string> = new Set();
@@ -57,9 +64,9 @@ export class TerritoryLayer implements WorldLayer {
       seen.add(t.id);
       let e = this.entries.get(t.id);
       if (!e) {
-        e = { t, g: new Graphics(), label: new TextLabel(), bucket: NaN };
+        e = { t, g: new Graphics(), marks: new Graphics(), pts: [], label: new TextLabel(), bucket: NaN, window: null };
         this.entries.set(t.id, e);
-        this.shapes.addChild(e.g);
+        this.shapes.addChild(e.g, e.marks);
         this.labels.addChild(e.label);
         this.draw(e);
       } else if (e.t !== t) {
@@ -70,17 +77,24 @@ export class TerritoryLayer implements WorldLayer {
     for (const [id, e] of this.entries)
       if (!seen.has(id)) {
         e.g.destroy();
+        e.marks.destroy();
         e.label.destroy();
         this.entries.delete(id);
       }
   }
 
-  prepare(zoom: number) {
+  prepare(zoom: number, _zoomChanged: boolean, view: ViewRect) {
     this.zoom = zoom;
+    this.view = view;
     const b = zoomBucket(zoom);
     for (const e of this.entries.values()) {
       if (e.bucket !== b) this.draw(e);
-      else e.label.setZoom(zoom);
+      else {
+        // (the view left the stretch its border was cut in: the border alone is cut again; the
+        // realm's fill, thousands of corners to lay out, is not drawn again)
+        if (e.window && !viewInside(e.window, view)) this.drawMarks(e);
+        e.label.setZoom(zoom);
+      }
     }
   }
 
@@ -89,12 +103,16 @@ export class TerritoryLayer implements WorldLayer {
     const g = e.g;
     const zoom = this.zoom;
     e.bucket = zoomBucket(zoom);
+    e.window = null;
+    e.pts = [];
     g.clear();
-    g.visible = !t.hidden;
+    e.marks.clear();
+    g.visible = e.marks.visible = !t.hidden;
     e.label.renderable = this.named.has(t.id);
     if (t.points.length < 3) return;
     const px = 1 / zoom;
     const pts = outlineCurve(t, zoom);
+    e.pts = pts;
     const flat = pts.flat();
     const color = hexToNumber(t.color);
     const border = hexToNumber(t.borderColor);
@@ -111,12 +129,8 @@ export class TerritoryLayer implements WorldLayer {
     const w = Math.max(t.borderWidth * px, 0.6 * px);
     switch (t.borderStyle) {
       case 'dashed':
-        for (const seg of dashes(pts, w * 5, w * 3, true)) strokePolyline(g, seg);
-        g.stroke({ width: w, color: border, cap: 'round', join: 'round' });
-        break;
       case 'dotted':
-        for (const [x, y] of dots(pts, w * 2.8, true)) g.circle(x, y, w * 0.7);
-        g.fill({ color: border });
+        this.drawMarks(e);
         break;
       case 'double':
         g.poly(flat).stroke({ width: w * 3.2, color: border, join: 'round' });
@@ -129,6 +143,29 @@ export class TerritoryLayer implements WorldLayer {
     const [lx, ly] = territoryLabelPos(t);
     e.label.position.set(lx, ly);
     e.label.update(this.labelOptions(t), zoom);
+  }
+
+  /** A dashed or dotted border, cut whole or (a long one close up) near the view. */
+  private drawMarks(e: TEntry) {
+    const t = e.t;
+    const m = e.marks;
+    m.clear();
+    e.window = null;
+    if (e.pts.length < 3 || t.fillOnly) return;
+    const px = 1 / this.zoom;
+    const w = Math.max(t.borderWidth * px, 0.6 * px);
+    const border = hexToNumber(t.borderColor);
+    if (t.borderStyle === 'dashed') {
+      const c = cutNearView(e.pts, true, w * 8, this.view, (q, closed, at) => dashes(q, w * 5, w * 3, closed, at));
+      e.window = c.window;
+      for (const seg of c.marks) strokePolyline(m, seg);
+      m.stroke({ width: w, color: border, cap: 'round', join: 'round' });
+    } else if (t.borderStyle === 'dotted') {
+      const c = cutNearView(e.pts, true, w * 2.8, this.view, (q, closed, at) => dots(q, w * 2.8, closed, at));
+      e.window = c.window;
+      for (const [x, y] of c.marks) m.circle(x, y, w * 0.7);
+      m.fill({ color: border });
+    }
   }
 
   private labelOptions(t: Territory): Parameters<TextLabel['update']>[0] {
