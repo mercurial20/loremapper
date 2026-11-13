@@ -103,19 +103,35 @@ const fromSource = (p: PathFeature) => !!p.flow && p.flow.length === p.points.le
 /** Whether a river widens below the tributaries that join it. */
 export const widens = (p: PathFeature) => p.widenBelowTributaries === true;
 
-/**
- * How wide a river carrying `q` m³/s is drawn, cells of `cellKm`: as wide as it is (hydraulic
- * geometry, about 4.5·√Q metres), but never thinner than a map would draw it, wider as it
- * carries more.
- */
+/** The smallest half width the river field can keep, cells. */
+export const RIVER_HW_MIN = 1 / 1024;
+/** Half width on screen below which secondary rivers disappear, pixels. */
+export const RIVER_MIN_PX = 0.006;
+
+/** Physical width of a river carrying `q` m³/s, cells of `cellKm` (4.5·√Q metres). */
 export function widthForFlow(q: number, cellKm: number): number {
+  return (0.0045 * Math.sqrt(Math.max(0, q))) / cellKm;
+}
+
+/** The old cartographic width: kept for small generated maps and sources saved before physical widths. */
+export function cartographicWidthForFlow(q: number, cellKm: number): number {
   return Math.max((0.0045 * Math.sqrt(Math.max(0, q))) / cellKm, 0.3 + 0.4 * Math.pow(Math.max(0, q) / 100, 0.35));
+}
+
+/** A source's chosen width: undefined keeps its old drawing, null follows discharge. */
+export function sourceWidth(q: number, cellKm: number, widthM: number | null | undefined): number {
+  return widthM === undefined ? cartographicWidthForFlow(q, cellKm) : widthM === null ? widthForFlow(q, cellKm) : widthM / (1000 * cellKm);
+}
+
+/** Width along a source's river, following its share of the peak discharge. */
+export function widthAlongFlow(width: number, q: number, peak: number, physical: boolean): number {
+  return Math.max(physical ? 2 * RIVER_HW_MIN : 0.25, width * Math.pow(Math.max(0, q) / Math.max(1e-6, peak), physical ? 0.5 : 0.4));
 }
 
 /** A river's own width `t` of the way from its source (0) to its mouth (1), world units. */
 export function ownWidth(p: PathFeature, t: number): number {
-  // a river from a source: as wide as the water it carries there (width ∝ Q^0.4 below its widest)
-  if (p.flow && p.flow.length === p.points.length) return Math.max(0.25, p.width * Math.pow(Math.max(0, flowAt(p, t)) / peakFlow(p), 0.4));
+  // Physical widths follow √Q; older sources keep their former Q^0.4 profile and minimum.
+  if (p.flow && p.flow.length === p.points.length) return widthAlongFlow(p.width, flowAt(p, t), peakFlow(p), !!p.physicalWidth);
   const wMin = p.taper ? p.width * 0.22 : p.width;
   return wMin + (p.width - wMin) * Math.pow(clamp(t, 0, 1), 0.8);
 }

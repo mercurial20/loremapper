@@ -54,6 +54,10 @@ export interface PathFeature {
   points: Vec2[];
   /** Width in world units at the widest point. */
   width: number;
+  /** Rivers: the width is physical; absent on older, cartographic rivers whose drawing is kept. */
+  physicalWidth?: boolean;
+  /** Generated rivers on large maps: hide the smallest ones from afar. */
+  lesser?: boolean;
   color: string;
   style: RoadStyle;
   /** Rivers: taper from source (thin) to mouth (wide). */
@@ -108,6 +112,8 @@ export interface WaterSource {
   at: Vec2;
   /** Discharge, m³/s. */
   q: number;
+  /** River width in metres; null follows discharge. Absent on older sources: keep their cartographic widths. */
+  widthM?: number | null;
   /** Net evaporation (evaporation minus rain on open water), mm a year; null: from the latitude. */
   aridity: number | null;
   /**

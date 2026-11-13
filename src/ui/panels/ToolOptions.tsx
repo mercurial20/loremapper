@@ -21,6 +21,7 @@ import { ICON_SHARE_MAX, ICON_SHARE_MIN, mapSpan, PATH_SHARE_MAX, PATH_SHARE_MIN
 import { NameGroupPicker, NameStylePreview } from './NameStyles';
 import { ALL_TOOLS } from '../toolDefs';
 import { SourceControls } from './SourceControls';
+import { RiverWidth } from './RiverWidth';
 import { AlphaBadge, ColorField, Hint, MeasureField, Segmented, Select, Slider, Toggle } from '../controls/controls';
 import { useTranslation } from 'react-i18next';
 
@@ -484,15 +485,19 @@ export function ToolOptions() {
       {tool === 'object' && <ObjectToolControls />}
       {((tool === 'river' && st.riverMode === 'path') || tool === 'road' || tool === 'border') && (
         <>
-          <Slider
-            label={t('Width on the map')}
-            value={st.pathDefaults[tool].share}
-            min={PATH_SHARE_MIN}
-            max={PATH_SHARE_MAX}
-            log
-            onChange={(v) => st.set({ pathDefaults: { ...st.pathDefaults, [tool]: { ...st.pathDefaults[tool], share: v } } })}
-            format={(v) => formatLength(v * pathSpanKm(), st.units)}
-          />
+          {tool === 'river' ? (
+            <RiverWidth value={st.pathDefaults.river.widthM} onChange={(widthM) => st.set({ pathDefaults: { ...st.pathDefaults, river: { ...st.pathDefaults.river, widthM } } })} />
+          ) : (
+            <Slider
+              label={t('Width on the map')}
+              value={st.pathDefaults[tool].share}
+              min={PATH_SHARE_MIN}
+              max={PATH_SHARE_MAX}
+              log
+              onChange={(v) => st.set({ pathDefaults: { ...st.pathDefaults, [tool]: { ...st.pathDefaults[tool], share: v } } })}
+              format={(v) => formatLength(v * pathSpanKm(), st.units)}
+            />
+          )}
           <Hint>
             {tool === 'river'
               ? t('New rivers are this wide on the map, whatever the zoom; one joining another river starts narrower than it. Change a river’s width after in its panel.')

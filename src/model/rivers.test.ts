@@ -3,7 +3,8 @@ import { flatMap } from '../core/planet';
 import { riverSnapAt, snapRiver } from '../editor/riverSnap';
 import { setLake } from '../terrain/lakes';
 import { TerrainModel } from '../terrain/TerrainModel';
-import { alongCurve, ownWidth, riverCurve, riverNet, widthAt, widthForFlow } from './rivers';
+import { alongCurve, cartographicWidthForFlow, ownWidth, RIVER_HW_MIN, riverCurve, riverNet, sourceWidth, widthAt, widthForFlow } from './rivers';
+import { riverScene } from '../terrain/riverFixtures';
 import type { PathFeature, Vec2 } from './types';
 
 const river = (id: string, points: Vec2[], width: number, outlet?: PathFeature['outlet']): PathFeature => ({
@@ -219,12 +220,29 @@ describe('river snapping', () => {
 });
 
 describe('rivers from a source', () => {
-  it('are as wide as the water they carry', () => {
-    const p = { ...river('s', [[0, 0], [10, 0], [20, 0]], widthForFlow(400, 1)), taper: false, flow: [25, 100, 400] };
+  it('keeps the width profile of an older source', () => {
+    const p = { ...river('s', [[0, 0], [10, 0], [20, 0]], cartographicWidthForFlow(400, 1)), taper: false, flow: [25, 100, 400] };
     // widest where it carries the most, narrower upstream by Q^0.4
     expect(ownWidth(p, 1)).toBeCloseTo(p.width, 5);
     expect(ownWidth(p, 0.5)).toBeCloseTo(p.width * 0.25 ** 0.4, 5);
     expect(ownWidth(p, 0)).toBeLessThan(ownWidth(p, 0.5));
+  });
+
+  it.each([1, 2] as const)('is 45 m wide at 100 m³/s on C%i, without a cartographic minimum', (scene) => {
+    const { model } = riverScene(scene);
+    const width = widthForFlow(100, model.geo.kmPerCellY);
+    const p = { ...river('s', [[0, 0], [10, 0]], width), physicalWidth: true, flow: [25, 100] };
+    expect(width).toBeCloseTo(scene === 1 ? 0.18 : 0.0225, 12);
+    expect(ownWidth(p, 1) * model.geo.kmPerCellY * 1000).toBeCloseTo(45, 10);
+    expect(ownWidth(p, 0)).toBeCloseTo(width / 2, 12);
+    expect(ownWidth({ ...p, flow: [0, 100] }, 0)).toBe(2 * RIVER_HW_MIN);
+  });
+
+  it('distinguishes saved, automatic and manually chosen source widths', () => {
+    expect(sourceWidth(100, 2, undefined)).toBe(0.7);
+    expect(sourceWidth(100, 2, null)).toBeCloseTo(0.0225, 12);
+    expect(sourceWidth(100, 2, 600)).toBe(0.3);
+    expect(sourceWidth(1000, 2, 600)).toBe(0.3);
   });
 
   it('are drawn wider for more water, and never thinner than they are', () => {

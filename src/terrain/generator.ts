@@ -9,7 +9,7 @@ import { layoutMismatch, plateBase, tectonics, type Layout, type Tectonics } fro
 import { crestLines } from './gen/crests';
 import { applyBelts } from './gen/realBelts';
 import { regionalRelief, type RegionLayout, type RegionPlan } from './gen/region';
-import { widthForFlow } from '../model/rivers';
+import { cartographicWidthForFlow } from '../model/rivers';
 
 /**
  * World generator, version 3: plate tectonics set where land rises and how
@@ -1028,7 +1028,7 @@ function generateRegion(p: GenParams, rg: Grid, mid: Grid, full: Grid, progress:
           manyRivers ? Math.max(3, Math.round(20 / dyKm(mid))) : undefined,
         ).map((r) => {
           const q = 0.01 * r.area;
-          return { points: r.points, widthKm: 0.0045 * Math.sqrt(q), widthCells: widthForFlow(q, cellKm) };
+          return { points: r.points, widthKm: 0.0045 * Math.sqrt(q), widthCells: cartographicWidthForFlow(q, cellKm) };
         });
 
   // ---- full resolution

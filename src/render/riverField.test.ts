@@ -64,6 +64,37 @@ function tangle(seed: number) {
 }
 
 describe('river field', () => {
+  it('keeps a user river visible below the secondary-river threshold', () => {
+    const f = new RiverField(coast());
+    const a = river('a', [[400, 500.5], [600, 500.5]], { width: 0.004, taper: false, physicalWidth: true });
+    f.sync({ a });
+    expect(f.grid.get(500, 500, 2)).toBeGreaterThan(0);
+    expect(riverDistance(f.grid, 500, 500.5, 0.7, 1)).toBeLessThan(0);
+    f.sync({ a: { ...a, lesser: true } });
+    expect(f.grid.get(500, 500, 2)).toBeLessThan(0);
+    expect(riverDistance(f.grid, 500, 500.5, 0.7, 1)).toBe(1e6);
+    expect(riverDistance(f.grid, 500, 500.5, 0.0007, 0.001)).toBeLessThan(0);
+    // An older river has the same visibility as before, without a migration of its data.
+    f.sync({ a: { ...a, physicalWidth: undefined } });
+    expect(riverDistance(f.grid, 500, 500.5, 0.7, 1)).toBe(1e6);
+    f.sync({});
+    expect(f.grid.tiles.size).toBe(0);
+  });
+
+  it('keeps both visibility flags when an overlapping river is changed or removed', () => {
+    const a = river('a', [[400, 500], [600, 500]], { width: 0.02, taper: false, physicalWidth: true });
+    const b = river('b', [[400, 502], [600, 502]], { width: 0.01, taper: false, physicalWidth: true, lesser: true });
+    const f = new RiverField(coast());
+    f.sync({ a, b });
+    f.sync({ b });
+    const fresh = new RiverField(coast());
+    fresh.sync({ b });
+    expect(fieldHash(f)).toBe(fieldHash(fresh));
+    f.sync({ b, a });
+    fresh.sync({ a, b });
+    expect(fieldHash(f)).toBe(fieldHash(fresh));
+  });
+
   it('draws again only what changed', () => {
     const f = new RiverField(coast());
     const a = river('a', [

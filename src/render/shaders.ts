@@ -1,3 +1,5 @@
+import { RIVER_MIN_PX } from '../model/rivers';
+
 /** Shared vertex shader: quads positioned in world cell units. */
 export const TILE_VERTEX = /* glsl */ `#version 300 es
 in vec2 aPosition;
@@ -630,7 +632,7 @@ void main() {
     float rhw = 0.0;
     // the half width on screen, px, under which a river is not drawn (and twice which it is drawn in
     // full): from afar a great map shows its great rivers, and the rest as one comes nearer
-    const float RIVER_MIN_PX = 0.006;
+    const float RIVER_MIN_PX = ${RIVER_MIN_PX};
     // never thinner than a fine line when zoomed out
     float minHw = 0.7 * px * (uPixel > 0.0 ? uPixel : 1.0);
     for (int k = 0; k < 18; k++) {
@@ -652,7 +654,7 @@ void main() {
       float behind = (ay - oy * 32.0) / 31.0;
       vec2 off = (vec2(ox, oy) - 32768.0) / 1024.0;
       // half width (log scale) and the curvature ahead (see packWidth)
-      float pw = v.z - 1.0;
+      float pw = abs(v.z) - 1.0;
       float hq = floor((pw + 0.5) / 4096.0);
       float hw0 = exp2(hq / 128.0) / 1024.0;
       float kA = (pw - hq * 4096.0) / 4094.0 * 32.0 - 16.0;
@@ -679,7 +681,7 @@ void main() {
       float kk = u >= 0.0 ? kA : kB;
       // a river too thin to tell at this zoom is left out (the least of a great map's many rivers,
       // from afar), coming in as a line that thickens over a doubling of the zoom
-      float shown = smoothstep(RIVER_MIN_PX, 2.0 * RIVER_MIN_PX, (hw0 + slope * u) / px);
+      float shown = v.z < 0.0 ? smoothstep(RIVER_MIN_PX, 2.0 * RIVER_MIN_PX, (hw0 + slope * u) / px) : 1.0;
       if (shown <= 0.0) continue;
       sds[k] = length(vec2(x - u, y - 0.5 * kk * u * u)) - max(hw0 + slope * u, minHw * shown);
       hws[k] = hw0;

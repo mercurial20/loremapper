@@ -1,8 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { FORMAT_VERSION, migrateProject, normalizeDoc } from './serialization';
 import { emptyDocument } from './types';
+import { ownWidth } from './rivers';
 
 describe('project serialisation', () => {
+  it('opens a version 9 map without changing river data or its width profile', () => {
+    const paths = {
+      s: { id: 's', kind: 'river' as const, points: [[0, 0], [10, 0]] as [number, number][], width: 0.3, flow: [1, 100], source: 'spring', color: '#4f86ad', style: 'solid' as const, taper: false, name: '', hidden: false, locked: false },
+    };
+    const sources = { spring: { id: 'spring', q: 100, at: [0, 0], aridity: null, name: '', made: { lakes: [], end: 'sea' }, locked: false } };
+    const before = [0, 0.25, 0.5, 0.75, 1].map((t) => ownWidth(paths.s, t));
+    const record = migrateProject({ formatVersion: 9, doc: { paths, sources } });
+    expect(record.doc.paths).toEqual(paths);
+    expect(record.doc.sources).toEqual(sources);
+    expect([0, 0.25, 0.5, 0.75, 1].map((t) => ownWidth(record.doc.paths.s, t))).toEqual(before);
+    expect(ownWidth(record.doc.paths.s, 0)).toBe(0.25);
+  });
+
   it('fills fields missing from older documents', () => {
     const d = normalizeDoc({ objects: {} } as never);
     const e = emptyDocument();

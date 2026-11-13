@@ -4,7 +4,7 @@ import { biomeIndex } from '../core/planet';
 import { meander, oxbowsFrom } from '../terrain/meander';
 import { t } from '../i18n';
 import { history } from '../model/history';
-import { curveLengths, nearestOnCurve, riverCurve, widthForFlow } from '../model/rivers';
+import { curveLengths, nearestOnCurve, riverCurve, sourceWidth, widthAlongFlow } from '../model/rivers';
 import type { MapDocument, PathFeature, Vec2, WaterSource } from '../model/types';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
@@ -157,7 +157,7 @@ function smoothCourse(line: Vec2[], sigma: number): Vec2[] {
  * steeper the reach, the straighter), held at its ends and under lakes, never out into the sea or
  * a lake or up the valley side; the loops it once made are left beside it as oxbow lakes.
  */
-function winding(model: TerrainModel, r: SimRiver, x0: number, head: boolean, key: string, others: Set<number>): { points: Vec2[]; flow: number[]; oxbows: { points: Vec2[]; width: number }[] } {
+function winding(model: TerrainModel, r: SimRiver, x0: number, head: boolean, key: string, others: Set<number>, widthM: number | null | undefined): { points: Vec2[]; flow: number[]; oxbows: { points: Vec2[]; width: number }[] } {
   const { course, flowAt } = toCourse(model, r, x0, head);
   const cellKm = model.geo.kmPerCellY;
   const total = curveLengths(course).at(-1) || 0;
@@ -169,8 +169,8 @@ function winding(model: TerrainModel, r: SimRiver, x0: number, head: boolean, ke
   const groundAt = (s: number) => ground[Math.min(n - 1, Math.max(0, Math.round((s / total) * (n - 1))))];
   let qmax = 0;
   for (let k = 0; k <= 20; k++) qmax = Math.max(qmax, flowAt((k / 20) * total));
-  const wMax = widthForFlow(qmax, cellKm);
-  const width = (s: number) => Math.max(0.25, wMax * Math.pow(Math.max(0, flowAt(s)) / Math.max(1e-6, qmax), 0.4));
+  const wMax = sourceWidth(qmax, cellKm, widthM);
+  const width = (s: number) => widthAlongFlow(wMax, flowAt(s), qmax, widthM !== undefined);
   const span = 5;
   const mobility = (s: number) => {
     const w = width(s);
@@ -300,19 +300,20 @@ function make(model: TerrainModel, s: WaterSource, paths: Record<string, PathFea
   const cellKm = model.geo.kmPerCellY;
   let x0 = s.at[0];
   res.rivers.forEach((r, i) => {
-    const { points, flow, oxbows } = winding(model, r, x0, i === 0 && !r.fromLake, `${s.id}-r${i}`, taken(model, paths));
+    const { points, flow, oxbows } = winding(model, r, x0, i === 0 && !r.fromLake, `${s.id}-r${i}`, taken(model, paths), s.widthM);
     x0 = points[points.length - 1][0];
     if (points.length < 2) return;
     const id = `${s.id}-r${i}`;
     oxbows.forEach((o, k) => {
       const oid = `${id}-o${k}`;
-      paths[oid] = { id: oid, kind: 'river', points: o.points, width: o.width, color, style: 'solid', taper: false, oxbow: true, source: s.id, name: paths[oid]?.name ?? '', hidden: false, locked: false };
+      paths[oid] = { id: oid, kind: 'river', points: o.points, width: o.width, physicalWidth: s.widthM !== undefined, color, style: 'solid', taper: false, oxbow: true, source: s.id, name: paths[oid]?.name ?? '', hidden: false, locked: false };
     });
     paths[id] = {
       id,
       kind: 'river',
       points,
-      width: widthForFlow(Math.max(...flow), cellKm),
+      width: sourceWidth(Math.max(...flow), cellKm, s.widthM),
+      physicalWidth: s.widthM !== undefined,
       color,
       style: 'solid',
       taper: false,
@@ -478,7 +479,7 @@ export function addSource(at: Vec2, q: number): string | null {
   }
   const sources = useDoc.getState().doc.sources;
   const n = Object.keys(sources).length;
-  const s: WaterSource = { id: uid('source-'), name: t('Source {n}', { n: n + 1 }), at, q, aridity: null, made: { lakes: [], end: 'dry' }, locked: false };
+  const s: WaterSource = { id: uid('source-'), name: t('Source {n}', { n: n + 1 }), at, q, widthM: useEditor.getState().sourceWidthM, aridity: null, made: { lakes: [], end: 'dry' }, locked: false };
   changeSources(t('Add a water source'), { ...sources, [s.id]: s }, [s.id]);
   return s.id;
 }
@@ -504,6 +505,24 @@ export function updateSource(id: string, patch: Partial<Pick<WaterSource, 'at' |
     return;
   }
   changeSources(patch.at ? t('Move a water source') : t('Change a water source'), next, [id]);
+}
+
+/** Change width without changing the course, lakes or ground. The setting survives the next run. */
+export function setSourceWidth(id: string, widthM: number | null) {
+  const model = editor.model;
+  const { sources, paths } = useDoc.getState().doc;
+  const s = sources[id];
+  if (!model || !s || (widthM !== null && (!Number.isFinite(widthM) || widthM <= 0))) return;
+  const cellKm = model.geo.kmPerCellY;
+  const next = { ...paths };
+  for (const p of Object.values(paths)) {
+    if (p.source !== id) continue;
+    const width = p.flow?.length === p.points.length
+      ? sourceWidth(Math.max(...p.flow), cellKm, widthM)
+      : p.width * sourceWidth(s.q, cellKm, widthM) / sourceWidth(s.q, cellKm, s.widthM);
+    next[p.id] = { ...p, width, physicalWidth: true };
+  }
+  useDoc.getState().commit(t('Change river width'), () => ({ paths: next, sources: { ...sources, [id]: { ...s, widthM } } }), 'source-width-' + id);
 }
 
 type Removable = Pick<MapDocument, 'objects' | 'paths' | 'territories' | 'labels' | 'sources'>;

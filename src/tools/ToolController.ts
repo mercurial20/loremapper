@@ -1593,7 +1593,7 @@ export class ToolController {
       const paths = useDoc.getState().doc.paths;
       const net = riverNet(paths);
       const widthFor = (r: SnappedRiver) => {
-        const w = def.share * mapSpan(editor.model!.W, editor.model!.H);
+        const w = st.pathDefaults.river.widthM / (1000 * geo.kmPerCellY);
         const main = r.outlet?.kind === 'path' ? paths[r.outlet.id] : undefined;
         if (!main || r.outlet?.kind !== 'path' || main.kind !== 'river') return w;
         const mc = riverCurve(main.points);
@@ -1604,7 +1604,8 @@ export class ToolController {
         kind: tool,
         points: r.points,
         ...(r.outlet ? { outlet: r.outlet } : {}),
-        width: tool === 'river' ? widthFor(r) : def.share * mapSpan(editor.model!.W, editor.model!.H),
+        width: tool === 'river' ? widthFor(r) : st.pathDefaults.road.share * mapSpan(editor.model!.W, editor.model!.H),
+        ...(tool === 'river' ? { physicalWidth: true } : {}),
         color: def.color,
         style: tool === 'road' ? st.pathDefaults.road.style : 'solid',
         taper: tool === 'river' ? st.pathDefaults.river.taper : false,

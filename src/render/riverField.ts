@@ -1,4 +1,5 @@
-import { riverNet, riverShape, type RiverNet, type RiverShape } from '../model/rivers';
+import { RIVER_HW_MIN, RIVER_MIN_PX, riverNet, riverShape, type RiverNet, type RiverShape } from '../model/rivers';
+import { smoothstep } from '../core/math';
 import { waterNear } from '../terrain/lakes';
 import type { PathFeature } from '../model/types';
 import type { CellRect, TerrainModel } from '../terrain/TerrainModel';
@@ -24,7 +25,8 @@ import { TileGrid } from '../terrain/TileGrid';
 /**
  * Channels, per cell: for the nearest river (0–3) and the next nearest (4–7), its point's offset
  * from the cell's middle with how far the arcs reach ahead (x) and behind (y), packed (see
- * packOffset); half width and the curvature ahead, packed (see packWidth; 0 = no river); the
+ * packOffset); half width and the curvature ahead, packed (see packWidth; 0 = no river,
+ * negative = fades from afar); the
  * direction and the curvature behind, packed (see packDirKappa).
  */
 export const RIVER_CHANNELS = 8;
@@ -33,7 +35,7 @@ const ALONG_MAX = 1.0;
 /** The largest curvature kept (a bend of a sixteenth of a cell's radius). */
 const MAX_CURVATURE = 16;
 /** The thinnest half width kept, cells (widths are kept to 0.5 %, up to 64 cells). */
-const HW_MIN = 1 / 1024;
+const HW_MIN = RIVER_HW_MIN;
 /** Offsets are kept to 1/1024 of a cell, up to 32 cells; an arc's reach to 1/31 of ALONG_MAX. */
 const OFF_Q = 1024;
 const OFF_MID = 32768;
@@ -132,6 +134,7 @@ const idOf = (o: object) => {
 interface Drawn {
   key: string;
   shape: RiverShape;
+  fades: boolean;
   box: CellRect;
   blocks: Int32Array;
 }
@@ -248,7 +251,7 @@ export class RiverField {
     let dirty: CellRect | null = null;
     if (blocks.length) {
       dirty = this.clear(blocks);
-      for (const d of next.values()) if (d.blocks.some((b) => again[b])) this.draw(d.shape, again);
+      for (const d of next.values()) if (d.blocks.some((b) => again[b])) this.draw(d.shape, again, d.fades);
       for (const b of blocks) again[b] = 0;
     }
     for (const w of changed) dirty = union(dirty, this.add(w));
@@ -281,7 +284,9 @@ export class RiverField {
     const shape = riverShape(w.p, this.paths, this.net!, stepFor(w.p), w.key.endsWith('|open'));
     if (!shape) return null;
     const box = boxOf(shape);
-    this.drawn.set(w.p.id, { key: w.key, shape, box, blocks: this.draw(shape, null) });
+    // Saved cartographic rivers keep their former visibility, without changing their data.
+    const fades = !!w.p.lesser || !w.p.physicalWidth;
+    this.drawn.set(w.p.id, { key: w.key, shape, box, fades, blocks: this.draw(shape, null, fades) });
     return box;
   }
 
@@ -382,7 +387,7 @@ export class RiverField {
    * blocks marked there (those forgotten, of a river drawn before). Returns the blocks it is
    * written in.
    */
-  private draw(shape: RiverShape, only: Uint8Array | null): Int32Array {
+  private draw(shape: RiverShape, only: Uint8Array | null, fades: boolean): Int32Array {
     const g = this.grid;
     const { W, H } = this.model;
     const TS = g.TS;
@@ -609,7 +614,7 @@ export class RiverField {
           const pc = pieceOf(ck);
           t[o + 4 * s] = packOffset(pc[0] - wx - 0.5, pc[2], pc[6] >> 3);
           t[o + 4 * s + 1] = packOffset(pc[1] - y - 0.5, pc[3], pc[6] & 7);
-          t[o + 4 * s + 2] = pc[4];
+          t[o + 4 * s + 2] = fades ? -pc[4] : pc[4];
           t[o + 4 * s + 3] = pc[5];
         }
       }
@@ -641,7 +646,7 @@ function boxOf(shape: RiverShape): CellRect {
  * the field as the terrain shader does it (shaders.ts, "rivers"): the same estimate per slot, the
  * same blending. For tests, and for anything that must agree with what is drawn.
  */
-export function riverDistance(grid: TileGrid<Float32Array>, wx: number, wy: number, minHw = 0): number {
+export function riverDistance(grid: TileGrid<Float32Array>, wx: number, wy: number, minHw = 0, pixelSize = 0): number {
   const sds: number[] = [];
   const wts: number[] = [];
   const hws: number[] = [];
@@ -662,7 +667,8 @@ export function riverDistance(grid: TileGrid<Float32Array>, wx: number, wy: numb
       const [oy, behind, sl] = unpackOffset(grid.get(px, py, 4 * s + 1));
       const [hw0, kappa] = unpackWidth(hz);
       const [ang, kappaB] = unpackDirKappa(grid.get(px, py, 4 * s + 3));
-      const d = riverSlotDistance(wx - cx - ox, wy - cy - oy, ahead, behind, hw0, slopeOf(sh * 8 + sl) * hw0, kappa, kappaB, ang, minHw);
+      const d = riverSlotDistance(wx - cx - ox, wy - cy - oy, ahead, behind, hw0, slopeOf(sh * 8 + sl) * hw0, kappa, kappaB, ang, minHw, pixelSize, hz < 0);
+      if (d === 1e6) continue;
       sds.push(d);
       wts.push(r * r);
       hws.push(hw0);
@@ -691,7 +697,7 @@ export function riverDistance(grid: TileGrid<Float32Array>, wx: number, wy: numb
  * nearest point of the arcs is found by a few Newton steps from straight across, kept within their
  * reach (beyond it: their ends, rounded); the distance is to that point, which lies on the river.
  */
-export function riverSlotDistance(dx: number, dy: number, ahead: number, behind: number, hw0: number, slope: number, kappaA: number, kappaB: number, ang: number, minHw: number): number {
+export function riverSlotDistance(dx: number, dy: number, ahead: number, behind: number, hw0: number, slope: number, kappaA: number, kappaB: number, ang: number, minHw: number, pixelSize = 0, fades = false): number {
   const tx = Math.cos(ang);
   const ty = Math.sin(ang);
   // in the arcs' frame: along them, and across (to the left)
@@ -706,5 +712,7 @@ export function riverSlotDistance(dx: number, dy: number, ahead: number, behind:
     u = Math.max(-behind, Math.min(ahead, u - g / Math.max(h, 0.3)));
   }
   const k = u >= 0 ? kappaA : kappaB;
-  return Math.hypot(x - u, y - 0.5 * k * u * u) - Math.max(hw0 + slope * u, minHw);
+  const shown = fades && pixelSize > 0 ? smoothstep(RIVER_MIN_PX, 2 * RIVER_MIN_PX, (hw0 + slope * u) / pixelSize) : 1;
+  if (shown <= 0) return 1e6;
+  return Math.hypot(x - u, y - 0.5 * k * u * u) - Math.max(hw0 + slope * u, minHw * shown);
 }

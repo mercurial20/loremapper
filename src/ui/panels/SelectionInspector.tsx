@@ -46,7 +46,9 @@ import { ColorField, Hint, MeasureField, NumberField, Select, Slider, TextField,
 import { useTranslation } from 'react-i18next';
 import { t } from '../../i18n';
 import { riverEnd, tributaries } from '../../editor/waterLinks';
-import { RiverSource } from './SourceControls';
+import { RiverSource, SourceWidth } from './SourceControls';
+import { RiverWidth } from './RiverWidth';
+import { widthForFlow } from '../../model/rivers';
 import { ROAD_CLASS_M, ROAD_MAX_M, ROAD_MIN_M, roadClass, roadSurface, roadWidthM } from '../../model/roads';
 import { nameAt } from '../../editor/geography';
 
@@ -314,16 +316,27 @@ function PathInspector({ p }: { p: PathFeature }) {
         <span>{t('Length')}</span>
         <b>{formatLength(len, units)}</b>
       </div>
-      <Slider
-        label={p.kind === 'river' && tribs.length > 0 && !p.flow && p.widenBelowTributaries ? t('Width at the mouth') : t('Width')}
-        value={p.width}
-        min={Math.min(p.width, PATH_SHARE_MIN * span)}
-        max={Math.max(p.width, PATH_SHARE_MAX * span)}
-        log
-        onChange={(v) => upd({ width: v }, 'width')}
-        format={(v) => `${formatLength(v * g.kmPerCellY, units)} · ${(v * zoom).toFixed(1)} px`}
-        hint={p.kind === 'river' && tribs.length > 0 && !p.flow && p.widenBelowTributaries ? t('How wide the river is where it ends, its tributaries’ water included; above them it is narrower.') : undefined}
-      />
+      {p.kind === 'river' && p.source && doc.sources[p.source] && !p.oxbow ? (
+        <SourceWidth src={doc.sources[p.source]} />
+      ) : p.kind === 'river' && p.physicalWidth ? (
+        <RiverWidth value={p.width * g.kmPerCellY * 1000} onChange={(m) => upd({ width: m / (g.kmPerCellY * 1000) }, 'width')} />
+      ) : (
+        <Slider
+          label={p.kind === 'river' && tribs.length > 0 && !p.flow && p.widenBelowTributaries ? t('Width at the mouth') : t('Width')}
+          value={p.width}
+          min={Math.min(p.width, PATH_SHARE_MIN * span)}
+          max={Math.max(p.width, PATH_SHARE_MAX * span)}
+          log
+          onChange={(v) => upd({ width: v }, 'width')}
+          format={(v) => `${formatLength(v * g.kmPerCellY, units)} · ${(v * zoom).toFixed(1)} px`}
+          hint={p.kind === 'river' && tribs.length > 0 && !p.flow && p.widenBelowTributaries ? t('How wide the river is where it ends, its tributaries’ water included; above them it is narrower.') : undefined}
+        />
+      )}
+      {p.kind === 'river' && !p.physicalWidth && !(p.source && doc.sources[p.source]) && (
+        <button className="btn" onClick={() => upd({ width: p.flow?.length === p.points.length ? widthForFlow(Math.max(...p.flow), g.kmPerCellY) : p.width, physicalWidth: true }, 'width')}>
+          {t('True width')}
+        </button>
+      )}
       {p.kind === 'river' ? (
         // a river is the map's water, so it has no colour of its own
         <>

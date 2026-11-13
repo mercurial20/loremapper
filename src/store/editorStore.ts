@@ -119,10 +119,9 @@ interface EditorState {
   assetId: string | null;
   stamp: StampSettings;
   activeObjectLayer: string;
-  /** Default widths are in screen pixels at the zoom where the path is drawn. */
-  /** New rivers and roads: their width on the map, as a share of its shorter side (the same at any zoom). */
+  /** New rivers use metres; roads and borders use a share of the map's shorter side. */
   pathDefaults: {
-    river: { share: number; color: string; taper: boolean };
+    river: { widthM: number; color: string; taper: boolean };
     road: { share: number; color: string; style: RoadStyle };
     /** (`follow`: the line between the points set is led along the crest of the mountains or along a river) */
     border: { share: number; color: string; style: RoadStyle; follow: BorderFollow };
@@ -194,6 +193,8 @@ interface EditorState {
   riverMode: 'brush' | 'path' | 'source';
   /** River tool, sources: how much water a new source gives, m³/s. */
   sourceQ: number;
+  /** New sources: null follows discharge, a number sets the width in metres. */
+  sourceWidthM: number | null;
   /** The water source being edited. */
   activeSource: string | null;
   /** Rivers cut a bed and a soft valley into the terrain as they are drawn. */
@@ -302,7 +303,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   stamp: { mode: 'single', share: 1 / 45, spacingShare: 1 / 40, randomScale: 0.25, randomRotation: 0, randomFlip: true },
   activeObjectLayer: 'layer-settlements',
   pathDefaults: {
-    river: { share: 1 / 800, color: '#4f86ad', taper: true },
+    river: { widthM: 150, color: '#4f86ad', taper: true },
     road: { share: 1 / 1500, color: '#7a5532', style: 'dashed' },
     border: { share: 1 / 1100, color: '#5a2a22', style: 'dashed', follow: 'free' },
   },
@@ -345,6 +346,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   referenceEdit: false,
   riverMode: 'path',
   sourceQ: 100,
+  sourceWidthM: null,
   activeSource: null,
   riverCarve: true,
   lakeMode: 'fill',

@@ -339,6 +339,7 @@ export async function generateWorld(o: GenerateOptions, opts: { sample?: boolean
           // (on a great map a river keeps its true width: the map shows it as a fine line from afar,
           // and leaves out the least of them, see RIVER_MIN_PX in shaders.ts)
           width: greatMap ? Math.max(0.004, river.widthKm / model.geo.cellKm) : Math.max(0.6, river.widthCells),
+          ...(greatMap ? { lesser: true, physicalWidth: true } : {}),
           color: st.pathDefaults.river.color,
           style: 'solid',
           taper: true,

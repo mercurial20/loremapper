@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatFlow, formatLength } from '../../core/units';
 import { editor } from '../../editor/Editor';
-import { deleteAllSources, deleteSource, detachSource, rerunAllSources, sourceAridity, updateSource } from '../../editor/sources';
+import { deleteAllSources, deleteSource, detachSource, rerunAllSources, setSourceWidth, sourceAridity, updateSource } from '../../editor/sources';
 import { formatNumber, t } from '../../i18n';
 import { N_ } from '../../i18n/mark';
 import type { PathFeature, SourceEnd, WaterSource } from '../../model/types';
@@ -12,6 +12,8 @@ import { useDoc } from '../../store/docStore';
 import { useEditor } from '../../store/editorStore';
 import { climateLatAt } from '../../terrain/waterSim';
 import { Hint, Select, Slider, TextField, Toggle } from '../controls/controls';
+import { widthForFlow } from '../../model/rivers';
+import { RiverWidth } from './RiverWidth';
 
 /** Discharges a source can give, m³/s: a brook … a great river. */
 const Q_MIN = 0.5;
@@ -61,6 +63,7 @@ export function SourceControls() {
     <>
       <Hint>{t('Click on land to place a source: its water runs downhill and fills hollows into lakes, losing some on the way, until it reaches the sea or runs out (a small river sooner, in a dry land sooner still; in a marsh painted on the map it is soon lost). Click a source to edit it, drag it to move it; Alt-click or Delete removes it.')}</Hint>
       {!src && <Slider label={t('Water of a new source')} value={q} min={Q_MIN} max={Q_MAX} log onChange={(v) => set({ sourceQ: roundQ(v) })} format={(v) => formatFlow(v, units)} hint={t('A brook gives about 1 m³/s, the Thames 65, the Rhine 2,300, the Amazon 200,000')} />}
+      {!src && <SourceWidth />}
       {list.length > 0 && (
         <Select label={t('Source')} value={src ? src.id : ''} onChange={(id) => set({ activeSource: id || null })} options={[{ value: '', label: t('None (place a new one)') }, ...list.map((x) => ({ value: x.id, label: x.name }))]} />
       )}
@@ -105,6 +108,7 @@ export function SourceCard({ src, paths }: { src: WaterSource; paths: Record<str
     <>
       <TextField label={t('Name')} value={src.name} onChange={(name) => updateSource(src.id, { name })} />
       <Slider label={t('Water')} value={v.q} min={Q_MIN} max={Q_MAX} log onChange={(x) => change({ q: roundQ(x) })} format={(x) => formatFlow(x, units)} hint={t('How much water the source gives. More water carries the river further, makes it wider and fills larger lakes. A brook gives about 1 m³/s, the Thames 65, the Rhine 2,300, the Amazon 200,000')} />
+      <SourceWidth src={v} />
       <Toggle
         label={t('Climate from the latitude')}
         checked={v.aridity === null}
@@ -150,6 +154,41 @@ export function SourceCard({ src, paths }: { src: WaterSource; paths: Record<str
           <Trash2 size={14} /> {t('Delete')}
         </button>
       </div>
+    </>
+  );
+}
+
+/** Width of a new or selected source, kept when it is run again. */
+export function SourceWidth({ src }: { src?: WaterSource }) {
+  const { t } = useTranslation();
+  const units = useEditor((s) => s.units);
+  const q = useEditor((s) => s.sourceQ);
+  const next = useEditor((s) => s.sourceWidthM);
+  const widthM = src ? src.widthM : next;
+  const automatic = widthForFlow(src?.q ?? q, 1) * 1000;
+  const change = (m: number | null) => src ? setSourceWidth(src.id, m) : useEditor.getState().set({ sourceWidthM: m });
+  return (
+    <>
+      <Select
+        label={t('River width')}
+        value={widthM === undefined ? 'saved' : widthM === null ? 'flow' : 'manual'}
+        options={[
+          { value: 'flow', label: t('From discharge') },
+          { value: 'manual', label: t('Set manually') },
+          ...(widthM === undefined ? [{ value: 'saved', label: t('Saved width') }] : []),
+        ]}
+        onChange={(mode) => mode !== 'saved' && change(mode === 'flow' ? null : automatic)}
+      />
+      {widthM === null ? (
+        <div className="kv">
+          <span>{t('Width from discharge')}</span>
+          <b>{formatLength(automatic / 1000, units)}</b>
+        </div>
+      ) : widthM !== undefined ? (
+        <RiverWidth value={widthM} onChange={change} />
+      ) : (
+        <button className="btn" onClick={() => change(null)}>{t('True width')}</button>
+      )}
     </>
   );
 }
