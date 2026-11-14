@@ -3,6 +3,7 @@ import { flatMap } from '../core/planet';
 import { nearestOnCurve, riverCurve, riverNet, riverShape } from '../model/rivers';
 import type { PathFeature, Vec2 } from '../model/types';
 import { TerrainModel } from '../terrain/TerrainModel';
+import { wideRiverScene } from '../terrain/riverFixtures';
 import { riverDistance, RiverField } from './riverField';
 
 /*
@@ -38,9 +39,11 @@ export function trueDistance(shapes: { pts: Float32Array; hw: Float32Array }[], 
     for (let k = 1; k < s.hw.length; k++) {
       const ax = s.pts[2 * k - 2];
       const ay = s.pts[2 * k - 1];
-      if (Math.abs(ax - x) > 4 || Math.abs(ay - y) > 4) continue;
       const dx = s.pts[2 * k] - ax;
       const dy = s.pts[2 * k + 1] - ay;
+      // A lower bound for this segment's bank distance, including wide rivers.
+      const bound = Math.max(Math.abs(ax - x) - Math.abs(dx), Math.abs(ay - y) - Math.abs(dy)) - Math.max(s.hw[k - 1], s.hw[k]);
+      if (bound >= best) continue;
       const f = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / Math.max(1e-12, dx * dx + dy * dy)));
       const h = s.hw[k - 1] + f * (s.hw[k] - s.hw[k - 1]);
       best = Math.min(best, Math.hypot(x - ax - f * dx, y - ay - f * dy) - h);
@@ -93,6 +96,73 @@ export function network(seed: number) {
 }
 
 describe('rivers drawn close up', () => {
+  it('keeps wide bends, tapered rivers and acute joins within the bank tolerance', () => {
+    const faults: string[] = [];
+    let checked = 0;
+    for (const width of [2, 4, 8, 16]) for (const profile of ['even', 'taper', 'flow']) for (const radius of [1, 2]) {
+      const paths = wideRiverScene(width, profile === 'taper', radius);
+      if (profile === 'flow') paths.main = { ...paths.main, physicalWidth: true, flow: paths.main.points.map((_, i) => [100, 100, 20, 20, 400, 400, 100, 100][i % 8]) };
+      const f = new RiverField(land());
+      f.sync(paths);
+      const net = riverNet(paths);
+      const shapes = Object.values(paths).map((p) => riverShape(p, paths, net, 0.01)!);
+      const check = (x: number, y: number, hw: number) => {
+        const t = trueDistance(shapes, x, y);
+        if (Math.abs(t) < Math.max(0.15, 0.1 * hw)) return;
+        checked++;
+        const d = riverDistance(f.grid, x, y);
+        if (Math.sign(d) !== Math.sign(t) && faults.length < 20) faults.push(`width=${width}, profile=${profile}, radius=${radius}: (${x},${y}) true=${t}, drawn=${d}`);
+      };
+      for (const sh of shapes) {
+        for (let k = 1; k < sh.hw.length - 1; k += 11) {
+          const dx = sh.pts[2 * k + 2] - sh.pts[2 * k - 2];
+          const dy = sh.pts[2 * k + 3] - sh.pts[2 * k - 1];
+          const len = Math.hypot(dx, dy);
+          for (let j = -12; j <= 12; j++) {
+            const r = j / 10 * (sh.hw[k] + 0.3);
+            check(sh.pts[2 * k] - dy / len * r, sh.pts[2 * k + 1] + dx / len * r, sh.hw[k]);
+          }
+        }
+        // Rounded sources and mouths: normals alone do not check the ends of a river.
+        for (const k of [0, sh.hw.length - 1]) for (let a = 0; a < 32; a++) for (const r of [0.5, 0.9, 1.1, 1.5])
+          check(sh.pts[2 * k] + Math.cos(a * Math.PI / 16) * sh.hw[k] * r, sh.pts[2 * k + 1] + Math.sin(a * Math.PI / 16) * sh.hw[k] * r, sh.hw[k]);
+      }
+    }
+    expect(checked).toBeGreaterThan(10000);
+    expect(faults).toEqual([]);
+  }, 120000);
+
+  it('deepens monotonically across a wide bend, without steps between 0.02-cell samples', () => {
+    let increase = 0;
+    let jump = 0;
+    for (const width of [4, 8, 16]) for (const radius of [1, 2]) {
+      const { main } = wideRiverScene(width, false, radius);
+      const paths = { main };
+      const f = new RiverField(land());
+      f.sync(paths);
+      const sh = riverShape(main, paths, riverNet(paths), 0.01)!;
+      for (const fraction of [0.2, 0.4, 0.6, 0.8]) {
+        const k = Math.floor(fraction * (sh.hw.length - 1));
+        const dx = sh.pts[2 * k + 2] - sh.pts[2 * k - 2];
+        const dy = sh.pts[2 * k + 3] - sh.pts[2 * k - 1];
+        const len = Math.hypot(dx, dy);
+        for (const side of [-1, 1]) {
+          let previous = Infinity;
+          for (let r = sh.hw[k] + 0.2; r >= 0; r -= 0.02) {
+            const d = riverDistance(f.grid, sh.pts[2 * k] - side * dy / len * r, sh.pts[2 * k + 1] + side * dx / len * r);
+            if (Number.isFinite(previous)) {
+              increase = Math.max(increase, d - previous);
+              jump = Math.max(jump, Math.abs(d - previous));
+            }
+            previous = d;
+          }
+        }
+      }
+    }
+    expect(increase).toBeLessThanOrEqual(0.0001);
+    expect(jump).toBeLessThanOrEqual(0.05);
+  }, 120000);
+
   it('draw no water outside rivers and no land inside them, over random networks', () => {
     let faults = 0;
     let checked = 0;

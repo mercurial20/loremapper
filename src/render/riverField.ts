@@ -27,11 +27,15 @@ import { TileGrid } from '../terrain/TileGrid';
  * from the cell's middle with how far the arcs reach ahead (x) and behind (y), packed (see
  * packOffset); half width and the curvature ahead, packed (see packWidth; 0 = no river,
  * negative = fades from afar); the
- * direction and the curvature behind, packed (see packDirKappa).
+ * direction and the curvature behind, packed (see packDirKappa). For wide rivers, reaches are
+ * in units of max(1, kept half width), and curvatures in its reciprocal: large bends retain the
+ * same relative accuracy as small ones, without spending any more channels.
  */
 export const RIVER_CHANNELS = 8;
-/** The longest an arc reaches from its point, cells. */
+/** The longest an arc reaches from its point, in units of max(1, kept half width). */
 const ALONG_MAX = 1.0;
+/** Wide arcs stay within this many cells of their bank, even where a river is many cells wide. */
+const WIDE_TOL = 0.02;
 /** The largest curvature kept (a bend of a sixteenth of a cell's radius). */
 const MAX_CURVATURE = 16;
 /** The thinnest half width kept, cells (widths are kept to 0.5 %, up to 64 cells). */
@@ -61,8 +65,10 @@ export function packOffset(off: number, reach: number, bits = 0): number {
 }
 /** [offset, reach, the three bits]. */
 export function unpackOffset(v: number): [number, number, number] {
-  const a = Math.floor((v + 0.5) / 8);
-  const o = Math.floor((a + 0.5) / 32);
+  // These are exact integers. Adding 0.5 on the GPU rounds odd values above 2^23 up, carrying
+  // slope bits into the reach (and sometimes a full reach into the offset).
+  const a = Math.floor(v / 8);
+  const o = Math.floor(a / 32);
   return [(o - OFF_MID) / OFF_Q, ((a - o * 32) / REACH_Q) * ALONG_MAX, v - a * 8];
 }
 /** A width slope (relative, per cell) as six bits, and back. */
@@ -416,15 +422,17 @@ export class RiverField {
       const qy = pts[2 * k + 1];
       const [tx, ty] = dirAt(k);
       const h0 = hw[k];
+      const scale = Math.max(1, keptWidth(h0));
+      const alongMax = ALONG_MAX * scale;
       // how the half width changes along the arcs (over a short stretch around the point), as kept
       const ka0 = Math.max(0, k - 2);
       const kb0 = Math.min(n - 1, k + 2);
       const sb = slopeBits(kb0 > ka0 ? (hw[kb0] - hw[ka0]) / Math.max(1e-6, cum[kb0] - cum[ka0]) / Math.max(h0, HW_MIN) : 0);
       const slope = slopeOf(sb) * h0;
-      // how far the arc may stray from the river: half a pixel close up on a big map, a tenth of the
-      // river's half width (where it would draw the river too wide or off its line, it stops; too
-      // thin it may be, where the river widens: other cells' arcs draw it full)
-      const tol = Math.max(0.006, 0.1 * h0);
+      // Narrow rivers retain their relative tolerance. Wide rivers need an absolute bound too:
+      // a tenth of their half width would leave visible bumps in the bank and across the channel.
+      // Where the arc draws too wide or off its line it stops; other cells' arcs fill widening.
+      const tol = scale > 1 ? WIDE_TOL : Math.max(0.006, 0.1 * h0);
       // the river's points one way, in the frame of the point: along, across, half width (into the
       // scratch buffers; returns how many)
       const side = (dir: 1 | -1) => {
@@ -440,7 +448,7 @@ export class RiverField {
           SH[c] = hw[j];
           c++;
           last = u;
-          if (u > ALONG_MAX) break;
+          if (u > alongMax) break;
         }
         return c;
       };
@@ -461,7 +469,7 @@ export class RiverField {
           const v = SV[i];
           const h = SH[i];
           // up to the arc's longest, or this point: the first place on the way it strays
-          const end = Math.min(1, (ALONG_MAX - pu) / (u - pu));
+          const end = Math.min(1, (alongMax - pu) / (u - pu));
           if (!ok(pu + end * (u - pu), pv + end * (v - pv), ph + end * (h - ph))) {
             let lo = 0;
             let hi = end;
@@ -472,7 +480,7 @@ export class RiverField {
             }
             return pu + lo * (u - pu);
           }
-          if (end < 1) return ALONG_MAX;
+          if (end < 1) return alongMax;
           pu = u;
           pv = v;
           ph = h;
@@ -483,24 +491,24 @@ export class RiverField {
       const fit = (cnt: number): [number, number] => {
         let bestK = 0;
         let bestR = reachWith(cnt, 0);
-        if (bestR >= ALONG_MAX) return [0, bestR];
+        if (bestR >= alongMax) return [0, bestR];
         let num = 0;
         let den = 0;
         let i = 0;
-        for (const U of [0.25, 0.5, 1]) {
+        for (const U of [0.25 * scale, 0.5 * scale, scale]) {
           for (; i < cnt && SU[i] <= U; i++) {
             num += SV[i] * SU[i] * SU[i];
             den += SU[i] ** 4;
           }
           if (den <= 0) continue;
           // (as it will be kept)
-          const kq = unpackDirKappa(packDirKappa(0, Math.max(-MAX_CURVATURE, Math.min(MAX_CURVATURE, (2 * num) / den))))[1];
+          const kq = unpackDirKappa(packDirKappa(0, (2 * num) / den * scale))[1] / scale;
           const r = reachWith(cnt, kq);
           if (r > bestR) {
             bestR = r;
             bestK = kq;
           }
-          if (bestR >= ALONG_MAX) break;
+          if (bestR >= alongMax) break;
         }
         return [bestK, bestR];
       };
@@ -508,7 +516,7 @@ export class RiverField {
       const [ka, ra] = fit(side(1));
       dirSign = -1;
       const [kb, rb] = fit(side(-1));
-      pc = [qx, qy, ra, rb, packWidth(h0, ka), packDirKappa(Math.atan2(ty, tx), kb), sb];
+      pc = [qx, qy, ra / scale, rb / scale, packWidth(h0, ka * scale), packDirKappa(Math.atan2(ty, tx), kb * scale), sb];
       pieces.set(k, pc);
       return pc;
     };
@@ -667,7 +675,8 @@ export function riverDistance(grid: TileGrid<Float32Array>, wx: number, wy: numb
       const [oy, behind, sl] = unpackOffset(grid.get(px, py, 4 * s + 1));
       const [hw0, kappa] = unpackWidth(hz);
       const [ang, kappaB] = unpackDirKappa(grid.get(px, py, 4 * s + 3));
-      const d = riverSlotDistance(wx - cx - ox, wy - cy - oy, ahead, behind, hw0, slopeOf(sh * 8 + sl) * hw0, kappa, kappaB, ang, minHw, pixelSize, hz < 0);
+      const scale = Math.max(1, hw0);
+      const d = riverSlotDistance(wx - cx - ox, wy - cy - oy, ahead * scale, behind * scale, hw0, slopeOf(sh * 8 + sl) * hw0, kappa / scale, kappaB / scale, ang, minHw, pixelSize, hz < 0);
       if (d === 1e6) continue;
       sds.push(d);
       wts.push(r * r);

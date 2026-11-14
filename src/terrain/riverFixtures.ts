@@ -1,5 +1,6 @@
 import { flatMap } from '../core/planet';
-import type { Vec2 } from '../model/types';
+import { nearestOnCurve, riverCurve } from '../model/rivers';
+import type { PathFeature, Vec2 } from '../model/types';
 import type { GenParams } from './generator';
 import { TerrainModel } from './TerrainModel';
 
@@ -8,6 +9,25 @@ export const GENERATED_RIVER_SOURCES: Record<500 | 6000, { mountain: Vec2; footh
   500: { mountain: [984.5, 280.5], foothill: [816.5, 208.5], plain: [960.5, 352.5] },
   6000: { mountain: [328.5, 680.5], foothill: [1400.5, 504.5], plain: [1112.5, 1088.5] },
 };
+
+/** Wide bend and an acute tributary, shared by field tests and the close-up browser check. */
+export function wideRiverScene(width = 8, taper = false, radiusWidths = 1.5): Record<string, PathFeature> {
+  const radius = width * radiusWidths;
+  const points: Vec2[] = Array.from({ length: 17 }, (_, i) => {
+    const a = -0.8 * Math.PI + i / 16 * 1.6 * Math.PI;
+    return [500 + radius * Math.cos(a), 500 + radius * Math.sin(a)];
+  });
+  const main: PathFeature = { id: 'main', kind: 'river', points, width, taper, color: '#4f86ad', style: 'solid', name: '', hidden: false, locked: false };
+  const curve = riverCurve(points);
+  const join = nearestOnCurve(curve, [500 + radius, 500]);
+  const [x, y] = join.at;
+  const tributary: PathFeature = {
+    ...main, id: 'tributary', width: width / 4, taper: false,
+    points: [[x + width * 1.8, y - width * 3], [x + width * 0.8, y - width * 1.7], [x + width * 0.35, y - width * 0.7], join.at],
+    outlet: { kind: 'path', id: 'main', t: join.t },
+  };
+  return { main, tributary };
+}
 
 /** Shared, deterministic river scenes (RIVERS-SPEC, C1–C6). Slopes are metres per kilometre. */
 export function riverScene(scene: 1 | 2 | 3 | 4 | 5 | 6) {

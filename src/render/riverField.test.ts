@@ -44,7 +44,7 @@ function fieldHash(f: RiverField): string {
 }
 
 /** Rivers wandering across one another near (500, 500): more than two of them near many a cell. */
-function tangle(seed: number) {
+function tangle(seed: number, maxWidth = 3) {
   let s = seed;
   const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
   const wander = (id: string): PathFeature => {
@@ -58,7 +58,7 @@ function tangle(seed: number) {
       x += Math.cos(a) * 4;
       y += Math.sin(a) * 4;
     }
-    return river(id, pts, { width: 0.1 + rnd() * 3 });
+    return river(id, pts, { width: 0.1 + rnd() * maxWidth });
   };
   return { rnd, wander };
 }
@@ -122,8 +122,8 @@ describe('river field', () => {
     expect(at(f, 500, 260)).toBe(0);
   });
 
-  it('comes out the same however its rivers came to be drawn', () => {
-    const { rnd, wander } = tangle(7);
+  it.each([3, 16])('comes out the same however its rivers came to be drawn (widths up to %s)', (maxWidth) => {
+    const { rnd, wander } = tangle(7, maxWidth);
     let paths: Record<string, PathFeature> = {};
     for (let i = 0; i < 40; i++) paths[`r${i}`] = wander(`r${i}`);
     const f = new RiverField(coast());

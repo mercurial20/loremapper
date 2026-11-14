@@ -115,8 +115,9 @@ uniform float uLakeOn;
 // its point's offset from the cell's middle with how far its arcs reach ahead and behind, and the
 // width slope's bits; half width and the curvature ahead; direction and the curvature behind, all
 // packed (see RiverField); whether this tile has any; how visible rivers are
-uniform sampler2D uRiver;
-uniform sampler2D uRiver2;
+// Integer-packed channels need all 24 bits of the stored floats on every GPU.
+uniform highp sampler2D uRiver;
+uniform highp sampler2D uRiver2;
 uniform float uRiverOn;
 uniform float uRiverVis;
 // the selected lake: its level, and its bounds (world cells)
@@ -643,14 +644,15 @@ void main() {
       ivec2 p = ivec2(clamp(rc + vec2(float(cellK % 3 - 1), float(cellK / 3 - 1)), vec2(0.0), vec2(uTexSize - 1.0)));
       vec4 v = (k % 2 == 0) ? texelFetch(uRiver, p, 0) : texelFetch(uRiver2, p, 0);
       if (v.z == 0.0) continue;
-      // offsets with the arcs' reach and the slope's bits (see packOffset)
-      float ax = floor((v.x + 0.5) / 8.0);
+      // Exact packed integers: adding 0.5 here carries low bits on floats above 2^23.
+      // Offsets with the arcs' reach and the slope's bits (see packOffset).
+      float ax = floor(v.x / 8.0);
       float bx = v.x - ax * 8.0;
-      float ox = floor((ax + 0.5) / 32.0);
+      float ox = floor(ax / 32.0);
       float ahead = (ax - ox * 32.0) / 31.0;
-      float ay = floor((v.y + 0.5) / 8.0);
+      float ay = floor(v.y / 8.0);
       float by = v.y - ay * 8.0;
-      float oy = floor((ay + 0.5) / 32.0);
+      float oy = floor(ay / 32.0);
       float behind = (ay - oy * 32.0) / 31.0;
       vec2 off = (vec2(ox, oy) - 32768.0) / 1024.0;
       // half width (log scale) and the curvature ahead (see packWidth)
@@ -662,6 +664,12 @@ void main() {
       float aq = floor((v.w + 0.5) / 2048.0);
       float a = aq / 1000.0 - 3.14159265;
       float kB = (v.w - aq * 2048.0) / 2046.0 * 32.0 - 16.0;
+      // Wide arcs reach in half-width units, with curvature in the reciprocal units.
+      float arcScale = max(1.0, hw0);
+      ahead *= arcScale;
+      behind *= arcScale;
+      kA /= arcScale;
+      kB /= arcScale;
       // the width slope (see slopeOf)
       float sq = (min(bx * 8.0 + by, 62.0) - 31.0) / 31.0;
       float slope = 8.0 * sq * sq * sq * hw0;
