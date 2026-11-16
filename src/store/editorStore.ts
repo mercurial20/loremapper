@@ -345,7 +345,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   viewProjection: null,
   referenceEdit: false,
   riverMode: 'path',
-  sourceQ: 100,
+  sourceQ: 1,
   sourceWidthM: null,
   activeSource: null,
   riverCarve: true,

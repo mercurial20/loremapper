@@ -631,6 +631,7 @@ void main() {
     float hws[18];
     float sd = 1e6;
     float rhw = 0.0;
+    bool riverFades = false;
     // the half width on screen, px, under which a river is not drawn (and twice which it is drawn in
     // full): from afar a great map shows its great rivers, and the rest as one comes nearer
     const float RIVER_MIN_PX = ${RIVER_MIN_PX};
@@ -699,6 +700,7 @@ void main() {
       if (sds[k] < sd) {
         sd = sds[k];
         rhw = hw0;
+        riverFades = v.z < 0.0;
       }
     }
     float acc = 0.0;
@@ -706,7 +708,8 @@ void main() {
     for (int k = 0; k < 18; k++) {
       if (wts[k] <= 0.0) continue;
       float fade = clamp(0.1 * min(rhw, hws[k]), 0.003, 0.05);
-      float wk = wts[k] * exp(-max(0.0, sds[k] - sd) / fade);
+      float near = max(0.0, 1.0 - (sds[k] - sd) / (2.0 * fade));
+      float wk = wts[k] * (riverFades ? exp(-max(0.0, sds[k] - sd) / fade) : near * near);
       acc += min(sds[k], sd + 8.0 * fade) * wk;
       wsum += wk;
     }

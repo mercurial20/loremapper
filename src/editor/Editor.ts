@@ -33,6 +33,7 @@ import { selectedLake } from './lakes';
 import { areaLands } from './areaLands';
 import { watchBorders } from './regions';
 import { isOpenWater } from '../terrain/lakes';
+import { cancelSources } from './sourceWorker';
 import { parseReliefLibrary, type ReliefLibrary } from '../terrain/reliefDetail';
 
 export interface Layers {
@@ -190,6 +191,7 @@ class Editor {
   }
 
   private teardown() {
+    cancelSources();
     for (const u of this.unsubs) u();
     this.unsubs = [];
     this.projView?.destroy();

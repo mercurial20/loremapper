@@ -8,7 +8,7 @@ import { t } from '../i18n';
  * Project serialisation version. Bump when the stored shape changes and add a
  * step to `MIGRATIONS` that upgrades records from the previous version.
  */
-export const FORMAT_VERSION = 10;
+export const FORMAT_VERSION = 11;
 
 type Migration = (rec: Record<string, unknown>) => Record<string, unknown>;
 
@@ -56,6 +56,9 @@ const MIGRATIONS: Record<number, Migration> = {
   // 9 → 10: physical river widths and source width settings. Absent fields keep the old drawing;
   // neither saved widths nor source settings are converted without the map maker asking.
   9: (rec) => ({ ...rec, formatVersion: 10 }),
+  // 10 → 11: source catchments and continuation of a stopped reach. Existing sources are kept
+  // as saved; loading a map never recalculates its water or enables terrain runoff implicitly.
+  10: (rec) => ({ ...rec, formatVersion: 11 }),
 };
 
 function riverWidthsAtMouth(doc: Record<string, unknown>): Record<string, unknown> {

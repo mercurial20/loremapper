@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { defaultPlanet, flatMap } from '../core/planet';
 import type { PathFeature, Vec2 } from '../model/types';
 import { TerrainModel } from '../terrain/TerrainModel';
-import { riverNet, riverShape } from '../model/rivers';
+import { nearestOnCurve, riverCurve, riverNet, riverShape } from '../model/rivers';
+import { isOpenWater } from '../terrain/lakes';
 import { keptOffset, keptWidth, packOffset, packWidth, riverDistance, RiverField, slopeBits, slopeOf, unpackOffset, unpackWidth } from './riverField';
 
 const river = (id: string, points: Vec2[], extra: Partial<PathFeature> = {}): PathFeature => ({
@@ -64,6 +65,117 @@ function tangle(seed: number, maxWidth = 3) {
 }
 
 describe('river field', () => {
+  it('preserves sub-cell geometry when the same thin river is moved far from the origin', () => {
+    const r = river('r', [[200.01, 100.17], [200.26, 100.32], [200.5, 100.39], [200.74, 100.42], [201, 100.56]], { width: 0.004, physicalWidth: true });
+    const shifted = { ...r, points: r.points.map(([x, y]) => [x + 3000, y + 3000] as Vec2) };
+    const a = riverShape(r, { r }, riverNet({ r }), 0.01, false)!;
+    const b = riverShape(shifted, { r: shifted }, riverNet({ r: shifted }), 0.01, false)!;
+    expect(b.pts.length).toBe(a.pts.length);
+    // Fitting directions must not turn coordinate rounding into tiny bends.
+    // Quantization belongs to local field offsets, after the fit.
+    for (let i = 0; i < a.pts.length; i++) expect(Math.abs(b.pts[i] - 3000 - a.pts[i])).toBeLessThan(1e-7);
+  });
+
+  it('keeps the channel leaving an upstream lake when its mouth approaches the next lake', () => {
+    const r = river('r', [[500, 510], [500, 507], [500, 504], [500, 502], [500, 500]], { width: 0.006, physicalWidth: true, outlet: { kind: 'water' } });
+    const water = (_x: number, y: number) => y > 501 && y < 509 || y < 499.5;
+    const shape = riverShape(r, { r }, riverNet({ r }), 0.01, true, water)!;
+    // This dry reach is part of the input course, independently of what riverShape
+    // chooses to retain: sampling only its result would miss a truncated outlet.
+    expect(shape.pts[shape.end * 2 + 1]).toBeCloseTo(500, 4);
+    expect(shape.pts.at(-1)).toBeLessThan(499.5);
+  });
+
+  it('uses the continuing lake reach instead of drawing a second inlet', () => {
+    const inlet = river('inlet', [[500, 510], [500, 505], [500, 500.4]], { source: 's', width: 0.006, physicalWidth: true, outlet: { kind: 'water' } });
+    const across = river('across', [[500, 500.4], [499.7, 499], [499.7, 495]], { source: 's', width: 0.006, physicalWidth: true, outlet: { kind: 'water' } });
+    const paths = { inlet, across };
+    const water = (_x: number, y: number) => y < 500;
+    const shape = riverShape(inlet, paths, riverNet(paths), 0.01, true, water)!;
+    expect(shape.hw.length).toBe(shape.end + 1);
+    expect(Array.from(shape.pts.slice(-2))).toEqual(inlet.points.at(-1));
+    // Hiding the continuation makes this a terminal inlet again.
+    const hidden = { inlet, across: { ...across, hidden: true } };
+    const terminal = riverShape(inlet, hidden, riverNet(hidden), 0.01, true, water)!;
+    expect(terminal.hw.length).toBeGreaterThan(terminal.end + 1);
+  });
+
+  it('bridges the dry gap between a simulated lake entry and its smoothed shore', () => {
+    const r = river('r', [[500, 510], [500, 505], [500, 500.4]], { width: 0.006, physicalWidth: true, outlet: { kind: 'water' } });
+    const water = (_x: number, y: number) => y < 500 && y > 499.5;
+    const shape = riverShape(r, { r }, riverNet({ r }), 0.01, true, water)!;
+    expect(shape.hw.length).toBeGreaterThan(shape.end + 1);
+    expect(water(shape.pts.at(-2)!, shape.pts.at(-1)!)).toBe(true);
+    let entered = false;
+    for (let i = shape.end + 1; i < shape.hw.length; i++) {
+      const wet = water(shape.pts[2 * i], shape.pts[2 * i + 1]);
+      if (entered) expect(wet).toBe(true);
+      entered ||= wet;
+    }
+  });
+
+  it.each([0.024, 2])('does not extend a mouth across the opposite bank of a narrow lake (width %s)', (width) => {
+    const r = river('r', [[510, 510], [504, 503], [500.4, 501], [500, 500]], { width, taper: false, physicalWidth: true, outlet: { kind: 'water' } });
+    const water = (x: number, y: number) => Math.hypot(x - 500, y - 500) < 0.25;
+    const shape = riverShape(r, { r }, riverNet({ r }), 0.02, true, water)!;
+    expect(water(shape.pts.at(-2)!, shape.pts.at(-1)!)).toBe(true);
+    expect(shape.hw.length).toBe(shape.end + 1);
+  });
+
+  it('refreshes a mouth when the opposite bank moves without changing the river', () => {
+    const model = coast();
+    const r = river('r', [[500.5, 510], [500.5, 505], [500.5, 499.3]], { width: 0.024, physicalWidth: true, outlet: { kind: 'water' } });
+    const tile = model.height.ensureTile(1, 1);
+    for (let y = 497; y <= 500; y++) for (let x = 499; x <= 501; x++) tile[(y - 256) * 256 + x - 256] = -100;
+    const f = new RiverField(model);
+    f.sync({ r });
+    expect(riverDistance(f.grid, 500.5, 499.7)).toBeLessThan(0);
+    for (let y = 497; y <= 499; y++) for (let x = 499; x <= 501; x++) tile[(y - 256) * 256 + x - 256] = 100;
+    model.changed('height', null);
+    f.sync({ r });
+    expect(isOpenWater(model, 500.5, 500.5)).toBe(true);
+    expect(riverDistance(f.grid, 500.5, 499.7)).toBeGreaterThan(0.1);
+    const fresh = new RiverField(model);
+    fresh.sync({ r });
+    expect(fieldHash(f)).toBe(fieldHash(fresh));
+  });
+
+  it('keeps a dry connection between two pools when the final endpoint is submerged', () => {
+    const r = river('r', [[500, 503], [500, 501.5], [500, 500]], { width: 0.006, physicalWidth: true, outlet: { kind: 'water' } });
+    const water = (_x: number, y: number) => (y < 502 && y > 501.3) || y < 500.3;
+    const shape = riverShape(r, { r }, riverNet({ r }), 0.01, true, water)!;
+    expect(Array.from(shape.pts.slice(-2))).toEqual(r.points.at(-1));
+    expect(shape.hw.length).toBe(shape.end + 1);
+  });
+
+  it('ends the mouth inside its receiving water before a final bend returns to land', () => {
+    const r = river('r', [[510, 510], [504, 503], [500.4, 501], [500, 500], [500.8, 499.7]], { width: 0.024, physicalWidth: true, outlet: { kind: 'water' } });
+    const water = (x: number, y: number) => Math.hypot(x - 500, y - 500) < 0.5;
+    const shape = riverShape(r, { r }, riverNet({ r }), 0.01, true, water)!;
+    const end: Vec2 = [shape.pts[shape.end * 2], shape.pts[shape.end * 2 + 1]];
+    expect(water(...end)).toBe(true);
+    expect(Math.hypot(end[0] - 500.8, end[1] - 499.7)).toBeGreaterThan(0.5);
+    for (let i = shape.end + 1; i < shape.hw.length; i++) expect(water(shape.pts[2 * i], shape.pts[2 * i + 1])).toBe(true);
+  });
+
+  it('does not paint a landward tail after a bend at the coast', () => {
+    const model = coast();
+    // A small bay surrounded by land: continuing straight leaves water again.
+    model.height.ensureTile(1, 1)[244 * 256 + 244] = -100;
+    const r = river('r', [[510, 510], [504, 503], [500.9, 501.5], [500.5, 500.5]], { width: 0.024, taper: false, physicalWidth: true, outlet: { kind: 'water' } });
+    const f = new RiverField(model);
+    f.sync({ r });
+    const curve = riverShape(r, { r }, riverNet({ r }), 0.02, false)!;
+    // The known river remains visible, but the extra straight stroke must not cross dry land.
+    for (let i = 0; i < curve.hw.length; i++) if (!isOpenWater(model, curve.pts[2 * i], curve.pts[2 * i + 1]))
+      expect(riverDistance(f.grid, curve.pts[2 * i], curve.pts[2 * i + 1], 0.01)).toBeLessThan(0.025);
+    const open = riverShape(r, { r }, riverNet({ r }), 0.02)!;
+    const tail = Array.from({ length: open.hw.length - open.end - 1 }, (_, j) => [open.pts[2 * (open.end + j + 1)], open.pts[2 * (open.end + j + 1) + 1]] as Vec2)
+      .filter(([x, y]) => !isOpenWater(model, x, y) && nearestOnCurve(riverCurve(r.points), [x, y]).d > 0.2);
+    expect(tail.length).toBeGreaterThan(0);
+    for (const [x, y] of tail) expect(riverDistance(f.grid, x, y)).toBeGreaterThan(0.01);
+  });
+
   it('keeps a user river visible below the secondary-river threshold', () => {
     const f = new RiverField(coast());
     const a = river('a', [[400, 500.5], [600, 500.5]], { width: 0.004, taper: false, physicalWidth: true });
@@ -264,7 +376,7 @@ describe('river field', () => {
 
   it('draws winding rivers of any width where they are, and nowhere else', () => {
     // the true distance to a river's bank: to its centre line, less its half width there
-    const trueDist = (shape: { pts: Float32Array; hw: Float32Array }, x: number, y: number) => {
+    const trueDist = (shape: { pts: Float64Array; hw: Float32Array }, x: number, y: number) => {
       let best = Infinity;
       const n = shape.hw.length;
       for (let k = 1; k < n; k++) {

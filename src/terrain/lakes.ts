@@ -721,9 +721,10 @@ const bspline = (t: number): [number, number, number, number] => {
  * The depth of lake water at a point as the map draws it (metres; zero or less on dry land), and
  * the lake's level there. The same sum as the terrain shader: the depth of each cell around the
  * point, smoothed with the ground's cubic B-spline; dry ground under the level that is not the
- * lake's counts as standing as far above it.
+ * lake's counts as standing as far above it. `levelAt` can overlay a basin still
+ * being simulated, without changing the terrain model or its caches.
  */
-export function lakeDepthAt(model: TerrainModel, x: number, y: number): { depth: number; level: number } {
+export function lakeDepthAt(model: TerrainModel, x: number, y: number, levelAt?: (cell: number) => number | undefined): { depth: number; level: number } {
   const W = model.W;
   const tx = x - 0.5;
   const ty = y - 0.5;
@@ -740,7 +741,7 @@ export function lakeDepthAt(model: TerrainModel, x: number, y: number): { depth:
   for (let j = 0; j < 4; j++)
     for (let i = 0; i < 4; i++) {
       const k = cell(ix + i - 1, iy + j - 1);
-      const v = lakeValue(model, k);
+      const v = levelAt?.(k) ?? lakeValue(model, k);
       lv.push(v);
       gh.push(model.height.get(k % W, (k / W) | 0));
       if (v !== NO_WATER) level = Math.max(level, v);
@@ -887,11 +888,11 @@ export function isOpenWater(model: TerrainModel, x: number, y: number): boolean 
 }
 
 /** Whether open water lies within `r` cells of a point (a river's mouth still meets it). */
-export function waterNear(model: TerrainModel, x: number, y: number, r: number): boolean {
-  if (isOpenWater(model, x, y)) return true;
+export function waterNear(model: TerrainModel, x: number, y: number, r: number, wet = (x: number, y: number) => isOpenWater(model, x, y)): boolean {
+  if (wet(x, y)) return true;
   for (let k = 0; k < 12; k++) {
     const a = (k / 12) * Math.PI * 2;
-    for (const f of [0.5, 1]) if (isOpenWater(model, x + Math.cos(a) * r * f, y + Math.sin(a) * r * f)) return true;
+    for (const f of [0.5, 1]) if (wet(x + Math.cos(a) * r * f, y + Math.sin(a) * r * f)) return true;
   }
   return false;
 }

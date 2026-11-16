@@ -4,6 +4,12 @@ import { emptyDocument } from './types';
 import { ownWidth } from './rivers';
 
 describe('project serialisation', () => {
+  it('keeps version 10 sources opt-in to terrain runoff', () => {
+    const source = { id: 'saved', name: 'Saved', at: [12, 20], q: 100, widthM: null, aridity: null, made: { lakes: [], end: 'sea' }, locked: false };
+    const migrated = migrateProject({ formatVersion: 10, doc: { sources: { saved: source } } });
+    expect(migrated.doc.sources.saved).toEqual(source);
+    expect(migrated.doc.sources.saved.catchment).toBeUndefined();
+  });
   it('opens a version 9 map without changing river data or its width profile', () => {
     const paths = {
       s: { id: 's', kind: 'river' as const, points: [[0, 0], [10, 0]] as [number, number][], width: 0.3, flow: [1, 100], source: 'spring', color: '#4f86ad', style: 'solid' as const, taper: false, name: '', hidden: false, locked: false },

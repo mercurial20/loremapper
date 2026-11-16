@@ -3,8 +3,8 @@ import { flatMap } from '../core/planet';
 import { nearestOnCurve, riverCurve, riverNet, riverShape } from '../model/rivers';
 import type { PathFeature, Vec2 } from '../model/types';
 import { TerrainModel } from '../terrain/TerrainModel';
-import { wideRiverScene } from '../terrain/riverFixtures';
-import { riverDistance, RiverField } from './riverField';
+import { thinConfluenceScene, wideRiverScene } from '../terrain/riverFixtures';
+import { registerPreparedRivers, riverDistance, RiverField } from './riverField';
 
 /*
  * The rivers as drawn against their true shapes (each the union of discs along its centre line),
@@ -33,7 +33,7 @@ export function land() {
 }
 
 /** True distance to the nearest bank among shapes sampled finely (negative inside). */
-export function trueDistance(shapes: { pts: Float32Array; hw: Float32Array }[], x: number, y: number): number {
+export function trueDistance(shapes: { pts: Float64Array; hw: Float32Array }[], x: number, y: number): number {
   let best = Infinity;
   for (const s of shapes)
     for (let k = 1; k < s.hw.length; k++) {
@@ -96,6 +96,109 @@ export function network(seed: number) {
 }
 
 describe('rivers drawn close up', () => {
+  it.each([0.004529924159365, 0.4, 3])('keeps a reported thin confluence covered with main width %f in either drawing order', (width) => {
+    const model = new TerrainModel({ ...flatMap(3125, 5000), gridWidth: 2560, gridHeight: 4096, cellKm: 1.220703125, oceanFloor: 100 });
+    const paths = thinConfluenceScene();
+    paths.main = { ...paths.main, width };
+    const field = new RiverField(model);
+    field.sync(paths);
+    const net = riverNet(paths);
+    let gap = 0;
+    for (const p of Object.values(paths)) {
+      const shape = riverShape(p, paths, net, 0.002)!;
+      for (let k = 1; k < shape.end; k++) gap = Math.max(gap, riverDistance(field.grid, shape.pts[k * 2], shape.pts[k * 2 + 1], 0.35 / 128, 1 / 128) * 128);
+    }
+    expect(gap).toBeLessThan(0.5);
+    const reverse = new RiverField(model);
+    reverse.sync({ tributary: paths.tributary });
+    reverse.sync({ tributary: paths.tributary, main: paths.main });
+    expect(reverse.grid.tiles).toEqual(field.grid.tiles);
+    const snapshot = structuredClone({ paths, fields: RiverField.prepareSources(model, paths, new Set(['tributary-source'])) });
+    expect(snapshot.fields).toHaveLength(1);
+    expect(snapshot.fields[0].ids.sort()).toEqual(['main', 'tributary']);
+    const prepared = new RiverField(model);
+    prepared.sync({ main: snapshot.paths.main });
+    registerPreparedRivers(snapshot.paths, snapshot.fields);
+    prepared.sync(snapshot.paths);
+    expect(prepared.grid.tiles).toEqual(field.grid.tiles);
+    prepared.sync({ main: snapshot.paths.main });
+    const mainOnly = new RiverField(model);
+    mainOnly.sync({ main: snapshot.paths.main });
+    expect(prepared.grid.tiles).toEqual(mainOnly.grid.tiles);
+  });
+
+  it('keeps both banks of a thin channel smooth where packed arcs meet', () => {
+    const points: Vec2[] = [
+      [500.262, 499.169], [500.201, 499.339], [500.142, 499.507], [500.073, 499.669],
+      [500.041, 499.847], [500.011, 500.024], [500.017, 500.197], [500.025, 500.361],
+      [500.060, 500.526], [500.103, 500.705], [500.179, 500.887],
+    ];
+    let error = 0, worst = '';
+    for (const width of [0.024, 0.0528, 0.1]) for (const ox of [0, 0.25, 0.5, 0.75]) for (const oy of [0, 0.25, 0.5, 0.75]) {
+      const p = { ...river('bend', points.map(([x, y]) => [x + ox, y + oy]), width), physicalWidth: true };
+      const paths = { bend: p }, field = new RiverField(land());
+      field.sync(paths);
+      const shape = riverShape(p, paths, riverNet(paths), 0.002)!;
+      for (let k = 1; k < shape.hw.length - 1; k++) {
+        const dx = shape.pts[2 * k + 2] - shape.pts[2 * k - 2], dy = shape.pts[2 * k + 3] - shape.pts[2 * k - 1];
+        const len = Math.hypot(dx, dy);
+        for (const side of [-1, 1]) {
+          const x = shape.pts[2 * k] - side * dy / len * shape.hw[k], y = shape.pts[2 * k + 1] + side * dx / len * shape.hw[k];
+          const e = Math.abs(riverDistance(field.grid, x, y) - trueDistance([shape], x, y));
+          if (e > error) { error = e; worst = `width=${width}, offset=${ox},${oy}, bank=${x},${y}`; }
+        }
+      }
+    }
+    // At most one pixel at 250 px/cell, including the rounded ends of packed arcs.
+    expect(error, worst).toBeLessThan(0.004);
+  });
+
+  it('keeps a narrow C8 bend continuous between cell centres', () => {
+    const points: Vec2[] = [
+      [498.531, 501.133], [498.694, 501.184], [498.863, 501.210], [499.047, 501.199],
+      [499.207, 501.171], [499.366, 501.124], [499.557, 501.045], [499.754, 500.936],
+      [499.932, 500.805], [500.079, 500.668], [500.194, 500.546], [500.374, 500.392],
+      [500.622, 500.438], [500.642, 500.612], [500.668, 500.793], [500.690, 500.975],
+      [500.717, 501.157], [500.732, 501.340], [500.742, 501.522], [500.713, 501.692],
+      [500.702, 501.856], [500.657, 502.008], [500.632, 502.162], [500.577, 502.304],
+      [500.553, 502.452], [500.490, 502.745], [500.457, 502.896], [500.463, 503.052],
+      [500.490, 503.209], [500.500, 503.369], [500.546, 503.521],
+    ];
+    const p = { ...river('bend', points, 0.024), physicalWidth: true, source: 'spring' };
+    const bow = { ...river('bow', [[501, 501], [501.6, 500.6], [502, 501.4]], 0.02), physicalWidth: true, oxbow: true, source: 'spring' };
+    const field = new RiverField(land());
+    field.sync({ bend: p, bow });
+    expect(Math.max(...riverCurve(points).map(([x, y]) => riverDistance(field.grid, x, y, 0.35 / 41, 1 / 41)))).toBeLessThan(0);
+    const shapes = [p, bow].map((r) => riverShape(r, { bend: p, bow }, riverNet({ bend: p, bow }), 0.01)!);
+    const errors: number[] = [];
+    const c = riverCurve(points);
+    for (let i = 1; i < c.length - 1; i++) {
+      const dx = c[i + 1][0] - c[i - 1][0], dy = c[i + 1][1] - c[i - 1][1], len = Math.hypot(dx, dy);
+      for (const side of [-1, 1]) {
+        const x = c[i][0] - side * dy / len * p.width / 2, y = c[i][1] + side * dx / len * p.width / 2;
+        const error = Math.abs(riverDistance(field.grid, x, y) - trueDistance(shapes, x, y));
+        errors.push(error);
+      }
+    }
+    // About one screen pixel at 250 px/cell: a coarse-grid tolerance must not become
+    // several pixels of bank error when a narrow river is viewed close up.
+    expect(Math.max(...errors)).toBeLessThan(0.004);
+    field.sync({ bow });
+    field.sync({ bow, bend: p });
+    const fresh = new RiverField(land());
+    fresh.sync({ bend: p, bow });
+    expect(field.grid.tiles).toEqual(fresh.grid.tiles);
+    const neighbour = { ...river('neighbour', [[498, 498], [505, 498]], 0.8), physicalWidth: true };
+    const paths = { bend: p, bow, neighbour };
+    const snapshot = structuredClone({ paths, fields: RiverField.prepareSources(land(), paths, new Set(['spring'])) });
+    const merged = new RiverField(land());
+    merged.sync({ neighbour: snapshot.paths.neighbour });
+    registerPreparedRivers(snapshot.paths, snapshot.fields);
+    merged.sync(snapshot.paths);
+    fresh.sync(paths);
+    expect(merged.grid.tiles).toEqual(fresh.grid.tiles);
+  });
+
   it('keeps wide bends, tapered rivers and acute joins within the bank tolerance', () => {
     const faults: string[] = [];
     let checked = 0;

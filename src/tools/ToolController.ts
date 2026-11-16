@@ -40,7 +40,7 @@ import { clearLake, fillBasin, lakeAt, lakeDepthAt, lakesFollowGround, paintLake
 import { pickLake, selectLake } from '../editor/lakes';
 import { riverSnapAt, snapRiver, type SnappedRiver } from '../editor/riverSnap';
 import { addCrestLine, snapToCrest } from '../editor/ranges';
-import { addSource, deleteSource, previewSource, setWater, sourceAt, sourcesFollowGround, updateSource } from '../editor/sources';
+import { addSource, deleteSource, previewSource, pushGroundChange, sourceAt, updateSource } from '../editor/sources';
 import { crestCurve } from '../terrain/ranges';
 import { fixedOutline, sampleSpline } from '../render/vectorGeometry';
 import { routeThrough } from '../model/borderRoute';
@@ -654,17 +654,19 @@ export class ToolController {
   }
 
   /** A source placed (a click), picked (a click on it) or moved (dragged). */
-  private endSource(d: Extract<Drag, { kind: 'source' }>) {
+  private async endSource(d: Extract<Drag, { kind: 'source' }>) {
     this.clearPreview();
     const st = useEditor.getState();
     if (d.id) {
-      if (d.moved) updateSource(d.id, { at: d.at });
+      const model = editor.model;
+      if (d.moved) await updateSource(d.id, { at: d.at });
+      if (editor.model !== model || !useDoc.getState().doc.sources[d.id]) return;
       st.set({ activeSource: d.id });
       this.syncSources();
       return;
     }
     if (d.moved || this.layerLocked('river')) return;
-    const id = addSource(d.at, st.sourceQ);
+    const id = await addSource(d.at, st.sourceQ);
     if (id) st.set({ activeSource: id });
   }
 
@@ -1996,22 +1998,17 @@ function withLakes(changes: TileChange[], model: TerrainModel): TileChange[] {
  */
 export function pushTileChanges(changes: TileChange[], label: string, model = editor.model!, extra: { undo(): void; redo(): void } | null = null) {
   changes = withLakes(changes, model);
-  // water sources whose water the edit touched run again, in the same undo step
-  const water = model === editor.model ? sourcesFollowGround(model, changes) : null;
-  if (water) changes.push(...water.changes);
   let bytes = 0;
   for (const c of changes) for (const v of [...c.before.values(), ...c.after.values()]) bytes += v?.byteLength ?? 0;
-  history.push({
+  pushGroundChange(model, changes, {
     label,
     cost: bytes,
     undo: () => {
       for (const c of changes.slice().reverse()) model.applyTiles(c, 'before');
-      if (water) setWater(water.before);
       extra?.undo();
     },
     redo: () => {
       for (const c of changes) model.applyTiles(c, 'after');
-      if (water) setWater(water.after);
       extra?.redo();
     },
   });

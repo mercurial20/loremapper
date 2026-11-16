@@ -1,6 +1,7 @@
 import { clamp, fbm } from '../core/math';
 import type { RasterArray } from './TileGrid';
 import { WATER_DETAIL, type TerrainModel, type TileChange } from './TerrainModel';
+import { RUNOFF } from './catchment';
 
 /*
  * How a river shapes the land around it, in three steps that follow the
@@ -33,8 +34,6 @@ const THETA = 0.45;
 /** Hack's law, main stream length L = HACK_C · A^HACK_H (km, km²). */
 const HACK_C = 1.4;
 const HACK_H = 0.6;
-/** Mean runoff, m³/s per km² of basin (about 470 mm a year). */
-const RUNOFF = 0.015;
 /** Floodplain half-width in channel widths, on gentle reaches. */
 const FLOODPLAIN = 20;
 /** Bed slope (m/m) above which a river runs in its valley without a floodplain. */

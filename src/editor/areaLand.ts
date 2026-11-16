@@ -5,6 +5,7 @@ import { RiverField } from '../render/riverField';
 import { bedDepthM, cutBeds, enlarge, KERNEL_V1, type KernelRiver } from '../terrain/detail/v1';
 import { NO_WATER, TerrainModel, type CellRect, type RasterLayer, type TileChange } from '../terrain/TerrainModel';
 import type { RasterArray } from '../terrain/TileGrid';
+import { isOpenWater } from '../terrain/lakes';
 
 /** The version of the detail kernel new areas are made with (see terrain/detail). */
 export const KERNEL_VERSION = KERNEL_V1;
@@ -18,6 +19,13 @@ const RIVER_STEP = 0.05;
  * wider ones (its work grows with the square of the width) as water standing in their beds.
  */
 const FIELD_MAX_CELLS = 24;
+
+const samePoints = (a: Vec2[], b: Vec2[]) => a.length === b.length && a.every(([x, y], i) => x === b[i][0] && y === b[i][1]);
+const sameValues = (a: number[], b: number[]) => a.length === b.length && a.every((v, i) => v === b[i]);
+/** Only geometry and drawing flags matter to the field; names and labels are drawn elsewhere. */
+const sameFieldRiver = (a: PathFeature, b: PathFeature) =>
+  a.width === b.width && a.physicalWidth === b.physicalWidth && a.lesser === b.lesser && a.hidden === b.hidden && a.oxbow === b.oxbow &&
+  samePoints(a.points, b.points) && sameValues(a.flow!, b.flow!);
 
 /**
  * The land of a detail area while it is open: a terrain model of its own on its fine grid, laid
@@ -225,7 +233,7 @@ export class AreaLand {
   }
 
   /** The world's river lines last cut for the area, and the pieces cut from them (kept while the rivers stay as they are). */
-  private riverCache: { src: PathFeature[]; field: Record<string, PathFeature>; kernel: KernelRiver[]; wide: KernelRiver[] } | null = null;
+  private riverCache: { src: PathFeature[]; water: { x: number; y: number; open: boolean }[]; field: Record<string, PathFeature>; kernel: KernelRiver[]; wide: KernelRiver[] } | null = null;
 
   /**
    * The rivers over the area: each river's line and widths as the map draws them (worked out in the
@@ -263,14 +271,23 @@ export class AreaLand {
     }
     const src = Object.values(near);
     const c = this.riverCache;
-    if (c && c.src.length === src.length && c.src.every((p, i) => p === src[i])) return c;
+    if (c && c.src.length === src.length && c.src.every((p, i) => p === src[i]) && c.water.every(({ x, y, open }) => isOpenWater(this.world, x, y) === open)) return c;
+    // Terrain affects a river's shape only where its mouth actually samples water.
+    const water: { x: number; y: number; open: boolean }[] = [];
+    const wet = (x: number, y: number) => {
+      const open = isOpenWater(this.world, x, y);
+      water.push({ x, y, open });
+      return open;
+    };
     const net = riverNet(near);
     const field: Record<string, PathFeature> = {};
     const kernel: KernelRiver[] = [];
     const wide: KernelRiver[] = [];
+    // Rerunning a source removes and reinserts its paths. Keep piece order stable.
+    touching.sort((a, b) => a.id.localeCompare(b.id));
     for (const p of touching) {
       // (a fixed step in the world's cells: where a river runs does not depend on the area)
-      const shape = riverShape(p, near, net, RIVER_STEP);
+      const shape = riverShape(p, near, net, RIVER_STEP, p.outlet?.kind === 'water', wet);
       if (!shape) continue;
       const n = shape.hw.length;
       let maxHw = 0;
@@ -308,7 +325,8 @@ export class AreaLand {
           widths.push(shape.hw[i] * 2 * this.sx);
         }
         if (points.length < 2) return;
-        const piece = { points, widths, cellM: this.cellKm * 1000 };
+        const old = c?.kernel[kernel.length];
+        const piece = old && samePoints(old.points, points) && sameValues(old.widths, widths) ? old : { points, widths, cellM: this.cellKm * 1000 };
         kernel.push(piece);
         const wMax = Math.max(...widths);
         if (wMax > FIELD_MAX_CELLS) {
@@ -316,9 +334,10 @@ export class AreaLand {
           return;
         }
         // drawn as water by the field: its widths along it given as the water it carries (width ∝ flow^0.4)
-        field[`${p.id}#${k}`] = {
+        const id = `${p.id}#${k}`;
+        field[id] = {
           ...p,
-          id: `${p.id}#${k}`,
+          id,
           points,
           width: wMax,
           taper: false,
@@ -327,9 +346,16 @@ export class AreaLand {
           source: undefined,
           flow: widths.map((w) => (w / wMax) ** 2.5),
         };
+        const previous = c?.field[id];
+        if (previous && sameFieldRiver(previous, field[id])) field[id] = previous;
       });
     }
-    this.riverCache = { src, field, kernel, wide };
+    // A rerun may replace world paths while leaving their clipped pieces identical.
+    // Preserve the field map too: syncRivers uses it to avoid rebuilding the area's base.
+    const same = c && kernel.length === c.kernel.length && kernel.every((p, i) => p === c.kernel[i]) &&
+      wide.length === c.wide.length && wide.every((p, i) => p === c.wide[i]) &&
+      Object.keys(field).length === Object.keys(c.field).length && Object.entries(field).every(([id, p]) => p === c.field[id]);
+    this.riverCache = same ? { ...c, src, water } : { src, water, field, kernel, wide };
     return this.riverCache;
   }
 

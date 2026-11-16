@@ -4,6 +4,7 @@ import type { Vec2 } from '../model/types';
 import { Simplex3, subSeed } from '../core/noise3';
 import { smoothstep } from '../core/math';
 import { isLake, type TerrainModel } from './TerrainModel';
+import { lakeDepthAt } from './lakes';
 
 /*
  * Where water from a source goes. The water runs down the land; in a hollow it rises until
@@ -15,8 +16,8 @@ import { isLake, type TerrainModel } from './TerrainModel';
  * and loses much more. It ends in the sea, a lake, another river, at the map's edge, or where its
  * water has run out.
  *
- * The river carries the water of its source and no more: the tributaries it gathers on the way
- * are the map maker's to place (as sources of their own).
+ * A catchment can supply the runoff gathered from side valleys without creating extra rivers.
+ * Sources without it retain the former calculation, with only their own water.
  */
 
 export interface SourceParams {
@@ -31,7 +32,11 @@ export interface SourceParams {
   /** Water lost into the ground, fraction per 100 km of river. */
   seepage: number;
   /** Hollows shallower than this (m) are passed through instead of filling with a lake. */
-  carve: number;
+  carve: number | ((q: number) => number);
+  /** Accumulated catchment runoff at a cell, m³/s (no extra drawn tributaries). */
+  runoff?: (k: number) => number;
+  /** Continue a stopped reach without losses from this point onwards. */
+  keepWaterFrom?: Vec2;
   /** The map's seed: the unseen roughness of its flat ground (the same for every source). */
   seed?: number;
   /** Stop when the clock (performance.now) passes this, with what is found so far (for a preview). */
@@ -58,6 +63,8 @@ export interface SimRiver {
 export interface SimLake {
   cells: number[];
   level: number;
+  /** Discharge reaching the basin, before evaporation from its surface. */
+  inflow: number;
   /** Open: it spills and the river goes on; closed: evaporation takes all that flows in. */
   kind: 'open' | 'closed';
 }
@@ -202,6 +209,16 @@ export function simulateSource(model: TerrainModel, p: SourceParams, joinRiver?:
   const lakes: SimLake[] = [];
   const ours = new Set<number>();
   let Q = Math.max(0, p.q);
+  let gathered = 0;
+  let keepWater = false;
+  const carveDepth = () => typeof p.carve === 'number' ? p.carve : p.carve(Q);
+  const collect = (k: number) => {
+    // A sub-cell course may touch neighbouring drainage branches. Water already gathered is
+    // retained; revisiting a branch must not add its upstream water a second time.
+    const q = p.runoff?.(k) ?? 0;
+    if (q > gathered) { Q += q - gathered; gathered = q; }
+    if (p.keepWaterFrom && model.geo.distanceKm((k % W) + 0.5, Math.floor(k / W) + 0.5, ...p.keepWaterFrom) <= 1.5 * cellKm) keepWater = true;
+  };
   let cur: SimRiver = { points: [], flow: [], to: 'land', fromLake: false };
   const finish = (to: SimRiver['to'], join?: SimRiver['join']) => {
     cur.to = to;
@@ -211,6 +228,7 @@ export function simulateSource(model: TerrainModel, p: SourceParams, joinRiver?:
   // the cells the water has run through: it never flows back over its own course
   const passed = new Set<number>();
   const add = (k: number, at: Vec2 = centre(k)) => {
+    collect(k);
     cur.points.push(at);
     cur.flow.push(Q);
     passed.add(k);
@@ -292,6 +310,7 @@ export function simulateSource(model: TerrainModel, p: SourceParams, joinRiver?:
    * True when it has all gone.
    */
   const onTheWay = (k: number): boolean => {
+    if (keepWater) return false;
     if (p.seepage > 0) Q *= Math.pow(1 - Math.min(0.99, p.seepage), cellKm / 100);
     // into its bed and to the air above it, the more the wider it is (about 4.5·√Q m), and in a
     // marsh the water spreads out and loses as much again many times over
@@ -308,7 +327,7 @@ export function simulateSource(model: TerrainModel, p: SourceParams, joinRiver?:
   // Every hollow the water has been through, and how things stood when it got there: a hollow
   // filling further down may rise to the rim of one above and join it (two lakes become one at
   // the level of the saddle between them), and what happened in between is undone.
-  const hollows: { rivers: number; cur: SimRiver; points: number; lakes: number; Q: number }[] = [];
+  const hollows: { rivers: number; cur: SimRiver; points: number; lakes: number; Q: number; gathered: number }[] = [];
   const hollowOf = new Map<number, number>();
   let merges = 0;
   let partial = false;
@@ -327,12 +346,12 @@ export function simulateSource(model: TerrainModel, p: SourceParams, joinRiver?:
       break;
     }
     const lv = model.lake.get(c % W, (c / W) | 0);
-    if (isLake(lv) && g < lv && !ours.has(c) && !p.notLake?.has(c)) {
+    if (isLake(lv) && g < lv && !ours.has(c) && !p.notLake?.has(c) && !keepWater) {
       end = 'lake';
       finish('water');
       break;
     }
-    const joined = step > 2 && joinRiver ? joinRiver(centre(c)) : null;
+    const joined = step > (p.runoff ? -1 : 2) && joinRiver ? joinRiver(p.runoff ? pos : centre(c)) : null;
     if (joined) {
       end = 'river';
       finish('river', joined);
@@ -387,7 +406,7 @@ export function simulateSource(model: TerrainModel, p: SourceParams, joinRiver?:
       continue;
     }
     // a hollow: the water rises in it until it spills or evaporates as fast as it flows in
-    hollows.push({ rivers: rivers.length, cur, points: cur.points.length, lakes: lakes.length, Q });
+    hollows.push({ rivers: rivers.length, cur, points: cur.points.length, lakes: lakes.length, Q, gathered });
     const basin = fillHollow(c);
     if (basin && basin.joined >= 0) {
       if (++merges > MAX_MERGES) break;
@@ -400,6 +419,7 @@ export function simulateSource(model: TerrainModel, p: SourceParams, joinRiver?:
       cur.flow.length = cur.points.length;
       lakes.length = was.lakes;
       Q = was.Q;
+      gathered = was.gathered;
       hollows.length = basin.joined + 1;
       hollows[basin.joined] = { ...was };
       // the hollows after it are undone: their cells belong to none (the new one takes its own)
@@ -419,16 +439,21 @@ export function simulateSource(model: TerrainModel, p: SourceParams, joinRiver?:
       finish('land');
       break;
     }
-    const lake = basin.closed || !(depth < p.carve || basin.cells.length < MIN_LAKE);
+    const lake = basin.closed || !(depth < carveDepth() || basin.cells.length < MIN_LAKE);
     // A lake: the river ends where it meets the water, at the shore (its mouth opens there, not
     // somewhere out in the lake, or on through a small one to the far bank)
     let entry = c;
     if (lake) {
       const inLake = new Set(basin.cells);
+      const level = Math.fround(basin.level);
+      const levelAt = (k: number) => inLake.has(k) ? level : undefined;
       for (let i = 0; i < cur.points.length; i++) {
         const [x, y] = cur.points[i];
         const k = Math.floor(y) * W + ((Math.floor(x) % W) + W) % W;
         if (!inLake.has(k)) continue;
+        // The first raster cell can lie outside the smoothed shore. Keep following
+        // the calculated course into this basin until its visible water begins.
+        if (lakeDepthAt(model, x, y, levelAt).depth <= 0) continue;
         cur.points.length = i + 1;
         cur.flow.length = i + 1;
         entry = k;
@@ -436,7 +461,7 @@ export function simulateSource(model: TerrainModel, p: SourceParams, joinRiver?:
       }
     }
     if (basin.closed) {
-      lakes.push({ cells: basin.cells, level: basin.level, kind: 'closed' });
+      lakes.push({ cells: basin.cells, level: basin.level, inflow: Q, kind: 'closed' });
       for (const k of basin.cells) ours.add(k);
       end = 'closed-lake';
       finish('water');
@@ -448,9 +473,9 @@ export function simulateSource(model: TerrainModel, p: SourceParams, joinRiver?:
       goTo(basin.out);
       continue;
     }
-    lakes.push({ cells: basin.cells, level: basin.level, kind: 'open' });
+    lakes.push({ cells: basin.cells, level: basin.level, inflow: Q, kind: 'open' });
     for (const k of basin.cells) ours.add(k);
-    Q -= lakeLoss * basin.km2;
+    if (!keepWater) Q -= lakeLoss * basin.km2;
     finish('water');
     cur = { points: [], flow: [], to: 'land', fromLake: true };
     // The river goes on from where the water came in, across the lake along its lowest ground
@@ -481,7 +506,7 @@ export function simulateSource(model: TerrainModel, p: SourceParams, joinRiver?:
       const [k, z] = heap.pop();
       if (z > level) {
         // the water rises to this cell: does the lake now lose all that flows in?
-        if (lakeLoss * km2 >= Q) {
+        if (!keepWater && lakeLoss * km2 >= Q) {
           // a closed lake, however small (a lake of a cell or two on a coarse map is still
           // hundreds of km²); none at all on a flat. Its water stands above the cells it covers,
           // short of the next one it would reach.
@@ -527,10 +552,11 @@ export function simulateSource(model: TerrainModel, p: SourceParams, joinRiver?:
   function breach(pit: number): number[] | null {
     const base = r(pit);
     // the roughness of flat ground makes dips of its own, which the water always crosses
-    const limit = p.carve + 2 * roughM * (1 - smoothstep(0, 1, 1 - flatness((pit % W) + 0.5, ((pit / W) | 0) + 0.5)));
+    const carve = carveDepth();
+    const limit = carve + 2 * roughM * (1 - smoothstep(0, 1, 1 - flatness((pit % W) + 0.5, ((pit / W) | 0) + 0.5)));
     // (and no more than half the roughness of flat ground: its dips are crossed in a short step,
     // and the slope of the land around still leads the water)
-    const tol = Math.max(1e-3, Math.min(FLAT_TOLERANCE, p.carve / 2, roughM / 2));
+    const tol = Math.max(1e-3, Math.min(FLAT_TOLERANCE, carve / 2, roughM / 2));
     const lower = base - tol;
     // lowest first, by bands of the tolerance; within a band, nearest first (so on a flat the
     // water makes for the nearest edge where the land falls away)

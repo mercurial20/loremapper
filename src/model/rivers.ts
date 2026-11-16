@@ -28,7 +28,7 @@ function sampleRiver(points: Vec2[]): Vec2[] {
   let len = 0;
   for (let i = 1; i < points.length; i++) len += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
   // fine enough that the line is smooth at the scale rivers are drawn close up
-  const per = Math.max(2, Math.min(256, Math.ceil((len * 10) / Math.max(1, points.length - 1))));
+  const per = Math.max(4, Math.min(256, Math.ceil((len * 10) / Math.max(1, points.length - 1))));
   return catmullRom(points, per);
 }
 
@@ -88,14 +88,23 @@ export function flowAt(p: PathFeature, t: number): number {
   const f = p.flow!;
   const at = controlSpan(p.points);
   const tt = clamp(t, 0, 1);
-  let i = 1;
-  while (i < at.length - 1 && at[i] < tt) i++;
+  let i = 1, hi = at.length - 1;
+  while (i < hi) { const mid = (i + hi) >> 1; if (at[mid] < tt) i = mid + 1; else hi = mid; }
   const u = clamp((tt - at[i - 1]) / Math.max(1e-9, at[i] - at[i - 1]), 0, 1);
   return f[i - 1] + (f[i] - f[i - 1]) * u;
 }
 
 /** The widest a river from a source gets: where it carries the most. */
-const peakFlow = (p: PathFeature) => Math.max(1e-6, ...p.flow!);
+const peakFlows = new WeakMap<number[], number>();
+const peakFlow = (p: PathFeature) => {
+  const flow = p.flow!;
+  let peak = peakFlows.get(flow);
+  if (peak === undefined) {
+    peak = flow.reduce((v, q) => Math.max(v, q), 1e-6);
+    peakFlows.set(flow, peak);
+  }
+  return peak;
+};
 
 /** A river from a source: its width follows the water the source sent down it. */
 const fromSource = (p: PathFeature) => !!p.flow && p.flow.length === p.points.length;
@@ -224,7 +233,7 @@ export function widthAt(p: PathFeature, t: number, net: RiverNet, length: number
 
 export interface RiverShape {
   /** Points along the river's centre, about `step` apart, source first, x/y pairs. */
-  pts: Float32Array;
+  pts: Float64Array;
   /** Half the river's width at each point. */
   hw: Float32Array;
   /** Where the river's own course ends among the points (beyond: it runs on into the water it meets). */
@@ -237,7 +246,7 @@ export interface RiverShape {
  * a mouth that opens like a trumpet where it meets the sea or a lake (`mouthOpen`: it still
  * does), and a short run on into that water, so the waters meet without a gap.
  */
-export function riverShape(p: PathFeature, paths: Record<string, PathFeature>, net: RiverNet, step: number, mouthOpen = p.outlet?.kind === 'water'): RiverShape | null {
+export function riverShape(p: PathFeature, paths: Record<string, PathFeature>, net: RiverNet, step: number, mouthOpen = p.outlet?.kind === 'water', waterAt?: (x: number, y: number) => boolean): RiverShape | null {
   if (p.points.length < 2) return null;
   const o = p.outlet;
   const main = o?.kind === 'path' ? paths[o.id] : undefined;
@@ -251,12 +260,37 @@ export function riverShape(p: PathFeature, paths: Record<string, PathFeature>, n
     while (ctrl.length > 2 && Math.hypot(ctrl[ctrl.length - 2][0] - join[0], ctrl[ctrl.length - 2][1] - join[1]) < 0.3) ctrl.splice(ctrl.length - 2, 1);
     mainHw = widthAt(main, o.t, net, curveLengths(mc)[mc.length - 1]) / 2;
   }
-  const curve = riverCurve(ctrl);
-  const cum = curveLengths(curve);
+  // A mouth can bend into its receiving water before its final control point.
+  // Keep the submerged course, but stop before a later bend emerges on land.
+  // A source can continue through a lake in a separate reach. That reach already
+  // carries this endpoint to the shore; extending the inlet too would fork it.
+  const end = ctrl[ctrl.length - 1];
+  const continues = o?.kind === 'water' && p.source && Object.values(paths).some((r) =>
+    r.id !== p.id && r.kind === 'river' && !r.hidden && !r.oxbow && r.source === p.source &&
+    r.points.length >= 2 && Math.hypot(r.points[0][0] - end[0], r.points[0][1] - end[1]) < 1e-6);
+  const toWater = o?.kind === 'water' && mouthOpen && !continues;
+  let curve = riverCurve(ctrl);
+  let cum = curveLengths(curve);
+  if (toWater && waterAt && !waterAt(...end)) {
+    const mouthStart = cum[cum.length - 1] - Math.max(3, 3 * widthAt(p, 1, net, cum[cum.length - 1]));
+    // Only entering water can be a mouth. The window may start inside an upstream
+    // lake whose outlet must remain visible on the way to the receiving lake.
+    const first = curve.findIndex(([x, y], i) => i > 0 && cum[i] >= mouthStart && waterAt(x, y) && !waterAt(...curve[i - 1]));
+    if (first > 0) {
+      let exit = first + 1;
+      while (exit < curve.length && waterAt(...curve[exit])) exit++;
+      if (exit < curve.length) {
+        // End inside the submerged stretch, away from either shore. In particular,
+        // do not replace this curved approach with a tangent across a narrow lake.
+        const middle = (cum[first] + cum[exit - 1]) / 2;
+        let last = first;
+        while (last < exit - 1 && cum[last] < middle) last++;
+        curve = curve.slice(0, last + 1); cum = cum.slice(0, last + 1);
+      }
+    }
+  }
   const len = cum[cum.length - 1];
   if (len <= 0) return null;
-  // a mouth opens only while it still meets water (a lake may have been removed since)
-  const toWater = o?.kind === 'water' && mouthOpen;
   const hwEnd = widthAt(p, 1, net, len) / 2;
   // the trumpet of a mouth: over the last few widths the banks open out
   const flare = toWater ? Math.max(6 * hwEnd, 3) : 0;
@@ -271,16 +305,31 @@ export function riverShape(p: PathFeature, paths: Record<string, PathFeature>, n
   };
   // a mouth reaches a little way on into the water (where it is not seen), so no strip of land is
   // left between them; it ends rounded, as a tributary does inside its river
-  const back = Math.max(4 * hwEnd, 2);
+  const back = waterAt ? Math.min(0.25, Math.max(hwEnd, 0.01)) : Math.max(4 * hwEnd, 2);
   const { at: before } = alongCurve(curve, clamp(1 - back / len, 0, 1));
   const [ex, ey] = curve[curve.length - 1];
   const dl = Math.hypot(ex - before[0], ey - before[1]) || 1;
   const dx = (ex - before[0]) / dl;
   const dy = (ey - before[1]) / dl;
-  const ext = toWater ? 1.5 + 0.5 * half(len) : 0;
+  let ext = toWater && !(waterAt && waterAt(ex, ey)) ? 1.5 + 0.5 * half(len) : 0;
+  if (waterAt && ext > 0) {
+    // A simulated entry can fall just before the smoothed shore. Bridge that gap only
+    // if the tangent actually reaches water; once in water, stop at its first bank.
+    const limit = ext, steps = Math.ceil(limit / Math.min(step, 0.05));
+    ext = 0;
+    let entered = false;
+    for (let k = 0; k <= steps; k++) {
+      const s = limit * k / steps;
+      const wet = waterAt(ex + dx * s, ey + dy * s);
+      if (entered && !wet) break;
+      if (wet) { entered = true; ext = s; }
+    }
+  }
   const n = Math.max(2, Math.ceil(len / step) + 1);
   const m = ext > 0 ? Math.ceil(ext / step) : 0;
-  const pts = new Float32Array((n + m) * 2);
+  // Absolute coordinates need doubles while fitting sub-cell arcs far from the
+  // origin. The field packs local offsets only after directions have been fitted.
+  const pts = new Float64Array((n + m) * 2);
   const hw = new Float32Array(n + m);
   let i = 1;
   for (let k = 0; k < n; k++) {

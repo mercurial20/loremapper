@@ -13,7 +13,7 @@ export interface HistoryEntry {
   merge?(next: HistoryEntry): void;
 }
 
-type Listener = () => void;
+type Listener = (action: 'push' | 'undo' | 'redo' | 'clear') => void;
 
 const MAX_ENTRIES = 120;
 const MAX_COST = 400 * 1024 * 1024;
@@ -30,8 +30,8 @@ export class History {
     return () => this.listeners.delete(fn);
   }
 
-  private emit() {
-    for (const fn of this.listeners) fn();
+  private emit(action: Parameters<Listener>[0]) {
+    for (const fn of this.listeners) fn(action);
   }
 
   get canUndo() {
@@ -64,7 +64,7 @@ export class History {
     }
     this.redoStack = [];
     this.trim();
-    this.emit();
+    this.emit('push');
   }
 
   /** The last step takes in what has changed since it was made. */
@@ -85,7 +85,7 @@ export class History {
     if (!e) return;
     e.undo();
     this.redoStack.push(e);
-    this.emit();
+    this.emit('undo');
   }
 
   redo() {
@@ -93,13 +93,13 @@ export class History {
     if (!e) return;
     e.redo();
     this.undoStack.push(e);
-    this.emit();
+    this.emit('redo');
   }
 
   clear() {
     this.undoStack = [];
     this.redoStack = [];
-    this.emit();
+    this.emit('clear');
   }
 }
 

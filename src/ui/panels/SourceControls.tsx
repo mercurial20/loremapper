@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatFlow, formatLength } from '../../core/units';
 import { editor } from '../../editor/Editor';
-import { deleteAllSources, deleteSource, detachSource, rerunAllSources, setSourceWidth, sourceAridity, updateSource } from '../../editor/sources';
+import { continueSource, deleteAllSources, deleteSource, detachSource, rerunAllSources, setSourceWidth, sourceAridity, updateSource } from '../../editor/sources';
 import { formatNumber, t } from '../../i18n';
 import { N_ } from '../../i18n/mark';
 import type { PathFeature, SourceEnd, WaterSource } from '../../model/types';
@@ -61,8 +61,8 @@ export function SourceControls() {
   const list = Object.values(sources);
   return (
     <>
-      <Hint>{t('Click on land to place a source: its water runs downhill and fills hollows into lakes, losing some on the way, until it reaches the sea or runs out (a small river sooner, in a dry land sooner still; in a marsh painted on the map it is soon lost). Click a source to edit it, drag it to move it; Alt-click or Delete removes it.')}</Hint>
-      {!src && <Slider label={t('Water of a new source')} value={q} min={Q_MIN} max={Q_MAX} log onChange={(v) => set({ sourceQ: roundQ(v) })} format={(v) => formatFlow(v, units)} hint={t('A brook gives about 1 m³/s, the Thames 65, the Rhine 2,300, the Amazon 200,000')} />}
+      <Hint>{t('Click on land to place a source. The river runs downhill, collects water from its catchment and fills deep hollows into lakes. In dry land it can lose its water along the way. Click a source to edit it, drag it to move it; Alt-click or Delete removes it.')}</Hint>
+      {!src && <Slider label={t('Spring discharge')} value={q} min={Q_MIN} max={Q_MAX} log onChange={(v) => set({ sourceQ: roundQ(v) })} format={(v) => formatFlow(v, units)} hint={t('Extra water from the spring. The river also collects runoff from the surrounding land. A small spring gives about 1 m³/s.')} />}
       {!src && <SourceWidth />}
       {list.length > 0 && (
         <Select label={t('Source')} value={src ? src.id : ''} onChange={(id) => set({ activeSource: id || null })} options={[{ value: '', label: t('None (place a new one)') }, ...list.map((x) => ({ value: x.id, label: x.name }))]} />
@@ -99,7 +99,7 @@ export function SourceCard({ src, paths }: { src: WaterSource; paths: Record<str
     timer.current = window.setTimeout(() => updateSource(src.id, next), 450);
   };
   const v = { ...src, ...pending };
-  const rivers = Object.values(paths).filter((p) => p.source === src.id);
+  const rivers = Object.values(paths).filter((p) => p.source === src.id && !p.oxbow);
   const last = rivers[rivers.length - 1];
   const mouthQ = last?.flow?.[last.flow.length - 1];
   const lat = climateLatAt(model.planet, model.geo, src.at[1]);
@@ -107,7 +107,8 @@ export function SourceCard({ src, paths }: { src: WaterSource; paths: Record<str
   return (
     <>
       <TextField label={t('Name')} value={src.name} onChange={(name) => updateSource(src.id, { name })} />
-      <Slider label={t('Water')} value={v.q} min={Q_MIN} max={Q_MAX} log onChange={(x) => change({ q: roundQ(x) })} format={(x) => formatFlow(x, units)} hint={t('How much water the source gives. More water carries the river further, makes it wider and fills larger lakes. A brook gives about 1 m³/s, the Thames 65, the Rhine 2,300, the Amazon 200,000')} />
+      <Slider label={src.catchment ? t('Spring discharge') : t('Water')} value={v.q} min={Q_MIN} max={Q_MAX} log onChange={(x) => change({ q: roundQ(x) })} format={(x) => formatFlow(x, units)} hint={src.catchment ? t('Extra water from the spring. The river also collects runoff from the surrounding land. A small spring gives about 1 m³/s.') : t('How much water the source gives. More water carries the river further, makes it wider and fills larger lakes. A brook gives about 1 m³/s, the Thames 65, the Rhine 2,300, the Amazon 200,000')} />
+      {!src.catchment && <button className="btn" onClick={() => updateSource(src.id, { catchment: true })}>{t('Collect runoff from the land')}</button>}
       <SourceWidth src={v} />
       <Toggle
         label={t('Climate from the latitude')}
@@ -130,6 +131,11 @@ export function SourceCard({ src, paths }: { src: WaterSource; paths: Record<str
         hint={t('Ground raised across its rivers later: on, they keep their course and cut a gorge through it, as rivers older than the hills they cross do; off, the water is dammed into a lake and finds another way. Turning it on cuts their beds and valleys into the ground now.')}
       />
       <Hint>{t(ENDS[src.made.end])}</Hint>
+      {src.made.end !== 'sea' && src.made.end !== 'river' && (
+        <button className="btn" onClick={() => continueSource(src.id)} title={t('Calculate again without water losses from the stopped reach onwards')}>
+          {t('Continue to the sea')}
+        </button>
+      )}
       <div className="kv">
         <span>{t('Length')}</span>
         <b>{formatLength(lengthKm(rivers), units)}</b>
@@ -164,16 +170,18 @@ export function SourceWidth({ src }: { src?: WaterSource }) {
   const units = useEditor((s) => s.units);
   const q = useEditor((s) => s.sourceQ);
   const next = useEditor((s) => s.sourceWidthM);
+  const paths = useDoc((s) => s.doc.paths);
   const widthM = src ? src.widthM : next;
-  const automatic = widthForFlow(src?.q ?? q, 1) * 1000;
+  const peak = src ? Object.values(paths).filter((p) => p.source === src.id && p.flow).reduce((q, p) => p.flow!.reduce((q, f) => Math.max(q, f), q), src.q) : q;
+  const automatic = widthForFlow(peak, 1) * 1000;
   const change = (m: number | null) => src ? setSourceWidth(src.id, m) : useEditor.getState().set({ sourceWidthM: m });
   return (
     <>
       <Select
-        label={t('River width')}
+        label={t('River size')}
         value={widthM === undefined ? 'saved' : widthM === null ? 'flow' : 'manual'}
         options={[
-          { value: 'flow', label: t('From discharge') },
+          { value: 'flow', label: !src || src.catchment ? t('From the terrain') : t('From discharge') },
           { value: 'manual', label: t('Set manually') },
           ...(widthM === undefined ? [{ value: 'saved', label: t('Saved width') }] : []),
         ]}

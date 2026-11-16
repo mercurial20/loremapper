@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { isOpenWater, setLake } from './lakes';
+import { riverScene } from './riverFixtures';
 import { flatMap } from '../core/planet';
-import { setLake } from './lakes';
 import { TerrainModel } from './TerrainModel';
 import { Geo } from '../core/geo';
 import { Simplex3 } from '../core/noise3';
@@ -25,6 +26,15 @@ const bowl = (x: number, y: number) => {
 const params = (over: Partial<Parameters<typeof simulateSource>[1]> = {}) => ({ at: [900, 500] as [number, number], q: 50, aridity: 600, seepage: 0, carve: 5, ...over });
 
 describe('water from a source', () => {
+  it('takes an inlet as far as the lake surface drawn over the smoothed ground', () => {
+    const { model, at } = riverScene(5);
+    const result = simulateSource(model, params({ at, q: 10, aridity: -800 }));
+    expect(result.lakes).toHaveLength(1);
+    expect(result.lakes[0].kind).toBe('open');
+    for (const lake of result.lakes) setLake(model, lake.cells, lake.level);
+    expect(isOpenWater(model, ...result.rivers[0].points.at(-1)!)).toBe(true);
+  });
+
   it('runs downhill to the sea', () => {
     const model = land((x) => (x < 100 ? -50 : (x - 100) * 0.3));
     const r = simulateSource(model, params());

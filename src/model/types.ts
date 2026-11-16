@@ -114,6 +114,10 @@ export interface WaterSource {
   q: number;
   /** River width in metres; null follows discharge. Absent on older sources: keep their cartographic widths. */
   widthM?: number | null;
+  /** Collect terrain runoff; absent on older sources, which keep their saved behaviour. */
+  catchment?: boolean;
+  /** A stopped reach the map maker asked to continue without losses. */
+  keepWaterFrom?: Vec2;
   /** Net evaporation (evaporation minus rain on open water), mm a year; null: from the latitude. */
   aridity: number | null;
   /**
@@ -126,6 +130,8 @@ export interface WaterSource {
     /** A cell of each lake it filled. */
     lakes: number[];
     end: SourceEnd;
+    /** The simulation's last point, before smoothing, for continuing this reach. */
+    stoppedAt?: Vec2;
     /** Where its water went (rivers and lakes), world cells: x0, y0, x1, y1. */
     box?: [number, number, number, number];
   };

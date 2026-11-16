@@ -299,9 +299,11 @@ export function steepest(g: Grid, h: Float32Array, d: Drainage): Drainage {
   const rcv = d.rcv;
   const dx = new Float64Array(gh);
   const dy = new Float64Array(gh);
+  const diagonal = new Float64Array(gh);
   for (let j = 0; j < gh; j++) {
     dx[j] = dxKm(g, j);
     dy[j] = dyKm(g, j);
+    diagonal[j] = Math.hypot(dx[j], dy[j]);
   }
   for (let n = 0; n < d.count; n++) {
     const k = d.order[n];
@@ -322,7 +324,7 @@ export function steepest(g: Grid, h: Float32Array, d: Drainage): Drainage {
         }
         const q = jj * w + ii;
         if (h[q] >= h[k]) continue;
-        const s = (h[k] - h[q]) / Math.hypot(di * dx[j], dj * dy[j]);
+        const s = (h[k] - h[q]) / (di ? (dj ? diagonal[j] : dx[j]) : dy[j]);
         if (s > bestS) {
           bestS = s;
           best = q;
@@ -347,14 +349,12 @@ export function steepest(g: Grid, h: Float32Array, d: Drainage): Drainage {
     } else stack.push(k);
   }
   const order = d.order;
-  const out = new Int32Array(d.count);
   let count = 0;
   while (stack.length) {
     const k = stack.pop()!;
-    out[count++] = k;
+    order[count++] = k;
     for (let c = head[k]; c >= 0; c = next[c]) stack.push(c);
   }
-  order.set(out.subarray(0, count));
   return { rcv, order, count };
 }
 

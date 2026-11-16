@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { flatMap } from '../core/planet';
-import type { DetailArea } from '../model/types';
+import type { DetailArea, PathFeature } from '../model/types';
 import { TerrainModel } from '../terrain/TerrainModel';
 import { AreaLand } from './areaLand';
 
@@ -17,7 +17,70 @@ function setup() {
 
 const at = (land: AreaLand, x: number, y: number) => land.model.height.get(x, y);
 
+function riverArea() {
+  const world = new TerrainModel({ ...flatMap(128, 128), gridWidth: 128, gridHeight: 128, cellKm: 1 });
+  world.height.loadFull(Float32Array.from({ length: world.W * world.H }, (_, k) => Math.floor(k / world.W) >= 96 ? -20 : 100));
+  const area: DetailArea = { id: 'a', name: 'a', kind: 'relief', x: 44, y: 88, w: 8, h: 12, cells: 256, createdAt: 0 };
+  const path: PathFeature = { id: 'r', kind: 'river', points: [[48.5, 40.5], [48.5, 70.5], [48.5, 95.5]], width: 0.03, physicalWidth: true, color: '#4f86ad', style: 'solid', taper: true, outlet: { kind: 'water' }, name: '', hidden: false, locked: false };
+  const paths = { r: path }, land = new AreaLand(world, area);
+  expect(land.syncRivers(paths)).not.toBeNull();
+  return { world, land, paths };
+}
+
 describe('a detail area’s land', () => {
+  it('leaves river pieces and the lake layer intact after a distant ground or lake edit', () => {
+    const { world, land, paths } = riverArea(), sync = vi.spyOn(land.rivers, 'sync');
+    const lake = land.model.revision.lake;
+    world.height.ensureTile(0, 0)[0] += 20;
+    world.lake.ensureTile(0, 0)[0] = 200;
+    world.changed('height', { x0: 0, y0: 0, x1: 0, y1: 0 });
+    world.changed('lake', { x0: 0, y0: 0, x1: 0, y1: 0 });
+    expect(land.syncRivers(paths)).toBeNull();
+    expect(sync).not.toHaveBeenCalled();
+    expect(land.model.revision.lake).toBe(lake);
+    land.rivers.dispose();
+  });
+
+  it('keeps the field when recalculated world paths produce identical area pieces', () => {
+    const { land, paths } = riverArea(), sync = vi.spyOn(land.rivers, 'sync');
+    const lake = land.model.revision.lake;
+    expect(land.syncRivers(structuredClone(paths))).toBeNull();
+    expect(sync).not.toHaveBeenCalled();
+    expect(land.model.revision.lake).toBe(lake);
+    // A real course change must still reach the field.
+    const moved: PathFeature = { ...paths.r, points: paths.r.points.map(([x, y]) => [x + 1, y]) };
+    expect(land.syncRivers({ r: moved })).not.toBeNull();
+    expect(sync).toHaveBeenCalledOnce();
+    land.rivers.dispose();
+  });
+
+  it('keeps equal pieces when a source rerun reinserts its paths in a different order', () => {
+    const { land, paths } = riverArea();
+    const second: PathFeature = { ...paths.r, id: 'second', points: paths.r.points.map(([x, y]) => [x + 2, y]) };
+    land.syncRivers({ ...paths, second });
+    const sync = vi.spyOn(land.rivers, 'sync'), lake = land.model.revision.lake;
+    expect(land.syncRivers(structuredClone({ second, ...paths }))).toBeNull();
+    expect(sync).not.toHaveBeenCalled();
+    expect(land.model.revision.lake).toBe(lake);
+    land.rivers.dispose();
+  });
+
+  it.each(['height', 'lake', 'sea'] as const)('updates a mouth when its local water changes through %s', (layer) => {
+    const { world, land, paths } = riverArea();
+    if (layer === 'sea') world.updatePlanet({ seaLevel: 200 });
+    else {
+      const grid = world[layer], tile = grid.ensureTile(0, 0);
+      for (let y = 94; y <= 99; y++) for (let x = 46; x <= 51; x++) tile[y * world.TS + x] = layer === 'height' ? -100 : 200;
+      world.changed(layer, { x0: 46, y0: 94, x1: 51, y1: 99 });
+    }
+    expect(land.syncRivers(paths)).not.toBeNull();
+    const fresh = new AreaLand(world, { id: 'b', name: 'b', kind: 'relief', ...land.rect, cells: 256, createdAt: 0 });
+    fresh.syncRivers(paths);
+    expect([...land.rivers.grid.tiles.keys()]).toEqual([...fresh.rivers.grid.tiles.keys()]);
+    for (const [key, data] of land.rivers.grid.tiles) expect(data.every((v, i) => v === fresh.rivers.grid.tiles.get(key)![i]), `tile ${key}`).toBe(true);
+    land.rivers.dispose(); fresh.rivers.dispose();
+  });
+
   it('keeps only its hand detail, and reads it back over the world’s relief', () => {
     const { world, area } = setup();
     const land = new AreaLand(world, area);

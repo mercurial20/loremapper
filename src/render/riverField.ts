@@ -1,6 +1,6 @@
-import { RIVER_HW_MIN, RIVER_MIN_PX, riverNet, riverShape, type RiverNet, type RiverShape } from '../model/rivers';
+import { RIVER_HW_MIN, RIVER_MIN_PX, riverCurve, riverNet, riverShape, type RiverNet, type RiverShape } from '../model/rivers';
 import { smoothstep } from '../core/math';
-import { waterNear } from '../terrain/lakes';
+import { isOpenWater, waterNear } from '../terrain/lakes';
 import type { PathFeature } from '../model/types';
 import type { CellRect, TerrainModel } from '../terrain/TerrainModel';
 import { TileGrid } from '../terrain/TileGrid';
@@ -42,6 +42,8 @@ const MAX_CURVATURE = 16;
 const HW_MIN = RIVER_HW_MIN;
 /** Offsets are kept to 1/1024 of a cell, up to 32 cells; an arc's reach to 1/31 of ALONG_MAX. */
 const OFF_Q = 1024;
+/** Thin physical rivers keep sub-pixel bank error at 250 px/cell. */
+const NARROW_TOL = 2 / OFF_Q;
 const OFF_MID = 32768;
 const REACH_Q = 31;
 /** The half width's change along the arcs, relative to it, per cell: up to ±8, in six bits on a cubic scale (exactly 0, finely near it), three in each offset. */
@@ -106,6 +108,7 @@ const SH = new Float64Array(256);
 const BS = 16;
 interface Block {
   seen: Uint8Array;
+  required: Uint8Array;
   cur: Uint8Array;
   min: Float32Array;
   max: Float32Array;
@@ -117,16 +120,44 @@ function takeBlock(): Block {
   const b = pool.pop();
   if (b) return b;
   const N = BS * BS;
-  return { seen: new Uint8Array(N), cur: new Uint8Array(N), min: new Float32Array(N), max: new Float32Array(N), bestS: new Float32Array(N * PIECES), bestK: new Int32Array(N * PIECES) };
+  return { seen: new Uint8Array(N), required: new Uint8Array(N), cur: new Uint8Array(N), min: new Float32Array(N), max: new Float32Array(N), bestS: new Float32Array(N * PIECES), bestK: new Int32Array(N * PIECES) };
 }
 function giveBlock(b: Block) {
   b.seen.fill(0);
+  b.required.fill(0);
   if (pool.length < 4096) pool.push(b);
 }
 /** How far from a river's bank cells keep its data, cells (the shader looks a cell or so around). */
 const REACH = 2.5;
-/** Sampling step along a river (cells): finer for thin rivers, so their bends are followed. */
-const stepFor = (p: PathFeature) => Math.max(0.05, Math.min(0.25, p.width * 0.5));
+// Field coordinates and local offsets are bounded by the map; scaled hypot is unnecessary.
+const length2 = (x: number, y: number) => Math.sqrt(x * x + y * y);
+/** Refine only groups whose coarse arcs could not cover the entire narrow channel. */
+const refined = new WeakSet<PathFeature>();
+const steps = new WeakMap<PathFeature, number>();
+const stepFor = (p: PathFeature) => {
+  if (refined.has(p)) return Math.max(0.01, Math.min(0.25, p.width * 0.2));
+  const saved = steps.get(p);
+  if (saved !== undefined) return saved;
+  let step = Math.max(0.05, Math.min(0.25, p.width * 0.5));
+  if (p.physicalWidth && !p.lesser) {
+    const curve = riverCurve(p.points);
+    for (let i = 1; i < curve.length - 1; i++) {
+      const ax = curve[i][0] - curve[i - 1][0], ay = curve[i][1] - curve[i - 1][1];
+      const bx = curve[i + 1][0] - curve[i][0], by = curve[i + 1][1] - curve[i][1];
+      const a = length2(ax, ay), b = length2(bx, by);
+      if (a <= 1e-9 || b <= 1e-9) continue;
+      const curvature = Math.abs(ax * by - ay * bx) / (a * b * (a + b) / 2);
+      // A bend tighter than the separation between distinct pieces needs the finest
+      // samples: coverage has to distinguish its returning branches within a cell.
+      if (curvature * PIECE >= 1) { refined.add(p); step = Math.max(0.01, Math.min(0.25, p.width * 0.2)); break; }
+      // A chord strays by about curvature * step² / 8. Spend at most a quarter
+      // of the bank tolerance on sampling; fitting and packing use the rest.
+      if (curvature > 0) step = Math.min(step, Math.max(0.01, Math.sqrt(2 * NARROW_TOL / curvature)));
+    }
+  }
+  steps.set(p, step);
+  return step;
+};
 
 let nextId = 1;
 const ids = new WeakMap<object, number>();
@@ -137,17 +168,51 @@ const idOf = (o: object) => {
 };
 
 /** One river as drawn: what it depends on, its shape, the cells it reaches and the blocks of cells it is written in. */
+interface FieldShape extends RiverShape { starts?: number[] }
+
 interface Drawn {
   key: string;
-  shape: RiverShape;
+  shape: FieldShape;
   fades: boolean;
   box: CellRect;
   blocks: Int32Array;
+  prepared: PreparedRiver;
+}
+
+interface Mouth {
+  dependencies: string;
+  cells: number[];
+  heights: number[];
+  lakes: number[];
+  sea: number;
+  shape: RiverShape | null;
+  key: string;
+}
+
+/** Worker-prepared packed cells for one source, ready to merge with the editor's field. */
+export interface PreparedRiver {
+  ids: string[];
+  shape: FieldShape;
+  fades: boolean;
+  box: CellRect;
+  blocks: Int32Array;
+  tiles: Map<number, Float32Array>;
+  required: Map<number, number>;
+  coverageComplete: boolean;
+}
+
+const prepared = new WeakMap<PathFeature, { paths: Record<string, PathFeature>; field: PreparedRiver }>();
+
+/** Delivery cache only: consumed by the next draw, never stored in the document or history. */
+export function registerPreparedRivers(paths: Record<string, PathFeature>, fields: PreparedRiver[]) {
+  for (const field of fields) for (const id of field.ids) if (paths[id]) prepared.set(paths[id], { paths, field });
 }
 
 /** A river to draw, and what its drawing depends on. */
 interface Waiting {
+  id: string;
   p: PathFeature;
+  parts: PathFeature[];
   key: string;
 }
 
@@ -186,6 +251,9 @@ export class RiverField {
   readonly grid: TileGrid<Float32Array>;
   private model: TerrainModel;
   private drawn = new Map<string, Drawn>();
+  private mouths = new WeakMap<PathFeature, Mouth>();
+  /** CPU-only selection bits for arcs needed to cover a narrow channel; no extra texture channels. */
+  private required = new Map<number, number>();
   /** Blocks of BS × BS cells across the map. */
   private readonly BW: number;
   /** Scratch: the blocks being drawn again, by block. */
@@ -217,6 +285,25 @@ export class RiverField {
     this.again = new Uint8Array(this.BW * Math.ceil(model.H / BS));
   }
 
+  /** Fit and allocate a changed source's arcs off the UI thread. Neighbour widths still use the whole network. */
+  static prepareSources(model: TerrainModel, paths: Record<string, PathFeature>, sources: Set<string>): PreparedRiver[] {
+    const groups = riverGroups(paths), net = riverNet(paths), out: PreparedRiver[] = [];
+    for (const [id, parts] of groups) {
+      if (!parts.some((p) => p.source && sources.has(p.source))) continue;
+      for (const p of parts) stepFor(p);
+      if (parts.some((p) => refined.has(p))) for (const p of parts) refined.add(p);
+      const f = new RiverField(model);
+      f.paths = paths; f.net = net;
+      const p = parts.reduce((a, b) => a.width > b.width ? a : b);
+      // Populate mouth caches once, as sync does, without merging into an editor grid.
+      for (const part of parts) f.keyOf(part, paths, net);
+      f.add({ id, p, parts, key: '' }, true);
+      const d = f.drawn.get(id);
+      if (d) out.push(d.prepared);
+    }
+    return out;
+  }
+
   /**
    * Draw what changed: rivers edited, added or removed, rivers whose tributaries or main river
    * changed, and mouths that now meet water or no longer do (a lake filled or removed). Only the
@@ -224,7 +311,6 @@ export class RiverField {
    * is now. Returns the area that changed, or null.
    */
   sync(paths: Record<string, PathFeature>): CellRect | null {
-    const rivers = Object.values(paths).filter((p) => p.kind === 'river' && !p.hidden && p.points.length >= 2);
     const net = riverNet(paths);
     this.paths = paths;
     this.net = net;
@@ -242,22 +328,30 @@ export class RiverField {
           blocks.push(b);
         }
     };
-    for (const p of rivers) {
-      live.add(p.id);
-      const key = this.keyOf(p, paths, net);
-      const old = this.drawn.get(p.id);
-      if (old && old.key === key) next.set(p.id, old);
+    for (const [id, parts] of riverGroups(paths)) {
+      for (const p of parts) stepFor(p);
+      if (parts.some((p) => refined.has(p))) for (const p of parts) {
+        if (!refined.has(p)) this.mouths.delete(p);
+        refined.add(p);
+      }
+      const p = parts.reduce((a, b) => a.width > b.width ? a : b);
+      live.add(id);
+      const key = parts.map((p) => this.keyOf(p, paths, net)).join(';');
+      const old = this.drawn.get(id);
+      if (old && old.key === key) next.set(id, old);
       else if (old) {
         forget(old);
-        changed.push({ p, key });
-      } else added.push({ p, key });
+        changed.push({ id, p, parts, key });
+      } else added.push({ id, p, parts, key });
     }
     for (const [id, d] of this.drawn) if (!live.has(id)) forget(d);
     this.drawn = next;
     let dirty: CellRect | null = null;
     if (blocks.length) {
       dirty = this.clear(blocks);
-      for (const d of next.values()) if (d.blocks.some((b) => again[b])) this.draw(d.shape, again, d.fades);
+      for (const d of next.values()) if (d.blocks.some((b) => again[b])) {
+        this.mergePrepared(d.prepared, again);
+      }
       for (const b of blocks) again[b] = 0;
     }
     for (const w of changed) dirty = union(dirty, this.add(w));
@@ -286,14 +380,77 @@ export class RiverField {
   }
 
   /** Draw a river that is not drawn (new, or forgotten because it changed). Returns the cells it reaches, or null if it has no shape. */
-  private add(w: Waiting): CellRect | null {
-    const shape = riverShape(w.p, this.paths, this.net!, stepFor(w.p), w.key.endsWith('|open'));
-    if (!shape) return null;
+  private add(w: Waiting, prepareOnly = false): CellRect | null {
+    const ready = prepared.get(w.p);
+    if (ready?.paths === this.paths) {
+      const f = ready.field;
+      for (const id of f.ids) prepared.delete(this.paths[id]);
+      this.mergePrepared(f, null);
+      this.drawn.set(w.id, { key: w.key, shape: f.shape, fades: f.fades, box: f.box, blocks: f.blocks, prepared: f });
+      return f.box;
+    }
+    const parts = w.parts.map((p) => p.outlet?.kind === 'water' ? this.mouths.get(p)!.shape : riverShape(p, this.paths, this.net!, stepFor(p), false)).filter((s): s is RiverShape => !!s);
+    if (!parts.length) return null;
+    const shape: FieldShape = parts.length === 1 ? parts[0] : combineShapes(parts);
     const box = boxOf(shape);
     // Saved cartographic rivers keep their former visibility, without changing their data.
     const fades = !!w.p.lesser || !w.p.physicalWidth;
-    this.drawn.set(w.p.id, { key: w.key, shape, box, fades, blocks: this.draw(shape, null, fades) });
+    const fine = w.parts.every((p) => refined.has(p));
+    const field = this.prepare(shape, fades, box, w.parts.map((p) => p.id), fine);
+    if (!field.coverageComplete && !fades && !fine) {
+      // Refinement is local to this connected group, never to every river on the map.
+      for (const p of w.parts) { refined.add(p); this.mouths.delete(p); }
+      const key = w.parts.map((p) => this.keyOf(p, this.paths, this.net!)).join(';');
+      return this.add({ ...w, key }, prepareOnly);
+    }
+    if (!prepareOnly) this.mergePrepared(field, null);
+    this.drawn.set(w.id, { key: w.key, shape, box, fades, blocks: field.blocks, prepared: field });
     return box;
+  }
+
+  private mergePrepared(field: PreparedRiver, only: Uint8Array | null) {
+    const g = this.grid, TS = g.TS, W = this.model.W;
+    const scratch = new Float32Array(RIVER_CHANNELS);
+    const candidates: { data: Float32Array; offset: number; score: number; required: number }[] = [];
+    for (const block of field.blocks) {
+      if (only && !only[block]) continue;
+      const bx = block % this.BW * BS, by = Math.floor(block / this.BW) * BS;
+      const src = field.tiles.get(block);
+      if (!src) continue;
+      const dst = g.ensureTile(Math.floor(bx / TS), Math.floor(by / TS));
+      for (let y = by; y < Math.min(this.model.H, by + BS); y++) for (let x = bx; x < Math.min(W, bx + BS); x++) {
+        const offset = (y % TS * TS + x % TS) * RIVER_CHANNELS;
+        const sourceOffset = ((y - by) * BS + x - bx) * RIVER_CHANNELS;
+        if (!src[sourceOffset + 2] && !src[sourceOffset + 6]) continue;
+        const cell = y * W + x;
+        if (!dst[offset + 2] && !dst[offset + 6]) {
+          for (let j = 0; j < RIVER_CHANNELS; j++) dst[offset + j] = src[sourceOffset + j];
+          const mask = field.required.get(cell);
+          if (mask) this.required.set(cell, mask);
+          continue;
+        }
+        candidates.length = 0;
+        for (const [data, mask, start] of [[dst, this.required.get(cell) ?? 0, offset], [src, field.required.get(cell) ?? 0, sourceOffset]] as const) for (let s = 0; s < 2; s++) {
+          const o = start + 4 * s;
+          candidates.push({ data, offset: o, required: mask >> s & 1, score: data[o + 2] ? length2(unpackOffset(data[o])[0], unpackOffset(data[o + 1])[0]) - unpackWidth(data[o + 2])[0] : Infinity });
+        }
+        candidates.sort((a, b) => {
+          const order = b.required - a.required || a.score - b.score;
+          if (order) return order;
+          // Equal distances occur in parallel channels. Break ties by packed geometry,
+          // so an incremental redraw keeps the same slots as a fresh field.
+          for (let j = 0; j < 4; j++) {
+            const delta = a.data[a.offset + j] - b.data[b.offset + j];
+            if (delta) return delta;
+          }
+          return 0;
+        });
+        for (let s = 0; s < 2; s++) for (let j = 0; j < 4; j++) scratch[s * 4 + j] = candidates[s].data[candidates[s].offset + j];
+        dst.set(scratch, offset);
+        const mask = candidates[0].required | candidates[1].required << 1;
+        if (mask) this.required.set(cell, mask); else this.required.delete(cell);
+      }
+    }
   }
 
   /** Draw waiting rivers for up to `ms` (one at least). Returns the area drawn, or null. */
@@ -339,9 +496,37 @@ export class RiverField {
     let mouth = '';
     if (o?.kind === 'water') {
       const end = p.points[p.points.length - 1];
-      mouth = waterNear(this.model, end[0], end[1], 2) ? '|open' : '|shut';
+      const continuation = !!p.source && Object.values(paths).some((r) => r.id !== p.id && r.kind === 'river' && !r.hidden && !r.oxbow && r.source === p.source && r.points.length >= 2 && length2(r.points[0][0] - end[0], r.points[0][1] - end[1]) < 1e-6);
+      mouth = this.mouthOf(p, paths, net, `${from}|${continuation}|${stepFor(p)}`).key;
     }
-    return `${idOf(p)}|${from}|${into}${mouth}`;
+    return `${idOf(p)}:${stepFor(p)}|${from}|${into}${mouth}`;
+  }
+
+  /** Only the cells actually sampled by a mouth can change its visible meeting with water. */
+  private mouthOf(p: PathFeature, paths: Record<string, PathFeature>, net: RiverNet, dependencies: string): Mouth {
+    const m = this.model, W = m.W;
+    const old = this.mouths.get(p);
+    if (old && old.dependencies === dependencies && old.sea === m.seaLevel && old.cells.every((k, i) =>
+      m.height.get(k % W, Math.floor(k / W)) === old.heights[i] && Object.is(m.lake.get(k % W, Math.floor(k / W)), old.lakes[i]))) return old;
+    const sampled = new Set<number>();
+    const wet = (x: number, y: number) => {
+      // Bilinear ground and B-spline lake depth read this same 4×4 neighbourhood.
+      const ix = Math.floor(x - 0.5), iy = Math.floor(y - 0.5);
+      for (let dy = -1; dy <= 2; dy++) for (let dx = -1; dx <= 2; dx++) {
+        const cx = m.geo.wraps ? m.geo.wrapX(ix + dx) : Math.max(0, Math.min(W - 1, ix + dx));
+        sampled.add(Math.max(0, Math.min(m.H - 1, iy + dy)) * W + cx);
+      }
+      return isOpenWater(m, x, y);
+    };
+    const end = p.points.at(-1)!;
+    const open = waterNear(m, ...end, 2, wet);
+    const shape = riverShape(p, paths, net, stepFor(p), open, wet);
+    const cells = [...sampled];
+    // Changes below an already submerged mouth do not change its key either.
+    const key = shape ? `|${open}:${shape.end}:${shape.hw.length}:${shape.pts[2 * shape.end]}:${shape.pts[2 * shape.end + 1]}:${shape.pts.at(-2)}:${shape.pts.at(-1)}` : '|empty';
+    const result: Mouth = { dependencies, cells, heights: cells.map((k) => m.height.get(k % W, Math.floor(k / W))), lakes: cells.map((k) => m.lake.get(k % W, Math.floor(k / W))), sea: m.seaLevel, shape, key };
+    this.mouths.set(p, result);
+    return result;
   }
 
   /** Forget the rivers in these blocks of cells (they are drawn again). Returns the cells forgotten. */
@@ -363,6 +548,7 @@ export class RiverField {
       rect.y1 = Math.max(rect.y1, ey - 1);
       for (let y = by; y < ey; y++)
         for (let x = bx; x < ex; x++) {
+          this.required.delete(y * W + x);
           const t = g.getTile((x / TS) | 0, (y / TS) | 0);
           if (!t) continue;
           const c = (y % TS) * TS + (x % TS);
@@ -388,27 +574,36 @@ export class RiverField {
   }
 
   /**
-   * Write a river's cells: in each cell it takes the first slot if its bank is the nearest, the
-   * second if it is the next nearest after another river's. With `only`, just the cells in the
-   * blocks marked there (those forgotten, of a river drawn before). Returns the blocks it is
-   * written in.
+   * Fit a group's arcs once and keep their packed blocks, independent of other groups.
+   * Their nearest/required ordering is retained when merged into the editor's field.
    */
-  private draw(shape: RiverShape, only: Uint8Array | null, fades: boolean): Int32Array {
-    const g = this.grid;
+  private prepare(shape: FieldShape, fades: boolean, box: CellRect, ids: string[], fine: boolean): PreparedRiver {
     const { W, H } = this.model;
-    const TS = g.TS;
+    // A compact cache per 16×16 block. Restoring an overlapping river then only copies
+    // affected blocks; neither its samples nor its narrow-channel allocation are repeated.
+    const g = new TileGrid(W, H, BS, RIVER_CHANNELS, (n) => new Float32Array(n), 0, 1, this.grid.wrap);
+    const required = new Map<number, number>();
     const C = RIVER_CHANNELS;
     const { pts, hw } = shape;
     const n = hw.length;
+    const widths = new Float64Array(n);
+    const widthOf = (k: number) => widths[k] || (widths[k] = keptWidth(hw[k]));
+    const narrow = !fades && hw.some((h) => h < PIECE);
+    let coverageComplete = true;
+    const begin = shape.starts ? new Uint32Array(n) : null, end = shape.starts ? new Uint32Array(n) : null;
+    if (shape.starts) for (let i = 0; i < shape.starts.length; i++) {
+      const a = shape.starts[i], b = shape.starts[i + 1] ?? n;
+      begin!.fill(a, a, b); end!.fill(b - 1, a, b);
+    }
     const cum = new Float32Array(n);
-    for (let k = 1; k < n; k++) cum[k] = cum[k - 1] + Math.hypot(pts[2 * k] - pts[2 * k - 2], pts[2 * k + 1] - pts[2 * k - 1]);
+    for (let k = 1; k < n; k++) cum[k] = cum[k - 1] + (begin?.[k] === k ? 0 : length2(pts[2 * k] - pts[2 * k - 2], pts[2 * k + 1] - pts[2 * k - 1]));
     const total = cum[n - 1];
     const dirAt = (k: number): [number, number] => {
-      const a = Math.max(0, k - 1);
-      const b = Math.min(n - 1, k + 1);
+      const a = Math.max(begin?.[k] ?? 0, k - 1);
+      const b = Math.min(end?.[k] ?? n - 1, k + 1);
       const dx = pts[2 * b] - pts[2 * a];
       const dy = pts[2 * b + 1] - pts[2 * a + 1];
-      const l = Math.hypot(dx, dy) || 1;
+      const l = length2(dx, dy) || 1;
       return [dx / l, dy / l];
     };
     // the piece of the river a cell keeps of point k: two arcs, ahead and behind, and how far each
@@ -420,25 +615,26 @@ export class RiverField {
       if (pc) return pc;
       const qx = pts[2 * k];
       const qy = pts[2 * k + 1];
+      const firstIndex = begin?.[k] ?? 0, lastIndex = end?.[k] ?? n - 1;
       const [tx, ty] = dirAt(k);
       const h0 = hw[k];
-      const scale = Math.max(1, keptWidth(h0));
+      const scale = Math.max(1, widthOf(k));
       const alongMax = ALONG_MAX * scale;
       // how the half width changes along the arcs (over a short stretch around the point), as kept
-      const ka0 = Math.max(0, k - 2);
-      const kb0 = Math.min(n - 1, k + 2);
+      const ka0 = Math.max(begin?.[k] ?? 0, k - 2);
+      const kb0 = Math.min(end?.[k] ?? n - 1, k + 2);
       const sb = slopeBits(kb0 > ka0 ? (hw[kb0] - hw[ka0]) / Math.max(1e-6, cum[kb0] - cum[ka0]) / Math.max(h0, HW_MIN) : 0);
       const slope = slopeOf(sb) * h0;
-      // Narrow rivers retain their relative tolerance. Wide rivers need an absolute bound too:
-      // a tenth of their half width would leave visible bumps in the bank and across the channel.
+      // Physical rivers need an absolute bound: a relative width tolerance leaves visible
+      // bumps in the bank when viewed close up. Old cartographic lines retain their tolerance.
       // Where the arc draws too wide or off its line it stops; other cells' arcs fill widening.
-      const tol = scale > 1 ? WIDE_TOL : Math.max(0.006, 0.1 * h0);
+      const tol = scale > 1 ? WIDE_TOL : !fades && h0 < PIECE ? NARROW_TOL - (fine ? 0 : 0.5 / OFF_Q) : Math.max(0.006, 0.1 * h0);
       // the river's points one way, in the frame of the point: along, across, half width (into the
       // scratch buffers; returns how many)
       const side = (dir: 1 | -1) => {
         let c = 0;
         let last = 0;
-        for (let j = k + dir; j >= 0 && j < n && c < SU.length; j += dir) {
+        for (let j = k + dir; j >= firstIndex && j <= lastIndex && c < SU.length; j += dir) {
           const dx = pts[2 * j] - qx;
           const dy = pts[2 * j + 1] - qy;
           const u = (dx * tx + dy * ty) * dir;
@@ -459,7 +655,9 @@ export class RiverField {
         // (off its line and too wide add up at a bank)
         const ok = (u: number, v: number, h: number) => {
           const ku = kappa * u;
-          return Math.abs(v - 0.5 * ku * u) / Math.sqrt(1 + ku * ku) + Math.max(0, h0 + slope * u * dirSign - h) <= tol;
+          const remaining = tol - Math.max(0, h0 + slope * u * dirSign - h);
+          const error = v - 0.5 * ku * u;
+          return remaining >= 0 && error * error <= remaining * remaining * (1 + ku * ku);
         };
         let pu = 0;
         let pv = 0;
@@ -469,7 +667,7 @@ export class RiverField {
           const v = SV[i];
           const h = SH[i];
           // up to the arc's longest, or this point: the first place on the way it strays
-          const end = Math.min(1, (alongMax - pu) / (u - pu));
+          const end = u <= alongMax ? 1 : (alongMax - pu) / (u - pu);
           if (!ok(pu + end * (u - pu), pv + end * (v - pv), ph + end * (h - ph))) {
             let lo = 0;
             let hi = end;
@@ -495,14 +693,18 @@ export class RiverField {
         let num = 0;
         let den = 0;
         let i = 0;
+        let tried1 = 0, tried2 = 0;
         for (const U of [0.25 * scale, 0.5 * scale, scale]) {
           for (; i < cnt && SU[i] <= U; i++) {
-            num += SV[i] * SU[i] * SU[i];
-            den += SU[i] ** 4;
+            const u2 = SU[i] * SU[i];
+            num += SV[i] * u2;
+            den += u2 * u2;
           }
           if (den <= 0) continue;
           // (as it will be kept)
           const kq = unpackDirKappa(packDirKappa(0, (2 * num) / den * scale))[1] / scale;
+          if (kq === 0 || kq === tried1 || kq === tried2) continue;
+          tried2 = tried1; tried1 = kq;
           const r = reachWith(cnt, kq);
           if (r > bestR) {
             bestR = r;
@@ -536,28 +738,14 @@ export class RiverField {
       const x1 = Math.floor(qx + R);
       const y0 = Math.max(0, Math.floor(qy - R));
       const y1 = Math.min(H - 1, Math.floor(qy + R));
-      // (most of a river drawn again lies outside the blocks asked for: passed over quickly)
-      let wanted = !only;
-      if (only)
-        for (let by = Math.floor(y0 / BS); by <= Math.floor(y1 / BS) && !wanted; by++)
-          for (let bx = Math.floor(x0 / BS); bx <= Math.floor(x1 / BS); bx++) {
-            let wbx = bx;
-            if (g.wrap) wbx = ((bx % BW) + BW) % BW;
-            else if (bx < 0 || bx >= BW) continue;
-            if (only[by * BW + wbx]) {
-              wanted = true;
-              break;
-            }
-          }
-      for (let y = y0; wanted && y <= y1; y++)
+      for (let y = y0; y <= y1; y++)
         for (let x = x0; x <= x1; x++) {
           let wx = x;
           if (g.wrap) wx = ((x % W) + W) % W;
           else if (x < 0 || x >= W) continue;
           const bk = Math.floor(y / BS) * BW + Math.floor(wx / BS);
-          if (only && !only[bk]) continue;
           // (inside a river counts as nearer still)
-          const score = Math.hypot(qx - x - 0.5, qy - y - 0.5) - h;
+          const score = length2(qx - x - 0.5, qy - y - 0.5) - h;
           if (score > REACH) continue;
           let bl = blocks.get(bk);
           if (!bl) blocks.set(bk, (bl = takeBlock()));
@@ -586,41 +774,120 @@ export class RiverField {
         }
       if (k === n - 1) break;
     }
-    // how near the bank of what a slot holds is
-    const held = (t: Float32Array, o: number) => (t[o + 2] === 0 ? Infinity : Math.hypot(unpackOffset(t[o])[0], unpackOffset(t[o + 1])[0]) - unpackWidth(t[o + 2])[0]);
-    const cands: { score: number; k: number }[] = [];
+    // The arcs nearest cell centres can miss tight sub-cell bends. Allocate coverage
+    // first, then fill spare slots with nearest pieces. A source and its oxbows share
+    // this allocation, so a nearby abandoned loop cannot evict the live channel.
+    // Doing this independently of already drawn groups keeps drawing order irrelevant.
+    if (narrow) {
+      // Overlap to the fitting tolerance plus half an offset quantum. Checking only
+      // that the centre is underwater leaves pinched banks at the rounded arc ends.
+      const coverageTolerance = NARROW_TOL + 0.5 / OFF_Q;
+      for (const bl of blocks.values()) for (let c = 0; c < BS * BS; c++) {
+        if (!bl.seen[c]) continue;
+        const offset = c * PIECES;
+        let first = 0, second = -1;
+        for (let i = 1; i <= bl.cur[c]; i++) {
+          if (bl.bestS[offset + i] < bl.bestS[offset + first]) { second = first; first = i; }
+          else if (second < 0 || bl.bestS[offset + i] < bl.bestS[offset + second]) second = i;
+        }
+        const a = bl.bestK[offset + first], b = bl.bestK[offset + (second < 0 ? first : second)];
+        bl.bestK[offset + 2] = a;
+        bl.bestK[offset + 3] = b;
+        bl.cur[c] = 0;
+      }
+      const arcs = new Map<number, number[]>();
+      const distance = (k: number, x: number, y: number) => {
+        let a = arcs.get(k);
+        if (!a) {
+          const p = pieceOf(k), [h, ka] = unpackWidth(p[4]), [angle, kb] = unpackDirKappa(p[5]);
+          const scale = Math.max(1, h);
+          a = [p[0], p[1], Math.cos(angle), Math.sin(angle), Math.floor(p[2] * REACH_Q) / REACH_Q * scale, Math.floor(p[3] * REACH_Q) / REACH_Q * scale, h, slopeOf(p[6]) * h, ka / scale, kb / scale];
+          arcs.set(k, a);
+        }
+        const dx = x - a[0], dy = y - a[1];
+        return arcDistance(dx * a[2] + dy * a[3], -dx * a[3] + dy * a[2], a[4], a[5], a[6], a[7], a[8], a[9], 0);
+      };
+      let covered: { k: number; x: number; y: number } | null = null;
+      samples: for (let k = 0; k < n; k++) {
+        if (hw[k] >= PIECE) continue;
+        const x = pts[2 * k], y = pts[2 * k + 1];
+        if (covered && Math.abs(Math.floor(x) - covered.x) <= 1 && Math.abs(Math.floor(y) - covered.y) <= 1 && distance(covered.k, x, y) < coverageTolerance - hw[k]) continue;
+        let freeDistance = Infinity;
+        let free: { block: Block; cell: number; x: number; y: number } | null = null;
+        for (const cell of [4, 3, 5, 1, 7, 0, 2, 6, 8]) {
+          const dx = cell % 3 - 1, dy = Math.floor(cell / 3) - 1;
+          const cy = Math.floor(y) + dy;
+          let cx = Math.floor(x) + dx;
+          if (g.wrap) cx = ((cx % W) + W) % W;
+          if (cx < 0 || cx >= W || cy < 0 || cy >= H) continue;
+          const bl = blocks.get(Math.floor(cy / BS) * BW + Math.floor(cx / BS));
+          const c = (cy % BS) * BS + (cx % BS);
+          if (!bl?.seen[c]) continue;
+          for (let i = 0; i < bl.cur[c]; i++) {
+            const candidate = bl.bestK[c * PIECES + i];
+            if (distance(candidate, x, y) < coverageTolerance - hw[k]) {
+              covered = { k: candidate, x: Math.floor(x) + dx, y: cy };
+              continue samples;
+            }
+          }
+          const d = length2(Math.floor(x) + dx + 0.5 - x, cy + 0.5 - y);
+          if (bl.cur[c] < 2 && d < freeDistance) { freeDistance = d; free = { block: bl, cell: c, x: Math.floor(x) + dx, y: cy }; }
+        }
+        if (!free) { coverageComplete = false; continue; }
+        // Centre the new arc ahead of the first uncovered sample when it can still
+        // reach back to it. This leaves fewer redundant short arcs in tight bends.
+        let chosen = k, reach = cum[k] + pieceOf(k)[2];
+        const lookStep = Math.max(1, Math.floor(0.1 * (n - 1) / Math.max(1e-6, total)));
+        let far = k;
+        while (far < (end?.[k] ?? n - 1) && cum[far + 1] - cum[k] < ALONG_MAX) far++;
+        for (let j = far; j > k && cum[j] + ALONG_MAX > reach; j -= lookStep) {
+          const ahead = cum[j] + pieceOf(j)[2];
+          if (ahead > reach && distance(j, x, y) < coverageTolerance - hw[k]) { chosen = j; reach = ahead; }
+        }
+        const around = chosen;
+        for (let j = Math.max(k, around - lookStep + 1); j <= Math.min(end?.[k] ?? n - 1, around + lookStep - 1) && cum[j] - cum[k] < ALONG_MAX; j++) {
+          if (cum[j] + ALONG_MAX <= reach) continue;
+          const ahead = cum[j] + pieceOf(j)[2];
+          if (ahead > reach && distance(j, x, y) < coverageTolerance - hw[k]) { chosen = j; reach = ahead; }
+        }
+        covered = { k: chosen, x: free.x, y: free.y };
+        free.block.required[free.cell] |= 1 << free.block.cur[free.cell];
+        free.block.bestK[free.cell * PIECES + free.block.cur[free.cell]++] = chosen;
+      }
+      for (const bl of blocks.values()) for (let c = 0; c < BS * BS; c++) {
+        if (!bl.seen[c]) continue;
+        for (let i = 2; i < 4 && bl.cur[c] < 2; i++) {
+          const k = bl.bestK[c * PIECES + i];
+          if (bl.cur[c] && bl.bestK[c * PIECES] === k) continue;
+          bl.bestK[c * PIECES + bl.cur[c]++] = k;
+        }
+        bl.cur[c]--;
+      }
+    }
+    const cands: { score: number; k: number; required: number }[] = [];
     for (const [bk, bl] of blocks) {
       const bx = (bk % BW) * BS;
       const by = Math.floor(bk / BW) * BS;
+      const t = g.ensureTile(bk % BW, Math.floor(bk / BW));
       for (let c = 0; c < BS * BS; c++) {
         if (!bl.seen[c]) continue;
         const wx = bx + (c % BS);
         const y = by + Math.floor(c / BS);
-        const t = g.ensureTile((wx / TS) | 0, (y / TS) | 0);
-        const o = ((y % TS) * TS + (wx % TS)) * C;
-        // the two nearest of this river's pieces and what the slots hold
+        const o = c * C;
+        // The two nearest of this group's pieces; other groups are merged later.
         cands.length = 0;
-        cands.push({ score: held(t, o), k: -1 }, { score: held(t, o + 4), k: -2 });
         // (its pieces are measured as they will be kept, so that against another river's they come
         // out the same whichever was drawn first: the field does not depend on the order of drawing)
         for (let p = 0; p <= bl.cur[c]; p++) {
           const k = bl.bestK[c * PIECES + p];
-          cands.push({ score: Math.hypot(keptOffset(pts[2 * k] - wx - 0.5), keptOffset(pts[2 * k + 1] - y - 0.5)) - keptWidth(hw[k]), k });
+          cands.push({ score: length2(keptOffset(this.model.geo.deltaX(wx + 0.5, pts[2 * k])), keptOffset(pts[2 * k + 1] - y - 0.5)) - widthOf(k), k, required: (bl.required[c] >> p) & 1 });
         }
-        cands.sort((a, b) => a.score - b.score);
-        const o0 = t[o], o1 = t[o + 1], o2 = t[o + 2], o3 = t[o + 3], o4 = t[o + 4], o5 = t[o + 5], o6 = t[o + 6], o7 = t[o + 7];
-        for (let s = 0; s < 2; s++) {
-          const ck = cands[s].k;
-          if (ck === -1 || ck === -2) {
-            const first = ck === -1;
-            t[o + 4 * s] = first ? o0 : o4;
-            t[o + 4 * s + 1] = first ? o1 : o5;
-            t[o + 4 * s + 2] = first ? o2 : o6;
-            t[o + 4 * s + 3] = first ? o3 : o7;
-            continue;
-          }
-          const pc = pieceOf(ck);
-          t[o + 4 * s] = packOffset(pc[0] - wx - 0.5, pc[2], pc[6] >> 3);
+        cands.sort((a, b) => b.required - a.required || a.score - b.score);
+        const nextMask = cands[0].required | ((cands[1]?.required ?? 0) << 1);
+        if (nextMask) required.set(y * W + wx, nextMask);
+        for (let s = 0; s < Math.min(2, cands.length); s++) {
+          const pc = pieceOf(cands[s].k);
+          t[o + 4 * s] = packOffset(this.model.geo.deltaX(wx + 0.5, pc[0]), pc[2], pc[6] >> 3);
           t[o + 4 * s + 1] = packOffset(pc[1] - y - 0.5, pc[3], pc[6] & 7);
           t[o + 4 * s + 2] = fades ? -pc[4] : pc[4];
           t[o + 4 * s + 3] = pc[5];
@@ -628,8 +895,58 @@ export class RiverField {
       }
       giveBlock(bl);
     }
-    return Int32Array.from(blocks.keys());
+    return { ids, shape, fades, box, blocks: Int32Array.from(blocks.keys()), tiles: g.tiles, required, coverageComplete };
   }
+}
+
+function riverGroups(paths: Record<string, PathFeature>): Map<string, PathFeature[]> {
+  const rivers = Object.values(paths).filter((p) => p.kind === 'river' && !p.hidden && p.points.length >= 2);
+  const parent = new Map(rivers.map((p) => [p.id, p.id]));
+  const root = (id: string): string => {
+    const p = parent.get(id)!;
+    if (p === id) return id;
+    const r = root(p);
+    parent.set(id, r);
+    return r;
+  };
+  const join = (a: string, b: string) => {
+    const ra = root(a), rb = root(b);
+    parent.set(ra < rb ? rb : ra, ra < rb ? ra : rb);
+  };
+  const source = new Map<string, string>();
+  for (const p of rivers) {
+    if (!p.physicalWidth || p.lesser) continue;
+    if (p.source) {
+      const first = source.get(p.source);
+      if (first) join(p.id, first); else source.set(p.source, p.id);
+    }
+    const main = p.outlet?.kind === 'path' ? paths[p.outlet.id] : undefined;
+    if (main?.physicalWidth && !main.lesser && parent.has(main.id)) join(p.id, main.id);
+  }
+  const groups = new Map<string, PathFeature[]>();
+  for (const p of rivers) {
+    // Connected channels allocate their pieces together. Independently prepared
+    // tributaries otherwise evict each other's required arcs at a narrow junction.
+    const id = root(p.id);
+    const group = groups.get(id);
+    if (group) group.push(p); else groups.set(id, [p]);
+  }
+  // Short, tightly curved loops have fewer choices of cells than the long channel.
+  for (const parts of groups.values()) parts.sort((a, b) => Number(!!b.oxbow) - Number(!!a.oxbow) || a.id.localeCompare(b.id));
+  return groups;
+}
+
+/** A source's channels and abandoned loops share the available slots, without connecting them. */
+function combineShapes(parts: RiverShape[]): FieldShape {
+  const n = parts.reduce((n, p) => n + p.hw.length, 0);
+  const pts = new Float64Array(n * 2), hw = new Float32Array(n), starts: number[] = [];
+  let at = 0;
+  for (const p of parts) {
+    starts.push(at);
+    pts.set(p.pts, at * 2); hw.set(p.hw, at);
+    at += p.hw.length;
+  }
+  return { pts, hw, end: n - 1, starts };
 }
 
 /** The cells a river's shape reaches. */
@@ -660,6 +977,7 @@ export function riverDistance(grid: TileGrid<Float32Array>, wx: number, wy: numb
   const hws: number[] = [];
   let sd = 1e6;
   let rhw = 0;
+  let fades = false;
   const rcx = Math.floor(wx);
   const rcy = Math.floor(wy);
   for (let k = 0; k < 9; k++) {
@@ -684,17 +1002,21 @@ export function riverDistance(grid: TileGrid<Float32Array>, wx: number, wy: numb
       if (d < sd) {
         sd = d;
         rhw = hw0;
+        fades = hz < 0;
       }
     }
   }
-  // estimates near the nearest are blended (over about the arcs' tolerance, so where two arcs meet
+  // Physical channels use a compact blend: an exponential tail lets distant arc
+  // ends outweigh a valid arc near the neighbourhood's edge. Cartographic lines
+  // retain their softer blend. Estimates near the nearest are blended (so where two arcs meet
   // there is no step), the others left out; an average of estimates no nearer than the nearest, it
   // never adds water
   let acc = 0;
   let wsum = 0;
   for (let i = 0; i < sds.length; i++) {
     const fade = Math.max(0.003, Math.min(0.05, 0.1 * Math.min(rhw, hws[i])));
-    const wk = wts[i] * Math.exp(-Math.max(0, sds[i] - sd) / fade);
+    const near = Math.max(0, 1 - (sds[i] - sd) / (2 * fade));
+    const wk = wts[i] * (fades ? Math.exp(-Math.max(0, sds[i] - sd) / fade) : near * near);
     acc += Math.min(sds[i], sd + 8 * fade) * wk;
     wsum += wk;
   }
@@ -712,6 +1034,10 @@ export function riverSlotDistance(dx: number, dy: number, ahead: number, behind:
   // in the arcs' frame: along them, and across (to the left)
   const x = dx * tx + dy * ty;
   const y = -dx * ty + dy * tx;
+  return arcDistance(x, y, ahead, behind, hw0, slope, kappaA, kappaB, minHw, pixelSize, fades);
+}
+
+function arcDistance(x: number, y: number, ahead: number, behind: number, hw0: number, slope: number, kappaA: number, kappaB: number, minHw: number, pixelSize = 0, fades = false): number {
   let u = Math.max(-behind, Math.min(ahead, x));
   for (let i = 0; i < 3; i++) {
     const k = u >= 0 ? kappaA : kappaB;
@@ -723,5 +1049,5 @@ export function riverSlotDistance(dx: number, dy: number, ahead: number, behind:
   const k = u >= 0 ? kappaA : kappaB;
   const shown = fades && pixelSize > 0 ? smoothstep(RIVER_MIN_PX, 2 * RIVER_MIN_PX, (hw0 + slope * u) / pixelSize) : 1;
   if (shown <= 0) return 1e6;
-  return Math.hypot(x - u, y - 0.5 * k * u * u) - Math.max(hw0 + slope * u, minHw * shown);
+  return length2(x - u, y - 0.5 * k * u * u) - Math.max(hw0 + slope * u, minHw * shown);
 }

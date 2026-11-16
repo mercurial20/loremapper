@@ -50,10 +50,16 @@ export interface MeanderInput {
   mobility: (s: number) => number;
   /** Whether the channel may move to a point (on its floodplain: not up a valley side, not into the sea or a lake). */
   allowed: (x: number, y: number, s: number) => boolean;
+  /** A bend or cutoff must not cross another channel between its nodes. */
+  allowedSegment?: (a: Vec2, b: Vec2) => boolean;
   /** Picks this river's own pattern of loops. */
   seed: number;
   /** How winding it gets on a flat floodplain (default SINUOSITY). */
-  sinuosity?: number;
+  sinuosity?: number | ((s: number) => number);
+  /** Smallest node spacing, cells (default 0.5); finer loops need closer nodes. */
+  minStep?: number;
+  /** Preferred spacing of bends, in channel widths; absent keeps the former migration scale. */
+  wavelength?: number;
 }
 
 export interface MeanderResult {
@@ -76,16 +82,21 @@ export function meander(inp: MeanderInput): MeanderResult {
   const nt = Math.ceil(total / res) + 1;
   const wTab = new Float64Array(nt);
   const mTab = new Float64Array(nt);
+  const targetTab = new Float64Array(nt);
   for (let k = 0; k < nt; k++) {
     wTab[k] = inp.width(Math.min(total, k * res));
     mTab[k] = inp.mobility(Math.min(total, k * res));
+    targetTab[k] = typeof inp.sinuosity === 'function' ? inp.sinuosity(Math.min(total, k * res)) : inp.sinuosity ?? SINUOSITY;
   }
   const tab = (t: Float64Array, s: number) => t[Math.min(nt - 1, Math.max(0, Math.round(s / res)))];
   const widthAt = (s: number) => tab(wTab, s);
   let wsum = 0;
   for (let k = 0; k <= 10; k++) wsum += widthAt((k / 10) * total);
   const w0 = wsum / 11;
-  const ds = Math.max(0.5, w0);
+  const ds = inp.minStep === undefined ? Math.max(0.5, w0) : Math.max(inp.minStep, w0 / 2);
+  // The fastest growing Fourier mode of Ω·C + Γ·upstream(C) has kL = sqrt(sqrt(-Γ/Ω) - 1).
+  // Set that mode from the desired wavelength, rather than stretching the river afterwards.
+  const lag = inp.wavelength === undefined ? LAG : inp.wavelength * Math.sqrt(Math.sqrt(-GAMMA / OMEGA) - 1) / (2 * Math.PI);
   let xs: number[] = [];
   let ys: number[] = [];
   let s0: number[] = [];
@@ -109,9 +120,11 @@ export function meander(inp: MeanderInput): MeanderResult {
   const rnd = mulberry32((inp.seed ^ 0x2545f491) >>> 0);
   // a channel is never quite straight: a faint waver of its own, from which the loops grow
   let rest: Uint8Array = new Uint8Array(xs.length);
+  const mayMove = (i: number, x: number, y: number) => inp.allowed(x, y, s0[i]) && (!inp.allowedSegment ||
+    (inp.allowedSegment([xs[i - 1], ys[i - 1]], [x, y]) && inp.allowedSegment([x, y], [xs[i + 1], ys[i + 1]])));
   const waver = (amp: number) => {
     // (of the lengths that grow: from about 14 widths up)
-    const waves = [0, 1, 2, 3, 4].map(() => ({ k: (2 * Math.PI) / ((14 + rnd() * 30) * w0), ph: rnd() * 2 * Math.PI, a: 0.3 + rnd() }));
+    const waves = [0, 1, 2, 3, 4].map(() => ({ k: (2 * Math.PI) / ((inp.wavelength === undefined ? 14 + rnd() * 30 : inp.wavelength * (0.85 + 0.3 * rnd())) * w0), ph: rnd() * 2 * Math.PI, a: 0.3 + rnd() }));
     const off = xs.map((_, i) => (rest[i] ? 0 : amp * w0 * mob(i) * waves.reduce((sum, wv) => sum + wv.a * Math.sin(wv.k * s0[i] + wv.ph), 0)));
     for (let i = 1; i < xs.length - 1; i++) {
       const tx = xs[i + 1] - xs[i - 1];
@@ -119,7 +132,7 @@ export function meander(inp: MeanderInput): MeanderResult {
       const l = Math.hypot(tx, ty) || 1;
       const nx = -ty / l;
       const ny = tx / l;
-      if (inp.allowed(xs[i] + nx * off[i], ys[i] + ny * off[i], s0[i])) {
+      if (mayMove(i, xs[i] + nx * off[i], ys[i] + ny * off[i])) {
         xs[i] += nx * off[i];
         ys[i] += ny * off[i];
       }
@@ -165,7 +178,7 @@ export function meander(inp: MeanderInput): MeanderResult {
     // the bank moves out by the curvature here and, more, by the curvature upstream
     let up = 0;
     for (let i = 1; i < n - 1; i++) {
-      const fade = Math.exp(-(Math.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1]) || ds) / (LAG * widthAt(s0[i])));
+      const fade = Math.exp(-(Math.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1]) || ds) / (lag * widthAt(s0[i])));
       up = fade * up + (1 - fade) * C[i - 1];
       const m = mob(i);
       if (m <= 0 || rest[i]) continue;
@@ -175,7 +188,7 @@ export function meander(inp: MeanderInput): MeanderResult {
       // away from the bend's centre: towards the outer bank
       const x = xs[i] - nx[i] * d;
       const y = ys[i] - ny[i] * d;
-      if (inp.allowed(x, y, s0[i])) {
+      if (mayMove(i, x, y)) {
         xs[i] = x;
         ys[i] = y;
       }
@@ -185,13 +198,29 @@ export function meander(inp: MeanderInput): MeanderResult {
       if (mob(i) <= 0) continue;
       const x = 0.5 * xs[i] + 0.25 * (xs[i - 1] + xs[i + 1]);
       const y = 0.5 * ys[i] + 0.25 * (ys[i - 1] + ys[i + 1]);
-      if (inp.allowed(x, y, s0[i])) {
+      if (mayMove(i, x, y)) {
         xs[i] = 0.85 * xs[i] + 0.15 * x;
         ys[i] = 0.85 * ys[i] + 0.15 * y;
       }
     }
     resample();
     if (step % 4 === 3) cutoffs();
+  }
+  // Fine nodes can retain alternating one-node turns when a reach reaches its
+  // target and rests. Relax this sub-width noise without moving held ends or
+  // crossing a bank/channel. Pair inward and outward relaxation so this does not
+  // straighten the longer bends as ordinary averaging would.
+  if (inp.wavelength !== undefined) for (let pass = 0; pass < 6; pass++) for (const amount of [0.5, -0.5]) {
+    const ox = xs.slice(), oy = ys.slice();
+    for (let i = 1; i < xs.length - 1; i++) {
+      if (mob(i) <= 0) continue;
+      const a = Math.hypot(ox[i] - ox[i - 1], oy[i] - oy[i - 1]);
+      const b = Math.hypot(ox[i + 1] - ox[i], oy[i + 1] - oy[i]);
+      const f = a / Math.max(1e-9, a + b);
+      const x = ox[i] + amount * (ox[i - 1] + f * (ox[i + 1] - ox[i - 1]) - ox[i]);
+      const y = oy[i] + amount * (oy[i - 1] + f * (oy[i + 1] - oy[i - 1]) - oy[i]);
+      if (mayMove(i, x, y)) { xs[i] = x; ys[i] = y; }
+    }
   }
   const points: Vec2[] = xs.map((x, i) => [x, ys[i]]);
   return { points, along: s0.slice(), oxbows };
@@ -213,7 +242,7 @@ export function meander(inp: MeanderInput): MeanderResult {
       while (a < i && s0[a] < s0[i] - half) a++;
       while (b < n - 1 && s0[b] < s0[i] + half) b++;
       const course = s0[b] - s0[a];
-      const target = 1 + ((inp.sinuosity ?? SINUOSITY) - 1) * mob(i);
+      const target = 1 + (tab(targetTab, s0[i]) - 1) * mob(i);
       out[i] = course <= 0 || (len[b] - len[a]) / course >= target ? 1 : 0;
     }
     return out;
@@ -231,7 +260,7 @@ export function meander(inp: MeanderInput): MeanderResult {
       const lx = xs[xs.length - 1];
       const ly = ys[ys.length - 1];
       const d = Math.hypot(ox[i] - lx, oy[i] - ly);
-      if (d < 0.5 * ds && i < ox.length - 1) continue;
+      if (d < 0.5 * ds && i < ox.length - 1 && (!inp.allowedSegment || inp.allowedSegment([lx, ly], [ox[i + 1], oy[i + 1]]))) continue;
       const parts = Math.max(1, Math.round(d / ds));
       const ls = s0[s0.length - 1];
       for (let k = 1; k <= parts; k++) {
@@ -269,6 +298,7 @@ export function meander(inp: MeanderInput): MeanderResult {
             if (Math.hypot(xs[j] - xs[i], ys[j] - ys[i]) < NECK * w && j > far) far = j;
           }
       if (far < 0 || mob(i) <= 0 || mob(far) <= 0) continue;
+      if (inp.allowedSegment && !inp.allowedSegment([xs[i], ys[i]], [xs[far], ys[far]])) continue;
       const loop: Vec2[] = [];
       for (let k = i; k <= far; k++) loop.push([xs[k], ys[k]]);
       oxbows.push({ points: loop, along: s0[(i + far) >> 1] });
