@@ -25,3 +25,6 @@ pnpm-debug.log*
 
 # private launch drafts (not part of the repository)
 launch/
+
+# the generator stand's reports (npm run stand)
+.stand/
