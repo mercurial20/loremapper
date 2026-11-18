@@ -11,6 +11,8 @@ export interface Climate {
   dry: Float32Array;
   /** −1 cold … +1 warm: sea-surface anomaly from ocean currents, spread a little inland */
   current: Float32Array;
+  /** Flat maps with a prevailing wind: how moist the air is over each cell (about 1 over the sea, less the further it has come over land and ranges). */
+  air?: Float32Array;
 }
 
 export interface ClimateOptions {
@@ -34,6 +36,12 @@ export interface ClimateOptions {
   rainScale?: number;
   /** Several winds, each with its share of the rain, by the fuller model (see moistAir). */
   winds2?: { fromDeg: number; share: number }[];
+  /**
+   * Flat maps: how moist the air is that comes in over the grid's edge at cell (i, j), where the
+   * land about the grid is known (a map that is a window on a world: the air has crossed that
+   * world's seas, plains and ranges on its way). Without it: the wind's own humidity.
+   */
+  inflow?: (i: number, j: number) => number;
 }
 
 /** A prevailing wind (flat maps). */
@@ -57,7 +65,7 @@ export const defaultWindFrom = (latDeg: number) => (Math.abs(latDeg) < 30 || Mat
  * takes up moisture; over land it rains out a little all the way, and much more where it is lifted
  * over higher ground than it has already crossed, leaving a rain shadow behind a range.
  */
-function windRain(g: Grid, h: Float32Array, temp: Float32Array, cur: Float32Array, wind: Wind, rain: Float32Array) {
+function windRain(g: Grid, h: Float32Array, temp: Float32Array, cur: Float32Array, wind: Wind, rain: Float32Array, from?: (i: number, j: number) => number): Float32Array {
   const { w, h: gh } = g;
   const N = w * gh;
   const a = (wind.fromDeg * Math.PI) / 180;
@@ -77,8 +85,9 @@ function windRain(g: Grid, h: Float32Array, temp: Float32Array, cur: Float32Arra
   const hum = wind.humidity;
   const st = Math.max(0, Math.min(1, wind.strength));
   // air reaching the map over its edge has the wind's own humidity (what lies beyond the edge is
-  // not known: a sea cell at the edge must not saturate the air of its whole row)
-  const inflow = (_k: number) => 0.7 + 0.35 * hum;
+  // not known: a sea cell at the edge must not saturate the air of its whole row); or, where the
+  // land beyond is known, the moisture it has left after crossing it
+  const inflow = (k: number) => (from ? from(k % w, (k / w) | 0) : 0.7 + 0.35 * hum);
   const sample = (f: Float32Array, x: number, y: number, k: number, fallback: number) => {
     const i0 = Math.floor(x);
     const j0 = Math.floor(y);
@@ -132,6 +141,7 @@ function windRain(g: Grid, h: Float32Array, temp: Float32Array, cur: Float32Arra
     lifted[k] = lift;
     done[k] = 1;
   }
+  return m;
 }
 
 /**
@@ -336,8 +346,9 @@ export function climate(g: Grid, h: Float32Array, coastKm: Float32Array, o: Clim
     moist[k] = h[k] <= 0 ? cur[k] : c * Math.exp(-coastKm[k] / 1100);
     temp[k] += 4.5 * current[k];
   }
+  let air: Float32Array | undefined;
   if (o.winds && o.winds2) moistAir(g, h, temp, cur, o.winds2, rain);
-  else if (o.winds && o.wind && !g.wrap) windRain(g, h, temp, cur, o.wind, rain);
+  else if (o.winds && o.wind && !g.wrap) air = windRain(g, h, temp, cur, o.wind, rain, o.inflow);
   else if (o.winds) {
     // sweep every row downwind: the air picks up moisture over the sea, rains
     // it out over land, and loses most of it climbing mountains
@@ -397,7 +408,7 @@ export function climate(g: Grid, h: Float32Array, coastKm: Float32Array, o: Clim
     if (h[k] > 0) rain[k] *= Math.min(1.5, Math.max(0.3, 1 + 0.9 * current[k]));
     rain[k] = Math.max(0, rain[k] * (1 + o.wetness * 0.6) + o.wetness * 0.08);
   }
-  return { temp, rain, dry, current };
+  return { temp, rain, dry, current, air };
 }
 
 export const BIOME_GRASS = 0;

@@ -649,7 +649,18 @@ export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: n
         const diff = Math.hypot((aa - bb) / (2 * count), ab / count);
         const long = 2 * Math.sqrt(mean + diff);
         const wide = 2 * Math.sqrt(Math.max(0, mean - diff));
-        const height = 0.7 + 0.25 * rnd();
+        // Islands are of several kinds. A spine of mountains along one coast, plains along the
+        // other (Taiwan, Corsica, New Zealand); a low island of plains and hills with one modest
+        // upland (Ireland, Cuba, Gotland); a massif at one end and low land beyond it (Crete to
+        // Sicily). One island in three is low.
+        const kind = rnd();
+        const low = kind < 0.33;
+        const end = kind > 0.72;
+        const height = low ? 0.28 + 0.14 * rnd() : 0.7 + 0.25 * rnd();
+        const broad = (low ? 0.2 : 0.14 + 0.12 * rnd()) * wide;
+        const aside = (rnd() - 0.5) * 0.5 * wide;
+        const middle = end ? (rnd() < 0.5 ? -0.32 : 0.32) * long : 0;
+        const reach = end ? 0.42 * long : 0.95 * long;
         for (let k = 0; k < N; k++) {
           if (crust[k] < 0.2) continue;
           const v = P(k);
@@ -657,7 +668,7 @@ export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: n
           const b = dot(v, e2) * g.R;
           const along = a * Math.cos(turn) + b * Math.sin(turn);
           const across = b * Math.cos(turn) - a * Math.sin(turn);
-          const here = height * gauss(across, 0.3 * wide) * (1 - smoothstep(0.5 * long, 0.95 * long, Math.abs(along)));
+          const here = height * gauss(across - aside, broad) * (1 - smoothstep(0.5 * reach, reach, Math.abs(along - middle)));
           if (here > orogen[k]) orogen[k] = here;
         }
       }

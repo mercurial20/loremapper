@@ -82,10 +82,11 @@ const R_KM = 6371;
 const BASE = { realism: 'medium', ranges: 0.5, roughness: 0.35, warmth: 0, wetness: 0, seaLevel: 0, maxElevation: 10000, minElevation: -11000, oceanFloor: -3800, region: null, biomes: false, radiusKm: R_KM, rivers: 0 };
 
 /** The grid of a flat map of this size, and how the generator is told of it (as the editor does for a preview). */
+// (a flat map as the app makes it: at its true size, with the prevailing wind the dialog gives at 45°)
 function flatGrid(wKm, hKm, cells = CELLS) {
   const cellKm = Math.max(wKm, hKm) / cells;
   const even = (v) => Math.max(64, Math.round(v / 2) * 2);
-  return { W: even(wKm / cellKm), H: even(hKm / cellKm), flat: { spanLonDeg: wKm / ((Math.PI * R_KM) / 180), climateLatDeg: 45, climateSpanDeg: Math.min(60, Math.max(2, hKm / 111.2)), cellKm } };
+  return { W: even(wKm / cellKm), H: even(hKm / cellKm), flat: { spanLonDeg: wKm / ((Math.PI * R_KM) / 180), climateLatDeg: 45, climateSpanDeg: Math.min(60, Math.max(2, hKm / 111.2)), cellKm }, wind: { fromDeg: 270, strength: 0.5, humidity: 0, temp: 0 } };
 }
 
 // ---- pictures
