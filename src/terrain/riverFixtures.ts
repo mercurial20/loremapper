@@ -40,9 +40,6 @@ export function wetFlowDrops(model: TerrainModel, rivers: SimRiver[], catchment:
   return drops;
 }
 
-/** Sources of the 500 km scene, chosen once on seed 11: mountains, foothills and a plain. */
-export const REGION_RIVER_SOURCES: { mountain: Vec2; foothill: Vec2; plain: Vec2 } = { mountain: [984.5, 280.5], foothill: [816.5, 208.5], plain: [960.5, 352.5] };
-
 /**
  * Sources for a generated scene, chosen on the land itself (so the scenes follow the
  * generator): on the highest ground, on a foothill a third as high some way off, and on a low

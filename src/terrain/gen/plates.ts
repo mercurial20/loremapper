@@ -1,6 +1,6 @@
 import { mulberry32, smoothstep } from '../../core/math';
 import { Simplex3, subSeed } from '../../core/noise3';
-import { blurKm, cellAreaKm2, components, distanceField, sphereTables, thresholdForFraction, worldForms, worldZoom, type Grid } from './grid';
+import { blurKm, cellAreaKm2, components, distanceField, sphereTables, thresholdForFraction, worldBelts, worldForms, worldZoom, type Grid } from './grid';
 
 /** How continental crust is arranged on the planet. */
 export type Layout = 'continents' | 'pangaea' | 'archipelago' | 'twoWorlds' | 'innerSea' | 'polar' | 'shattered' | 'mainland' | 'isle';
@@ -324,11 +324,13 @@ export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: n
   const T = sphereTables(g);
   // On a flat map's smaller world the plates are smaller, and with them what is measured against
   // a plate (how far a continent is drawn to its leading edge, how old the ocean floor grows); a
-  // mountain belt is as wide as mountain belts are, whatever the world (`near`: for what stands
-  // between, a plateau behind a belt or a basin before it).
+  // trench, an arc or a rift is as wide as such things are, whatever the world (`near`: for what
+  // stands between, a plateau behind a belt or a basin before it).
   const Z = worldZoom(g);
-  // (and on a world smaller than 3000 km a belt too is smaller in proportion: `forms`)
+  // (and on a world smaller than 3000 km they too are smaller in proportion: `forms`)
   const forms = worldForms(g);
+  // (a mountain belt is as broad as its plates are great: `belt`)
+  const belt = worldBelts(g);
   const far = Math.max(0.25, 1 / Z) * forms;
   const nearBy = Math.max(0.5, 1 / Z) * forms;
   const P = (k: number): V3 => {
@@ -592,15 +594,15 @@ export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: n
         // two continents meet: a broad belt on both; behind it, on the plate that rides over, the
         // crust thickened into a plateau; before it, on the other, the land bent down into a basin
         const over = own > other;
-        orogen[k] = Math.min(1, 1.7 * c * gauss(d - (over ? 70 * forms : 0), 250 * wide * forms));
+        orogen[k] = Math.min(1, 1.7 * c * gauss(d - (over ? 70 * belt : 0), 250 * wide * belt));
         if (over) plateau[k] = Math.min(1, 1.6 * c * gauss(d - 540 * nearBy, 360 * nearBy));
         else basin[k] = Math.min(1, 1.7 * c * gauss(d - 430 * nearBy, 190 * nearBy));
       } else if (ownC) {
         // an ocean's floor sinks under this continent: a belt along the coast, inland of the
         // trench; where the belt is broad a plateau between its ranges; behind it a basin
-        orogen[k] = Math.min(1, 1.6 * c * gauss(d - 190 * wide * forms, 150 * wide * forms));
-        if (wide > 1.15) plateau[k] = Math.min(1, 2.4 * (wide - 1.15) * c * gauss(d - 330 * wide * forms, 170 * wide * forms));
-        basin[k] = Math.min(1, 1.2 * c * gauss(d - (190 * wide * forms + 370 * nearBy), 210 * nearBy));
+        orogen[k] = Math.min(1, 1.6 * c * gauss(d - 190 * wide * belt, 150 * wide * belt));
+        if (wide > 1.15) plateau[k] = Math.min(1, 2.4 * (wide - 1.15) * c * gauss(d - 330 * wide * belt, 170 * wide * belt));
+        basin[k] = Math.min(1, 1.2 * c * gauss(d - (350 * wide * belt + 210 * nearBy), 210 * nearBy));
       } else if (othC) trench[k] = c * gauss(d - 50 * forms, 50 * forms);
       else if (own > other) arc[k] = c * gauss(d - 150 * forms, 90 * forms);
       else trench[k] = c * gauss(d - 40 * forms, 40 * forms);
@@ -678,7 +680,7 @@ export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: n
   // and the sutures along which the plates of one landmass were joined
   const old = new Float32Array(N);
   const toSuture = distanceField(g, suture, 1200).dist;
-  for (let k = 0; k < N; k++) old[k] = Math.max(gauss(base.paleoDist[k], 170 * forms), 0.9 * gauss(toSuture[k], 160 * forms)) * Math.min(1, Math.max(0, (crust[k] - 0.4) * 2.5));
+  for (let k = 0; k < N; k++) old[k] = Math.max(gauss(base.paleoDist[k], 170 * belt), 0.9 * gauss(toSuture[k], 160 * belt)) * Math.min(1, Math.max(0, (crust[k] - 0.4) * 2.5));
 
   // the ocean floor's age: young at the ridges where it is made, old far from them
   const age = new Float32Array(N);

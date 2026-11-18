@@ -41,6 +41,9 @@ class Heap {
   }
 }
 
+/** The land that drains to a channel's head, km²: less than this drains down a hillside. */
+const HEAD_KM2 = 0.5;
+
 /** Scratch buffers for drain(), reused across erosion iterations on big grids. */
 export class DrainWork {
   rcv: Int32Array;
@@ -68,6 +71,22 @@ function cellJitter(k: number): number {
   return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
 }
 
+/** Smooth random patches `size` cells across, −1 … 1. */
+function patch(i: number, j: number, size: number): number {
+  const u = i / size;
+  const v = j / size;
+  const i0 = Math.floor(u);
+  const j0 = Math.floor(v);
+  const fx = u - i0;
+  const fy = v - j0;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+  const at = (a: number, b: number) => cellJitter(a * 73856093 + b * 19349663 + size * 83492791);
+  const top = at(i0, j0) + (at(i0 + 1, j0) - at(i0, j0)) * sx;
+  const bottom = at(i0, j0 + 1) + (at(i0 + 1, j0 + 1) - at(i0, j0 + 1)) * sx;
+  return 2 * (top + (bottom - top) * sy) - 1;
+}
+
 export interface Drainage {
   /** downstream neighbour of every land cell; -1 for sea and outlets */
   rcv: Int32Array;
@@ -82,7 +101,7 @@ export interface Drainage {
  * `fill`, basins are filled to their spill level with a tiny gradient, which
  * turns them into flat alluvial plains.
  */
-export function drain(g: Grid, h: Float32Array, fill: boolean, work?: DrainWork): Drainage {
+export function drain(g: Grid, h: Float32Array, fill: boolean | 'winding', work?: DrainWork, shut?: Uint8Array | null): Drainage {
   const { w, h: gh } = g;
   const N = w * gh;
   const ws = work ?? new DrainWork(N);
@@ -100,7 +119,8 @@ export function drain(g: Grid, h: Float32Array, fill: boolean, work?: DrainWork)
   for (let j = 0; j < gh; j++) {
     for (let i = 0; i < w; i++) {
       const k = j * w + i;
-      const edge = !g.wrap && (i === 0 || j === 0 || i === w - 1 || j === gh - 1);
+      // (but for the edge cells the water comes in over from the land beyond: see `Frame`)
+      const edge = !g.wrap && (i === 0 || j === 0 || i === w - 1 || j === gh - 1) && !(shut && shut[k]);
       if (h[k] > 0 && !edge) continue;
       if (h[k] > 0) {
         closed[k] = 1;
@@ -147,24 +167,33 @@ export function drain(g: Grid, h: Float32Array, fill: boolean, work?: DrainWork)
         order[count++] = n;
         if (h[n] <= h[c] + eps) {
           if (fill) {
-            // a slightly uneven fill, so drainage across the flats meanders instead of running in straight lines
-            h[n] = h[c] + eps * (0.2 + cellJitter(n));
+            // An uneven fill: the water finds its way across a hollow's level floor through ground
+            // that is easy here and hard there, in patches a few cells across. Its ways then wind
+            // and gather into branching streams, as on a plain; over an even fill they would run
+            // side by side in the flood's straight lines, and be cut as a comb of parallel gullies.
+            // ('winding': the generator's land; a plain fill is even but for a cell's own jitter)
+            h[n] = h[c] + eps * (0.2 + cellJitter(n)) * (fill === 'winding' ? Math.exp(3.2 * (0.6 * patch(ii, jj, 3) + 0.4 * patch(ii + 71, jj + 37, 8))) : 1);
             heap.push(n, h[n]);
           } else pit[pitTail++] = n;
         } else heap.push(n, h[n]);
       }
     }
   }
+  // (land shut in on every side has no way out: its edge is opened after all)
+  if (shut) for (let k = 0; k < N; k++) if (!closed[k]) return drain(g, h, fill, work, null);
   return { rcv, order, count };
 }
 
-/** Upstream area in km², weighted by local rainfall. */
-export function accumulate(g: Grid, d: Drainage, rain: Float32Array | null, out?: Float32Array): Float32Array {
+/**
+ * Upstream area in km², weighted by local rainfall. `inflow`: what comes in over the grid's edge
+ * from the land beyond, at the cells it comes in at (see `Frame`).
+ */
+export function accumulate(g: Grid, d: Drainage, rain: Float32Array | null, out?: Float32Array, inflow?: Float32Array | null): Float32Array {
   const A = out ?? new Float32Array(g.w * g.h);
   A.fill(0);
   for (let n = 0; n < d.count; n++) {
     const k = d.order[n];
-    A[k] = cellAreaKm2(g, (k / g.w) | 0) * (rain ? rain[k] : 1);
+    A[k] = cellAreaKm2(g, (k / g.w) | 0) * (rain ? rain[k] : 1) + (inflow ? inflow[k] : 0);
   }
   for (let n = d.count - 1; n >= 0; n--) {
     const k = d.order[n];
@@ -221,7 +250,7 @@ export function steadyState(
   h: Float32Array,
   uplift: Float32Array,
   rain: Float32Array | null,
-  o: { theta: number; maxSlope: number; passes: number },
+  o: { theta: number; maxSlope: number; passes: number; frame?: Frame | null },
   onPass?: (i: number) => void,
 ): Float32Array {
   const N = g.w * g.h;
@@ -266,16 +295,20 @@ export function steadyState(
   };
   jitter(h, 0);
   for (let pass = 0; pass < o.passes; pass++) {
-    const d = steepest(g, route, drain(g, route, true, ws));
-    const A = accumulate(g, d, rain, ws.A);
+    const d = steepest(g, route, drain(g, route, 'winding', ws, o.frame?.shut));
+    const A = accumulate(g, d, rain, ws.A, o.frame?.inflow);
     out.fill(0);
+    // (where the land runs on past the grid's edge, the edge stands as high as the land beyond)
+    if (o.frame) for (let k = 0; k < N; k++) if (h[k] > 0 && d.rcv[k] < 0) out[k] = o.frame.base[k];
     for (let n = 0; n < d.count; n++) {
       const k = d.order[n];
       if (h[k] <= 0) continue;
       const r = d.rcv[k];
       const base = r >= 0 && h[r] > 0 ? out[r] : 0;
       // hillslopes steeper than about 35° fail in landslides, whatever the uplift
-      const slope = Math.min(o.maxSlope, uplift[k] * Math.pow(Math.max(A[k], 1e-3), -o.theta));
+      // (Flint's law is the channels'. Above a channel's head, where less than about half a km²
+      // drains, the slope is a hillside's: no steeper than the channel is at its head)
+      const slope = Math.min(o.maxSlope, uplift[k] * Math.pow(Math.max(A[k], HEAD_KM2), -o.theta));
       out[k] = base + slope * (r >= 0 ? stepKm(g, k, r) : dyKm(g, (k / g.w) | 0));
     }
     onPass?.(pass);
@@ -283,6 +316,123 @@ export function steadyState(
     if (pass + 1 < o.passes) jitter(out, pass + 1);
   }
   return out;
+}
+
+/**
+ * The edge of a grid whose land runs on past it (a map that is a window on a greater land): what
+ * the land beyond, worked out on a coarser grid about it, gives the edge.
+ */
+export interface Frame {
+  /** Edge cells the water comes in over: no way out of the grid. */
+  shut: Uint8Array;
+  /** How high the edge stands where the water leaves over it, m (as `steadyState` gives heights). */
+  base: Float32Array;
+  /** The water that comes in over the edge, as upstream area (km², rain-weighted), at its cell. */
+  inflow: Float32Array;
+}
+
+/**
+ * A grid's frame from the land worked out about it on a coarser grid `og`: its heights `oh`, its
+ * drainage `d`, the levels its relief stands at (each gives a `base`) and the water its cells
+ * carry (each weighting gives an `inflow`). `ih`:
+ * the inner grid's own heights (the rivers come in over the lowest of its edge cells where they
+ * cross). An edge cell is shut where the water of the land beyond runs into the grid there, open
+ * (an outlet, at the level of the land beyond) where it runs out.
+ */
+export function frameOf(og: Grid, oh: Float32Array, d: Drainage, levels: Float32Array[], flows: Float32Array[], ig: Grid, ih: Float32Array): { shut: Uint8Array; bases: Float32Array[]; inflows: Float32Array[] } {
+  const { w, h: gh } = ig;
+  const N = w * gh;
+  const shut = new Uint8Array(N);
+  const bases = levels.map(() => new Float32Array(N));
+  const inflows = flows.map(() => new Float32Array(N));
+  const cellOf = (x: number, y: number) => {
+    const i = Math.min(og.w - 1, Math.max(0, Math.floor((x - og.x0) / og.step)));
+    const j = Math.min(og.h - 1, Math.max(0, Math.floor((y - og.y0) / og.step)));
+    return j * og.w + i;
+  };
+  const ring = (f: (i: number, j: number) => void) => {
+    for (let i = 0; i < w; i++) {
+      f(i, 0);
+      f(i, gh - 1);
+    }
+    for (let j = 1; j < gh - 1; j++) {
+      f(0, j);
+      f(w - 1, j);
+    }
+  };
+  ring((i, j) => {
+    const k = j * w + i;
+    if (ih[k] <= 0) return;
+    const x = ig.x0 + (i + 0.5) * ig.step;
+    const y = ig.y0 + (j + 0.5) * ig.step;
+    // (bilinear, by hand: the outer grid's cells are about the point)
+    const u = Math.min(og.w - 1, Math.max(0, (x - og.x0) / og.step - 0.5));
+    const v = Math.min(og.h - 1, Math.max(0, (y - og.y0) / og.step - 0.5));
+    const i0 = Math.min(og.w - 2, Math.floor(u));
+    const j0 = Math.min(og.h - 2, Math.floor(v));
+    const fx = u - i0;
+    const fy = v - j0;
+    const a = j0 * og.w + i0;
+    for (let q = 0; q < levels.length; q++) {
+      const level = levels[q];
+      bases[q][k] = Math.max(0, (level[a] * (1 - fx) + level[a + 1] * fx) * (1 - fy) + (level[a + og.w] * (1 - fx) + level[a + og.w + 1] * fx) * fy);
+    }
+    // which way the water of the land beyond runs here: into the grid, or out of it
+    const nx = i === 0 ? 1 : i === w - 1 ? -1 : 0;
+    const ny = j === 0 ? 1 : j === gh - 1 ? -1 : 0;
+    let c = cellOf(x, y);
+    for (let step = 0; step < 12 && oh[c] > 0; step++) {
+      const r = d.rcv[c];
+      if (r < 0) break;
+      const inward = ((r % og.w) - (c % og.w)) * nx + (((r / og.w) | 0) - ((c / og.w) | 0)) * ny;
+      if (inward > 0) shut[k] = 1;
+      if (inward !== 0) break;
+      c = r;
+    }
+  });
+  // the rivers that cross the edge inwards: each comes in at the lowest edge cell where it crosses
+  const x0 = ig.x0;
+  const y0 = ig.y0;
+  const x1 = ig.x0 + w * ig.step;
+  const y1 = ig.y0 + gh * ig.step;
+  const reach = Math.max(1, Math.ceil(og.step / ig.step / 2));
+  for (let n = 0; n < d.count; n++) {
+    const q = d.order[n];
+    const r = d.rcv[q];
+    if (r < 0 || oh[q] <= 0 || oh[r] <= 0) continue;
+    const qx = og.x0 + ((q % og.w) + 0.5) * og.step;
+    const qy = og.y0 + (((q / og.w) | 0) + 0.5) * og.step;
+    if (qx >= x0 && qx < x1 && qy >= y0 && qy < y1) continue;
+    const rx = og.x0 + ((r % og.w) + 0.5) * og.step;
+    const ry = og.y0 + (((r / og.w) | 0) + 0.5) * og.step;
+    if (!(rx >= x0 && rx < x1 && ry >= y0 && ry < y1)) continue;
+    let ci = Math.min(w - 1, Math.max(0, Math.floor(((qx + rx) / 2 - x0) / ig.step)));
+    let cj = Math.min(gh - 1, Math.max(0, Math.floor(((qy + ry) / 2 - y0) / ig.step)));
+    if (qx < x0) ci = 0;
+    else if (qx >= x1) ci = w - 1;
+    if (qy < y0) cj = 0;
+    else if (qy >= y1) cj = gh - 1;
+    let best = -1;
+    let bestShut = -1;
+    const look = (i: number, j: number) => {
+      if (i < 0 || j < 0 || i >= w || j >= gh) return;
+      const k = j * w + i;
+      if (ih[k] <= 0) return;
+      if (best < 0 || ih[k] < ih[best]) best = k;
+      if (shut[k] && (bestShut < 0 || ih[k] < ih[bestShut])) bestShut = k;
+    };
+    const alongX = cj === 0 || cj === gh - 1;
+    const alongY = ci === 0 || ci === w - 1;
+    for (let e = -reach; e <= reach; e++) {
+      if (alongX) look(ci + e, cj);
+      if (alongY) look(ci, cj + e);
+    }
+    const k = bestShut >= 0 ? bestShut : best;
+    if (k < 0) continue;
+    shut[k] = 1;
+    for (let f = 0; f < flows.length; f++) inflows[f][k] += flows[f][q];
+  }
+  return { shut, bases, inflows };
 }
 
 /**

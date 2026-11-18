@@ -17,24 +17,30 @@ export interface Crest {
 }
 
 /** A belt's uplift at least this strong is mountains (a crest is traced inside it). */
-const BELT = 0.22;
+const WORLD_BELT = 0.22;
 /** A crest starts only where the uplift is at least this strong. */
-const START = 0.5;
+const WORLD_START = 0.5;
 /** Steps (working-grid cells) between a crest's points while tracing. */
 const STEP = 2.5;
 /** A crest turns at most this much (radians) from one step to the next... */
 const TURN = 0.35;
 /** ...and, all told, this much from the way it set out (a range is a chain, not a ring). */
 const BEND = 1.75;
-/** Crests shorter than this (km) are left out (a short belt is a massif, not a range). */
+/** Crests shorter than this (km) are left out (a short belt is a massif, not a range), unless the caller says otherwise. */
 const MIN_KM = 350;
 
-/** Trace the crest lines of the belts of `raw` (0 … 1, on grid `g`). */
-export function crestLines(g: Grid, raw: Float32Array, land: Uint8Array): Crest[] {
+/**
+ * Trace the crest lines of the belts of `raw` (0 … 1, on grid `g`). `narrow`: how much narrower
+ * than the greatest the world's belts are (see `worldBelts`): a narrow belt's ridge is as much
+ * finer, and a lesser uplift already a range.
+ */
+export function crestLines(g: Grid, raw: Float32Array, land: Uint8Array, minKm = MIN_KM, narrow = 1): Crest[] {
   const { w, h } = g;
   const N = w * h;
   // traced along the belt's broad ridge, not along every bump of it
-  const uplift = blurKm(raw, g, 60, 2);
+  const uplift = blurKm(raw, g, Math.max(60 * narrow, 2 * dyKm(g)), 2);
+  const START = narrow < 1 ? 0.34 : WORLD_START;
+  const BELT = narrow < 1 ? 0.16 : WORLD_BELT;
   const at = (x: number, y: number) => {
     if (y < 0 || y >= h - 1) return 0;
     let x0 = Math.floor(x);
@@ -162,7 +168,7 @@ export function crestLines(g: Grid, raw: Float32Array, land: Uint8Array): Crest[
     }
     let len = 0;
     for (let i = 1; i < line.length; i++) len += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
-    if (len * dyKm(g) < MIN_KM) continue;
+    if (len * dyKm(g) < minKm) continue;
     // to world cells, x unwrapped along the line
     const pts: [number, number][] = [];
     let prev = NaN;

@@ -77,6 +77,13 @@ export const worldZoom = (g: Grid) => (g.proj ? Math.min(400, Math.max(1, (2 * M
  * smaller in proportion.
  */
 export const worldForms = (g: Grid) => Math.min(1, Math.max(0.05, 6 / worldZoom(g)));
+/**
+ * How much narrower than the greatest a world's mountain belts are (1: as broad as the Himalaya
+ * and the Andes). A belt is as broad as the plates that raise it are great: a planet's plates,
+ * thousands of km across, raise belts hundreds of km wide; the plates of a world of 3000 km,
+ * a thousand km across or less, raise ranges the width of the Alps or the Caucasus.
+ */
+export const worldBelts = (g: Grid) => Math.min(1, Math.max(0.05, 2 / worldZoom(g)));
 /** Longitude radians per world cell. */
 export const radPerCell = (g: Grid) => (g.proj ? g.proj.radPerCell : (2 * Math.PI) / g.W);
 /** Latitude (radians) of a world y coordinate (cells). */
@@ -134,6 +141,40 @@ const catmullW = (t: number, out: Float64Array) => {
   out[2] = (-3 * t3 + 4 * t2 + t) / 2;
   out[3] = (t3 - t2) / 2;
 };
+
+/**
+ * A field resampled onto another grid (smoothly: a cubic B-spline), each cell's value taken from
+ * a place moved by (`dx`, `dy`) world cells from the cell's own.
+ */
+export function resampleMoved(src: Float32Array, sg: Grid, dg: Grid, dx: Float32Array, dy: Float32Array): Float32Array {
+  const out = new Float32Array(dg.w * dg.h);
+  const wx = new Float64Array(4);
+  const wy = new Float64Array(4);
+  for (let j = 0; j < dg.h; j++)
+    for (let i = 0; i < dg.w; i++) {
+      const k = j * dg.w + i;
+      const u = (dg.x0 + (i + 0.5) * dg.step + dx[k] - sg.x0) / sg.step - 0.5;
+      const v = (dg.y0 + (j + 0.5) * dg.step + dy[k] - sg.y0) / sg.step - 0.5;
+      const i0 = Math.floor(u);
+      const j0 = Math.floor(v);
+      bsplineW(u - i0, wx);
+      bsplineW(v - j0, wy);
+      let sum = 0;
+      for (let b = 0; b < 4; b++) {
+        const row = Math.min(sg.h - 1, Math.max(0, j0 - 1 + b)) * sg.w;
+        let r = 0;
+        for (let a = 0; a < 4; a++) {
+          let ii = i0 - 1 + a;
+          if (sg.wrap) ii = ((ii % sg.w) + sg.w) % sg.w;
+          else ii = ii < 0 ? 0 : ii >= sg.w ? sg.w - 1 : ii;
+          r += wx[a] * src[row + ii];
+        }
+        sum += wy[b] * r;
+      }
+      out[k] = sum;
+    }
+  return out;
+}
 
 /**
  * Resample a field onto another grid with a separable cubic filter. 'bspline'

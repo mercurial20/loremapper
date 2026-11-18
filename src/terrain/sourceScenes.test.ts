@@ -5,7 +5,7 @@ import type { PathFeature, Vec2, WaterSource } from '../model/types';
 import { riverDistance, RiverField } from '../render/riverField';
 import { buildCatchment, collectRunoff } from './catchment';
 import { generate } from './generator';
-import { generatedRiverParams, generatedRiverSources, REGION_RIVER_SOURCES, wetFlowDrops } from './riverFixtures';
+import { generatedRiverParams, generatedRiverSources, wetFlowDrops } from './riverFixtures';
 import { median, riverMetrics } from './riverMetrics';
 import { RiverSegments, selfCrossing } from './riverSegments';
 import { carvingDepth, runSources, type Water } from './sourceRun';
@@ -39,9 +39,8 @@ describe('sources on generated terrain', () => {
       model.height.loadFull(generated.height);
       return model;
     };
-    // (the region's scene on its chosen places; the great map's, a world of the world generator,
-    // on places found on its land: the highest ground, a foothill, a plain)
-    const sources = km === 500 ? REGION_RIVER_SOURCES : generatedRiverSources(generated.height, params.W, params.H);
+    // (on places found on the generated land: the highest ground, a foothill, a plain)
+    const sources = generatedRiverSources(generated.height, params.W, params.H);
     const catchment = buildCatchment(fresh());
     const options = { seed: 11, color: '#4f86ad', catchment };
     const failures: string[] = [];
@@ -94,9 +93,8 @@ describe('sources on generated terrain', () => {
         if (gaps.length) failures.push(`${place}/${p.id}: ${gaps.length} gaps in the drawn channel, first at ${gaps[0]} (${riverDistance(field.grid, ...gaps[0], 0.35 * pixel, pixel) / pixel} px)`);
       }
       for (const m of metrics) {
-        // (none on the region's chosen places; on a world's land, wherever the places fall, a few
-        // on its smoothest slopes)
-        if (km === 500 ? m.straight : m.straight > 0.15 * m.checked) failures.push(`${place}: ${m.straight}/${m.checked} straight reaches`);
+        // (wherever the places fall on the land, a few on its smoothest slopes)
+        if (m.straight > 0.15 * m.checked) failures.push(`${place}: ${m.straight}/${m.checked} straight reaches`);
       }
       const widthRatio = Math.sqrt(metrics.at(-1)!.qMouth / metrics[0].qSource);
       if (valleyKm > 100 && widthRatio < 2) failures.push(`${place}: width ratio ${widthRatio}`);

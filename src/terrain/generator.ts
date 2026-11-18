@@ -3,9 +3,10 @@ import { Simplex3, subSeed } from '../core/noise3';
 import { BIOME_CHANNELS } from '../core/planet';
 import { BIOME_DESERT, BIOME_FARM, BIOME_ROCK, BIOME_SNOW, biomeWeights, climate, type Climate, type Wind } from './gen/climate';
 import { sketchClimate, sketchShape, type Shape, type Sketch } from './gen/sketch';
-import { blurKm, cellAreaKm2, components, distanceField, dxKm, dyKm, latOf, lonOf, makeGrid, mercatorPatch, radPerCell, resample, sampleAt, sphereTables, thresholdForFraction, worldForms, worldZoom, type Grid } from './gen/grid';
-import { accumulate, diffuse, drain, erode, steadyState, steepest, traceRivers, type Drainage } from './gen/hydrology';
+import { blurKm, cellAreaKm2, components, distanceField, dxKm, dyKm, latOf, lonOf, makeGrid, mercatorPatch, radPerCell, resample, resampleMoved, sampleAt, sphereTables, thresholdForFraction, worldBelts, worldForms, worldZoom, type Grid } from './gen/grid';
+import { accumulate, diffuse, drain, erode, frameOf, steadyState, steepest, traceRivers, type Drainage } from './gen/hydrology';
 import { layoutMismatch, plateBase, tectonics, type Layout, type Tectonics } from './gen/plates';
+import { findWindow, type Piece } from './gen/window';
 import { crestLines } from './gen/crests';
 import { applyBelts } from './gen/realBelts';
 import { regionalRelief, type RegionLayout, type RegionPlan } from './gen/region';
@@ -224,22 +225,70 @@ function flatEdges(g: Grid, landness: Float32Array, seed: number, crust?: Float3
   return landness;
 }
 
+/**
+ * How much of a range an old, worn belt is beside a young one. On a piece of a continent the old
+ * belts are ranges too (the Urals, the Appalachians): looked for, and made into range objects.
+ */
+const OLD_BELT = 0.55;
+/** The longest wave of the wandering of a piece's world, km. */
+const WANDER_KM = 400;
+/**
+ * How far, in world cells, each cell of a grid takes a world's tectonic fields from its own place:
+ * a wandering at every scale between `fromKm` and `toKm` (waves of WANDER_KM halved again and
+ * again), a tenth of each wave's length. On a world the plates' edges, and the mountain fronts
+ * and old belts along them, are drawn in straight runs hundreds of km long: nothing on a map of
+ * a few hundred km. Moved so, they run as such lines do: in salients and recesses at every scale.
+ */
+function wander(g: Grid, seed: number, fromKm: number, toKm: number): { dx: Float32Array; dy: Float32Array } {
+  // (worked out on a grid no finer than the shortest wave needs, then enlarged)
+  const cellKm = dyKm(g);
+  const f = Math.max(1, Math.min(8, Math.floor(toKm / (4 * cellKm))));
+  const c = f > 1 ? makeGrid(g.W, g.H, g.R, g.step * f, { x0: g.x0, y0: g.y0, w: g.w * g.step, h: g.h * g.step }, g.proj) : g;
+  const T = sphereTables(c);
+  const nx = new Simplex3(subSeed(seed, 81));
+  const ny = new Simplex3(subSeed(seed, 82));
+  const dx = new Float32Array(c.w * c.h);
+  const dy = new Float32Array(c.w * c.h);
+  for (let o = 0, km = WANDER_KM; km >= toKm; o++, km /= 2) {
+    if (km > fromKm) continue;
+    const q = g.R / km;
+    for (let j = 0; j < c.h; j++) {
+      // (km to world cells)
+      const amp = (0.1 * km) / (dyKm(c, j) / c.step);
+      for (let i = 0; i < c.w; i++) {
+        const x = T.cosLat[j] * T.cosLon[i] * q + o * 13.7;
+        const y = T.cosLat[j] * T.sinLon[i] * q - o * 7.1;
+        const z = T.sinLat[j] * q + o * 3.3;
+        dx[j * c.w + i] += amp * nx.noise(x, y, z);
+        dy[j * c.w + i] += amp * ny.noise(x, y, z);
+      }
+    }
+  }
+  return c === g ? { dx, dy } : { dx: resample(dx, c, g, 'bspline'), dy: resample(dy, c, g, 'bspline') };
+}
+
+/** The fields of a world's tectonics that are drawn on its grid. */
+const DRAWN = ['landness', 'crust', 'orogen', 'plateau', 'basin', 'arc', 'trench', 'ridge', 'rift', 'old', 'age', 'active'] as const;
+
 /** Whole-world shape from plate tectonics, retrying plate layouts that don't fit the requested type. */
-function worldShape(p: GenParams, layout: Layout, mid: Grid, R: number, progress: Progress): Shape {
+function worldShape(p: GenParams, layout: Layout, mid: Grid, R: number, progress: Progress, given?: { coarse: Grid; t: Tectonics }, seaAt?: (landness: Float32Array) => number): Shape {
   // The plates move on a grid of their own, coarser than the map: a whole world's, or a flat
   // map's own patch of its planet (the plates are those about the map, of a size to put several
   // on it: a flat map is a world, however large).
-  const coarse = mid.proj
-    ? makeGrid(p.W, p.H, R, Math.max(1, Math.max(p.W, p.H) / 320), { x0: 0, y0: 0, w: p.W, h: p.H }, mid.proj)
-    : makeGrid(p.W, p.H, R, p.W / 512);
+  const coarse = given
+    ? given.coarse
+    : mid.proj
+      ? makeGrid(p.W, p.H, R, Math.max(1, Math.max(p.W, p.H) / 320), { x0: 0, y0: 0, w: p.W, h: p.H }, mid.proj)
+      : makeGrid(p.W, p.H, R, p.W / 512);
   // (a flat map's world lies in a sea, its land not cut off by the map's edges; but the lands
-  // round a sea, on a map of a region's size, run on past them)
-  const framed = !!mid.proj && !(layout === 'innerSea' && worldZoom(mid) > 6);
-  let best: Tectonics | null = null;
-  let bestScore = Infinity;
+  // round a sea, on a map of a region's size, run on past them, and so does the land a map is a
+  // piece of)
+  const framed = !!mid.proj && !given && !(layout === 'innerSea' && worldZoom(mid) > 6);
+  let best: Tectonics | null = given?.t ?? null;
+  let bestScore = given ? 0 : Infinity;
   progress('Moving tectonic plates', 0);
-  const base = plateBase(coarse, p.seed);
-  for (let a = 0; a < 8 && bestScore > 0; a++) {
+  const base = given ? null : plateBase(coarse, p.seed);
+  for (let a = 0; base && a < 8 && bestScore > 0; a++) {
     progress('Moving tectonic plates', (a + 1) / 9);
     const t = tectonics(coarse, subSeed(p.seed, 100 + a), layout, p.landFraction, base);
     const s = layoutMismatch(coarse, framed ? flatEdges(coarse, t.landness.slice(), p.seed) : t.landness, p.landFraction, layout);
@@ -250,7 +299,9 @@ function worldShape(p: GenParams, layout: Layout, mid: Grid, R: number, progress
   }
   const t = best!;
   progress('Shaping coasts', 0);
-  const up = (f: Float32Array) => resample(f, coarse, mid, 'bspline');
+  // (a piece's world: its forms wander at the scales finer than the world's own grid shows too)
+  const fine = given && mid.step < coarse.step ? wander(mid, p.seed, 3 * dyKm(coarse) - 1e-6, 12 * dyKm(mid)) : null;
+  const up = (f: Float32Array) => (fine ? resampleMoved(f, coarse, mid, fine.dx, fine.dy) : resample(f, coarse, mid, 'bspline'));
   const shape: Shape = {
     landness: up(t.landness),
     crust: up(t.crust),
@@ -275,7 +326,7 @@ function worldShape(p: GenParams, layout: Layout, mid: Grid, R: number, progress
   const Z = worldZoom(mid);
   const coastOctaves = Math.max(3, Math.floor(Math.log2((2 * Math.PI) / (4 * radPerCell(mid) * mid.step) / (5.5 * Z))) + 1);
   // fine coastline noise only matters near the coast: estimate where that is first
-  const t0 = thresholdForFraction(shape.landness, mid, p.landFraction);
+  const t0 = seaAt ? seaAt(shape.landness) : thresholdForFraction(shape.landness, mid, p.landFraction);
   for (let j = 0; j < mid.h; j++)
     for (let i = 0; i < mid.w; i++) {
       const k = j * mid.w + i;
@@ -606,6 +657,38 @@ function paintSurface(p: GenParams, mid: Grid, h: Float32Array, bg: { x0: number
   return out;
 }
 
+/** Lines cut to a rectangle (the parts of them inside it, each of two points and more). */
+function withinMap<L extends { points: [number, number][] }>(lines: L[], x0: number, y0: number, w: number, h: number): L[] {
+  const out: L[] = [];
+  for (const line of lines) {
+    let run: [number, number][] = [];
+    const end = () => {
+      if (run.length >= 3) out.push({ ...line, points: run });
+      run = [];
+    };
+    for (const pt of line.points) {
+      if (pt[0] >= x0 && pt[0] <= x0 + w && pt[1] >= y0 && pt[1] <= y0 + h) run.push(pt);
+      else end();
+    }
+    end();
+  }
+  return out;
+}
+
+/** The land about a working grid, worked out on a coarser one: what the grid's edge takes from it. */
+interface Outer {
+  g: Grid;
+  /** Heights, m. */
+  h: Float32Array;
+  d: Drainage;
+  /** The relief's height over what is built, m (and without the young ranges). */
+  rel: Float32Array;
+  relB: Float32Array | null;
+  /** What each cell's river carries: as the valleys are cut by it, and as the rain gives it. */
+  flowE: Float32Array;
+  flow: Float32Array;
+}
+
 /**
  * Generate a world (or land inside a region). `progress` reports stages for
  * the busy indicator.
@@ -619,26 +702,80 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
   // belts small in proportion). A piece of a continent on a map of a region's size (under
   // REGION_KM across), and a map made from a drawn plan, are generated by the regional generator.
   const flatKm = p.flat?.cellKm ? Math.max(p.W, p.H) * p.flat.cellKm : 0;
-  const regional = !!p.flat?.cellKm && whole && !p.sketch && !p.surface && (!!p.plan || (flatKm < REGION_KM && PIECES.includes(p.template ?? 'none')));
+  const small = !!p.flat?.cellKm && whole && !p.sketch && !p.surface && flatKm < REGION_KM && PIECES.includes(p.template ?? 'none');
+  // (a meteorite's crater is still the regional generator's)
+  const regional = !!p.flat?.cellKm && whole && !p.sketch && !p.surface && (!!p.plan || (small && p.template === 'crater'));
+  // A piece of a continent, on a map of a region's size: the map is a window on a world made
+  // about it, several times its size, its plates and belts of their true size (see gen/window.ts).
+  const piece = small && !regional ? (p.template as Piece) : null;
+  const layout = layoutFor(p);
+  // the world's size in cells (the map's own, but for a piece's world), and where the map lies on it
+  let WW = p.W;
+  let WH = p.H;
+  let ox = 0;
+  let oy = 0;
   // flat maps are a conformal patch of a virtual planet; their grids never wrap
   let spanLon = p.flat ? (p.flat.spanLonDeg * Math.PI) / 180 : 0;
-  if (p.flat?.cellKm && !regional) {
+  if (piece) {
+    // (six times the map across, and no less than a world with room for a continent and its sea)
+    const worldKm = clamp(6 * flatKm, 3600, 9000);
+    WW = WH = Math.round(worldKm / p.flat!.cellKm! / 2) * 2;
+    spanLon = worldKm / R;
+  } else if (p.flat?.cellKm && !regional) {
     // the patch at its true size on the planet, while a Mercator patch can hold it (its top and
     // bottom no nearer the poles than 70°, its width short of the whole way round); a map
     // greater than that lies on a planet as much greater
     spanLon = Math.min((p.W * p.flat.cellKm) / R, 5.5, (3.47 * p.W) / p.H);
     R = (p.W * p.flat.cellKm) / spanLon;
   }
-  const proj = p.flat ? mercatorPatch(p.W, p.H, R, spanLon) : undefined;
-  const rx0 = whole ? 0 : Math.max(0, Math.floor(p.region!.x0));
-  const ry0 = whole ? 0 : Math.max(0, Math.floor(p.region!.y0));
+  const proj = p.flat ? mercatorPatch(WW, WH, R, spanLon) : undefined;
+  let given: { coarse: Grid; t: Tectonics } | undefined;
+  if (piece) {
+    progress('Moving tectonic plates', 0);
+    const coarse = makeGrid(WW, WH, R, WW / 320, { x0: 0, y0: 0, w: WW, h: WH }, proj);
+    const base = plateBase(coarse, p.seed);
+    let found = { x: 0, y: 0, mismatch: Infinity };
+    // (one map in six is of a quiet land, without mountains; the rest have a range to show)
+    const quiet = subSeed(p.seed, 441) % 6 === 0;
+    // (a few worlds are tried: the first with a place that keeps the preset's promise well is taken)
+    for (let a = 0; a < 5 && found.mismatch > 0.12; a++) {
+      progress('Moving tectonic plates', (a + 1) / 6);
+      const t = tectonics(coarse, subSeed(p.seed, 100 + a), layout, 0.29, base);
+      // (its plates' straight edges made to wander: see `wander`)
+      const far = wander(coarse, p.seed, Infinity, 3 * dyKm(coarse));
+      for (const name of DRAWN) t[name] = resampleMoved(t[name], coarse, coarse, far.dx, far.dy);
+      // (the land as the map will have it: with its coasts' bays and capes, its arcs and volcanoes)
+      const drawn = worldShape(p, layout, coarse, R, () => {}, { coarse, t }, (f) => thresholdForFraction(f, coarse, 0.29)).landness;
+      const sea = thresholdForFraction(drawn, coarse, 0.29);
+      const fields = { w: coarse.w, h: coarse.h, land: Float32Array.from(drawn, (v) => v - sea), raised: Float32Array.from(t.orogen, (v, k) => Math.max(v, OLD_BELT * t.old[k])) };
+      const win = findWindow(fields, p.W / coarse.step, p.H / coarse.step, piece, subSeed(p.seed, 200 + a), quiet);
+      if (win.mismatch < found.mismatch) {
+        found = win;
+        given = { coarse, t };
+      }
+    }
+    ox = Math.max(0, Math.min(WW - p.W, Math.round((found.x * coarse.step) / 2) * 2));
+    oy = Math.max(0, Math.min(WH - p.H, Math.round((found.y * coarse.step) / 2) * 2));
+  }
+  // (the part of the world to make, in the world's cells: the whole map, or the part of it in view)
+  const rx0 = whole ? ox : Math.max(0, Math.floor(p.region!.x0));
+  const ry0 = whole ? oy : Math.max(0, Math.floor(p.region!.y0));
   const rw = whole ? p.W : Math.max(16, Math.min(p.W, Math.ceil(p.region!.x1 - p.region!.x0)));
   const rh = whole ? p.H : Math.max(16, Math.min(p.H - ry0, Math.ceil(p.region!.y1 - p.region!.y0)));
-  const region = whole ? (proj ? { x0: 0, y0: 0, w: p.W, h: p.H } : undefined) : { x0: rx0, y0: ry0, w: rw, h: rh };
-  const G = (step: number) => makeGrid(p.W, p.H, R, step, region, proj);
+  const region = whole ? (proj ? { x0: ox, y0: oy, w: p.W, h: p.H } : undefined) : { x0: rx0, y0: ry0, w: rw, h: rh };
+  const G = (step: number) => makeGrid(WW, WH, R, step, region, proj);
   const midStep = Math.max(rw, rh) >= 1024 ? 2 : 1;
-  const mid = G(midStep);
-  const layout = layoutFor(p);
+  // A piece's working grid reaches a little past the map: the land runs on beyond the frame, and
+  // what is worked out at a grid's very edge (where its water leaves it) is not for the map.
+  const apron = piece ? Math.max(32, Math.round((0.1 * Math.max(p.W, p.H)) / 8) * 8) : 0;
+  const work = apron
+    ? (() => {
+        const x0 = Math.max(0, ox - apron);
+        const y0 = Math.max(0, oy - apron);
+        return { x0, y0, w: Math.min(WW, ox + p.W + apron) - x0, h: Math.min(WH, oy + p.H + apron) - y0 };
+      })()
+    : region;
+  const mid = makeGrid(WW, WH, R, midStep, work, proj);
   const N = mid.w * mid.h;
   // a region at its true size (a flat map up to a few thousand km)
   // (on the full grid when it is not too big: its valleys as fine as the map can hold)
@@ -646,280 +783,353 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
   // climate, rivers and biomes on the working grid)
   if (regional) return generateRegion(p, p.W * p.H <= REGION_FULL_CELLS ? G(1) : G(2), mid, G(1), progress);
 
-  // ---- shape: where land goes
-  const s = p.sketch ? sketchShape(p.sketch, mid, p.seed) : whole ? worldShape(p, layout, mid, R, progress) : regionShape(p, mid);
-  let t = p.sketch ? 0 : thresholdForFraction(s.landness, mid, p.landFraction);
-  const isCoast = new Uint8Array(N);
-  const land = new Uint8Array(N);
-  for (let k = 0; k < N; k++) land[k] = s.landness[k] > t ? 1 : 0;
-  // pockets of sea inside the land read as noise, not lakes: keep only real inland seas
-  {
-    // Seas are told apart with the land's necks closed: a bay of the ocean behind a strait
-    // narrower than about 2·NECK_KM counts as a sea of its own (else a ring of land broken by
-    // straits leaves its whole inside as blotches of shelf "ocean")
-    const inner = layout === 'innerSea';
-    const narrowSeas = layout === 'archipelago' || layout === 'shattered' || !!p.sketch;
-    // (on a world smaller than 3000 km the straits and seas are smaller in proportion)
-    const forms = worldForms(mid);
-    const NECK_KM = narrowSeas ? 0 : 90 * forms;
-    let closedLand = land;
-    if (NECK_KM > 0) {
-      const toLand = distanceField(mid, land, NECK_KM * 2).dist;
-      const grown = Uint8Array.from(toLand, (d) => (d <= NECK_KM ? 1 : 0));
-      const toSea = distanceField(mid, Uint8Array.from(grown, (v) => 1 - v), NECK_KM * 2).dist;
-      closedLand = Uint8Array.from(toSea, (d, k) => (land[k] || d > NECK_KM ? 1 : 0));
-    }
-    const water = new Uint8Array(N);
-    for (let k = 0; k < N; k++) water[k] = closedLand[k] ? 0 : 1;
-    const wc = components(mid, water);
-    let biggest = 0;
-    for (let c = 1; c < wc.count; c++) if (wc.area[c] > wc.area[biggest]) biggest = c;
-    // (a sea worth the name: 0.15 % of a planet; of a flat map's world, 0.4 % of the map)
-    const minSea = mid.proj ? 0.004 * mid.W * mid.H * dyKm(mid) ** 2 / (mid.step * mid.step) : 4 * Math.PI * R * R * 1.5e-3;
-    // and an inland sea is broad (the Caspian, the Black Sea), not a winding channel through the
-    // land: one whose middle lies less than 120 km from its shores is land too
-    const fromLand = distanceField(mid, land, 400 * forms).dist;
-    const broad = new Float32Array(wc.count);
-    for (let k = 0; k < N; k++) {
-      const c = wc.label[k];
-      if (c >= 0 && fromLand[k] > broad[c]) broad[c] = fromLand[k];
-    }
-    // and few of them: on Earth enclosed seas are about 1 % of the land (the Caspian, the Black
-    // Sea); one is kept at most (an inner-sea world: its sea and one more), and outside the
-    // inner-sea layout only one no larger than a few per cent of the land; the rest are land
-    let landKm2 = 0;
-    for (let k = 0; k < N; k++) if (land[k]) landKm2 += cellAreaKm2(mid, (k / mid.w) | 0);
-    const ranked = [...Array(wc.count).keys()]
-      .filter((c) => c !== biggest && wc.area[c] >= minSea && broad[c] >= (inner ? 120 : 200) * forms && (inner || wc.area[c] <= 0.04 * landKm2))
-      .sort((a, b) => wc.area[b] - wc.area[a]);
-    const keep = new Set(ranked.slice(0, inner ? 2 : 1));
-    // the water the closing took (necks, and narrow bays all along the coasts) goes with the
-    // nearer of the seas it lies between: kept with the ocean or a kept sea, land with a dropped one
-    // (on a flat map the open sea is also any water that reaches the map's edge: the sea runs on
-    // past it, however narrow its strip between the land and the edge)
-    const reachesEdge = new Uint8Array(wc.count);
-    if (mid.proj)
+  // ---- shape: where land goes (on a working grid: the map's own, or the land about a piece of a
+  // continent; `tGiven`: the sea's level, where it is already known; `win`: the part of the grid
+  // that is the map, where the grid reaches past it)
+  // (`about`: makes the land about the grid, once the sea's level is known; what is sea there is
+  // open sea here, however the grid's own frame cuts it off)
+  const shapeStage = (mid: Grid, tGiven: number | null, win: Grid | null, about?: (t: number) => { g: Grid; land: Uint8Array }): { s: Shape; t: number; land: Uint8Array; coastKm: Float32Array } => {
+    const N = mid.w * mid.h;
+    // (the sea's level gives the share of land asked for on the map itself)
+    const seaAt = (f: Float32Array, fraction: number) => {
+      if (tGiven !== null) return tGiven;
+      const on = win ? resample(f, mid, win, 'catmull') : f;
+      // (land all over: the sea below the lowest of it)
+      if (fraction >= 0.995 && win) return on.reduce((a, v) => Math.min(a, v), Infinity) - 0.05;
+      return thresholdForFraction(on, win ?? mid, fraction);
+    };
+    const s = p.sketch ? sketchShape(p.sketch, mid, p.seed) : whole ? worldShape(p, layout, mid, R, progress, given, (f) => seaAt(f, p.landFraction)) : regionShape(p, mid);
+    let t = p.sketch ? 0 : seaAt(s.landness, p.landFraction);
+    const isCoast = new Uint8Array(N);
+    const land = new Uint8Array(N);
+    for (let k = 0; k < N; k++) land[k] = s.landness[k] > t ? 1 : 0;
+    // pockets of sea inside the land read as noise, not lakes: keep only real inland seas
+    {
+      // Seas are told apart with the land's necks closed: a bay of the ocean behind a strait
+      // narrower than about 2·NECK_KM counts as a sea of its own (else a ring of land broken by
+      // straits leaves its whole inside as blotches of shelf "ocean")
+      const inner = layout === 'innerSea';
+      const narrowSeas = layout === 'archipelago' || layout === 'shattered' || !!p.sketch;
+      // (on a world smaller than 3000 km the straits and seas are smaller in proportion)
+      const forms = worldForms(mid);
+      const NECK_KM = narrowSeas ? 0 : 90 * forms;
+      let closedLand = land;
+      if (NECK_KM > 0) {
+        const toLand = distanceField(mid, land, NECK_KM * 2).dist;
+        const grown = Uint8Array.from(toLand, (d) => (d <= NECK_KM ? 1 : 0));
+        const toSea = distanceField(mid, Uint8Array.from(grown, (v) => 1 - v), NECK_KM * 2).dist;
+        closedLand = Uint8Array.from(toSea, (d, k) => (land[k] || d > NECK_KM ? 1 : 0));
+      }
+      const water = new Uint8Array(N);
+      for (let k = 0; k < N; k++) water[k] = closedLand[k] ? 0 : 1;
+      const wc = components(mid, water);
+      let biggest = 0;
+      for (let c = 1; c < wc.count; c++) if (wc.area[c] > wc.area[biggest]) biggest = c;
+      // (a sea worth the name: 0.15 % of a planet; on a flat map, 0.4 % of the map, whatever the
+      // world the map is a piece of)
+      const minSea = mid.proj ? 0.004 * p.W * p.H * dyKm(mid) ** 2 / (mid.step * mid.step) : 4 * Math.PI * R * R * 1.5e-3;
+      // and an inland sea is broad (the Caspian, the Black Sea), not a winding channel through the
+      // land: one whose middle lies less than 120 km from its shores is land too
+      const fromLand = distanceField(mid, land, 400 * forms).dist;
+      const broad = new Float32Array(wc.count);
       for (let k = 0; k < N; k++) {
-        const i = k % mid.w;
-        const j = (k - i) / mid.w;
-        if (wc.label[k] >= 0 && (i === 0 || j === 0 || i === mid.w - 1 || j === mid.h - 1)) reachesEdge[wc.label[k]] = 1;
+        const c = wc.label[k];
+        if (c >= 0 && fromLand[k] > broad[c]) broad[c] = fromLand[k];
       }
-    const dropped = new Uint8Array(N);
-    const open = new Uint8Array(N);
-    for (let k = 0; k < N; k++) {
-      const c = wc.label[k];
-      if (c < 0) continue;
-      if (c === biggest || keep.has(c) || reachesEdge[c]) open[k] = 1;
-      else dropped[k] = 1;
-    }
-    const dDrop = distanceField(mid, dropped, NECK_KM * 3 + 1).dist;
-    const dOpen = distanceField(mid, open, NECK_KM * 3 + 1).dist;
-    const filled = new Uint8Array(N);
-    let filledKm2 = 0;
-    let allKm2 = 0;
-    for (let k = 0; k < N; k++) {
-      const a = cellAreaKm2(mid, (k / mid.w) | 0);
-      allKm2 += a;
-      if (land[k]) continue;
-      if (dropped[k] || (wc.label[k] < 0 && dDrop[k] < dOpen[k])) {
-        land[k] = 1;
-        filled[k] = 1;
-        filledKm2 += a;
+      // and few of them: on Earth enclosed seas are about 1 % of the land (the Caspian, the Black
+      // Sea); one is kept at most (an inner-sea world: its sea and one more), and outside the
+      // inner-sea layout only one no larger than a few per cent of the land; the rest are land
+      let landKm2 = 0;
+      for (let k = 0; k < N; k++) if (land[k]) landKm2 += cellAreaKm2(mid, (k / mid.w) | 0);
+      const ranked = [...Array(wc.count).keys()]
+        .filter((c) => c !== biggest && wc.area[c] >= minSea && broad[c] >= (inner ? 120 : 200) * forms && (inner || wc.area[c] <= 0.04 * landKm2))
+        .sort((a, b) => wc.area[b] - wc.area[a]);
+      const keep = new Set(ranked.slice(0, inner ? 2 : 1));
+      // the water the closing took (necks, and narrow bays all along the coasts) goes with the
+      // nearer of the seas it lies between: kept with the ocean or a kept sea, land with a dropped one
+      // (on a flat map the open sea is also any water that reaches the map's edge: the sea runs on
+      // past it, however narrow its strip between the land and the edge)
+      // (and on a piece of a continent, any water that is sea on the world about the map)
+      const reachesEdge = new Uint8Array(wc.count);
+      const world = about?.(t);
+      if (mid.proj)
+        for (let k = 0; k < N; k++) {
+          const i = k % mid.w;
+          const j = (k - i) / mid.w;
+          if (wc.label[k] < 0) continue;
+          if (i === 0 || j === 0 || i === mid.w - 1 || j === mid.h - 1) reachesEdge[wc.label[k]] = 1;
+          else if (world) {
+            const wi = Math.min(world.g.w - 1, Math.max(0, Math.floor((mid.x0 + (i + 0.5) * mid.step - world.g.x0) / world.g.step)));
+            const wj = Math.min(world.g.h - 1, Math.max(0, Math.floor((mid.y0 + (j + 0.5) * mid.step - world.g.y0) / world.g.step)));
+            if (!world.land[wj * world.g.w + wi]) reachesEdge[wc.label[k]] = 1;
+          }
+        }
+      const dropped = new Uint8Array(N);
+      const open = new Uint8Array(N);
+      for (let k = 0; k < N; k++) {
+        const c = wc.label[k];
+        if (c < 0) continue;
+        if (c === biggest || keep.has(c) || reachesEdge[c]) open[k] = 1;
+        else dropped[k] = 1;
+      }
+      const dDrop = distanceField(mid, dropped, NECK_KM * 3 + 1).dist;
+      const dOpen = distanceField(mid, open, NECK_KM * 3 + 1).dist;
+      const filled = new Uint8Array(N);
+      let filledKm2 = 0;
+      let allKm2 = 0;
+      // (counted on the map itself, where the grid reaches past it)
+      const wi0 = win ? Math.round((win.x0 - mid.x0) / mid.step) : 0;
+      const wj0 = win ? Math.round((win.y0 - mid.y0) / mid.step) : 0;
+      const wi1 = win ? wi0 + win.w : mid.w;
+      const wj1 = win ? wj0 + win.h : mid.h;
+      for (let k = 0; k < N; k++) {
+        const j = (k / mid.w) | 0;
+        const i = k - j * mid.w;
+        const onMap = i >= wi0 && i < wi1 && j >= wj0 && j < wj1;
+        const a = onMap ? cellAreaKm2(mid, j) : 0;
+        allKm2 += a;
+        if (land[k]) continue;
+        if (dropped[k] || (wc.label[k] < 0 && dDrop[k] < dOpen[k])) {
+          land[k] = 1;
+          filled[k] = 1;
+          filledKm2 += a;
+        }
+      }
+      // The pockets made land are land beyond the share asked for: the sea rises a little on the
+      // other coasts to give it back (a few per cent at most: more would drown the land's shape).
+      if (!p.sketch && tGiven === null && filledKm2 > 0.01 * allKm2) {
+        const giveBack = Math.min(filledKm2 / allKm2, 0.06);
+        const t2 = seaAt(s.landness, Math.max(0.01, p.landFraction - giveBack));
+        for (let k = 0; k < N; k++) if (land[k] && !filled[k] && s.landness[k] <= t2) land[k] = 0;
+        t = t2;
       }
     }
-    // The pockets made land are land beyond the share asked for: the sea rises a little on the
-    // other coasts to give it back (a few per cent at most: more would drown the land's shape).
-    if (!p.sketch && filledKm2 > 0.01 * allKm2) {
-      const giveBack = Math.min(filledKm2 / allKm2, 0.06);
-      const t2 = thresholdForFraction(s.landness, mid, Math.max(0.01, p.landFraction - giveBack));
-      for (let k = 0; k < N; k++) if (land[k] && !filled[k] && s.landness[k] <= t2) land[k] = 0;
-      t = t2;
-    }
-  }
-  for (let j = 0; j < mid.h; j++)
-    for (let i = 0; i < mid.w; i++) {
-      const k = j * mid.w + i;
-      const r = mid.wrap ? j * mid.w + ((i + 1) % mid.w) : i + 1 < mid.w ? k + 1 : k;
-      const d = j + 1 < mid.h ? k + mid.w : k;
-      if (land[r] !== land[k]) isCoast[k] = isCoast[r] = 1;
-      if (land[d] !== land[k]) isCoast[k] = isCoast[d] = 1;
-    }
-  const coastKm = distanceField(mid, isCoast, 4000).dist;
+    for (let j = 0; j < mid.h; j++)
+      for (let i = 0; i < mid.w; i++) {
+        const k = j * mid.w + i;
+        const r = mid.wrap ? j * mid.w + ((i + 1) % mid.w) : i + 1 < mid.w ? k + 1 : k;
+        const d = j + 1 < mid.h ? k + mid.w : k;
+        if (land[r] !== land[k]) isCoast[k] = isCoast[r] = 1;
+        if (land[d] !== land[k]) isCoast[k] = isCoast[d] = 1;
+      }
+    const coastKm = distanceField(mid, isCoast, 4000).dist;
+    return { s, t, land, coastKm };
+  };
 
-  // ---- elevation (metres above sea level) on the working grid
-  progress('Raising mountains', 0);
-  // h: a first sketch of the relief that only routes the rivers; the land's
-  // final heights come from uplift (U) in balance with river incision
-  const h = new Float32Array(N);
-  const rug = new Float32Array(N);
-  const U = new Float32Array(N);
-  // the young ranges' share of the uplift (they become range objects, carved over the land without them)
-  const rangeU = new Float32Array(N);
-  const built = new Float32Array(N);
-  const nA = new Simplex3(subSeed(p.seed, 40));
-  const nB = new Simplex3(subSeed(p.seed, 41));
-  const nC = new Simplex3(subSeed(p.seed, 42));
-  const T = sphereTables(mid);
-  // slow-varying fields are computed 4× coarser and interpolated
-  const lo = G(midStep * 4);
-  const up = (f: (x: number, y: number, z: number) => number) => resample(lowField(lo, f), lo, mid, 'bspline');
-  const plateauN = up((x, y, z) => smoothstep(0.12, 0.42, nA.fbm(x, y, z, 2.4, 3)));
-  const hillN = up((x, y, z) => smoothstep(-0.05, 0.4, nA.fbm(x + 6.1, y, z, 3.2, 3)));
-  // broad sinking lowlands (sedimentary basins) between rising shields
-  const basinN = up((x, y, z) => 0.3 + 1.1 * smoothstep(-0.35, 0.35, nA.fbm(x - 4.2, y + 1.3, z, 1.8, 3)));
-  // broad swells of the land, a thousand km and more across: whole regions of a continent stand
-  // high without being mountains (the African plateau, the high plains of Mongolia and Brazil)
-  const swellN = up((x, y, z) => smoothstep(-0.25, 0.45, nA.fbm(x + 2.9, y - 5.7, z + 1.1, 1.25, 2)));
-  const seaN = up((x, y, z) => 1.05 + 0.12 * nA.fbm(x, y, z, 2.2, 3) + 0.03 * nB.fbm(x, y, z, 9, 2));
-  const maxE = p.maxElevation;
-  const rough = clamp(p.roughness, 0, 1);
-  const rangeScale = 0.4 + 1.2 * clamp(p.ranges ?? 0.5, 0, 1);
-  const mtnTop = maxE * clamp(p.mountains, 0, 1);
-  const abyssBase = Math.max(2500, -p.oceanFloor + p.seaLevel);
-  const deepest = Math.max(abyssBase + 500, p.seaLevel - p.minElevation);
-  // (the place for noise: on a flat map's smaller world its forms are as many times smaller)
-  const Z = worldZoom(mid);
-  // (and on a world smaller than 3000 km, how far inland and how broad a shelf: smaller in proportion)
-  const forms = worldForms(mid);
-  for (let j = 0; j < mid.h; j++)
-    for (let i = 0; i < mid.w; i++) {
-      const k = j * mid.w + i;
-      const x = Z * T.cosLat[j] * T.cosLon[i];
-      const y = Z * T.cosLat[j] * T.sinLon[i];
-      const z = Z * T.sinLat[j];
-      // (the distance to the coast, as on a world of true size)
-      const d = coastKm[k] / forms;
-      if (land[k]) {
-        // (more or fewer mountains: the belts widen or narrow)
-        const o = Math.min(1.2, Math.max(0, s.orogen[k]) * rangeScale);
-        const inland = smoothstep(0, 900, d);
-        // the land bent down at the mountains' foot: a low, level plain (and little raised or roughened there)
-        const sunk = 1 - 0.75 * (s.basin?.[k] ?? 0);
-        const base = 6 + 170 * Math.pow(inland, 0.75) * sunk;
-        // broad flat uplands (high plains / plateaus) away from coasts and ranges
-        const plateau = (620 * plateauN[k] * smoothstep(120, 600, d) + (s.age ? 700 * swellN[k] * smoothstep(200, 900, d) : 0)) * (1 - Math.min(1, o * 1.5)) * sunk;
-        // crust thickened behind a collision or within a broad cordillera: a high plateau (Tibet, the Altiplano)
-        // (not a level slab: higher here and lower there)
-        const thick = 4300 * clamp(p.mountains, 0, 1) * (s.plateau?.[k] ?? 0) * (0.8 + 0.3 * nC.fbm(x + 3.3, y, z - 2.1, 6, 3));
-        // where hills grow at all; elsewhere the land stays flat (plains, steppe)
-        const hillZone = hillN[k];
-        const r = clamp(0.03 + 0.04 * rough + hillZone * (0.1 + 0.75 * rough) * sunk + 1.1 * o + 0.7 * s.old[k] + 0.5 * s.arc[k] + 0.5 * s.hot[k], 0, 1);
-        rug[k] = r;
-        const hills = r * (120 + 520 * rough) * (0.5 + 0.5 * nB.fbm(x, y, z, 16, 4));
-        const wx = 0.08 * nC.fbm(x, y, z, 5, 2);
-        const ridges = o > 0.01 ? nB.ridged(x + wx, y - wx, z + wx, 11, 5) : 0;
-        // a range is a raised massif with ridges on it (the Andes, the Himalaya and Tibet), not
-        // ridges alone on low ground
-        const mtn = mtnTop * Math.pow(Math.min(1, o), 1.15) * (0.5 + 0.6 * ridges);
-        const oldM = s.old[k] > 0.01 ? 1700 * clamp(p.mountains, 0, 1) * s.old[k] * (0.3 + 0.7 * nB.ridged(x - 3, y, z, 13, 4)) : 0;
-        // (a hotspot under a continent makes no great cone: the thick crust spreads its heat)
-        const volc = (s.arc[k] > 0.01 ? 2400 * s.arc[k] * (0.35 + 0.65 * smoothstep(-0.2, 0.6, nC.fbm(x, y, z, 20, 2))) : 0) + 3600 * Math.pow(s.hot[k], 1.6) * (1 - 0.8 * smoothstep(0.5, 0.9, s.crust[k]));
-        const coastSoft = 0.45 + 0.55 * smoothstep(0, 60, d);
-        h[k] = Math.max(2, base + plateau + (hills + mtn + oldM + volc + thick) * coastSoft);
-        // channel steepness (m/km at 1 km² of upstream area): tens on plains, hundreds in young ranges
-        const het = 0.65 + 0.7 * (0.5 + 0.5 * nC.fbm(x - 1.7, y, z, 7, 3));
-        rangeU[k] = het * UPLIFT.range * clamp(p.mountains, 0, 1) * Math.pow(Math.min(1, o), 1.2);
-        // (a plateau stands high but is not steep: rivers cut canyons into it and wear its edges back)
-        U[k] = het * (UPLIFT.plain * basinN[k] * sunk + UPLIFT.hills * hillZone * (0.25 + rough) * sunk + UPLIFT.old * s.old[k] + UPLIFT.arc * s.arc[k] + UPLIFT.hills * (s.plateau?.[k] ?? 0)) + rangeU[k];
-        // what uplift and incision don't make: tablelands and volcanoes
-        // (arcs already rise through uplift; their volcanoes add only cones on top)
-        built[k] = 6 + plateau + (thick + 0.45 * volc) * coastSoft;
-      } else {
-        const crust = s.crust[k];
-        // a continent's shelf is wide and its slope long; an oceanic island's flanks drop to the deep
-        // sea within tens of km (Hawaii, the Azores), so it stands alone, not in a broad halo; both
-        // widths wander along the coast
-        const wob = 0.6 + 0.8 * clamp((seaN[k] - 0.93) / 0.24, 0, 1);
-        // (on Earth a shelf is ~80 km wide on average, a few hundred only in places: Siberia, the
-        // North Sea; shelves are about 15 % of the land's area)
-        // (broad where the continent trails its ocean behind it, a passive margin; a few tens of km
-        // where plates meet at the coast and the floor falls to a trench)
-        const shelfW = s.active ? (14 + 170 * clamp(1.6 * crust, 0, 1) * (1 - 0.88 * s.active[k])) * wob * wob : (12 + 150 * crust * crust * (1 - 0.6 * Math.min(1, s.orogen[k] * 2))) * wob * wob;
-        const shelf = 20 + 130 * smoothstep(0, shelfW, d);
-        // the ocean floor sinks as it cools: some 2.5 km deep at the ridge where it is made, 4 to
-        // 5 km where it is old (depth grows as the square root of its age)
-        const abyss = s.age ? abyssBase * (0.7 + 0.62 * Math.sqrt(s.age[k])) * (0.94 + 0.06 * seaN[k]) : abyssBase * seaN[k];
-        let depth = shelf + (abyss - shelf) * smoothstep(shelfW, shelfW + (60 + 240 * crust) * wob, d);
-        // a sea over a continent's own crust is a shallow one however far its shores (Hudson Bay,
-        // the North Sea, the Sunda shelf): the deep begins where the crust ends
-        if (s.age) depth = shelf + 60 * smoothstep(0, 400, d) + (depth - shelf - 60 * smoothstep(0, 400, d)) * (1 - smoothstep(0.55, 0.85, crust));
-        depth -= (s.age ? 450 : 2300) * s.ridge[k] + 2400 * s.hot[k] + 1800 * Math.max(0, s.arc[k]);
-        depth += (deepest - abyss) * 0.92 * s.trench[k];
-        // seamounts and ridges stay submerged away from the coast (no almost-islands awash at the surface)
-        h[k] = -clamp(depth, 3 + Math.min(60, 0.45 * d), deepest);
-        rug[k] = 0.15;
+  // ---- relief on a working grid (`outer`: the land about the grid, worked out on a coarser one)
+  const reliefStage = (mid: Grid, shaped: ReturnType<typeof shapeStage>, outer: Outer | null, light: boolean) => {
+    const N = mid.w * mid.h;
+    const { s, land, coastKm } = shaped;
+    // ---- elevation (metres above sea level) on the working grid
+    progress('Raising mountains', 0);
+    // h: a first sketch of the relief that only routes the rivers; the land's
+    // final heights come from uplift (U) in balance with river incision
+    const h = new Float32Array(N);
+    const rug = new Float32Array(N);
+    const U = new Float32Array(N);
+    // the young ranges' share of the uplift (they become range objects, carved over the land without them)
+    const rangeU = new Float32Array(N);
+    const built = new Float32Array(N);
+    const nA = new Simplex3(subSeed(p.seed, 40));
+    const nB = new Simplex3(subSeed(p.seed, 41));
+    const nC = new Simplex3(subSeed(p.seed, 42));
+    const T = sphereTables(mid);
+    // slow-varying fields are computed 4× coarser and interpolated
+    const lo = makeGrid(mid.W, mid.H, mid.R, mid.step * 4, mid.wrap ? undefined : { x0: mid.x0, y0: mid.y0, w: mid.w * mid.step, h: mid.h * mid.step }, mid.proj);
+    const up = (f: (x: number, y: number, z: number) => number) => resample(lowField(lo, f), lo, mid, 'bspline');
+    const plateauN = up((x, y, z) => smoothstep(0.12, 0.42, nA.fbm(x, y, z, 2.4, 3)));
+    const hillN = up((x, y, z) => smoothstep(-0.05, 0.4, nA.fbm(x + 6.1, y, z, 3.2, 3)));
+    // broad sinking lowlands (sedimentary basins) between rising shields
+    const basinN = up((x, y, z) => 0.3 + 1.1 * smoothstep(-0.35, 0.35, nA.fbm(x - 4.2, y + 1.3, z, 1.8, 3)));
+    // broad swells of the land, a thousand km and more across: whole regions of a continent stand
+    // high without being mountains (the African plateau, the high plains of Mongolia and Brazil)
+    const swellN = up((x, y, z) => smoothstep(-0.25, 0.45, nA.fbm(x + 2.9, y - 5.7, z + 1.1, 1.25, 2)));
+    const seaN = up((x, y, z) => 1.05 + 0.12 * nA.fbm(x, y, z, 2.2, 3) + 0.03 * nB.fbm(x, y, z, 9, 2));
+    const maxE = p.maxElevation;
+    const rough = clamp(p.roughness, 0, 1);
+    const rangeScale = 0.4 + 1.2 * clamp(p.ranges ?? 0.5, 0, 1);
+    const mtnTop = maxE * clamp(p.mountains, 0, 1);
+    const abyssBase = Math.max(2500, -p.oceanFloor + p.seaLevel);
+    const deepest = Math.max(abyssBase + 500, p.seaLevel - p.minElevation);
+    // (the place for noise: on a flat map's smaller world its forms are as many times smaller)
+    const Z = worldZoom(mid);
+    // (and on a world smaller than 3000 km, how far inland and how broad a shelf: smaller in proportion)
+    const forms = worldForms(mid);
+    // as many octaves as take the crests' forms from the world's scale down to three cells
+    const crestKm = (2 * Math.PI * R) / (11 * Z);
+    const ridgeOctaves = clamp(Math.ceil(Math.log2(crestKm / (3 * dyKm(mid)))), 4, 10);
+    const warpOctaves = clamp(ridgeOctaves + 1, 2, 10);
+    for (let j = 0; j < mid.h; j++)
+      for (let i = 0; i < mid.w; i++) {
+        const k = j * mid.w + i;
+        const x = Z * T.cosLat[j] * T.cosLon[i];
+        const y = Z * T.cosLat[j] * T.sinLon[i];
+        const z = Z * T.sinLat[j];
+        // (the distance to the coast, as on a world of true size)
+        const d = coastKm[k] / forms;
+        if (land[k]) {
+          // (more or fewer mountains: the belts widen or narrow)
+          const o = Math.min(1.2, Math.max(0, s.orogen[k]) * rangeScale);
+          const inland = smoothstep(0, 900, d);
+          // the land bent down at the mountains' foot: a low, level plain (and little raised or roughened there)
+          const sunk = 1 - 0.75 * (s.basin?.[k] ?? 0);
+          const base = 6 + 170 * Math.pow(inland, 0.75) * sunk;
+          // broad flat uplands (high plains / plateaus) away from coasts and ranges
+          const plateau = (620 * plateauN[k] * smoothstep(120, 600, d) + (s.age ? 700 * swellN[k] * smoothstep(200, 900, d) : 0)) * (1 - Math.min(1, o * 1.5)) * sunk;
+          // crust thickened behind a collision or within a broad cordillera: a high plateau (Tibet, the Altiplano)
+          // (not a level slab: higher here and lower there)
+          const thick = 4300 * clamp(p.mountains, 0, 1) * (s.plateau?.[k] ?? 0) * (0.8 + 0.3 * nC.fbm(x + 3.3, y, z - 2.1, 6, 3));
+          // where hills grow at all; elsewhere the land stays flat (plains, steppe)
+          const hillZone = hillN[k];
+          const r = clamp(0.03 + 0.04 * rough + hillZone * (0.1 + 0.75 * rough) * sunk + 1.1 * o + 0.7 * s.old[k] + 0.5 * s.arc[k] + 0.5 * s.hot[k], 0, 1);
+          rug[k] = r;
+          const hills = r * (120 + 520 * rough) * (0.5 + 0.5 * nB.fbm(x, y, z, 16, 4));
+          // (the crests wander at every scale down to a few cells: a ridge is not ruled across a
+          // map that shows a hundred km of it)
+          const wx = 0.08 * nC.fbm(x, y, z, 5, warpOctaves, 0.6);
+          const wy = 0.08 * nC.fbm(x + 7.7, y - 3.1, z + 5.3, 5, warpOctaves, 0.6);
+          const ridges = o > 0.01 ? nB.ridged(x + wx, y - wy, z + wx - wy, 11, ridgeOctaves) : 0;
+          // a range is a raised massif with ridges on it (the Andes, the Himalaya and Tibet), not
+          // ridges alone on low ground
+          const mtn = mtnTop * Math.pow(Math.min(1, o), 1.15) * (0.5 + 0.6 * ridges);
+          const oldM = s.old[k] > 0.01 ? 1700 * clamp(p.mountains, 0, 1) * s.old[k] * (0.3 + 0.7 * nB.ridged(x - 3 + wy, y + wx, z + wy - wx, 13, ridgeOctaves)) : 0;
+          // (a hotspot under a continent makes no great cone: the thick crust spreads its heat)
+          const volc = (s.arc[k] > 0.01 ? 2400 * s.arc[k] * (0.35 + 0.65 * smoothstep(-0.2, 0.6, nC.fbm(x, y, z, 20, 2))) : 0) + 3600 * Math.pow(s.hot[k], 1.6) * (1 - 0.8 * smoothstep(0.5, 0.9, s.crust[k]));
+          const coastSoft = 0.45 + 0.55 * smoothstep(0, 60, d);
+          h[k] = Math.max(2, base + plateau + (hills + mtn + oldM + volc + thick) * coastSoft);
+          // channel steepness (m/km at 1 km² of upstream area): tens on plains, hundreds in young ranges
+          const het = 0.65 + 0.7 * (0.5 + 0.5 * nC.fbm(x - 1.7, y, z, 7, 3));
+          rangeU[k] = het * UPLIFT.range * clamp(p.mountains, 0, 1) * Math.pow(Math.min(1, o), 1.2) + (piece ? het * UPLIFT.old * s.old[k] : 0);
+          // (a plateau stands high but is not steep: rivers cut canyons into it and wear its edges back)
+          U[k] = het * (UPLIFT.plain * basinN[k] * sunk + UPLIFT.hills * hillZone * (0.25 + rough) * sunk + (piece ? 0 : UPLIFT.old * s.old[k]) + UPLIFT.arc * s.arc[k] + UPLIFT.hills * (s.plateau?.[k] ?? 0)) + rangeU[k];
+          // what uplift and incision don't make: tablelands and volcanoes
+          // (arcs already rise through uplift; their volcanoes add only cones on top)
+          built[k] = 6 + plateau + (thick + 0.45 * volc) * coastSoft;
+        } else {
+          const crust = s.crust[k];
+          // a continent's shelf is wide and its slope long; an oceanic island's flanks drop to the deep
+          // sea within tens of km (Hawaii, the Azores), so it stands alone, not in a broad halo; both
+          // widths wander along the coast
+          const wob = 0.6 + 0.8 * clamp((seaN[k] - 0.93) / 0.24, 0, 1);
+          // (on Earth a shelf is ~80 km wide on average, a few hundred only in places: Siberia, the
+          // North Sea; shelves are about 15 % of the land's area)
+          // (broad where the continent trails its ocean behind it, a passive margin; a few tens of km
+          // where plates meet at the coast and the floor falls to a trench)
+          const shelfW = s.active ? (14 + 170 * clamp(1.6 * crust, 0, 1) * (1 - 0.88 * s.active[k])) * wob * wob : (12 + 150 * crust * crust * (1 - 0.6 * Math.min(1, s.orogen[k] * 2))) * wob * wob;
+          const shelf = 20 + 130 * smoothstep(0, shelfW, d);
+          // the ocean floor sinks as it cools: some 2.5 km deep at the ridge where it is made, 4 to
+          // 5 km where it is old (depth grows as the square root of its age)
+          const abyss = s.age ? abyssBase * (0.7 + 0.62 * Math.sqrt(s.age[k])) * (0.94 + 0.06 * seaN[k]) : abyssBase * seaN[k];
+          let depth = shelf + (abyss - shelf) * smoothstep(shelfW, shelfW + (60 + 240 * crust) * wob, d);
+          // a sea over a continent's own crust is a shallow one however far its shores (Hudson Bay,
+          // the North Sea, the Sunda shelf): the deep begins where the crust ends
+          if (s.age) depth = shelf + 60 * smoothstep(0, 400, d) + (depth - shelf - 60 * smoothstep(0, 400, d)) * (1 - smoothstep(0.55, 0.85, crust));
+          depth -= (s.age ? 450 : 2300) * s.ridge[k] + 2400 * s.hot[k] + 1800 * Math.max(0, s.arc[k]);
+          depth += (deepest - abyss) * 0.92 * s.trench[k];
+          // seamounts and ridges stay submerged away from the coast (no almost-islands awash at the surface)
+          h[k] = -clamp(depth, 3 + Math.min(60, 0.45 * d), deepest);
+          rug[k] = 0.15;
+        }
+      }
+    // the sea floor smoothed (over the sea alone): its depths come from the distance to the
+    // nearest coast cell, whose rays and arcs would show as ribs, scallops and a sharp ledge at the
+    // shelf's edge; the water by the shore keeps its own depth
+    {
+      const seaM = new Float32Array(N);
+      const dep = new Float32Array(N);
+      for (let k = 0; k < N; k++)
+        if (!land[k]) {
+          seaM[k] = 1;
+          dep[k] = h[k];
+        }
+      const r = Math.max(35 * forms, 2.2 * dyKm(mid));
+      const sd = blurKm(dep, mid, r, 3);
+      const sm = blurKm(seaM, mid, r, 3);
+      for (let k = 0; k < N; k++) {
+        if (land[k] || sm[k] < 1e-3) continue;
+        const t = smoothstep(4 * forms, 40 * forms, coastKm[k]);
+        h[k] = Math.min(-3, h[k] + (sd[k] / sm[k] - h[k]) * t);
       }
     }
-  // the sea floor smoothed (over the sea alone): its depths come from the distance to the
-  // nearest coast cell, whose rays and arcs would show as ribs, scallops and a sharp ledge at the
-  // shelf's edge; the water by the shore keeps its own depth
-  {
-    const seaM = new Float32Array(N);
-    const dep = new Float32Array(N);
+
+    // ---- climate: prevailing winds and rain shadows at every realism level, so previews match the result
+    progress('Simulating climate', 0);
+    // flat maps: a band of climate around the chosen latitude instead of the patch's own latitudes
+    const climateLat =
+      proj && p.flat
+        ? (lat: number) => {
+            // (from the map's top to its bottom, wherever the map lies on its patch)
+            const middle = proj.lat(oy + p.H / 2);
+            return ((p.flat!.climateLatDeg + ((lat - middle) / Math.max(1e-6, proj.lat(oy) - middle)) * (p.flat!.climateSpanDeg / 2)) * Math.PI) / 180;
+          }
+        : undefined;
+    const climOpts = { warmth: p.warmth ?? 0, wetness: p.wetness ?? 0, winds: true, seed: subSeed(p.seed, 50), climateLat, wind: p.flat ? p.wind : undefined, rainBlurKm: p.flat ? 60 : 140 };
+    let clim = climate(mid, h, coastKm, climOpts);
+    if (p.sketch) sketchClimate(p.sketch, mid, clim.temp, clim.rain);
+
+    // ---- relief: uplift in balance with river incision (wetter land wears lower); more passes let the network settle
+    const PASSES: Record<Realism, number> = { easy: 2, medium: 3, high: 4, ultra: 4 };
+    const passes = light ? 2 : PASSES[realism];
+    // dry land still wears down in flash floods: incision never sees less than a modest rainfall
+    const erosionRain = clim.rain.map((r) => Math.max(0.4, r));
+    // (the grid's edge, where the land runs on past it: as high as the land beyond, whose rivers
+    // come in over it)
+    const edge = outer ? frameOf(outer.g, outer.h, outer.d, [outer.rel, outer.relB ?? outer.rel], [outer.flowE, outer.flow], mid, h) : null;
+    const rel = steadyState(mid, h, U, erosionRain, { theta: THETA, maxSlope: MAX_SLOPE_M_PER_KM, passes, frame: edge && { shut: edge.shut, base: edge.bases[0], inflow: edge.inflows[0] } }, (i) => progress('Carving valleys', (i + 1) / passes));
+    // the land beneath the young ranges (what is left if one is reshaped or taken away): the same
+    // balance without their uplift (whole worlds, not the small previews)
+    const ranged = whole && !p.sketch && !p.surface && Math.max(p.W, p.H) >= 1024;
+    let baseMid: Float32Array | null = null;
+    let relB: Float32Array | null = null;
+    if (ranged) {
+      const Ub = Float32Array.from(U, (u, k) => u - rangeU[k]);
+      relB = steadyState(mid, h, Ub, erosionRain, { theta: THETA, maxSlope: MAX_SLOPE_M_PER_KM, passes: 1, frame: edge && { shut: edge.shut, base: edge.bases[1], inflow: edge.inflows[0] } });
+      baseMid = new Float32Array(N);
+      for (let k = 0; k < N; k++) baseMid[k] = land[k] ? Math.max(2, built[k] + relB[k]) : h[k];
+    }
+    // the highest ranges ease into the chosen summit height instead of piling past it
+    const knee = 0.55 * mtnTop;
+    const soft = (v: number) => (v <= knee ? v : knee + (mtnTop - knee) * Math.tanh((v - knee) / Math.max(1, mtnTop - knee)));
     for (let k = 0; k < N; k++)
-      if (!land[k]) {
-        seaM[k] = 1;
-        dep[k] = h[k];
+      if (land[k]) {
+        h[k] = Math.max(2, soft(built[k] + rel[k]));
+        rug[k] = clamp(U[k] / 500, 0.03, 1);
       }
-    const r = Math.max(35 * forms, 2.2 * dyKm(mid));
-    const sd = blurKm(dep, mid, r, 3);
-    const sm = blurKm(seaM, mid, r, 3);
-    for (let k = 0; k < N; k++) {
-      if (land[k] || sm[k] < 1e-3) continue;
-      const t = smoothstep(4 * forms, 40 * forms, coastKm[k]);
-      h[k] = Math.min(-3, h[k] + (sd[k] / sm[k] - h[k]) * t);
+    // low, gently uplifted land is shaped more by soil creep than by rivers (a low
+    // Péclet number, Perron et al. 2009): plains come out smooth, ranges stay sharp
+    const creep = blurKm(h, mid, 1.5 * dyKm(mid), 2);
+    for (let k = 0; k < N; k++) if (land[k]) h[k] = Math.max(2, h[k] + (1 - smoothstep(25, 220, U[k])) * 0.5 * (creep[k] - h[k]));
+    diffuse(mid, h, realism === 'easy' ? 1 : 2);
+    if (!light) {
+      clim = climate(mid, h, coastKm, climOpts);
+      if (p.sketch) sketchClimate(p.sketch, mid, clim.temp, clim.rain);
     }
+    return { h, U, rug, built, baseMid, clim, erosionRain, rel, relB, soft, edge, ranged, maxE, rough };
+  };
+  // The map's land is shaped first (its sea level gives the land asked for); a piece of a continent
+  // then has the land about it worked out, coarsely, over its whole world: how high that land
+  // stands at the map's frame and what rivers it sends across it.
+  const mapMid = apron ? G(midStep) : null;
+  let around: ReturnType<typeof shapeStage> | null = null;
+  const world = piece && given ? given.coarse : null;
+  const shaped = shapeStage(mid, null, mapMid, world ? (t) => ({ g: world, land: (around = shapeStage(world, t, null)).land }) : undefined);
+  let outer: Outer | null = null;
+  if (world && around) {
+    const og = world;
+    const a: ReturnType<typeof shapeStage> = around;
+    const b = reliefStage(og, a, null, true);
+    const d = steepest(og, b.h, drain(og, b.h, 'winding'));
+    outer = { g: og, h: b.h, d, rel: b.rel, relB: b.relB, flowE: accumulate(og, d, b.erosionRain), flow: accumulate(og, d, b.clim.rain) };
   }
-
-  // ---- climate: prevailing winds and rain shadows at every realism level, so previews match the result
-  progress('Simulating climate', 0);
-  // flat maps: a band of climate around the chosen latitude instead of the patch's own latitudes
-  const climateLat =
-    proj && p.flat
-      ? (lat: number) => ((p.flat!.climateLatDeg + (lat / Math.max(1e-6, proj.lat(0))) * (p.flat!.climateSpanDeg / 2)) * Math.PI) / 180
-      : undefined;
-  const climOpts = { warmth: p.warmth ?? 0, wetness: p.wetness ?? 0, winds: true, seed: subSeed(p.seed, 50), climateLat, wind: p.flat ? p.wind : undefined, rainBlurKm: p.flat ? 60 : 140 };
-  let clim = climate(mid, h, coastKm, climOpts);
-  if (p.sketch) sketchClimate(p.sketch, mid, clim.temp, clim.rain);
-
-  // ---- relief: uplift in balance with river incision (wetter land wears lower); more passes let the network settle
-  const PASSES: Record<Realism, number> = { easy: 2, medium: 3, high: 4, ultra: 4 };
-  const passes = PASSES[realism];
-  // dry land still wears down in flash floods: incision never sees less than a modest rainfall
-  const erosionRain = clim.rain.map((r) => Math.max(0.4, r));
-  const rel = steadyState(mid, h, U, erosionRain, { theta: THETA, maxSlope: MAX_SLOPE_M_PER_KM, passes }, (i) => progress('Carving valleys', (i + 1) / passes));
-  // the land beneath the young ranges (what is left if one is reshaped or taken away): the same
-  // balance without their uplift (whole worlds, not the small previews)
-  const ranged = whole && !p.sketch && !p.surface && Math.max(p.W, p.H) >= 1024;
-  let baseMid: Float32Array | null = null;
-  if (ranged) {
-    const Ub = Float32Array.from(U, (u, k) => u - rangeU[k]);
-    const relB = steadyState(mid, h, Ub, erosionRain, { theta: THETA, maxSlope: MAX_SLOPE_M_PER_KM, passes: 1 });
-    baseMid = new Float32Array(N);
-    for (let k = 0; k < N; k++) baseMid[k] = land[k] ? Math.max(2, built[k] + relB[k]) : h[k];
-  }
-  // the highest ranges ease into the chosen summit height instead of piling past it
-  const knee = 0.55 * mtnTop;
-  const soft = (v: number) => (v <= knee ? v : knee + (mtnTop - knee) * Math.tanh((v - knee) / Math.max(1, mtnTop - knee)));
-  for (let k = 0; k < N; k++)
-    if (land[k]) {
-      h[k] = Math.max(2, soft(built[k] + rel[k]));
-      rug[k] = clamp(U[k] / 500, 0.03, 1);
-    }
-  // low, gently uplifted land is shaped more by soil creep than by rivers (a low
-  // Péclet number, Perron et al. 2009): plains come out smooth, ranges stay sharp
-  const creep = blurKm(h, mid, 1.5 * dyKm(mid), 2);
-  for (let k = 0; k < N; k++) if (land[k]) h[k] = Math.max(2, h[k] + (1 - smoothstep(25, 220, U[k])) * 0.5 * (creep[k] - h[k]));
-  diffuse(mid, h, realism === 'easy' ? 1 : 2);
-  clim = climate(mid, h, coastKm, climOpts);
-  if (p.sketch) sketchClimate(p.sketch, mid, clim.temp, clim.rain);
+  const { s, land, coastKm, t } = shaped;
+  const { h, U, rug, built, baseMid, clim, erosionRain, rel, soft, edge, ranged, maxE, rough } = reliefStage(mid, shaped, outer, false);
 
   // ---- drainage: closed basins fill into flat alluvial plains; upstream area feeds rivers, swamps and farmland
   progress('Tracing rivers', 0);
   const midCellKm = dyKm(mid);
   const minRiverArea = 24 * midCellKm * midCellKm;
-  const drained = steepest(mid, h, drain(mid, h, true));
-  const flow = accumulate(mid, drained, clim.rain);
+  const drained = steepest(mid, h, drain(mid, h, 'winding', undefined, edge?.shut));
+  const flow = accumulate(mid, drained, clim.rain, undefined, edge?.inflows[1]);
   let maxFlow = 1;
   for (let k = 0; k < N; k++) if (h[k] > 0 && flow[k] > maxFlow) maxFlow = flow[k];
   const trace = (g: Grid, d: Drainage, A: Float32Array, hh: Float32Array, maxA: number): GenRiver[] =>
@@ -931,11 +1141,25 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
       return { points: r.points, widthKm, widthCells: 0.5 + 1.6 * Math.sqrt(r.area / maxA) };
     });
   // (traced again on the map's own grid where its valleys are worked out there: see below)
-  let rivers: GenRiver[] = realism === 'ultra' || p.rivers <= 0 ? [] : trace(mid, drained, flow, h, maxFlow);
+  // (and on the map's own grid where the working grid reaches past the map)
+  let rivers: GenRiver[] = realism === 'ultra' || p.rivers <= 0 || apron ? [] : trace(mid, drained, flow, h, maxFlow);
 
   // ---- full resolution
   progress('Adding detail', 0);
   const full = G(1);
+  // (the working grid is the map's own, cell for cell)
+  const same = midStep === 1 && !apron;
+  // The frame of a flat map, where its land runs on past it: as high as the working grid has the
+  // land there, with the rivers that grid brings in over it. `hF`: the map's own heights.
+  const frameFor = (hF: Float32Array) => (full.wrap || same ? null : frameOf(mid, h, drained, [rel], [accumulate(mid, drained, erosionRain, undefined, edge?.inflows[0]), flow], full, hF));
+  // the rivers, traced on the map's own grid along the valleys they run in
+  const traceFull = (hF: Float32Array, rain: Float32Array, frame: ReturnType<typeof frameFor>) => {
+    const d = steepest(full, hF, drain(full, hF, 'winding', undefined, frame?.shut));
+    const A = accumulate(full, d, rain, undefined, frame?.inflows[1]);
+    let mA = 1;
+    for (let k = 0; k < A.length; k++) if (hF[k] > 0 && A[k] > mA) mA = A[k];
+    return trace(full, d, A, hF, mA);
+  };
   const nD = new Simplex3(subSeed(p.seed, 60));
   const FT = sphereTables(full);
   // about one full-resolution cell per feature
@@ -963,6 +1187,8 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
     const rainF = resample(erosionRain, mid, full, 'bspline');
     const fw = full.w;
     const fh = full.h;
+    // (a piece of a continent asked for as land all over has no sea)
+    const allLand = !!piece && p.landFraction >= 0.995;
     const isLand = new Uint8Array(fw * fh);
     for (let j = 0; j < fh; j++)
       for (let i = 0; i < fw; i++) {
@@ -978,11 +1204,12 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
         const d = sideF[Math.min(fh - 1, j + 1) * fw + i];
         const grad = Math.hypot(r - l, d - u) / 2;
         const v = sideF[k] + 1.6 * midStep * grad * nD.fbm(x, y, z, fineF * 0.6, 3, 0.6);
-        isLand[k] = v > 0 ? 1 : 0;
+        isLand[k] = v > 0 || allLand ? 1 : 0;
         // (a cell the coast gave to the land stands just above the sea, one it took just under)
         hF[k] = isLand[k] ? Math.max(2, hF[k]) : Math.min(-3, hF[k]);
       }
-    const relF = steadyState(full, hF, UF, rainF, { theta: THETA, maxSlope: MAX_SLOPE_M_PER_KM, passes: 1 }, () => progress('Carving fine valleys', 0.6));
+    const frame = frameFor(hF);
+    const relF = steadyState(full, hF, UF, rainF, { theta: THETA, maxSlope: MAX_SLOPE_M_PER_KM, passes: 1, frame: frame && { shut: frame.shut, base: frame.bases[0], inflow: frame.inflows[0] } }, () => progress('Carving fine valleys', 0.6));
     height = hF;
     for (let k = 0; k < height.length; k++) if (isLand[k]) height[k] = Math.max(1, soft(builtF[k] + relF[k]));
     // (soil creep rounds the land between the smallest valleys)
@@ -990,17 +1217,11 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
     if (realism === 'ultra') erode(full, height, rainF, 6, ERODE_K, (i) => progress('Carving fine valleys', 0.6 + (0.4 * (i + 1)) / 6));
     // the rivers, traced along the valleys they run in
     progress('Tracing rivers', 0);
-    if (p.rivers > 0) {
-      const d = steepest(full, height, drain(full, height, true));
-      const A = accumulate(full, d, resample(clim.rain, mid, full, 'bspline'));
-      let mA = 1;
-      for (let k = 0; k < A.length; k++) if (height[k] > 0 && A[k] > mA) mA = A[k];
-      rivers = trace(full, d, A, height, mA);
-    }
+    if (p.rivers > 0) rivers = traceFull(height, resample(clim.rain, mid, full, 'bspline'), frame);
   } else {
-    height = midStep === 1 ? h.slice() : resample(h, mid, full, 'catmull');
-    const rugF = midStep === 1 ? rug : resample(rug, mid, full, 'bspline');
-    const coarseH = midStep === 1 ? null : h;
+    height = same ? h.slice() : resample(h, mid, full, 'catmull');
+    const rugF = same ? rug : resample(rug, mid, full, 'bspline');
+    const coarseH = same ? null : h;
     // the bumps are about seven cells across, so their height scales with the cell: the same
     // slopes on a planet's ~10 km cells and a regional map's 250 m ones, as in real terrain
     // (300 m bumps every 1.7 km would make a regional map's every plain look like badlands)
@@ -1023,14 +1244,8 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
       const rainF = resample(clim.rain, mid, full, 'bspline');
       erode(full, height, rainF, 10, ERODE_K, (i) => progress('Carving fine valleys', (i + 1) / 10));
       progress('Tracing rivers', 0);
-      if (p.rivers > 0) {
-        const d = steepest(full, height, drain(full, height, true));
-        const A = accumulate(full, d, rainF);
-        let mA = 1;
-        for (let k = 0; k < A.length; k++) if (height[k] > 0 && A[k] > mA) mA = A[k];
-        rivers = trace(full, d, A, height, mA);
-      }
-    }
+      if (p.rivers > 0) rivers = traceFull(height, rainF, frameFor(height));
+    } else if (apron && p.rivers > 0) rivers = traceFull(height, same ? clim.rain : resample(clim.rain, mid, full, 'bspline'), frameFor(height));
   }
   // every river runs downhill in its own bed
   carveRivers(full, height, rivers, dyKm(full));
@@ -1057,9 +1272,13 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
   let relief: Float32Array | undefined;
   if (ranged && baseMid) {
     progress('Tracing mountain ranges', 0);
-    const crests = crestLines(mid, s.orogen, land);
-    const baseF = midStep === 1 ? baseMid : resample(baseMid, mid, full, 'bspline');
-    const beltF = midStep === 1 ? s.orogen : resample(s.orogen, mid, full, 'bspline');
+    // (on a piece of a continent a belt is as long as the map shows of it)
+    // (and no longer: the working grid's crests beyond the map's frame are not the map's)
+    // (and its old belts ranges beside the young)
+    const belts = piece ? Float32Array.from(s.orogen, (v, k) => Math.max(v, OLD_BELT * s.old[k])) : s.orogen;
+    const crests = piece ? withinMap(crestLines(mid, belts, land, Math.min(350, 0.4 * flatKm), worldBelts(mid)), ox, oy, p.W, p.H) : crestLines(mid, belts, land);
+    const baseF = same ? baseMid : resample(baseMid, mid, full, 'bspline');
+    const beltF = same ? belts : resample(belts, mid, full, 'bspline');
     relief = new Float32Array(height.length);
     for (let k = 0; k < height.length; k++) {
       const top = height[k] - p.seaLevel;
@@ -1085,12 +1304,17 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
       return { points: c.points, heightM: Math.round(Math.max(300, top) / 10) * 10, widthKm: Math.round(2 * c.halfWidthKm) };
     });
   }
+  // (a piece of a continent was made in its world's cells: back to the map's own)
+  if (ox || oy) {
+    for (const r of rivers) r.points = r.points.map(([x, y]) => [x - ox, y - oy]);
+    if (ranges) for (const r of ranges) r.points = r.points.map(([x, y]) => [x - ox, y - oy]);
+  }
   progress('Done', 1);
   return {
     height,
     biome,
-    biomeRegion: { x0: bx0, y0: by0, w: bw, h: bh },
-    region: { x0: rx0, y0: ry0, w: rw, h: rh },
+    biomeRegion: { x0: bx0 - ox / 2, y0: by0 - oy / 2, w: bw, h: bh },
+    region: { x0: rx0 - ox, y0: ry0 - oy, w: rw, h: rh },
     rivers,
     ranges,
     relief,
@@ -1157,7 +1381,7 @@ function generateRegion(p: GenParams, rg: Grid, mid: Grid, full: Grid, progress:
 
   // ---- rivers: as wide as the water they carry (about 4.5·√Q metres; 300 mm a year of runoff)
   progress('Tracing rivers', 0);
-  const drained = steepest(mid, h, drain(mid, h, true));
+  const drained = steepest(mid, h, drain(mid, h, 'winding'));
   const flow = accumulate(mid, drained, clim.rain);
   let maxFlow = 1;
   for (let k = 0; k < N; k++) if (h[k] > 0 && flow[k] > maxFlow) maxFlow = flow[k];
