@@ -264,7 +264,8 @@ export async function generateWorld(o: GenerateOptions, opts: { sample?: boolean
       // a new world: rivers painted on the old one would run across it, and its lakes would stand
       // on land that is no longer there
       if (model.water.tiles.size) changes.push(model.replaceLayer('water', null, 0));
-      if (model.lake.tiles.size) changes.push(model.replaceLayer('lake', null, NO_WATER));
+      // (and the new world's own lakes stand in their place)
+      if (model.lake.tiles.size || res.lake) changes.push(model.replaceLayer('lake', res.lake ?? null, NO_WATER));
       // its mountain ranges come as crest lines over the land beneath them
       changes.push(model.replaceLayer('relief', res.relief ?? null, 0));
     } else {

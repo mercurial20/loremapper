@@ -63,7 +63,9 @@ function mismatch(piece: Piece, s: Shape, quiet: boolean): number {
   // Mountains on the land (it is what the mountain settings are for: a place with no belt gives
   // them nothing to raise) and plains beside them (a map all mountains shows no range: a range is
   // seen against the land it rises from); or, one seed in five, a quiet land without.
-  const relief = quiet ? 1.2 * s.raised : 3 * under(s.high, 0.14) + 2.5 * under(s.plain, 0.4) + 2 * over(s.high, 0.45);
+  // (about half of the Earth's land is level, a quarter hills, a quarter mountains: Meybeck et al.
+  // 2001; a belt's foothills take as much of a map again as its range)
+  const relief = quiet ? 1.2 * s.raised : 3 * under(s.high, 0.12) + 2.5 * under(s.plain, 0.5) + 2.5 * over(s.high, 0.3);
   switch (piece) {
     case 'inland':
     case 'crater':

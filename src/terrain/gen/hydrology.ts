@@ -41,8 +41,65 @@ class Heap {
   }
 }
 
-/** The land that drains to a channel's head, km²: less than this drains down a hillside. */
-const HEAD_KM2 = 0.5;
+/**
+ * The land that drains to a channel's head, km². Flint's law (a channel's slope falls as the
+ * land draining to it grows) is the channels' law; above a channel's head the land is a
+ * hillside, as steep as the channel is at its head and no steeper. A length on the ground, not a
+ * number of cells: valleys are as far apart on a map of fine cells as on one of coarse.
+ */
+export const HEAD_KM2 = 0.5;
+/** Hack's law: a river is about HACK · A^HACK_POWER km long where A km² drains to it. */
+const HACK = 1.7;
+const HACK_POWER = 0.57;
+/** The mean height of a basin's land over its outlet, as a share of the height of its divide. */
+const BASIN_MEAN = 0.4;
+/**
+ * A valley's floor: a river lays its sediment down beside it and wanders over it, a level floor
+ * the wider the more land drains to the river (width ≈ VALLEY_KM · A^VALLEY_POWER km, A in km²:
+ * a few hundred metres at 10 km², a km or two at 1000, ten at 100 000), and the narrower the
+ * faster the land rises (a gorge in a young range, a broad floor in old hills).
+ */
+const VALLEY_KM = 0.12;
+const VALLEY_POWER = 0.38;
+const VALLEY_RISE = 120;
+
+/**
+ * The relief hidden inside a cell: how high the land of a cell stands, on average, above the
+ * channel that drains the cell. `steadyState` gives each cell the height of its channel, by
+ * Flint's law, down to the land the cell itself drains; the valleys and ridges smaller than the
+ * cell are not on the grid, and the finer the grid the more of them are. A cell's height on a
+ * map is the mean height of its ground: the channel's and this. With it a map of coarse cells is
+ * the map of fine cells averaged, whatever the detail (without it, the finer the map the higher
+ * and steeper all its land: see Hergarten 2020, "Rivers as linear elements in landform evolution
+ * models").
+ *
+ * From the same laws: a basin of a km² rises, from its outlet to its divide, by
+ * U · [C · (a^p − h^p) + HACK · h^(−θ) · h^HACK_POWER], p = HACK_POWER − θ, C = HACK / (1 − θ /
+ * HACK_POWER), h = HEAD_KM2 (the channel's climb to its head, then the hillside's); a cell smaller
+ * than a channel's head holds a part of a hillside.
+ */
+export function hiddenRelief(g: Grid, uplift: Float32Array, rain: Float32Array | null, o: { theta: number; maxSlope: number }): Float32Array {
+  const out = new Float32Array(g.w * g.h);
+  const p = HACK_POWER - o.theta;
+  const C = HACK / (1 - o.theta / HACK_POWER);
+  const headSlope = Math.pow(HEAD_KM2, -o.theta);
+  for (let j = 0; j < g.h; j++) {
+    const a = cellAreaKm2(g, j);
+    const channels = C * (Math.pow(Math.max(a, HEAD_KM2), p) - Math.pow(HEAD_KM2, p));
+    const hillside = HACK * Math.pow(Math.min(a, HEAD_KM2), HACK_POWER);
+    for (let i = 0; i < g.w; i++) {
+      const k = j * g.w + i;
+      if (uplift[k] <= 0) continue;
+      // (wetter land wears lower: its rivers carry more for the land they drain)
+      const u = uplift[k] * (rain ? Math.pow(Math.max(rain[k], 1e-3), -o.theta) : 1);
+      // (no hillside steeper than land stands; the channels near their heads are held with it)
+      const steep = u * headSlope;
+      const held = steep > o.maxSlope ? o.maxSlope / steep : 1;
+      out[k] = BASIN_MEAN * u * (channels * Math.sqrt(held) + hillside * headSlope * held);
+    }
+  }
+  return out;
+}
 
 /** Scratch buffers for drain(), reused across erosion iterations on big grids. */
 export class DrainWork {
@@ -188,7 +245,7 @@ export function drain(g: Grid, h: Float32Array, fill: boolean | 'winding', work?
  * Upstream area in km², weighted by local rainfall. `inflow`: what comes in over the grid's edge
  * from the land beyond, at the cells it comes in at (see `Frame`).
  */
-export function accumulate(g: Grid, d: Drainage, rain: Float32Array | null, out?: Float32Array, inflow?: Float32Array | null): Float32Array {
+export function accumulate(g: Grid, d: Drainage, rain: Float32Array | null, out?: Float32Array, inflow?: Float32Array | null, stop?: Uint8Array | null): Float32Array {
   const A = out ?? new Float32Array(g.w * g.h);
   A.fill(0);
   for (let n = 0; n < d.count; n++) {
@@ -198,9 +255,38 @@ export function accumulate(g: Grid, d: Drainage, rain: Float32Array | null, out?
   for (let n = d.count - 1; n >= 0; n--) {
     const k = d.order[n];
     const r = d.rcv[k];
-    if (r >= 0) A[r] += A[k];
+    // (`stop`: cells whose water goes no further: where a lake without an outflow would spill)
+    if (r >= 0 && !(stop && stop[k])) A[r] += A[k];
   }
   return A;
+}
+
+/**
+ * Lakes: standing water on the land, each with a level of its own. A lake lies in a hollow and
+ * fills it to its rim; its water runs on from where it spills, or, a lake without an outflow (in
+ * a dry land the water is lost to the air first), stands some way below its rim and ends there.
+ */
+export interface Lakes {
+  /** Each cell's lake (its number), −1 on the land outside any. */
+  id: Int32Array;
+  /** By lake: 1 where the lake has no outflow. */
+  closed: Uint8Array;
+  /** By lake: how far below its rim a lake without an outflow stands, m. */
+  drop: Float32Array;
+}
+
+/** The cells where the water of lakes without an outflow ends (see `accumulate`). */
+export function lakeEnds(d: Drainage, lakes: Lakes, out?: Uint8Array): Uint8Array {
+  const stop = out ?? new Uint8Array(lakes.id.length);
+  stop.fill(0);
+  for (let n = 0; n < d.count; n++) {
+    const k = d.order[n];
+    const l = lakes.id[k];
+    if (l < 0 || !lakes.closed[l]) continue;
+    const r = d.rcv[k];
+    if (r < 0 || lakes.id[r] !== l) stop[k] = 1;
+  }
+  return stop;
 }
 
 function stepKm(g: Grid, a: number, b: number): number {
@@ -250,7 +336,7 @@ export function steadyState(
   h: Float32Array,
   uplift: Float32Array,
   rain: Float32Array | null,
-  o: { theta: number; maxSlope: number; passes: number; frame?: Frame | null },
+  o: { theta: number; maxSlope: number; passes: number; frame?: Frame | null; lakes?: Lakes | null },
   onPass?: (i: number) => void,
 ): Float32Array {
   const N = g.w * g.h;
@@ -291,13 +377,23 @@ export function steadyState(
       const rel = Math.hypot(Math.max(0, src[r]) - Math.max(0, src[l]), Math.max(0, src[dn]) - Math.max(0, src[u])) / 2;
       // (land stays land: above the sea however uneven)
       route[k] = Math.max(1e-3, src[k] * (1 + 0.04 * (cellJitter(k * 7 + seed) - 0.5)) + 6 * cellJitter(k + seed * 977) + 1e-3 + 8 * rel * lump[k]);
+      // (a lake lies in a hollow: the water about it runs into it, and it fills to its rim)
+      if (lakes && lakes.id[k] >= 0) route[k] = 1e-3;
     }
   };
+  const lakes = o.lakes ?? null;
+  const stop = lakes ? new Uint8Array(N) : null;
+  const level = lakes ? new Float32Array(lakes.closed.length) : null;
+  // (how far a cell still lies inside the floor of the valley it drains into, km, and the slope
+  // of that floor)
+  const floor = new Float32Array(N);
+  const floorSlope = new Float32Array(N);
   jitter(h, 0);
   for (let pass = 0; pass < o.passes; pass++) {
     const d = steepest(g, route, drain(g, route, 'winding', ws, o.frame?.shut));
-    const A = accumulate(g, d, rain, ws.A, o.frame?.inflow);
+    const A = accumulate(g, d, rain, ws.A, o.frame?.inflow, lakes && lakeEnds(d, lakes, stop!));
     out.fill(0);
+    level?.fill(NaN);
     // (where the land runs on past the grid's edge, the edge stands as high as the land beyond)
     if (o.frame) for (let k = 0; k < N; k++) if (h[k] > 0 && d.rcv[k] < 0) out[k] = o.frame.base[k];
     for (let n = 0; n < d.count; n++) {
@@ -305,11 +401,33 @@ export function steadyState(
       if (h[k] <= 0) continue;
       const r = d.rcv[k];
       const base = r >= 0 && h[r] > 0 ? out[r] : 0;
+      // a lake is level: as high as the land it spills over (the first of its cells the water's
+      // way out reaches), or, without an outflow, some way below that
+      const l = lakes ? lakes.id[k] : -1;
+      if (l >= 0) {
+        if (Number.isNaN(level![l])) level![l] = Math.max(0.5, base + 0.5 - (lakes!.closed[l] ? lakes!.drop[l] : 0));
+        out[k] = level![l];
+        continue;
+      }
       // hillslopes steeper than about 35° fail in landslides, whatever the uplift
       // (Flint's law is the channels'. Above a channel's head, where less than about half a km²
       // drains, the slope is a hillside's: no steeper than the channel is at its head)
-      const slope = Math.min(o.maxSlope, uplift[k] * Math.pow(Math.max(A[k], HEAD_KM2), -o.theta));
-      out[k] = base + slope * (r >= 0 ? stepKm(g, k, r) : dyKm(g, (k / g.w) | 0));
+      const flint = Math.min(o.maxSlope, uplift[k] * Math.pow(Math.max(A[k], HEAD_KM2), -o.theta));
+      let slope = flint;
+      const step = r >= 0 ? stepKm(g, k, r) : dyKm(g, (k / g.w) | 0);
+      // (on the floor of the valley it drains into, the land is as level as that valley's river
+      // runs; a stream's own floor is as level as the stream itself)
+      const own = (0.5 * VALLEY_KM * Math.pow(Math.max(A[k], 1e-3), VALLEY_POWER)) / (1 + uplift[k] / VALLEY_RISE);
+      const left = r >= 0 && h[r] > 0 ? floor[r] - step : 0;
+      if (left > 0 && floorSlope[r] < slope) slope = floorSlope[r];
+      if (own >= left) {
+        floor[k] = own;
+        floorSlope[k] = flint;
+      } else {
+        floor[k] = left;
+        floorSlope[k] = floorSlope[r];
+      }
+      out[k] = base + slope * step;
     }
     onPass?.(pass);
     // the next pass routes over this relief (sea stays sea)
@@ -543,7 +661,7 @@ export interface River {
  * upstream along the largest tributary), then their largest side branches,
  * each ending where it joins its parent.
  */
-export function traceRivers(g: Grid, d: Drainage, A: Float32Array, h: Float32Array, max: number, minArea: number, sepCells?: number): River[] {
+export function traceRivers(g: Grid, d: Drainage, A: Float32Array, h: Float32Array, max: number, minArea: number, sepCells?: number, lake?: Int32Array | null): River[] {
   if (max <= 0) return [];
   const { w } = g;
   const N = w * g.h;
@@ -569,7 +687,9 @@ export function traceRivers(g: Grid, d: Drainage, A: Float32Array, h: Float32Arr
   for (let n = 0; n < d.count; n++) {
     const k = d.order[n];
     const r = d.rcv[k];
-    if (h[k] > 0 && (r < 0 || h[r] <= 0 || !listed[r]) && A[k] >= minArea) cand.push([A[k], k, r]);
+    // (and rivers that end in a lake; a lake's own cells are no river)
+    if (lake && lake[k] >= 0) continue;
+    if (h[k] > 0 && (r < 0 || h[r] <= 0 || !listed[r] || (lake && lake[r] >= 0)) && A[k] >= minArea) cand.push([A[k], k, r]);
   }
   // Where a river begins: where the land draining to it has grown to this (a few km² at least,
   // and a few cells): in the upper part of its basin, its hills or its watershed, not at an
@@ -617,9 +737,10 @@ export function traceRivers(g: Grid, d: Drainage, A: Float32Array, h: Float32Arr
       cells.push(k);
       used[k] = 1;
       let best = -1;
-      for (let c = kids[k]; c >= 0; c = next[c]) if (!used[c] && (best < 0 || A[c] > A[best])) best = c;
+      // (a river that leaves a lake begins at the lake: it is not followed through the water)
+      for (let c = kids[k]; c >= 0; c = next[c]) if (!used[c] && !(lake && lake[c] >= 0) && (best < 0 || A[c] > A[best])) best = c;
       if (best < 0 || A[best] < stop) break;
-      for (let c = kids[k]; c >= 0; c = next[c]) if (c !== best && !used[c] && A[c] >= Math.max(minArea * 2, area * 0.06)) cand.push([A[c], c, k]);
+      for (let c = kids[k]; c >= 0; c = next[c]) if (c !== best && !used[c] && !(lake && lake[c] >= 0) && A[c] >= Math.max(minArea * 2, area * 0.06)) cand.push([A[c], c, k]);
       k = best;
     }
     // its head no nearer another river than `sep` (it starts a little lower down instead)

@@ -256,6 +256,9 @@ const pc = (v) => Math.round(v * 100) + ' %';
 
 // ---- the run
 
+/** A map's heights with its lakes as shallow water (the generator gives a lake's bed and, apart, its level). */
+const wet = (r) => (r.lake ? Float32Array.from(r.height, (v, k) => (r.lake[k] > -20000 ? Math.min(-1, v - r.lake[k]) : v)) : r.height);
+
 function git(cmd) {
   try {
     return execSync('git ' + cmd, { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
@@ -287,8 +290,10 @@ for (const [setName, set] of Object.entries(SETS)) {
         try {
           const r = generate({ ...BASE, ...grid, type, template, landFraction: wantLand ?? 1, mountains: set.mountains, seed: 1000 + seed * 7919 });
           const cellKm = grid.flat?.cellKm ?? (2 * Math.PI * R_KM) / grid.W;
-          fs.writeFileSync(path.join(outDir, file), picture(r.height, r.region.w, r.region.h, cellKm, !size));
-          m = measure(r.height, r.region.w, r.region.h, !size);
+          // (a lake is water: drawn as water and counted with the sea, not the land)
+          const seen = wet(r);
+          fs.writeFileSync(path.join(outDir, file), picture(seen, r.region.w, r.region.h, cellKm, !size));
+          m = measure(seen, r.region.w, r.region.h, !size);
         } catch (e) {
           m = { error: 'failed: ' + String(e?.message ?? e).slice(0, 120) };
         }
@@ -314,7 +319,7 @@ if (CLOSE > 0)
       try {
         const r = generate({ ...BASE, ...grid, type, template, landFraction: wantLand ?? 1, mountains: set.mountains, seed: 1000 + seed * 7919 });
         const crop = mountainCrop(r);
-        fs.writeFileSync(path.join(outDir, file), picture(r.height, r.region.w, r.region.h, grid.flat.cellKm, false, crop, 2.2));
+        fs.writeFileSync(path.join(outDir, file), picture(wet(r), r.region.w, r.region.h, grid.flat.cellKm, false, crop, 2.2));
         let top = 0;
         for (let j = crop.y; j < crop.y + crop.side; j++) for (let i = crop.x; i < crop.x + crop.side; i++) top = Math.max(top, r.height[j * r.region.w + i]);
         Object.assign(c, { file, top: Math.round(top), sideKm: Math.round(crop.side * grid.flat.cellKm), ranges: r.ranges?.length ?? 0 });
