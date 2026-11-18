@@ -40,11 +40,53 @@ export function wetFlowDrops(model: TerrainModel, rivers: SimRiver[], catchment:
   return drops;
 }
 
-/** C7/C8 sources chosen once on seed 11: mountains, foothills and a plain. */
-export const GENERATED_RIVER_SOURCES: Record<500 | 6000, { mountain: Vec2; foothill: Vec2; plain: Vec2 }> = {
-  500: { mountain: [984.5, 280.5], foothill: [816.5, 208.5], plain: [960.5, 352.5] },
-  6000: { mountain: [328.5, 680.5], foothill: [1400.5, 504.5], plain: [1112.5, 1088.5] },
-};
+/** Sources of the 500 km scene, chosen once on seed 11: mountains, foothills and a plain. */
+export const REGION_RIVER_SOURCES: { mountain: Vec2; foothill: Vec2; plain: Vec2 } = { mountain: [984.5, 280.5], foothill: [816.5, 208.5], plain: [960.5, 352.5] };
+
+/**
+ * Sources for a generated scene, chosen on the land itself (so the scenes follow the
+ * generator): on the highest ground, on a foothill a third as high some way off, and on a low
+ * plain well inland. `height`: the generated heights above the sea, row-major, `W` × `H`.
+ */
+export function generatedRiverSources(height: Float32Array, W: number, H: number): { mountain: Vec2; foothill: Vec2; plain: Vec2 } {
+  const edge = 24;
+  let top = 0;
+  for (let y = edge; y < H - edge; y++) for (let x = edge; x < W - edge; x++) if (height[y * W + x] > height[top]) top = y * W + x;
+  const tx = top % W;
+  const ty = (top - tx) / W;
+  const peak = height[top];
+  /** Land all round a cell, `r` cells away. */
+  const inland = (x: number, y: number, r: number) => {
+    for (const [dx, dy] of [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [-r, -r], [r, -r], [-r, r]]) if (height[(y + dy) * W + x + dx] <= 0) return false;
+    return true;
+  };
+  let foothill = top;
+  let plain = top;
+  let footBest = Infinity;
+  let plainBest = -Infinity;
+  for (let y = edge; y < H - edge; y += 8)
+    for (let x = edge; x < W - edge; x += 8) {
+      const v = height[y * W + x];
+      if (v <= 0 || !inland(x, y, 16)) continue;
+      const far = Math.hypot(x - tx, y - ty);
+      // (a foothill: a third of the peak's height, 60 to 400 cells from it, the nearest such)
+      if (far >= 60 && far <= 400 && v > 0.22 * peak && v < 0.45 * peak && far < footBest) {
+        footBest = far;
+        foothill = y * W + x;
+      }
+      // (a plain: low ground, the farthest inland of it)
+      if (v > 40 && v < Math.max(260, 0.12 * peak)) {
+        let room = 16;
+        while (room < 160 && y - room - 16 >= 0 && y + room + 16 < H && x - room - 16 >= 0 && x + room + 16 < W && inland(x, y, room + 16)) room += 16;
+        if (room > plainBest) {
+          plainBest = room;
+          plain = y * W + x;
+        }
+      }
+    }
+  const at = (k: number): Vec2 => [(k % W) + 0.5, Math.floor(k / W) + 0.5];
+  return { mountain: at(top), foothill: at(foothill), plain: at(plain) };
+}
 
 /** Wide bend and an acute tributary, shared by field tests and the close-up browser check. */
 export function wideRiverScene(width = 8, taper = false, radiusWidths = 1.5): Record<string, PathFeature> {

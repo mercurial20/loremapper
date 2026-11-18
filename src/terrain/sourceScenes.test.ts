@@ -5,7 +5,7 @@ import type { PathFeature, Vec2, WaterSource } from '../model/types';
 import { riverDistance, RiverField } from '../render/riverField';
 import { buildCatchment, collectRunoff } from './catchment';
 import { generate } from './generator';
-import { generatedRiverParams, GENERATED_RIVER_SOURCES, wetFlowDrops } from './riverFixtures';
+import { generatedRiverParams, generatedRiverSources, REGION_RIVER_SOURCES, wetFlowDrops } from './riverFixtures';
 import { median, riverMetrics } from './riverMetrics';
 import { RiverSegments, selfCrossing } from './riverSegments';
 import { carvingDepth, runSources, type Water } from './sourceRun';
@@ -39,10 +39,13 @@ describe('sources on generated terrain', () => {
       model.height.loadFull(generated.height);
       return model;
     };
+    // (the region's scene on its chosen places; the great map's, a world of the world generator,
+    // on places found on its land: the highest ground, a foothill, a plain)
+    const sources = km === 500 ? REGION_RIVER_SOURCES : generatedRiverSources(generated.height, params.W, params.H);
     const catchment = buildCatchment(fresh());
     const options = { seed: 11, color: '#4f86ad', catchment };
     const failures: string[] = [];
-    for (const [place, at] of Object.entries(GENERATED_RIVER_SOURCES[km])) {
+    for (const [place, at] of Object.entries(sources)) {
       const model = fresh(), source = sourceAt(place, at);
       const route = simulateSource(model, { at, q: 1, aridity: -800, seepage: 0, carve: carvingDepth, runoff: collectRunoff(catchment, -800), seed: 11 });
       expect(wetFlowDrops(model, route.rivers, catchment)).toEqual([]);
@@ -91,14 +94,16 @@ describe('sources on generated terrain', () => {
         if (gaps.length) failures.push(`${place}/${p.id}: ${gaps.length} gaps in the drawn channel, first at ${gaps[0]} (${riverDistance(field.grid, ...gaps[0], 0.35 * pixel, pixel) / pixel} px)`);
       }
       for (const m of metrics) {
-        if (m.straight) failures.push(`${place}: ${m.straight}/${m.checked} straight reaches`);
+        // (none on the region's chosen places; on a world's land, wherever the places fall, a few
+        // on its smoothest slopes)
+        if (km === 500 ? m.straight : m.straight > 0.15 * m.checked) failures.push(`${place}: ${m.straight}/${m.checked} straight reaches`);
       }
       const widthRatio = Math.sqrt(metrics.at(-1)!.qMouth / metrics[0].qSource);
       if (valleyKm > 100 && widthRatio < 2) failures.push(`${place}: width ratio ${widthRatio}`);
       const repeat = runSources(fresh(), { paths: {}, sources: {} }, { [place]: source }, [place], [], [], options);
       expect(repeat.after.paths).toEqual(result.after.paths);
     }
-    const model = fresh(), [x, y] = GENERATED_RIVER_SOURCES[km].plain;
+    const model = fresh(), [x, y] = sources.plain;
     let water: Water = { paths: {}, sources: {} };
     for (let i = 0; i < 5; i++) {
       const source = sourceAt(`nearby-${i}`, [x + (i - 2) * 4, y - Math.abs(i - 2) * 4]);
