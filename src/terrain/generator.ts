@@ -3,7 +3,7 @@ import { Simplex3, subSeed } from '../core/noise3';
 import { BIOME_CHANNELS } from '../core/planet';
 import { BIOME_DESERT, BIOME_FARM, BIOME_ROCK, BIOME_SNOW, biomeWeights, climate, type Climate, type Wind } from './gen/climate';
 import { sketchClimate, sketchShape, type Shape, type Sketch } from './gen/sketch';
-import { blurKm, cellAreaKm2, components, distanceField, dxKm, dyKm, latOf, lonOf, makeGrid, mercatorPatch, radPerCell, resample, resampleFromSphere, sampleAt, sphereTables, thresholdForFraction, type Grid } from './gen/grid';
+import { blurKm, cellAreaKm2, components, distanceField, dxKm, dyKm, latOf, lonOf, makeGrid, mercatorPatch, radPerCell, resample, sampleAt, sphereTables, thresholdForFraction, worldZoom, type Grid } from './gen/grid';
 import { accumulate, diffuse, drain, erode, steadyState, steepest, traceRivers, type Drainage } from './gen/hydrology';
 import { layoutMismatch, plateBase, tectonics, type Layout, type Tectonics } from './gen/plates';
 import { crestLines } from './gen/crests';
@@ -131,17 +131,24 @@ const UPLIFT = { plain: 20, hills: 110, range: 700, old: 180, arc: 300 };
 const THETA = 0.45;
 /** A region's relief is carved on its full grid up to this many cells (beyond, on one half as fine). */
 const REGION_FULL_CELLS = 4_300_000;
+/** Flat maps under this size (km) are a region of a land, made at its true size by the regional generator. */
+export const REGION_KM = 3000;
 /** More rivers than this are asked for only of a great map (the most a region is given). */
 export const MANY_RIVERS = 70;
 /** About 35°: steeper hillslopes fail. */
 const MAX_SLOPE_M_PER_KM = 700;
 
-/** Evaluate a function of the unit-sphere position on every cell of a grid. */
+/**
+ * Evaluate a function of the place on every cell of a grid: of its unit-sphere position, times
+ * the world's zoom (noise taken at it has, on a flat map's smaller world, forms as many times
+ * smaller: see worldZoom).
+ */
 function lowField(g: Grid, f: (x: number, y: number, z: number) => number): Float32Array {
   const T = sphereTables(g);
+  const Z = worldZoom(g);
   const out = new Float32Array(g.w * g.h);
   for (let j = 0; j < g.h; j++)
-    for (let i = 0; i < g.w; i++) out[j * g.w + i] = f(T.cosLat[j] * T.cosLon[i], T.cosLat[j] * T.sinLon[i], T.sinLat[j]);
+    for (let i = 0; i < g.w; i++) out[j * g.w + i] = f(Z * T.cosLat[j] * T.cosLon[i], Z * T.cosLat[j] * T.sinLon[i], Z * T.sinLat[j]);
   return out;
 }
 
@@ -211,18 +218,20 @@ function flatEdges(g: Grid, landness: Float32Array, seed: number, crust?: Float3
 
 /** Whole-world shape from plate tectonics, retrying plate layouts that don't fit the requested type. */
 function worldShape(p: GenParams, layout: Layout, mid: Grid, R: number, progress: Progress): Shape {
-  // plates always move on a whole sphere; flat maps then read their patch of it
-  const coarse = mid.proj ? makeGrid(512, 256, R, 1) : makeGrid(p.W, p.H, R, p.W / 512);
-  const check = mid.proj ? makeGrid(p.W, p.H, R, Math.max(1, Math.round(Math.max(p.W, p.H) / 256)), { x0: 0, y0: 0, w: p.W, h: p.H }, mid.proj) : coarse;
+  // The plates move on a grid of their own, coarser than the map: a whole world's, or a flat
+  // map's own patch of its planet (the plates are those about the map, of a size to put several
+  // on it: a flat map is a world, however large).
+  const coarse = mid.proj
+    ? makeGrid(p.W, p.H, R, Math.max(1, Math.max(p.W, p.H) / 320), { x0: 0, y0: 0, w: p.W, h: p.H }, mid.proj)
+    : makeGrid(p.W, p.H, R, p.W / 512);
   let best: Tectonics | null = null;
   let bestScore = Infinity;
   progress('Moving tectonic plates', 0);
   const base = plateBase(coarse, p.seed);
   for (let a = 0; a < 8 && bestScore > 0; a++) {
     progress('Moving tectonic plates', (a + 1) / 9);
-    // a flat map sees a few plates of a whole planet: more, smaller plates put several landmasses on it
-    const t = tectonics(coarse, subSeed(p.seed, 100 + a), layout, p.landFraction, base, mid.proj ? 2.5 : 1);
-    const s = layoutMismatch(check, check === coarse ? t.landness : flatEdges(check, resampleFromSphere(t.landness, coarse, check), p.seed), p.landFraction, layout);
+    const t = tectonics(coarse, subSeed(p.seed, 100 + a), layout, p.landFraction, base);
+    const s = layoutMismatch(coarse, mid.proj ? flatEdges(coarse, t.landness.slice(), p.seed) : t.landness, p.landFraction, layout);
     if (s < bestScore) {
       best = t;
       bestScore = s;
@@ -230,7 +239,7 @@ function worldShape(p: GenParams, layout: Layout, mid: Grid, R: number, progress
   }
   const t = best!;
   progress('Shaping coasts', 0);
-  const up = (f: Float32Array) => (mid.proj ? resampleFromSphere(f, coarse, mid) : resample(f, coarse, mid, 'bspline'));
+  const up = (f: Float32Array) => resample(f, coarse, mid, 'bspline');
   const shape: Shape = {
     landness: up(t.landness),
     crust: up(t.crust),
@@ -251,15 +260,17 @@ function worldShape(p: GenParams, layout: Layout, mid: Grid, R: number, progress
   const arch = layout === 'archipelago';
   // island groups: a slow "where" field times a fast "which islands" field
   const groups = arch ? resample(lowField(coarse, (x, y, z) => smoothstep(-0.15, 0.45, n.fbm(x, y + 7, z, 2.6, 3))), coarse, mid, 'bspline') : null;
-  const coastOctaves = Math.max(3, Math.floor(Math.log2((2 * Math.PI) / (4 * radPerCell(mid) * mid.step) / 5.5)) + 1);
+  // (the place for noise: on a flat map's smaller world its forms are as many times smaller)
+  const Z = worldZoom(mid);
+  const coastOctaves = Math.max(3, Math.floor(Math.log2((2 * Math.PI) / (4 * radPerCell(mid) * mid.step) / (5.5 * Z))) + 1);
   // fine coastline noise only matters near the coast: estimate where that is first
   const t0 = thresholdForFraction(shape.landness, mid, p.landFraction);
   for (let j = 0; j < mid.h; j++)
     for (let i = 0; i < mid.w; i++) {
       const k = j * mid.w + i;
-      const x = T.cosLat[j] * T.cosLon[i];
-      const y = T.cosLat[j] * T.sinLon[i];
-      const z = T.sinLat[j];
+      const x = Z * T.cosLat[j] * T.cosLon[i];
+      const y = Z * T.cosLat[j] * T.sinLon[i];
+      const z = Z * T.sinLat[j];
       let L = shape.landness[k];
       if (shape.arc[k] > 0.01) L += (arch ? 0.9 : 0.75) * shape.arc[k] * smoothstep(-0.05, 0.45, n.fbm(x, y, z, 17, 3));
       L += (arch ? 1.1 : 0.95) * shape.hot[k];
@@ -589,11 +600,24 @@ function paintSurface(p: GenParams, mid: Grid, h: Float32Array, bg: { x0: number
  * the busy indicator.
  */
 export function generate(p: GenParams, progress: Progress = () => {}): GenResult {
-  const R = p.radiusKm ?? 6371;
+  let R = p.radiusKm ?? 6371;
   const realism: Realism = p.realism ?? 'easy';
-  // flat maps are a conformal patch of a virtual planet; their grids never wrap
-  const proj = p.flat ? mercatorPatch(p.W, p.H, R, (p.flat.spanLonDeg * Math.PI) / 180) : undefined;
   const whole = !p.region || p.type === 'continents' || p.type === 'pangaea';
+  // A flat map of a region's size (under REGION_KM across), or made from a drawn plan, is
+  // generated at its true size by the regional generator; a greater flat map is a world of its
+  // own, generated as a planet is, on a patch of a virtual one.
+  const flatKm = p.flat?.cellKm ? Math.max(p.W, p.H) * p.flat.cellKm : 0;
+  const regional = !!p.flat?.cellKm && whole && !p.sketch && !p.surface && (!!p.plan || flatKm < REGION_KM);
+  // flat maps are a conformal patch of a virtual planet; their grids never wrap
+  let spanLon = p.flat ? (p.flat.spanLonDeg * Math.PI) / 180 : 0;
+  if (p.flat?.cellKm && !regional) {
+    // the patch at its true size on the planet, while a Mercator patch can hold it (its top and
+    // bottom no nearer the poles than 70°, its width short of the whole way round); a map
+    // greater than that lies on a planet as much greater
+    spanLon = Math.min((p.W * p.flat.cellKm) / R, 5.5, (3.47 * p.W) / p.H);
+    R = (p.W * p.flat.cellKm) / spanLon;
+  }
+  const proj = p.flat ? mercatorPatch(p.W, p.H, R, spanLon) : undefined;
   const rx0 = whole ? 0 : Math.max(0, Math.floor(p.region!.x0));
   const ry0 = whole ? 0 : Math.max(0, Math.floor(p.region!.y0));
   const rw = whole ? p.W : Math.max(16, Math.min(p.W, Math.ceil(p.region!.x1 - p.region!.x0)));
@@ -608,7 +632,7 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
   // (on the full grid when it is not too big: its valleys as fine as the map can hold)
   // (its relief on the full grid when that is not too big: valleys as fine as the map holds; its
   // climate, rivers and biomes on the working grid)
-  if (p.flat?.cellKm && whole && !p.sketch && !p.surface) return generateRegion(p, p.W * p.H <= REGION_FULL_CELLS ? G(1) : G(2), mid, G(1), progress);
+  if (regional) return generateRegion(p, p.W * p.H <= REGION_FULL_CELLS ? G(1) : G(2), mid, G(1), progress);
 
   // ---- shape: where land goes
   const s = p.sketch ? sketchShape(p.sketch, mid, p.seed) : whole ? worldShape(p, layout, mid, R, progress) : regionShape(p, mid);
@@ -712,12 +736,14 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
   const mtnTop = maxE * clamp(p.mountains, 0, 1);
   const abyssBase = Math.max(2500, -p.oceanFloor + p.seaLevel);
   const deepest = Math.max(abyssBase + 500, p.seaLevel - p.minElevation);
+  // (the place for noise: on a flat map's smaller world its forms are as many times smaller)
+  const Z = worldZoom(mid);
   for (let j = 0; j < mid.h; j++)
     for (let i = 0; i < mid.w; i++) {
       const k = j * mid.w + i;
-      const x = T.cosLat[j] * T.cosLon[i];
-      const y = T.cosLat[j] * T.sinLon[i];
-      const z = T.sinLat[j];
+      const x = Z * T.cosLat[j] * T.cosLon[i];
+      const y = Z * T.cosLat[j] * T.sinLon[i];
+      const z = Z * T.sinLat[j];
       const d = coastKm[k];
       if (land[k]) {
         // (more or fewer mountains: the belts widen or narrow)
@@ -729,7 +755,8 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
         // broad flat uplands (high plains / plateaus) away from coasts and ranges
         const plateau = (620 * plateauN[k] * smoothstep(120, 600, d) + (s.age ? 700 * swellN[k] * smoothstep(200, 900, d) : 0)) * (1 - Math.min(1, o * 1.5)) * sunk;
         // crust thickened behind a collision or within a broad cordillera: a high plateau (Tibet, the Altiplano)
-        const thick = 4300 * clamp(p.mountains, 0, 1) * (s.plateau?.[k] ?? 0);
+        // (not a level slab: higher here and lower there)
+        const thick = 4300 * clamp(p.mountains, 0, 1) * (s.plateau?.[k] ?? 0) * (0.8 + 0.3 * nC.fbm(x + 3.3, y, z - 2.1, 6, 3));
         // where hills grow at all; elsewhere the land stays flat (plains, steppe)
         const hillZone = hillN[k];
         const r = clamp(0.03 + 0.04 * rough + hillZone * (0.1 + 0.75 * rough) * sunk + 1.1 * o + 0.7 * s.old[k] + 0.5 * s.arc[k] + 0.5 * s.hot[k], 0, 1);
@@ -741,13 +768,15 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
         // ridges alone on low ground
         const mtn = mtnTop * Math.pow(Math.min(1, o), 1.15) * (0.5 + 0.6 * ridges);
         const oldM = s.old[k] > 0.01 ? 1700 * clamp(p.mountains, 0, 1) * s.old[k] * (0.3 + 0.7 * nB.ridged(x - 3, y, z, 13, 4)) : 0;
-        const volc = (s.arc[k] > 0.01 ? 2400 * s.arc[k] * (0.35 + 0.65 * smoothstep(-0.2, 0.6, nC.fbm(x, y, z, 20, 2))) : 0) + 3600 * Math.pow(s.hot[k], 1.6);
+        // (a hotspot under a continent makes no great cone: the thick crust spreads its heat)
+        const volc = (s.arc[k] > 0.01 ? 2400 * s.arc[k] * (0.35 + 0.65 * smoothstep(-0.2, 0.6, nC.fbm(x, y, z, 20, 2))) : 0) + 3600 * Math.pow(s.hot[k], 1.6) * (1 - 0.8 * smoothstep(0.5, 0.9, s.crust[k]));
         const coastSoft = 0.45 + 0.55 * smoothstep(0, 60, d);
         h[k] = Math.max(2, base + plateau + (hills + mtn + oldM + volc + thick) * coastSoft);
         // channel steepness (m/km at 1 km² of upstream area): tens on plains, hundreds in young ranges
         const het = 0.65 + 0.7 * (0.5 + 0.5 * nC.fbm(x - 1.7, y, z, 7, 3));
         rangeU[k] = het * UPLIFT.range * clamp(p.mountains, 0, 1) * Math.pow(Math.min(1, o), 1.2);
-        U[k] = het * (UPLIFT.plain * basinN[k] * sunk + UPLIFT.hills * hillZone * (0.25 + rough) * sunk + UPLIFT.old * s.old[k] + UPLIFT.arc * s.arc[k]) + rangeU[k];
+        // (a plateau stands high but is not steep: rivers cut canyons into it and wear its edges back)
+        U[k] = het * (UPLIFT.plain * basinN[k] * sunk + UPLIFT.hills * hillZone * (0.25 + rough) * sunk + UPLIFT.old * s.old[k] + UPLIFT.arc * s.arc[k] + UPLIFT.hills * (s.plateau?.[k] ?? 0)) + rangeU[k];
         // what uplift and incision don't make: tablelands and volcanoes
         // (arcs already rise through uplift; their volcanoes add only cones on top)
         built[k] = 6 + plateau + (thick + 0.45 * volc) * coastSoft;
@@ -843,7 +872,7 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
 
   // ---- drainage: closed basins fill into flat alluvial plains; upstream area feeds rivers, swamps and farmland
   progress('Tracing rivers', 0);
-  const midCellKm = (midStep * 2 * Math.PI * R) / p.W;
+  const midCellKm = dyKm(mid);
   const minRiverArea = 24 * midCellKm * midCellKm;
   const drained = steepest(mid, h, drain(mid, h, true));
   const flow = accumulate(mid, drained, clim.rain);

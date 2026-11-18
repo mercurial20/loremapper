@@ -1,6 +1,6 @@
 import { mulberry32, smoothstep } from '../../core/math';
 import { Simplex3, subSeed } from '../../core/noise3';
-import { blurKm, cellAreaKm2, components, distanceField, sphereTables, thresholdForFraction, type Grid } from './grid';
+import { blurKm, cellAreaKm2, components, distanceField, sphereTables, thresholdForFraction, worldZoom, type Grid } from './grid';
 
 /** How continental crust is arranged on the planet. */
 export type Layout = 'continents' | 'pangaea' | 'archipelago' | 'twoWorlds' | 'innerSea' | 'polar' | 'shattered' | 'mainland';
@@ -69,18 +69,38 @@ const randomUnit = (rnd: () => number): V3 => {
   const r = Math.sqrt(1 - z * z);
   return [r * Math.cos(t), r * Math.sin(t), z];
 };
+/**
+ * Where a grid's plates (and what else is strewn over a world) are placed at random: anywhere on
+ * a whole world; on a flat map's patch, about the map (within a cap a quarter wider than the map:
+ * a patch is centred where the equator meets the meridian of 0°).
+ */
+function strewn(g: Grid): (rnd: () => number) => V3 {
+  if (!g.proj) return randomUnit;
+  const half = 0.5 * Math.hypot(g.W * g.proj.radPerCell, g.H * g.proj.radPerCell);
+  const cap = Math.min(Math.PI, 1.25 * half);
+  return (rnd) => {
+    // (evenly over the cap's area)
+    const c = 1 - rnd() * (1 - Math.cos(cap));
+    const t = rnd() * Math.PI * 2;
+    const r = Math.sqrt(Math.max(0, 1 - c * c));
+    return [c, r * Math.cos(t), r * Math.sin(t)];
+  };
+}
 const gauss = (x: number, w: number) => Math.exp(-(x / w) * (x / w));
 
 /** Domain-warped unit vectors for every cell, so plate borders come out ragged instead of straight. */
 function warpedPoints(g: Grid, warp: Simplex3, amp: number): Float32Array {
   const T = sphereTables(g);
   const q = new Float32Array(g.w * g.h * 3);
+  // (on a flat map's smaller world the bends are as many times smaller and closer)
+  const Z = worldZoom(g);
+  amp /= Z;
   for (let j = 0; j < g.h; j++)
     for (let i = 0; i < g.w; i++) {
       const x = T.cosLat[j] * T.cosLon[i];
       const y = T.cosLat[j] * T.sinLon[i];
       const z = T.sinLat[j];
-      const v = norm([x + amp * warp.fbm(x, y, z, 1.7, 3), y + amp * warp.fbm(x + 5.1, y, z, 1.7, 3), z + amp * warp.fbm(x, y - 7.3, z, 1.7, 3)]);
+      const v = norm([x + amp * warp.fbm(Z * x, Z * y, Z * z, 1.7, 3), y + amp * warp.fbm(Z * x + 5.1, Z * y, Z * z, 1.7, 3), z + amp * warp.fbm(Z * x, Z * y - 7.3, Z * z, 1.7, 3)]);
       const o = (j * g.w + i) * 3;
       q.set(v, o);
     }
@@ -119,7 +139,8 @@ export function plateBase(g: Grid, seed: number): PlateBase {
   // old orogens: boundaries of an earlier plate configuration
   const prnd = mulberry32(subSeed(seed, 4));
   const pseeds: V3[] = [];
-  for (let p = 0; p < 9; p++) pseeds.push(randomUnit(prnd));
+  const place = strewn(g);
+  for (let p = 0; p < 9; p++) pseeds.push(place(prnd));
   const paleo = partition(warpedPoints(g, new Simplex3(subSeed(seed, 5)), 0.35), pseeds, pseeds.map(() => 1));
   const pB = new Uint8Array(N);
   for (let j = 0; j < g.h; j++)
@@ -132,11 +153,12 @@ export function plateBase(g: Grid, seed: number): PlateBase {
   const shape = new Simplex3(subSeed(seed, 6));
   const T = sphereTables(g);
   const shapeNoise = new Float32Array(N);
+  const Z = worldZoom(g);
   for (let j = 0; j < g.h; j++)
     for (let i = 0; i < g.w; i++) {
-      const x = T.cosLat[j] * T.cosLon[i];
-      const y = T.cosLat[j] * T.sinLon[i];
-      const z = T.sinLat[j];
+      const x = Z * T.cosLat[j] * T.cosLon[i];
+      const y = Z * T.cosLat[j] * T.sinLon[i];
+      const z = Z * T.sinLat[j];
       const wx = shape.fbm(x + 3.1, y, z, 1.3, 3) * 0.35;
       const wy = shape.fbm(x, y + 8.2, z, 1.3, 3) * 0.35;
       const wz = shape.fbm(x, y, z - 4.4, 1.3, 3) * 0.35;
@@ -153,8 +175,9 @@ export function plateBase(g: Grid, seed: number): PlateBase {
 function chooseContinents(layout: Layout, plates: Plate[], target: number, rnd: () => number): Set<number>[] {
   const clusters: Set<number>[] = [];
   const n = plates.length;
-  const order = [...Array(n).keys()];
-  for (let i = n - 1; i > 0; i--) {
+  // (the plates on the grid: on a flat map's patch some of the plates about the map lie off it)
+  const order = [...Array(n).keys()].filter((p) => plates[p].area > 0.002);
+  for (let i = order.length - 1; i > 0; i--) {
     const j = Math.floor(rnd() * (i + 1));
     [order[i], order[j]] = [order[j], order[i]];
   }
@@ -218,7 +241,7 @@ function chooseContinents(layout: Layout, plates: Plate[], target: number, rnd: 
     case 'twoWorlds': {
       const a = order[0];
       let b = a;
-      for (let p = 0; p < n; p++) if (dot(plates[p].s, plates[a].s) < dot(plates[b].s, plates[a].s)) b = p;
+      for (const p of order) if (dot(plates[p].s, plates[a].s) < dot(plates[b].s, plates[a].s)) b = p;
       const A = grow(a, target / 2);
       grow(b, target / 2, A);
       break;
@@ -254,8 +277,8 @@ function chooseContinents(layout: Layout, plates: Plate[], target: number, rnd: 
     }
     case 'polar': {
       const north = rnd() < 0.5;
-      let pole = 0;
-      for (let p = 0; p < n; p++) if ((north ? 1 : -1) * plates[p].s[2] > (north ? 1 : -1) * plates[pole].s[2]) pole = p;
+      let pole = order[0];
+      for (const p of order) if ((north ? 1 : -1) * plates[p].s[2] > (north ? 1 : -1) * plates[pole].s[2]) pole = p;
       const cap = grow(pole, target * 0.5);
       scatter(target, cap);
       break;
@@ -287,14 +310,22 @@ export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: n
   const weights: number[] = [];
   // plate areas follow a power law (Bird 2003): a few giant plates among many small ones.
   // Area grows as weight², so a Pareto-like weight gives a heavy-tailed size distribution.
+  const place = strewn(g);
   for (let p = 0; p < nPlates; p++) {
-    seeds.push(randomUnit(rnd));
+    seeds.push(place(rnd));
     weights.push(Math.min(2.2, 0.6 * Math.pow(1 - 0.94 * rnd(), -0.45)));
   }
   const plateOf = partition(base.q, seeds, weights);
   const { w, h } = g;
   const N = w * h;
   const T = sphereTables(g);
+  // On a flat map's smaller world the plates are smaller, and with them what is measured against
+  // a plate (how far a continent is drawn to its leading edge, how old the ocean floor grows); a
+  // mountain belt is as wide as mountain belts are, whatever the world (`near`: for what stands
+  // between, a plateau behind a belt or a basin before it).
+  const Z = worldZoom(g);
+  const far = Math.max(0.25, 1 / Z);
+  const nearBy = Math.max(0.5, 1 / Z);
   const P = (k: number): V3 => {
     const j = (k / w) | 0;
     const i = k - j * w;
@@ -337,6 +368,29 @@ export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: n
   const joined = layout === 'pangaea' || layout === 'shattered' || layout === 'mainland' || layout === 'twoWorlds' || layout === 'innerSea';
   const crustShare = layout === 'archipelago' ? 0 : Math.min(0.9, landFraction * 1.2);
   const clusters = chooseContinents(layout, plates, Math.min(0.92, crustShare / (joined ? 0.85 : 0.62)), rnd);
+  // (enough plate for the crust asked for, whatever the layout chose: where the plates on hand
+  // gave too little, the continents take the plates beside them, the largest landmass's first)
+  {
+    const enough = Math.min(0.92, (crustShare / (joined ? 0.85 : 0.62)) * 0.9);
+    let have = 0;
+    for (const p of plates) if (p.continental) have += p.area;
+    for (let guard = 0; have < enough && guard < plates.length; guard++) {
+      let pick = -1;
+      for (let id = 0; id < plates.length; id++) {
+        if (plates[id].continental || plates[id].area <= 0) continue;
+        if (have > 0 && ![...plates[id].neighbors].some((q) => plates[q].continental)) continue;
+        if (pick < 0 || plates[id].area > plates[pick].area) pick = id;
+      }
+      if (pick < 0) break;
+      plates[pick].continental = true;
+      have += plates[pick].area;
+      // (a plate joined to a landmass of several moves with it)
+      if (joined) for (const c of clusters) if ([...plates[pick].neighbors].some((q) => c.has(q))) {
+        c.add(pick);
+        break;
+      }
+    }
+  }
   const clusterOf = new Int32Array(plates.length).fill(-1);
   clusters.forEach((c, i) => {
     // (a lone plate is no cluster: it moves by itself)
@@ -430,6 +484,22 @@ export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: n
     const shift = (clusterOf[id] >= 0 ? 0.08 : 0.36) * (radiusKm / g.R);
     return { middle: norm([pl.centre[0] + shift * l[0], pl.centre[1] + shift * l[1], pl.centre[2] + shift * l[2]]), radiusKm, fill: clusterOf[id] >= 0 ? 1.05 + 0.1 * rnd() : 0.7 + 0.22 * rnd() };
   });
+  // A landmass of several plates is one body of crust over them all (its plates' joins are old
+  // sutures, or the rifts along which it is breaking: not gaps between bodies): how deep inside
+  // it each of its cells lies, 0 at its edge … 1 at its middle.
+  const depthIn = new Float32Array(N);
+  clusters.forEach((c, ci) => {
+    if (c.size < 2) return;
+    const edge = new Uint8Array(N);
+    for (let k = 0; k < N; k++) {
+      if (clusterOf[plateOf[k]] !== ci) continue;
+      for (const n of beside(k)) if (n >= 0 && clusterOf[plateOf[n]] !== ci) edge[k] = 1;
+    }
+    const d = distanceField(g, edge).dist;
+    let deepest = 1;
+    for (let k = 0; k < N; k++) if (clusterOf[plateOf[k]] === ci && Number.isFinite(d[k]) && d[k] > deepest) deepest = d[k];
+    for (let k = 0; k < N; k++) if (clusterOf[plateOf[k]] === ci) depthIn[k] = Number.isFinite(d[k]) ? d[k] / deepest : 1;
+  });
   // how far inside its body each cell of a continental plate lies (above 0: crust), but for the
   // bodies' size, which is set below to give the crust asked for
   const reach = new Float32Array(N);
@@ -444,9 +514,9 @@ export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: n
       contKm2 += a;
       const b = body[id];
       const v = P(k);
-      reach[k] = (g.R * Math.acos(Math.max(-1, Math.min(1, dot(v, b.middle))))) / (b.fill * b.radiusKm);
+      reach[k] = clusterOf[id] >= 0 ? (1 - depthIn[k]) / 1.05 : (g.R * Math.acos(Math.max(-1, Math.min(1, dot(v, b.middle))))) / (b.fill * b.radiusKm);
       // (ragged by a third of its radius: a continent is no disc)
-      bias[k] = 0.7 * gauss(toMeeting[k], 550) - (clusterOf[id] >= 0 ? 0.12 : 0.75) * gauss(toParting[k], 650) + 0.32 * base.shapeNoise[k];
+      bias[k] = 0.7 * gauss(toMeeting[k], 550 * far) - (clusterOf[id] >= 0 ? 0.12 : 0.75) * gauss(toParting[k], 650 * far) + 0.4 * base.shapeNoise[k];
     }
   }
   const rawCrust = new Float32Array(N);
@@ -471,7 +541,7 @@ export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: n
     for (let k = 0; k < N; k++) if (plates[plateOf[k]].continental && 1 - reach[k] / size + bias[k] > 0) rawCrust[k] = 1;
   }
   // (smoothed into shelves)
-  const crust = blurKm(rawCrust, g, 200);
+  const crust = blurKm(rawCrust, g, 200 * nearBy);
   // the crust on each side of a boundary, at the boundary
   const ownCont = new Uint8Array(N);
   const otherCont = new Uint8Array(N);
@@ -510,35 +580,39 @@ export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: n
       // a belt is broad in places and narrow in others along its length (the Andes with and
       // without the Altiplano): one value across it, changing along it
       const q = P(b);
-      const wide = 0.65 + 1.05 * smoothstep(-0.45, 0.55, strike.fbm(q[0] + 9.3, q[1], q[2], 2.6, 2));
+      const wide = 0.65 + 1.05 * smoothstep(-0.45, 0.55, strike.fbm(Z * q[0] + 9.3, Z * q[1], Z * q[2], 2.6, 2));
       if (ownC && othC) {
         // two continents meet: a broad belt on both; behind it, on the plate that rides over, the
         // crust thickened into a plateau; before it, on the other, the land bent down into a basin
         const over = own > other;
         orogen[k] = Math.min(1, 1.7 * c * gauss(d - (over ? 70 : 0), 250 * wide));
-        if (over) plateau[k] = Math.min(1, 1.6 * c * gauss(d - 540, 360));
-        else basin[k] = Math.min(1, 1.7 * c * gauss(d - 430, 190));
+        if (over) plateau[k] = Math.min(1, 1.6 * c * gauss(d - 540 * nearBy, 360 * nearBy));
+        else basin[k] = Math.min(1, 1.7 * c * gauss(d - 430 * nearBy, 190 * nearBy));
       } else if (ownC) {
         // an ocean's floor sinks under this continent: a belt along the coast, inland of the
         // trench; where the belt is broad a plateau between its ranges; behind it a basin
         orogen[k] = Math.min(1, 1.6 * c * gauss(d - 190 * wide, 150 * wide));
         if (wide > 1.15) plateau[k] = Math.min(1, 2.4 * (wide - 1.15) * c * gauss(d - 330 * wide, 170 * wide));
-        basin[k] = Math.min(1, 1.2 * c * gauss(d - 560 * wide, 210));
+        basin[k] = Math.min(1, 1.2 * c * gauss(d - (190 * wide + 370 * nearBy), 210 * nearBy));
       } else if (othC) trench[k] = c * gauss(d - 50, 50);
       else if (own > other) arc[k] = c * gauss(d - 150, 90);
       else trench[k] = c * gauss(d - 40, 40);
     } else if (c < -MEETING) {
       const e = -c;
       if (!ownC && !othC) ridge[k] = e * gauss(d, 330);
-      else if (ownC && othC) rift[k] = e * gauss(d, layout === 'shattered' ? 230 : 150);
+      else if (ownC && othC) rift[k] = e * gauss(d, (layout === 'shattered' ? 230 : 150) * nearBy);
       else if (!ownC) ridge[k] = 0.6 * e * gauss(d, 330);
     }
   }
+  // (a plateau and a basin are measured from the boundary nearest: where another boundary
+  // becomes the nearer they would end along a ruled line; rounded off)
+  plateau.set(blurKm(plateau, g, 110 * nearBy, 2));
+  basin.set(blurKm(basin, g, 90 * nearBy, 2));
   // ranges rise and fall along their length
   for (let k = 0; k < N; k++) {
     if (orogen[k] <= 0 && arc[k] <= 0) continue;
     const [x, y, z] = P(k);
-    const v = 0.62 + 0.38 * strike.fbm(x, y, z, 2.2, 3);
+    const v = 0.62 + 0.38 * strike.fbm(Z * x, Z * y, Z * z, 2.2, 3);
     orogen[k] *= v;
     arc[k] *= v;
   }
@@ -552,9 +626,9 @@ export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: n
   // the ocean floor's age: young at the ridges where it is made, old far from them
   const age = new Float32Array(N);
   const toRidge = distanceField(g, spreading, 6000).dist;
-  for (let k = 0; k < N; k++) age[k] = Number.isFinite(toRidge[k]) ? Math.min(1, toRidge[k] / 2800) : 0.8;
+  for (let k = 0; k < N; k++) age[k] = Number.isFinite(toRidge[k]) ? Math.min(1, toRidge[k] / (2800 * far)) : 0.8;
   const active = new Float32Array(N);
-  for (let k = 0; k < N; k++) active[k] = gauss(toMeeting[k], 420);
+  for (let k = 0; k < N; k++) active[k] = gauss(toMeeting[k], 420 * nearBy);
 
   // Parts of a continent sag for ages without any plate's edge near (the basins of Hudson Bay,
   // the Baltic, the Congo, the Caspian lowland): low land, and where low enough a shallow sea in
@@ -563,7 +637,7 @@ export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: n
   for (let k = 0; k < N; k++) {
     if (crust[k] < 0.3) continue;
     const [x, y, z] = P(k);
-    const sag = smoothstep(0.28, 0.6, sagNoise.fbm(x, y, z, 1.7, 3)) * smoothstep(0.3, 0.7, crust[k]) * (1 - Math.min(1, 2 * orogen[k] + 2 * plateau[k]));
+    const sag = smoothstep(0.28, 0.6, sagNoise.fbm(Z * x, Z * y, Z * z, 1.7, 3)) * smoothstep(0.3, 0.7, crust[k]) * (1 - Math.min(1, 2 * orogen[k] + 2 * plateau[k]));
     if (0.7 * sag > basin[k]) basin[k] = 0.7 * sag;
   }
 
@@ -582,10 +656,18 @@ export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: n
   const hotspots: Hotspot[] = [];
   const hrnd = mulberry32(subSeed(seed, 7));
   for (let hs = 0; hs < HOTSPOTS[layout]; hs++) {
-    const p0 = randomUnit(hrnd);
-    const j = Math.min(h - 1, Math.max(0, Math.floor((0.5 - Math.asin(p0[2]) / Math.PI) * h)));
-    const i = Math.floor((((Math.atan2(p0[1], p0[0]) / (2 * Math.PI)) % 1) + 1) % 1 * w) % w;
-    const pl = plates[plateOf[j * w + i]];
+    const p0 = place(hrnd);
+    // (the plate under it: the one whose cells lie nearest)
+    let under = 0;
+    let nearest = -Infinity;
+    for (let k = 0; k < N; k += 7) {
+      const d = dot(P(k), p0);
+      if (d > nearest) {
+        nearest = d;
+        under = k;
+      }
+    }
+    const pl = plates[plateOf[under]];
     const v = cross(pl.axis, p0);
     const back = norm([-v[0], -v[1], -v[2]]);
     const n = 4 + Math.floor(hrnd() * 5);

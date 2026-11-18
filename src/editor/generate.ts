@@ -48,11 +48,11 @@ export interface GenerateOptions {
   wind?: Wind;
 }
 
-/** Flat maps are generated as a 90°-wide patch of a virtual planet (enough room for several landmasses). */
-const FLAT_SPAN_LON = 90;
-/** Flat maps smaller than this (km) are generated at their true size, as a region. */
-export const REGION_KM = 10000;
-/** Flat maps smaller than this (km) are a region of a land: they have presets of their own. */
+/**
+ * Flat maps smaller than this (km) are a region of a land: they have presets of their own, and the
+ * regional generator makes them; a greater flat map is a world, made as a planet is (the
+ * generator's REGION_KM).
+ */
 export const SMALL_MAP_KM = 3000;
 
 /** The most settlements a map is given. */
@@ -79,17 +79,15 @@ export function genParams(o: GenerateOptions, size?: { W: number; H: number }): 
   const p = model.planet;
   const geo = model.geo;
   // flat maps: the climate band is as tall as the map is on the ground (≈111 km per degree)
-  // a region (up to a few thousand km) is generated at its true size; bigger flat maps as a patch
-  // of a planet, as wide as FLAT_SPAN_LON
+  // (a flat map is generated at its true size, whatever its size)
   const sizeKm = Math.max(geo.W, geo.H) * geo.cellKm;
-  const regional = geo.flat && sizeKm < REGION_KM;
   const flat = geo.flat
     ? {
-        spanLonDeg: regional ? (geo.W * geo.cellKm) / ((Math.PI * p.radiusKm) / 180) : FLAT_SPAN_LON,
+        spanLonDeg: (geo.W * geo.cellKm) / ((Math.PI * p.radiusKm) / 180),
         climateLatDeg: o.climateLat ?? 45,
         climateSpanDeg: Math.min(60, Math.max(2, (geo.H * geo.cellKm) / 111.2)),
         // (a preview is the same land on a smaller grid: its cells are larger)
-        cellKm: regional ? geo.cellKm * (size ? geo.W / size.W : 1) : undefined,
+        cellKm: geo.cellKm * (size ? geo.W / size.W : 1),
       }
     : undefined;
   const whole = o.type === 'continents' || o.type === 'pangaea' || o.region === 'world';
@@ -123,7 +121,7 @@ export function genParams(o: GenerateOptions, size?: { W: number; H: number }): 
     region,
     biomes: o.biomes,
     // a waterless world has no rivers; a great map has as many as its land holds
-    rivers: size || o.surface ? 0 : whole && regional ? riverCount(o.rivers, sizeKm) : RIVERS[o.rivers][whole ? 0 : 1],
+    rivers: size || o.surface ? 0 : whole && geo.flat ? riverCount(o.rivers, sizeKm) : RIVERS[o.rivers][whole ? 0 : 1],
     flat,
     sketch: whole ? o.sketch : undefined,
     plan: whole ? o.plan : undefined,
@@ -327,7 +325,7 @@ export async function generateWorld(o: GenerateOptions, opts: { sample?: boolean
       const p2 = { ...d.paths };
       const objs = { ...d.objects };
       const mapKm = Math.max(model.geo.W, model.geo.H) * model.geo.cellKm;
-      const greatMap = whole && model.geo.flat && mapKm >= SMALL_MAP_KM && mapKm < REGION_KM;
+      const greatMap = whole && model.geo.flat && mapKm >= SMALL_MAP_KM;
       for (const river of res.rivers) {
         const simp = evenSpacing(simplifyPath(chaikin(river.points, 2), 0.6), 5);
         if (simp.length < 2) continue;
