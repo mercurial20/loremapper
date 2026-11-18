@@ -66,10 +66,17 @@ export function makeGrid(W: number, H: number, R: number, step: number, region?:
 /**
  * How many times smaller than a planet the world on a grid is: 1 for a planet; for a flat map,
  * a world of its own on a patch, the more the smaller the map (about 2 at 10 000 km, 4 at 5000,
- * 6 at 3000). What shapes a world at a planet's scale (the sizes of its plates and continents, the
+ * 6 at 3000, 36 at 500). What shapes a world at a planet's scale (the sizes of its plates and continents, the
  * broad forms of its coasts and uplands) is as many times smaller on it.
  */
-export const worldZoom = (g: Grid) => (g.proj ? Math.min(14, Math.max(1, (2 * Math.PI) / (2.2 * Math.max(g.W, g.H) * g.proj.radPerCell))) : 1);
+export const worldZoom = (g: Grid) => (g.proj ? Math.min(400, Math.max(1, (2 * Math.PI) / (2.2 * Math.max(g.W, g.H) * g.proj.radPerCell))) : 1);
+/**
+ * How much smaller than their true size the forms of a small world are (1: true size). On a world
+ * of 3000 km and more a mountain belt, a trench, a volcano or a shelf is as wide as such things
+ * are; a smaller world (an island of 300 km as a land with its own ranges and volcanoes) has them
+ * smaller in proportion.
+ */
+export const worldForms = (g: Grid) => Math.min(1, Math.max(0.05, 6 / worldZoom(g)));
 /** Longitude radians per world cell. */
 export const radPerCell = (g: Grid) => (g.proj ? g.proj.radPerCell : (2 * Math.PI) / g.W);
 /** Latitude (radians) of a world y coordinate (cells). */

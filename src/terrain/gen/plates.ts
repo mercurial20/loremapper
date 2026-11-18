@@ -1,9 +1,9 @@
 import { mulberry32, smoothstep } from '../../core/math';
 import { Simplex3, subSeed } from '../../core/noise3';
-import { blurKm, cellAreaKm2, components, distanceField, sphereTables, thresholdForFraction, worldZoom, type Grid } from './grid';
+import { blurKm, cellAreaKm2, components, distanceField, sphereTables, thresholdForFraction, worldForms, worldZoom, type Grid } from './grid';
 
 /** How continental crust is arranged on the planet. */
-export type Layout = 'continents' | 'pangaea' | 'archipelago' | 'twoWorlds' | 'innerSea' | 'polar' | 'shattered' | 'mainland';
+export type Layout = 'continents' | 'pangaea' | 'archipelago' | 'twoWorlds' | 'innerSea' | 'polar' | 'shattered' | 'mainland' | 'isle';
 
 interface Plate {
   s: [number, number, number];
@@ -53,8 +53,8 @@ export interface Tectonics {
   hotspots: Hotspot[];
 }
 
-const PLATES: Record<Layout, number> = { continents: 16, pangaea: 14, archipelago: 20, twoWorlds: 16, innerSea: 14, polar: 16, shattered: 18, mainland: 16 };
-const HOTSPOTS: Record<Layout, number> = { continents: 6, pangaea: 6, archipelago: 26, twoWorlds: 6, innerSea: 5, polar: 6, shattered: 6, mainland: 16 };
+const PLATES: Record<Layout, number> = { continents: 16, pangaea: 14, archipelago: 20, twoWorlds: 16, innerSea: 14, polar: 16, shattered: 18, mainland: 16, isle: 14 };
+const HOTSPOTS: Record<Layout, number> = { continents: 6, pangaea: 6, archipelago: 26, twoWorlds: 6, innerSea: 5, polar: 6, shattered: 6, mainland: 16, isle: 3 };
 
 type V3 = [number, number, number];
 const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -172,7 +172,7 @@ export function plateBase(g: Grid, seed: number): PlateBase {
  * into one landmass, which move together (the boundaries between them are old sutures, not
  * plates meeting today).
  */
-function chooseContinents(layout: Layout, plates: Plate[], target: number, rnd: () => number): Set<number>[] {
+function chooseContinents(layout: Layout, plates: Plate[], target: number, rnd: () => number, middle: V3 | null): Set<number>[] {
   const clusters: Set<number>[] = [];
   const n = plates.length;
   // (the plates on the grid: on a flat map's patch some of the plates about the map lie off it)
@@ -233,9 +233,12 @@ function chooseContinents(layout: Layout, plates: Plate[], target: number, rnd: 
       grow(start, target);
       break;
     }
-    case 'mainland': {
-      const start = order.find((p) => Math.abs(latOf(p)) < 0.8) ?? order[0];
-      grow(start, target * 0.85);
+    case 'mainland':
+    case 'isle': {
+      // (on a flat map the land stands about the middle of the map)
+      let start = order.find((p) => Math.abs(latOf(p)) < 0.8) ?? order[0];
+      if (middle) for (const p of order) if (dot(plates[p].centre, middle) > dot(plates[start].centre, middle)) start = p;
+      grow(start, layout === 'isle' ? target : target * 0.85);
       break;
     }
     case 'twoWorlds': {
@@ -324,8 +327,10 @@ export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: n
   // mountain belt is as wide as mountain belts are, whatever the world (`near`: for what stands
   // between, a plateau behind a belt or a basin before it).
   const Z = worldZoom(g);
-  const far = Math.max(0.25, 1 / Z);
-  const nearBy = Math.max(0.5, 1 / Z);
+  // (and on a world smaller than 3000 km a belt too is smaller in proportion: `forms`)
+  const forms = worldForms(g);
+  const far = Math.max(0.25, 1 / Z) * forms;
+  const nearBy = Math.max(0.5, 1 / Z) * forms;
   const P = (k: number): V3 => {
     const j = (k / w) | 0;
     const i = k - j * w;
@@ -365,9 +370,9 @@ export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: n
   // Which plates carry a continent. A continent takes up a part of its plate (most of it where
   // plates are joined into one landmass), and the crust is a little more than the land asked for
   // (the coast is cut inside it): so more plate than land is given to continents.
-  const joined = layout === 'pangaea' || layout === 'shattered' || layout === 'mainland' || layout === 'twoWorlds' || layout === 'innerSea';
+  const joined = layout === 'pangaea' || layout === 'shattered' || layout === 'mainland' || layout === 'isle' || layout === 'twoWorlds' || layout === 'innerSea';
   const crustShare = layout === 'archipelago' ? 0 : Math.min(0.9, landFraction * 1.2);
-  const clusters = chooseContinents(layout, plates, Math.min(0.92, crustShare / (joined ? 0.85 : 0.62)), rnd);
+  const clusters = chooseContinents(layout, plates, Math.min(0.92, crustShare / (joined ? 0.85 : 0.62)), rnd, g.proj ? [1, 0, 0] : null);
   // (enough plate for the crust asked for, whatever the layout chose: where the plates on hand
   // gave too little, the continents take the plates beside them, the largest landmass's first)
   {
@@ -577,7 +582,7 @@ export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: n
     if (isB[k] && clusterOf[own] >= 0 && clusterOf[own] === clusterOf[other] && ownC && othC && subSeed(seed, 900 + Math.min(own, other) * 97 + Math.max(own, other)) % 5 < 2) suture[k] = 1;
     if (isB[k] && c < -MEETING && !ownC && !othC) spreading[k] = 1;
     const d = dist[k];
-    if (d > 1600) continue;
+    if (d > 1600 * forms) continue;
     if (c > MEETING) {
       // a belt is broad in places and narrow in others along its length (the Andes with and
       // without the Altiplano): one value across it, changing along it
@@ -587,23 +592,73 @@ export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: n
         // two continents meet: a broad belt on both; behind it, on the plate that rides over, the
         // crust thickened into a plateau; before it, on the other, the land bent down into a basin
         const over = own > other;
-        orogen[k] = Math.min(1, 1.7 * c * gauss(d - (over ? 70 : 0), 250 * wide));
+        orogen[k] = Math.min(1, 1.7 * c * gauss(d - (over ? 70 * forms : 0), 250 * wide * forms));
         if (over) plateau[k] = Math.min(1, 1.6 * c * gauss(d - 540 * nearBy, 360 * nearBy));
         else basin[k] = Math.min(1, 1.7 * c * gauss(d - 430 * nearBy, 190 * nearBy));
       } else if (ownC) {
         // an ocean's floor sinks under this continent: a belt along the coast, inland of the
         // trench; where the belt is broad a plateau between its ranges; behind it a basin
-        orogen[k] = Math.min(1, 1.6 * c * gauss(d - 190 * wide, 150 * wide));
-        if (wide > 1.15) plateau[k] = Math.min(1, 2.4 * (wide - 1.15) * c * gauss(d - 330 * wide, 170 * wide));
-        basin[k] = Math.min(1, 1.2 * c * gauss(d - (190 * wide + 370 * nearBy), 210 * nearBy));
-      } else if (othC) trench[k] = c * gauss(d - 50, 50);
-      else if (own > other) arc[k] = c * gauss(d - 150, 90);
-      else trench[k] = c * gauss(d - 40, 40);
+        orogen[k] = Math.min(1, 1.6 * c * gauss(d - 190 * wide * forms, 150 * wide * forms));
+        if (wide > 1.15) plateau[k] = Math.min(1, 2.4 * (wide - 1.15) * c * gauss(d - 330 * wide * forms, 170 * wide * forms));
+        basin[k] = Math.min(1, 1.2 * c * gauss(d - (190 * wide * forms + 370 * nearBy), 210 * nearBy));
+      } else if (othC) trench[k] = c * gauss(d - 50 * forms, 50 * forms);
+      else if (own > other) arc[k] = c * gauss(d - 150 * forms, 90 * forms);
+      else trench[k] = c * gauss(d - 40 * forms, 40 * forms);
     } else if (c < -MEETING) {
       const e = -c;
-      if (!ownC && !othC) ridge[k] = e * gauss(d, 330);
+      if (!ownC && !othC) ridge[k] = e * gauss(d, 330 * forms);
       else if (ownC && othC) rift[k] = e * gauss(d, (layout === 'shattered' ? 230 : 150) * nearBy);
-      else if (!ownC) ridge[k] = 0.6 * e * gauss(d, 330);
+      else if (!ownC) ridge[k] = 0.6 * e * gauss(d, 330 * forms);
+    }
+  }
+  // An island with no plate's edge to raise a belt on it has its mountain all the same, as islands
+  // do: a massif along its length (Corsica, Kyushu).
+  if (layout === 'isle') {
+    let top = 0;
+    for (let k = 0; k < N; k++) if (rawCrust[k] && orogen[k] > top) top = orogen[k];
+    if (top < 0.4) {
+      // the island's middle, and the way it is longest
+      let m: V3 = [0, 0, 0];
+      let count = 0;
+      for (let k = 0; k < N; k++)
+        if (rawCrust[k]) {
+          const v = P(k);
+          m = [m[0] + v[0], m[1] + v[1], m[2] + v[2]];
+          count++;
+        }
+      if (count > 0) {
+        m = norm(m);
+        const e1 = norm(cross(m, Math.abs(m[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0]));
+        const e2 = cross(m, e1);
+        let aa = 0;
+        let ab = 0;
+        let bb = 0;
+        for (let k = 0; k < N; k++)
+          if (rawCrust[k]) {
+            const v = P(k);
+            const a = dot(v, e1) * g.R;
+            const b = dot(v, e2) * g.R;
+            aa += a * a;
+            ab += a * b;
+            bb += b * b;
+          }
+        const turn = 0.5 * Math.atan2(2 * ab, aa - bb);
+        const mean = (aa + bb) / (2 * count);
+        const diff = Math.hypot((aa - bb) / (2 * count), ab / count);
+        const long = 2 * Math.sqrt(mean + diff);
+        const wide = 2 * Math.sqrt(Math.max(0, mean - diff));
+        const height = 0.7 + 0.25 * rnd();
+        for (let k = 0; k < N; k++) {
+          if (crust[k] < 0.2) continue;
+          const v = P(k);
+          const a = dot(v, e1) * g.R;
+          const b = dot(v, e2) * g.R;
+          const along = a * Math.cos(turn) + b * Math.sin(turn);
+          const across = b * Math.cos(turn) - a * Math.sin(turn);
+          const here = height * gauss(across, 0.3 * wide) * (1 - smoothstep(0.5 * long, 0.95 * long, Math.abs(along)));
+          if (here > orogen[k]) orogen[k] = here;
+        }
+      }
     }
   }
   // (a plateau and a basin are measured from the boundary nearest: where another boundary
@@ -623,7 +678,7 @@ export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: n
   // and the sutures along which the plates of one landmass were joined
   const old = new Float32Array(N);
   const toSuture = distanceField(g, suture, 1200).dist;
-  for (let k = 0; k < N; k++) old[k] = Math.max(gauss(base.paleoDist[k], 170), 0.9 * gauss(toSuture[k], 160)) * Math.min(1, Math.max(0, (crust[k] - 0.4) * 2.5));
+  for (let k = 0; k < N; k++) old[k] = Math.max(gauss(base.paleoDist[k], 170 * forms), 0.9 * gauss(toSuture[k], 160 * forms)) * Math.min(1, Math.max(0, (crust[k] - 0.4) * 2.5));
 
   // the ocean floor's age: young at the ridges where it is made, old far from them
   const age = new Float32Array(N);
@@ -678,8 +733,8 @@ export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: n
     const back = norm([-v[0], -v[1], -v[2]]);
     const side = norm(cross(p0, back));
     const n = 3 + Math.floor(hrnd() * 6);
-    const step = (110 + hrnd() * 80) / g.R;
-    const size = 0.7 + hrnd() * 0.6;
+    const step = ((110 + hrnd() * 80) * forms) / g.R;
+    const size = (0.7 + hrnd() * 0.6) * forms;
     // how strong the plume is: a weak one's volcanoes all stay under the sea
     const plume = 0.55 + 0.6 * hrnd();
     // (the plate's course has turned a little over the chain's life: the chain bends)
@@ -695,7 +750,7 @@ export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: n
         const radiusKm = (38 + 62 * hrnd()) * size * (1 - b * 0.06) * (c ? 0.75 : 1);
         // (the cones of one island stand about a radius apart)
         const da = c ? ((hrnd() - 0.5) * 1.8 * radiusKm) / g.R : 0;
-        const ds = c ? ((hrnd() - 0.5) * 1.8 * radiusKm) / g.R : ((hrnd() - 0.5) * 50) / g.R;
+        const ds = c ? ((hrnd() - 0.5) * 1.8 * radiusKm) / g.R : ((hrnd() - 0.5) * 50 * forms) / g.R;
         hotspots.push({ p: norm([at[0] + da * along[0] + ds * side[0], at[1] + da * along[1] + ds * side[1], at[2] + da * along[2] + ds * side[2]]), radiusKm, strength: vigour * (c ? 0.85 + 0.2 * hrnd() : 1) });
       }
       t += step * (0.55 + 1.1 * hrnd());
@@ -724,6 +779,8 @@ export function layoutMismatch(g: Grid, landness: Float32Array, landFraction: nu
       return under(largest, 0.75) * 4;
     case 'mainland':
       return under(largest, 0.6) * 4;
+    case 'isle':
+      return under(largest, 0.85) * 4;
     case 'twoWorlds':
       return under(big, 2) + over(big, 4) + under(areas[1] ?? 0, 0.22) * 4;
     case 'shattered':
