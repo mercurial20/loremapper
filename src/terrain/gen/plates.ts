@@ -654,7 +654,11 @@ export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: n
     else landness[k] = crust[k] + 0.34 * n + 0.32 * orogen[k] + 0.22 * plateau[k] + 0.35 * arc[k] - 0.45 * rift[k] * crust[k] - 0.5 * basin[k];
   }
 
-  // hotspot chains trail behind the plate that carries them
+  // Hotspot chains trail behind the plate that carries them: the plate moves over a fixed plume,
+  // which builds a volcano, then the next. The youngest stands highest; the older are worn down
+  // and sink with the cooling floor (many end under water, as seamounts); they are unevenly
+  // spaced, of unlike sizes, and a large island is several volcanoes grown together (Hawaii is
+  // five). Most plumes never build an island at all.
   const hotspots: Hotspot[] = [];
   const hrnd = mulberry32(subSeed(seed, 7));
   for (let hs = 0; hs < HOTSPOTS[layout]; hs++) {
@@ -672,13 +676,29 @@ export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: n
     const pl = plates[plateOf[under]];
     const v = cross(pl.axis, p0);
     const back = norm([-v[0], -v[1], -v[2]]);
-    const n = 4 + Math.floor(hrnd() * 5);
+    const side = norm(cross(p0, back));
+    const n = 3 + Math.floor(hrnd() * 6);
     const step = (110 + hrnd() * 80) / g.R;
-    const size = 0.75 + hrnd() * 0.5;
+    const size = 0.7 + hrnd() * 0.6;
+    // how strong the plume is: a weak one's volcanoes all stay under the sea
+    const plume = 0.55 + 0.6 * hrnd();
+    // (the plate's course has turned a little over the chain's life: the chain bends)
+    const bend = (hrnd() - 0.5) * 0.9;
+    let t = 0;
     for (let b = 0; b < n; b++) {
-      const t = b * step;
-      const p = norm([Math.cos(t) * p0[0] + Math.sin(t) * back[0], Math.cos(t) * p0[1] + Math.sin(t) * back[1], Math.cos(t) * p0[2] + Math.sin(t) * back[2]]);
-      hotspots.push({ p, radiusKm: (55 + 45 * hrnd()) * size * (1 - b * 0.07), strength: (1 - b * 0.1) * (0.75 + 0.35 * hrnd()) });
+      const turn = bend * (b / n) * (b / n);
+      const along: V3 = norm([back[0] + turn * side[0], back[1] + turn * side[1], back[2] + turn * side[2]]);
+      const at = norm([Math.cos(t) * p0[0] + Math.sin(t) * along[0], Math.cos(t) * p0[1] + Math.sin(t) * along[1], Math.cos(t) * p0[2] + Math.sin(t) * along[2]]);
+      const vigour = plume * (1 - b * 0.1) * (0.6 + 0.7 * hrnd());
+      const cones = 1 + (hrnd() < 0.45 ? 1 : 0) + (hrnd() < 0.18 ? 1 : 0);
+      for (let c = 0; c < cones; c++) {
+        const radiusKm = (38 + 62 * hrnd()) * size * (1 - b * 0.06) * (c ? 0.75 : 1);
+        // (the cones of one island stand about a radius apart)
+        const da = c ? ((hrnd() - 0.5) * 1.8 * radiusKm) / g.R : 0;
+        const ds = c ? ((hrnd() - 0.5) * 1.8 * radiusKm) / g.R : ((hrnd() - 0.5) * 50) / g.R;
+        hotspots.push({ p: norm([at[0] + da * along[0] + ds * side[0], at[1] + da * along[1] + ds * side[1], at[2] + da * along[2] + ds * side[2]]), radiusKm, strength: vigour * (c ? 0.85 + 0.2 * hrnd() : 1) });
+      }
+      t += step * (0.55 + 1.1 * hrnd());
     }
   }
   return { crust, orogen, plateau, basin, arc, trench, ridge, rift, old, age, active, landness, hotspots };

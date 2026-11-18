@@ -154,9 +154,10 @@ function lowField(g: Grid, f: (x: number, y: number, z: number) => number): Floa
 
 
 /** Hotspot volcanoes splatted onto a grid. */
-function splatHotspots(g: Grid, t: Tectonics): Float32Array {
+function splatHotspots(g: Grid, t: Tectonics, seed: number): Float32Array {
   const out = new Float32Array(g.w * g.h);
   const T = sphereTables(g);
+  const flanks = new Simplex3(subSeed(seed, 62));
   for (const s of t.hotspots) {
     const lat = Math.asin(s.p[2]);
     const lon = Math.atan2(s.p[1], s.p[0]);
@@ -186,7 +187,10 @@ function splatHotspots(g: Grid, t: Tectonics): Float32Array {
         const y = T.cosLat[j] * T.sinLon[i];
         const z = T.sinLat[j];
         const chord = Math.hypot(x - s.p[0], y - s.p[1], z - s.p[2]);
-        const v = s.strength * gauss(chord * g.R, s.radiusKm);
+        // (a volcano's foot is no circle: lava ran further on some sides, the sea cut into others)
+        const q = (0.9 * g.R) / s.radiusKm;
+        const lobed = 1 + 0.38 * flanks.fbm((x - s.p[0]) * q + 31 * s.p[2], (y - s.p[1]) * q + 17 * s.p[0], (z - s.p[2]) * q, 1, 2);
+        const v = s.strength * gauss((chord * g.R) / lobed, s.radiusKm);
         const k = j * g.w + i;
         if (v > out[k]) out[k] = v;
       }
@@ -249,7 +253,7 @@ function worldShape(p: GenParams, layout: Layout, mid: Grid, R: number, progress
     ridge: up(t.ridge),
     rift: up(t.rift),
     old: up(t.old),
-    hot: splatHotspots(mid, t),
+    hot: splatHotspots(mid, t, p.seed),
     plateau: up(t.plateau),
     basin: up(t.basin),
     age: up(t.age),
