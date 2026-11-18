@@ -73,6 +73,15 @@ function apart(coarse, fine, f) {
 
 const server = await createServer({ root, configFile: false, server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } });
 const { generate } = await server.ssrLoadModule('/src/terrain/generator.ts');
+// (the library of real relief, as the app's worker loads it: without it the generator falls back on a formula)
+if (!args.includes('--no-library')) {
+  const relief = await server.ssrLoadModule('/src/terrain/reliefDetail.ts');
+  const file = path.join(here, '..', 'public', 'relief', 'library.bin');
+  if (relief.setReliefLibrary && fs.existsSync(file)) {
+    const b = fs.readFileSync(file);
+    relief.setReliefLibrary(relief.parseReliefLibrary(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)));
+  }
+}
 const pc = (v) => String(Math.round(v * 100)).padStart(3) + ' %';
 const rows = [];
 const fails = [];

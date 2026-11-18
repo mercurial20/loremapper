@@ -43,12 +43,12 @@ function land(p: GenParams, cellKm: number, baseKm: number) {
 
 describe('the same land at every detail', { timeout: 120_000 }, () => {
   it.each([
-    ['a part of a continent, 500 km', 500, 'part', 0.68, 0.4],
-    ['a world of 5000 km', 5000, 'none', 0.3, 0.75],
-  ] as const)('%s: twice the cells, the same heights and as much level land', (_name, km, template, landFraction, mountains) => {
-    const baseKm = Math.max(2, (2 * km) / 256);
-    const coarse = land(flat(km, 256, template, landFraction, mountains), km / 256, baseKm);
-    const fine = land(flat(km, 512, template, landFraction, mountains), km / 512, baseKm);
+    ['a part of a continent, 500 km', 500, 256, 'part', 0.68, 0.4],
+    ['a world of 5000 km', 5000, 512, 'none', 0.3, 0.75],
+  ] as const)('%s: twice the cells, the same heights and as much level land', (_name, km, cells, template, landFraction, mountains) => {
+    const baseKm = Math.max(2, (2 * km) / cells);
+    const coarse = land(flat(km, cells, template, landFraction, mountains), km / cells, baseKm);
+    const fine = land(flat(km, 2 * cells, template, landFraction, mountains), km / (2 * cells), baseKm);
     expect(Math.abs(fine.mean - coarse.mean) / coarse.mean).toBeLessThan(0.15);
     expect(Math.abs(fine.level - coarse.level)).toBeLessThan(0.12);
   });

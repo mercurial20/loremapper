@@ -4,9 +4,11 @@ import { BIOME_CHANNELS } from '../core/planet';
 import { BIOME_DESERT, BIOME_FARM, BIOME_ROCK, BIOME_SNOW, biomeWeights, climate, type Climate, type Wind } from './gen/climate';
 import { sketchClimate, sketchShape, type Shape, type Sketch } from './gen/sketch';
 import { blurKm, cellAreaKm2, components, distanceField, dxKm, dyKm, latOf, lonOf, makeGrid, mercatorPatch, radPerCell, resample, resampleMoved, sampleAt, sphereTables, thresholdForFraction, worldBelts, worldForms, worldZoom, type Grid } from './gen/grid';
-import { accumulate, diffuse, drain, erode, frameOf, hiddenRelief, lakeEnds, steadyState, steepest, traceRivers, type Drainage, type Lakes } from './gen/hydrology';
+import { accumulate, diffuse, drain, erode, frameOf, hiddenRelief, lakeEnds, steadyState, steepest, traceRivers, valleyFloorKm, type Drainage, type Lakes } from './gen/hydrology';
 import { layoutMismatch, plateBase, tectonics, type Layout, type Tectonics } from './gen/plates';
 import { findWindow, type Piece } from './gen/window';
+import { realRelief, scaleShare } from './gen/realRelief';
+import { reliefLibrary } from './reliefDetail';
 import { crestLines } from './gen/crests';
 import { applyBelts } from './gen/realBelts';
 import { regionalRelief, type RegionLayout, type RegionPlan } from './gen/region';
@@ -143,7 +145,7 @@ const ERODE_K = 0.02;
  * (The values hold at any detail: a cell's height is its channel's and the relief hidden inside
  * the cell, see `hiddenRelief`.)
  */
-const UPLIFT = { plain: 9, hills: 70, range: 500, old: 125, arc: 210 };
+const UPLIFT = { plain: 9, hills: 110, range: 500, old: 125, arc: 210 };
 /** Soil creep rounds the land between valleys over about this far, km: on plains, and on a hill's top. */
 const CREEP_PLAIN_KM = 1.2;
 const CREEP_HILL_KM = 0.25;
@@ -245,12 +247,15 @@ function flatEdges(g: Grid, landness: Float32Array, seed: number, crust?: Float3
  * belts are ranges too (the Urals, the Appalachians): looked for, and made into range objects.
  */
 const OLD_BELT = 0.55;
-/** The longest wave of the wandering of a piece's world, km. */
-const WANDER_KM = 400;
+/**
+ * The longest wave of the wandering of a world's plates' edges, km: about a plate's own size (an
+ * eighth of the world across; 400 km on the small world about a region, 2000 km on a planet).
+ */
+const wanderKm = (g: Grid) => clamp((g.proj ? Math.max(g.W, g.H) * (dyKm(g) / g.step) : Math.PI * g.R) / 8, 400, 2000);
 /**
  * How far, in world cells, each cell of a grid takes a world's tectonic fields from its own place:
- * a wandering at every scale between `fromKm` and `toKm` (waves of WANDER_KM halved again and
- * again), a tenth of each wave's length. On a world the plates' edges, and the mountain fronts
+ * a wandering at every scale between `fromKm` and `toKm` (waves of the world's longest, see
+ * `wanderKm`, halved again and again), a tenth of each wave's length. On a world the plates' edges, and the mountain fronts
  * and old belts along them, are drawn in straight runs hundreds of km long: nothing on a map of
  * a few hundred km. Moved so, they run as such lines do: in salients and recesses at every scale.
  */
@@ -258,13 +263,13 @@ function wander(g: Grid, seed: number, fromKm: number, toKm: number): { dx: Floa
   // (worked out on a grid no finer than the shortest wave needs, then enlarged)
   const cellKm = dyKm(g);
   const f = Math.max(1, Math.min(8, Math.floor(toKm / (4 * cellKm))));
-  const c = f > 1 ? makeGrid(g.W, g.H, g.R, g.step * f, { x0: g.x0, y0: g.y0, w: g.w * g.step, h: g.h * g.step }, g.proj) : g;
+  const c = f > 1 ? makeGrid(g.W, g.H, g.R, g.step * f, g.wrap ? undefined : { x0: g.x0, y0: g.y0, w: g.w * g.step, h: g.h * g.step }, g.proj) : g;
   const T = sphereTables(c);
   const nx = new Simplex3(subSeed(seed, 81));
   const ny = new Simplex3(subSeed(seed, 82));
   const dx = new Float32Array(c.w * c.h);
   const dy = new Float32Array(c.w * c.h);
-  for (let o = 0, km = WANDER_KM; km >= toKm; o++, km /= 2) {
+  for (let o = 0, km = wanderKm(g); km >= toKm; o++, km /= 2) {
     if (km > fromKm) continue;
     const q = g.R / km;
     for (let j = 0; j < c.h; j++) {
@@ -314,9 +319,14 @@ function worldShape(p: GenParams, layout: Layout, mid: Grid, R: number, progress
   }
   const t = best!;
   progress('Shaping coasts', 0);
-  // (a piece's world: its forms wander at the scales finer than the world's own grid shows too)
-  const fine = given && mid.step < coarse.step ? wander(mid, p.seed, 3 * dyKm(coarse) - 1e-6, 12 * dyKm(mid)) : null;
-  const up = (f: Float32Array) => (fine ? resampleMoved(f, coarse, mid, fine.dx, fine.dy) : resample(f, coarse, mid, 'bspline'));
+  // (the plates' straight edges made to wander, on every world: see `wander`; a piece's world
+  // has it done already; and at the scales finer than the plates' own grid shows too)
+  const far = given || p.sketch ? null : wander(coarse, p.seed, Infinity, 3 * dyKm(coarse));
+  const fine = mid.step < coarse.step ? wander(mid, p.seed, 3 * dyKm(coarse) - 1e-6, 12 * dyKm(mid)) : null;
+  const up = (f: Float32Array) => {
+    const moved = far ? resampleMoved(f, coarse, coarse, far.dx, far.dy) : f;
+    return fine ? resampleMoved(moved, coarse, mid, fine.dx, fine.dy) : resample(moved, coarse, mid, 'bspline');
+  };
   const shape: Shape = {
     landness: up(t.landness),
     crust: up(t.crust),
@@ -1249,7 +1259,8 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
         const d = coastKm[k] / forms;
         if (land[k]) {
           // (more or fewer mountains: the belts widen or narrow)
-          const o = Math.min(1.2, Math.max(0, s.orogen[k]) * rangeScale);
+          // (a range has a foot: its belt's faint outer reaches are plain, not ever lower hills)
+          const o = Math.min(1.2, Math.max(0, s.orogen[k]) * smoothstep(0.08, 0.4, s.orogen[k]) * rangeScale);
           const inland = smoothstep(0, 900, d);
           // the land bent down at the mountains' foot: a low, level plain (and little raised or roughened there)
           // (and along a rift, where it is pulled apart: a trough's floor between raised shoulders)
@@ -1282,9 +1293,11 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
           // channel steepness (m/km at 1 km² of upstream area): tens on plains, hundreds in young ranges
           const het = 0.65 + 0.7 * (0.5 + 0.5 * nC.fbm(x - 1.7, y, z, 7, 3));
           // (a piece's old belts are ranges too, and follow the mountains asked for)
-          rangeU[k] = lift * het * (UPLIFT.range * clamp(p.mountains, 0, 1) * Math.pow(Math.min(1, o), 1.2) + (piece ? UPLIFT.old * (0.5 + 1.5 * clamp(p.mountains, 0, 1)) * s.old[k] : 0));
+          // (an old belt too has a foot)
+          const worn = s.old[k] * smoothstep(0.1, 0.45, s.old[k]);
+          rangeU[k] = lift * het * (UPLIFT.range * clamp(p.mountains, 0, 1) * Math.pow(Math.min(1, o), 1.2) + (piece ? UPLIFT.old * (0.5 + 1.5 * clamp(p.mountains, 0, 1)) * worn : 0));
           // (a plateau stands high but is not steep: rivers cut canyons into it and wear its edges back)
-          U[k] = het * (UPLIFT.plain * basinN[k] * sunk + UPLIFT.hills * hillZone * (0.25 + rough) * sunk + (piece ? 0 : UPLIFT.old * s.old[k]) + UPLIFT.arc * s.arc[k] + 0.4 * UPLIFT.hills * (s.plateau?.[k] ?? 0) + 0.8 * UPLIFT.old * shoulder) + rangeU[k];
+          U[k] = het * (UPLIFT.plain * basinN[k] * sunk + UPLIFT.hills * hillZone * (0.25 + rough) * sunk + (piece ? 0 : UPLIFT.old * worn) + UPLIFT.arc * s.arc[k] + 0.4 * UPLIFT.hills * (s.plateau?.[k] ?? 0) + 0.8 * UPLIFT.old * shoulder) + rangeU[k];
           // what uplift and incision don't make: tablelands and volcanoes
           // (arcs already rise through uplift; their volcanoes add only cones on top)
           built[k] = 6 + plateau + (thick + 0.45 * volc) * coastSoft;
@@ -1603,6 +1616,127 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
     }
     return { id, closed: lakes.closed, drop: lakes.drop };
   };
+  // ---- the land's relief from real land (see gen/realRelief.ts): the working grid's land is the
+  // broad land (smoothed over the scale the real relief begins at), and the library's relief is
+  // laid over it, as strong at each place as the steepness of its channels says: about 1.2 m and
+  // 0.7 m of relief (standard deviation, at the library's 2 km and 250 m scales) to a unit of
+  // steepness, which is what real ranges and hills have (the library's own: 450 m and 260 m in
+  // young ranges, 130 m and 77 m in hills) and what Flint's and Hack's laws give below those
+  // scales. A tableland has its canyons whatever its steepness.
+  const lib = full.proj && whole && !p.surface ? reliefLibrary() : null;
+  const broadShare = lib ? scaleShare(lib, 1, dyKm(full)) : 0;
+  const BROAD_KM = 12;
+  const realLand = (isLandF: Uint8Array, hF: Float32Array): boolean => {
+    if (!lib || broadShare <= 0.02) return false;
+    progress('Laying real relief', 0);
+    // the broad land: the working grid's, smoothed over land alone
+    const landH = Float32Array.from(h, (v, k) => (land[k] ? v : 0));
+    const mask = Float32Array.from(land);
+    const bh = blurKm(landH, mid, BROAD_KM * broadShare, 3);
+    const bm = blurKm(mask, mid, BROAD_KM * broadShare, 3);
+    const broad = Float32Array.from(h, (v, k) => (land[k] ? Math.max(1, bh[k] / Math.max(0.05, bm[k])) : v));
+    const E = same ? broad : resample(broad, mid, full, 'bspline');
+    const UF = same ? U : resample(U, mid, full, 'bspline');
+    const tableF = s.plateau ? (same ? s.plateau : resample(s.plateau, mid, full, 'bspline')) : null;
+    const coastF = same ? coastKm : resample(coastKm, mid, full, 'bspline');
+    const n = full.w * full.h;
+    const base = new Float32Array(n);
+    const fineShare = scaleShare(lib, 0, dyKm(full));
+    const a0 = new Float32Array(n);
+    const a1 = new Float32Array(n);
+    for (let k = 0; k < n; k++) {
+      if (!isLandF[k]) {
+        base[k] = Math.min(-1, hF[k]);
+        continue;
+      }
+      base[k] = Math.max(1, E[k]);
+      if (lakesF && lakesF.id[k] >= 0) continue;
+      // (the land comes down to its shore: no cliffs of relief at the water's edge)
+      const shore = smoothstep(0, 5, coastF[k]);
+      const u = Math.max(0, UF[k]);
+      const table = tableF ? Math.max(0, tableF[k]) : 0;
+      a1[k] = shore * broadShare * Math.max(1.2 * u, 150 * table);
+      a0[k] = shore * fineShare * Math.max(0.69 * u, 60 * table);
+    }
+    // (the kind of land at a place, from the working grid: young ranges, tablelands, the rest hills)
+    const kindAt = (wx: number, wy: number) => {
+      const i = Math.min(mid.w - 1, Math.max(0, Math.floor((wx - mid.x0) / mid.step)));
+      const j = Math.min(mid.h - 1, Math.max(0, Math.floor((wy - mid.y0) / mid.step)));
+      const k = j * mid.w + i;
+      const alpine = smoothstep(90, 220, U[k]);
+      return { alpine, plateau: (1 - alpine) * smoothstep(0.15, 0.5, s.plateau?.[k] ?? 0) };
+    };
+    const D = realRelief(lib, { g: full, base, amount: [a0, a1], kindAt, seed: p.seed });
+    for (let k = 0; k < n; k++) if (isLandF[k]) hF[k] = Math.max(1, soft(base[k] + D[k]));
+    // The mountains asked for are a promise of how high the highest stand ("up to …"): where the
+    // map has a range, its upper half is drawn out or in so that its highest peak is about that
+    // high (real relief laid over the broad land makes peaks as real ranges have them above their
+    // mean, which may fall short of or pass what was asked).
+    {
+      let top = 0;
+      for (let k = 0; k < n; k++) if (isLandF[k] && hF[k] > top) top = hF[k];
+      const asked = 0.9 * 0.95 * maxE * clamp(p.mountains, 0, 1);
+      if (top > 0.45 * asked && top > 600) {
+        const from = 0.5 * top;
+        const by = clamp((asked - from) / (top - from), 0.7, 1.7);
+        for (let k = 0; k < n; k++) if (isLandF[k] && hF[k] > from) hF[k] = from + (hF[k] - from) * by;
+      }
+    }
+    // The great rivers keep their way through it: each has its valley, down to its channel's
+    // level, with a floor as wide as the river is great and sides no steeper than the land's;
+    // real relief laid over a river's course would dam it. (A river's course is drawn on the
+    // map's own grid from cell to cell of the working grid's, and its level taken smoothly along
+    // it: no steps where the working grid's cells meet.)
+    {
+      const big = Math.max(200, 0.002 * maxFlow);
+      const chan = new Float32Array(N);
+      const widthM = new Float32Array(N);
+      const wallM = new Float32Array(N);
+      for (let k = 0; k < N; k++) {
+        chan[k] = land[k] ? Math.max(1, soft(built[k] + rel[k])) : 0;
+        widthM[k] = land[k] ? valleyFloorKm(flow[k], U[k]) : 0;
+        wallM[k] = clamp(1.6 * U[k], 40, 450);
+      }
+      const chanF = same ? chan : resample(chan, mid, full, 'bspline');
+      const floorF = same ? widthM : resample(widthM, mid, full, 'bspline');
+      const wallF = same ? wallM : resample(wallM, mid, full, 'bspline');
+      const isRiver = new Uint8Array(n);
+      const fx = (k: number) => (mid.x0 + ((k % mid.w) + 0.5) * mid.step - full.x0) / full.step;
+      const fy = (k: number) => (mid.y0 + (((k / mid.w) | 0) + 0.5) * mid.step - full.y0) / full.step;
+      for (let k = 0; k < N; k++) {
+        if (!land[k] || flow[k] < big || (lakes && lakes.id[k] >= 0)) continue;
+        const r = drained.rcv[k];
+        const x0 = fx(k);
+        const y0 = fy(k);
+        // (to the middle of the cell it runs into; a river's last cell runs out to the water)
+        let x1 = r >= 0 ? fx(r) : x0;
+        const y1 = r >= 0 ? fy(r) : y0;
+        if (mid.wrap && Math.abs(x1 - x0) > full.w / 2) x1 += x1 < x0 ? full.w : -full.w;
+        const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 1.5));
+        for (let q = 0; q <= steps; q++) {
+          let i = Math.floor(x0 + ((x1 - x0) * q) / steps);
+          const j = Math.floor(y0 + ((y1 - y0) * q) / steps);
+          if (full.wrap) i = ((i % full.w) + full.w) % full.w;
+          if (i < 0 || j < 0 || i >= full.w || j >= full.h) continue;
+          isRiver[j * full.w + i] = 1;
+        }
+      }
+      // (within some km of a river: further off the land is its own)
+      const REACH_KM = 12;
+      const reach = distanceField(full, isRiver, REACH_KM);
+      for (let k = 0; k < n; k++) {
+        const m = reach.near[k];
+        if (!isLandF[k] || m < 0 || !(reach.dist[k] < REACH_KM - 1e-3)) continue;
+        // (the river's level from its nearest reach; the valley's width and its sides' steepness
+        // from the land at the place itself, so nothing changes by steps along the valley)
+        // (a valley's side rises out of its floor in a curve over the first km, not at a ruled edge)
+        const out = Math.max(0, reach.dist[k] - floorF[k]);
+        const v = Math.max(1, chanF[m]) + (out < 1 ? 0.5 * out * out : out - 0.5) * wallF[k];
+        if (v < hF[k]) hF[k] = v;
+      }
+    }
+    return true;
+  };
   let lakesF: Lakes | null = null;
   // (each lake's level on the map's own grid, m)
   let levelF = lakeLevel;
@@ -1652,6 +1786,12 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
       }
     const frame = frameFor(hF);
     lakesF = lakesOn(isLand);
+    if (realLand(isLand, hF)) {
+      height = hF;
+      if (lakesF) for (let k = 0; k < height.length; k++) if (lakesF.id[k] >= 0) height[k] = lakeLevel[lakesF.id[k]];
+      progress('Tracing rivers', 0);
+      if (p.rivers > 0) rivers = traceFull(height, resample(clim.rain, mid, full, 'bspline'), frame, lakesF);
+    } else {
     const hidF = hiddenRelief(full, UF, rainF, { theta: THETA, maxSlope: MAX_SLOPE_M_PER_KM });
     if (lakesF) for (let k = 0; k < hidF.length; k++) if (lakesF.id[k] >= 0) hidF[k] = 0;
     if (lakesF) {
@@ -1674,6 +1814,7 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
     // the rivers, traced along the valleys they run in
     progress('Tracing rivers', 0);
     if (p.rivers > 0) rivers = traceFull(height, resample(clim.rain, mid, full, 'bspline'), frame, lakesF);
+    }
   } else {
     height = same ? h.slice() : resample(h, mid, full, 'catmull');
     const rugF = same ? rug : resample(rug, mid, full, 'bspline');
@@ -1701,14 +1842,17 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
       if (lakesF) for (let k = 0; k < height.length; k++) if (lakesF.id[k] >= 0) height[k] = height[k] > 0 ? lakeLevel[lakesF.id[k]] : ((lakesF.id[k] = -1), height[k]);
     };
     level();
-    if (realism === 'ultra') {
+    // (the land's relief from real land, where the library is at hand; its rivers then run in its valleys)
+    const real = realLand(Uint8Array.from(height, (v) => (v > 0 ? 1 : 0)), height);
+    if (real) level();
+    if (realism === 'ultra' && !real) {
       // fine valleys cut into the full-resolution relief, then rivers that follow them
       const rainF = resample(clim.rain, mid, full, 'bspline');
       erode(full, height, rainF, 10, ERODE_K, (i) => progress('Carving fine valleys', (i + 1) / 10));
       level();
       progress('Tracing rivers', 0);
       if (p.rivers > 0) rivers = traceFull(height, rainF, frameFor(height), lakesF);
-    } else if (apron && p.rivers > 0) rivers = traceFull(height, same ? clim.rain : resample(clim.rain, mid, full, 'bspline'), frameFor(height), lakesF);
+    } else if ((apron || real) && p.rivers > 0) rivers = traceFull(height, same ? clim.rain : resample(clim.rain, mid, full, 'bspline'), frameFor(height), lakesF);
   }
   // every river runs downhill in its own bed
   carveRivers(full, height, rivers, dyKm(full));

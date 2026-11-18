@@ -62,6 +62,8 @@ const BASIN_MEAN = 0.4;
 const VALLEY_KM = 0.12;
 const VALLEY_POWER = 0.38;
 const VALLEY_RISE = 120;
+/** Half the width of the floor of a valley whose river drains `area` km² through land of steepness `uplift`, km. */
+export const valleyFloorKm = (area: number, uplift: number) => (0.5 * VALLEY_KM * Math.pow(Math.max(area, 1e-3), VALLEY_POWER)) / (1 + uplift / VALLEY_RISE);
 
 /**
  * The relief hidden inside a cell: how high the land of a cell stands, on average, above the
@@ -423,7 +425,7 @@ export function steadyState(
       const step = r >= 0 ? stepKm(g, k, r) : dyKm(g, (k / g.w) | 0);
       // (on the floor of the valley it drains into, the land is as level as that valley's river
       // runs; a stream's own floor is as level as the stream itself)
-      const own = (0.5 * VALLEY_KM * Math.pow(Math.max(A[k], 1e-3), VALLEY_POWER)) / (1 + uplift[k] / VALLEY_RISE);
+      const own = valleyFloorKm(A[k], uplift[k]);
       const left = r >= 0 && h[r] > 0 ? floor[r] - step : 0;
       if (left > 0 && floorSlope[r] < slope) slope = floorSlope[r];
       if (own >= left) {
