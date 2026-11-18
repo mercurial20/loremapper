@@ -6,6 +6,7 @@
 //
 // Options: --seeds 1,2,3   --cells 224 (cells on a map's long side)   --only small,large,planet
 //          --preset isle   --root <dir> (another source tree to run)   --strict (exit 1 on a failed check)
+//          --close 768 (cells of the maps the close-ups are cut from; 0: no close-ups)
 //
 // It runs the generator itself (src/terrain/generator.ts) through Vite, with no browser. The presets
 // below repeat those of the Generate dialog (src/ui/dialogs/GenerateDialog.tsx): keep them alike.
@@ -29,6 +30,7 @@ const CELLS = Number(opt('cells', 224));
 const only = opt('only', null)?.split(',');
 const onlyPreset = opt('preset', null)?.split(',');
 const strict = args.includes('--strict');
+const CLOSE = Number(opt('close', 768));
 const outDir = path.join(repo, '.stand', label);
 
 /** How far a map's land share may lie from what its preset asks. */
@@ -64,13 +66,24 @@ const SETS = {
   large: { presets: LARGE, mountains: 0.75, sizes: [[3000, 3000], [5000, 5000], [10000, 10000], [9000, 3000], [3000, 9000], [20000, 10000]] },
   planet: { presets: PLANET, mountains: 0.75, sizes: [null] },
 };
+// Mountains close up: a map made much finer than the others, and the part of it with the most
+// mountains shown cell for cell. A whole map as small as the others shows where the ranges stand;
+// only this shows how they are carved. [set, preset, width km, height km]
+const CLOSEUPS = [
+  ['small', 'part', 1000, 1000],
+  ['small', 'inland', 500, 500],
+  ['small', 'isle', 500, 500],
+  ['large', 'continents', 5000, 5000],
+];
+/** The side of a close-up, cells. */
+const CROP = 384;
 const R_KM = 6371;
 // (the dialog's own values at first: hills in the middle, as on Earth)
 const BASE = { realism: 'medium', ranges: 0.5, roughness: 0.35, warmth: 0, wetness: 0, seaLevel: 0, maxElevation: 10000, minElevation: -11000, oceanFloor: -3800, region: null, biomes: false, radiusKm: R_KM, rivers: 0 };
 
 /** The grid of a flat map of this size, and how the generator is told of it (as the editor does for a preview). */
-function flatGrid(wKm, hKm) {
-  const cellKm = Math.max(wKm, hKm) / CELLS;
+function flatGrid(wKm, hKm, cells = CELLS) {
+  const cellKm = Math.max(wKm, hKm) / cells;
   const even = (v) => Math.max(64, Math.round(v / 2) * 2);
   return { W: even(wKm / cellKm), H: even(hKm / cellKm), flat: { spanLonDeg: wKm / ((Math.PI * R_KM) / 180), climateLatDeg: 45, climateSpanDeg: Math.min(60, Math.max(2, hKm / 111.2)), cellKm } };
 }
@@ -116,13 +129,20 @@ function tint(v) {
     }
   return [255, 255, 255];
 }
-/** A map as a shaded picture: the land by height, lit from the north-west; the sea by depth. */
-function picture(h, W, H, cellKm, wrap) {
-  const rgb = new Uint8Array(W * H * 3);
-  const z = 6 / (cellKm * 1000);
+/**
+ * A map as a shaded picture: the land by height, lit from the north-west; the sea by depth.
+ * `crop`: only this part of it (x, y, side); `steep`: how much the slopes are exaggerated.
+ */
+function picture(h, W, H, cellKm, wrap, crop = null, steep = 6) {
+  const pw = crop ? crop.side : W;
+  const ph = crop ? crop.side : H;
+  const rgb = new Uint8Array(pw * ph * 3);
+  const z = steep / (cellKm * 1000);
   const col = (i) => (wrap ? (i + W) % W : Math.min(W - 1, Math.max(0, i)));
-  for (let j = 0; j < H; j++)
-    for (let i = 0; i < W; i++) {
+  for (let y = 0; y < ph; y++)
+    for (let x = 0; x < pw; x++) {
+      const i = crop ? crop.x + x : x;
+      const j = crop ? crop.y + y : y;
       const v = h[j * W + i];
       let c;
       if (v <= 0) {
@@ -134,12 +154,30 @@ function picture(h, W, H, cellKm, wrap) {
         const shade = Math.max(0.25, Math.min(1.35, 0.55 + (0.9 * (gx * 0.6 + gy * 0.6 + 0.53)) / Math.hypot(gx, gy, 1)));
         c = tint(v).map((x) => x * shade);
       }
-      const k = (j * W + i) * 3;
+      const k = (y * pw + x) * 3;
       rgb[k] = Math.min(255, c[0]);
       rgb[k + 1] = Math.min(255, c[1]);
       rgb[k + 2] = Math.min(255, c[2]);
     }
-  return png(rgb, W, H);
+  return png(rgb, pw, ph);
+}
+
+/** The square of a map with the most mountains in it (their relief where the generator gives it apart, else the high ground). */
+function mountainCrop(r) {
+  const { w, h } = r.region;
+  const side = Math.min(CROP, w, h);
+  let best = -1;
+  let at = { x: 0, y: 0, side };
+  for (let y = 0; y + side <= h; y += 32)
+    for (let x = 0; x + side <= w; x += 32) {
+      let sum = 0;
+      for (let j = y; j < y + side; j += 6) for (let i = x; i < x + side; i += 6) sum += r.relief ? r.relief[j * w + i] : Math.max(0, r.height[j * w + i]);
+      if (sum > best) {
+        best = sum;
+        at = { x, y, side };
+      }
+    }
+  return at;
 }
 
 // ---- numbers
@@ -238,8 +276,9 @@ for (const [setName, set] of Object.entries(SETS)) {
   if (only && !only.includes(setName)) continue;
   for (const [id, type, template, wantLand, whole] of set.presets) {
     if (onlyPreset && !onlyPreset.includes(id)) continue;
-    for (const size of set.sizes)
-      for (const seed of seeds) {
+    // (a seed's maps one after another: they share its planet, which the generator keeps)
+    for (const seed of seeds)
+      for (const size of set.sizes) {
         const grid = size ? flatGrid(size[0], size[1]) : { W: CELLS * 2, H: CELLS };
         const sizeName = size ? `${size[0]}x${size[1]}` : 'planet';
         const file = `${setName}-${id}-${sizeName}-s${seed}.png`;
@@ -260,10 +299,37 @@ for (const [setName, set] of Object.entries(SETS)) {
       }
   }
 }
+// ---- mountains close up
+const closeups = [];
+if (CLOSE > 0)
+  for (const [setName, id, wKm, hKm] of CLOSEUPS) {
+    if ((only && !only.includes(setName)) || (onlyPreset && !onlyPreset.includes(id))) continue;
+    const set = SETS[setName];
+    const [, type, template, wantLand] = set.presets.find((p) => p[0] === id);
+    for (const seed of seeds) {
+      const grid = flatGrid(wKm, hKm, CLOSE);
+      const file = `close-${id}-${wKm}x${hKm}-s${seed}.png`;
+      const t0 = Date.now();
+      const c = { preset: id, size: `${wKm}x${hKm}`, seed, file: null, cellKm: grid.flat.cellKm };
+      try {
+        const r = generate({ ...BASE, ...grid, type, template, landFraction: wantLand ?? 1, mountains: set.mountains, seed: 1000 + seed * 7919 });
+        const crop = mountainCrop(r);
+        fs.writeFileSync(path.join(outDir, file), picture(r.height, r.region.w, r.region.h, grid.flat.cellKm, false, crop, 2.2));
+        let top = 0;
+        for (let j = crop.y; j < crop.y + crop.side; j++) for (let i = crop.x; i < crop.x + crop.side; i++) top = Math.max(top, r.height[j * r.region.w + i]);
+        Object.assign(c, { file, top: Math.round(top), sideKm: Math.round(crop.side * grid.flat.cellKm), ranges: r.ranges?.length ?? 0 });
+      } catch (e) {
+        c.error = 'failed: ' + String(e?.message ?? e).slice(0, 120);
+      }
+      c.seconds = (Date.now() - t0) / 1000;
+      closeups.push(c);
+      process.stdout.write('^');
+    }
+  }
 await server.close();
 const failed = results.filter((r) => r.fails.length);
 const seconds = Math.round((Date.now() - started) / 1000);
-const summary = { label, source, generator: GENERATOR_VERSION, cells: CELLS, seeds, maps: results.length, failed: failed.length, seconds, results };
+const summary = { label, source, generator: GENERATOR_VERSION, cells: CELLS, seeds, maps: results.length, failed: failed.length, seconds, results, closeups };
 fs.writeFileSync(path.join(outDir, 'metrics.json'), JSON.stringify(summary, null, 1));
 
 // ---- the report
@@ -301,6 +367,18 @@ for (const [setName, set] of Object.entries(SETS)) {
   }
   body += '</tbody></table>';
 }
+if (closeups.length) {
+  const closeKey = (c) => `${c.preset}/${c.size}/${c.seed}`;
+  const closeBefore = new Map((before?.closeups ?? []).map((c) => [closeKey(c), c]));
+  const closeShot = (c, dir, name) =>
+    `<figure class="close">${c.file ? `<img loading="lazy" src="${dir}${esc(c.file)}" alt="">` : '<div class="none">no map</div>'}<figcaption>${name ? `<b>${esc(name)}</b> ` : ''}${c.error ? esc(c.error) : `${c.sideKm} km across · a cell ${c.cellKm < 1 ? Math.round(c.cellKm * 1000) + ' m' : c.cellKm.toFixed(1) + ' km'} · top ${c.top} m · ${c.ranges} range${c.ranges === 1 ? '' : 's'} on the map · ${c.seconds.toFixed(1)} s`}</figcaption></figure>`;
+  body += `<h2>Mountains close up</h2><p class="meta">The part of a map with the most mountains, cell for cell, from a map of ${CLOSE} cells.</p><table><tbody>`;
+  for (const c of closeups) {
+    const old = closeBefore.get(closeKey(c));
+    body += `<tr><th>${esc(c.preset)}<br>${esc(c.size.replace('x', ' × '))} km${seeds.length > 1 ? '<br>seed ' + c.seed : ''}</th><td><div class="pair">${old ? closeShot(old, `../${encodeURIComponent(against)}/`, against) : ''}${closeShot(c, '', old ? label : '')}</div></td></tr>`;
+  }
+  body += '</tbody></table>';
+}
 const html = `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
@@ -324,6 +402,8 @@ const html = `<!doctype html>
   .pair.bad { background: var(--badbg); }
   figure { margin: 0; width: ${CELLS}px; }
   img { display: block; max-width: ${CELLS}px; max-height: ${CELLS}px; margin: 0 auto; image-rendering: pixelated; }
+  figure.close { width: ${CROP}px; }
+  figure.close img { max-width: ${CROP}px; max-height: ${CROP}px; }
   .none { height: 60px; display: grid; place-items: center; color: var(--soft); }
   figcaption { color: var(--soft); font-size: 11px; margin-top: 3px; }
   .fail { color: var(--bad); font-size: 11px; font-weight: 600; margin: 2px 0 0; }
