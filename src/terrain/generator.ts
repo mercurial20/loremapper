@@ -241,6 +241,10 @@ function worldShape(p: GenParams, layout: Layout, mid: Grid, R: number, progress
     rift: up(t.rift),
     old: up(t.old),
     hot: splatHotspots(mid, t),
+    plateau: up(t.plateau),
+    basin: up(t.basin),
+    age: up(t.age),
+    active: up(t.active),
   };
   const n = new Simplex3(subSeed(p.seed, 20));
   const T = sphereTables(mid);
@@ -698,6 +702,9 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
   const hillN = up((x, y, z) => smoothstep(-0.05, 0.4, nA.fbm(x + 6.1, y, z, 3.2, 3)));
   // broad sinking lowlands (sedimentary basins) between rising shields
   const basinN = up((x, y, z) => 0.3 + 1.1 * smoothstep(-0.35, 0.35, nA.fbm(x - 4.2, y + 1.3, z, 1.8, 3)));
+  // broad swells of the land, a thousand km and more across: whole regions of a continent stand
+  // high without being mountains (the African plateau, the high plains of Mongolia and Brazil)
+  const swellN = up((x, y, z) => smoothstep(-0.25, 0.45, nA.fbm(x + 2.9, y - 5.7, z + 1.1, 1.25, 2)));
   const seaN = up((x, y, z) => 1.05 + 0.12 * nA.fbm(x, y, z, 2.2, 3) + 0.03 * nB.fbm(x, y, z, 9, 2));
   const maxE = p.maxElevation;
   const rough = clamp(p.roughness, 0, 1);
@@ -716,12 +723,16 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
         // (more or fewer mountains: the belts widen or narrow)
         const o = Math.min(1.2, Math.max(0, s.orogen[k]) * rangeScale);
         const inland = smoothstep(0, 900, d);
-        const base = 6 + 170 * Math.pow(inland, 0.75);
+        // the land bent down at the mountains' foot: a low, level plain (and little raised or roughened there)
+        const sunk = 1 - 0.75 * (s.basin?.[k] ?? 0);
+        const base = 6 + 170 * Math.pow(inland, 0.75) * sunk;
         // broad flat uplands (high plains / plateaus) away from coasts and ranges
-        const plateau = 620 * plateauN[k] * smoothstep(120, 600, d) * (1 - Math.min(1, o * 1.5));
+        const plateau = (620 * plateauN[k] * smoothstep(120, 600, d) + (s.age ? 700 * swellN[k] * smoothstep(200, 900, d) : 0)) * (1 - Math.min(1, o * 1.5)) * sunk;
+        // crust thickened behind a collision or within a broad cordillera: a high plateau (Tibet, the Altiplano)
+        const thick = 4300 * clamp(p.mountains, 0, 1) * (s.plateau?.[k] ?? 0);
         // where hills grow at all; elsewhere the land stays flat (plains, steppe)
         const hillZone = hillN[k];
-        const r = clamp(0.03 + 0.04 * rough + hillZone * (0.1 + 0.75 * rough) + 1.1 * o + 0.7 * s.old[k] + 0.5 * s.arc[k] + 0.5 * s.hot[k], 0, 1);
+        const r = clamp(0.03 + 0.04 * rough + hillZone * (0.1 + 0.75 * rough) * sunk + 1.1 * o + 0.7 * s.old[k] + 0.5 * s.arc[k] + 0.5 * s.hot[k], 0, 1);
         rug[k] = r;
         const hills = r * (120 + 520 * rough) * (0.5 + 0.5 * nB.fbm(x, y, z, 16, 4));
         const wx = 0.08 * nC.fbm(x, y, z, 5, 2);
@@ -732,14 +743,14 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
         const oldM = s.old[k] > 0.01 ? 1700 * clamp(p.mountains, 0, 1) * s.old[k] * (0.3 + 0.7 * nB.ridged(x - 3, y, z, 13, 4)) : 0;
         const volc = (s.arc[k] > 0.01 ? 2400 * s.arc[k] * (0.35 + 0.65 * smoothstep(-0.2, 0.6, nC.fbm(x, y, z, 20, 2))) : 0) + 3600 * Math.pow(s.hot[k], 1.6);
         const coastSoft = 0.45 + 0.55 * smoothstep(0, 60, d);
-        h[k] = Math.max(2, base + plateau + (hills + mtn + oldM + volc) * coastSoft);
+        h[k] = Math.max(2, base + plateau + (hills + mtn + oldM + volc + thick) * coastSoft);
         // channel steepness (m/km at 1 km² of upstream area): tens on plains, hundreds in young ranges
         const het = 0.65 + 0.7 * (0.5 + 0.5 * nC.fbm(x - 1.7, y, z, 7, 3));
         rangeU[k] = het * UPLIFT.range * clamp(p.mountains, 0, 1) * Math.pow(Math.min(1, o), 1.2);
-        U[k] = het * (UPLIFT.plain * basinN[k] + UPLIFT.hills * hillZone * (0.25 + rough) + UPLIFT.old * s.old[k] + UPLIFT.arc * s.arc[k]) + rangeU[k];
+        U[k] = het * (UPLIFT.plain * basinN[k] * sunk + UPLIFT.hills * hillZone * (0.25 + rough) * sunk + UPLIFT.old * s.old[k] + UPLIFT.arc * s.arc[k]) + rangeU[k];
         // what uplift and incision don't make: tablelands and volcanoes
         // (arcs already rise through uplift; their volcanoes add only cones on top)
-        built[k] = 6 + plateau + 0.45 * volc * coastSoft;
+        built[k] = 6 + plateau + (thick + 0.45 * volc) * coastSoft;
       } else {
         const crust = s.crust[k];
         // a continent's shelf is wide and its slope long; an oceanic island's flanks drop to the deep
@@ -748,11 +759,18 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
         const wob = 0.6 + 0.8 * clamp((seaN[k] - 0.93) / 0.24, 0, 1);
         // (on Earth a shelf is ~80 km wide on average, a few hundred only in places: Siberia, the
         // North Sea; shelves are about 15 % of the land's area)
-        const shelfW = (12 + 150 * crust * crust * (1 - 0.6 * Math.min(1, s.orogen[k] * 2))) * wob * wob;
+        // (broad where the continent trails its ocean behind it, a passive margin; a few tens of km
+        // where plates meet at the coast and the floor falls to a trench)
+        const shelfW = s.active ? (14 + 170 * clamp(1.6 * crust, 0, 1) * (1 - 0.88 * s.active[k])) * wob * wob : (12 + 150 * crust * crust * (1 - 0.6 * Math.min(1, s.orogen[k] * 2))) * wob * wob;
         const shelf = 20 + 130 * smoothstep(0, shelfW, d);
-        const abyss = abyssBase * seaN[k];
+        // the ocean floor sinks as it cools: some 2.5 km deep at the ridge where it is made, 4 to
+        // 5 km where it is old (depth grows as the square root of its age)
+        const abyss = s.age ? abyssBase * (0.7 + 0.62 * Math.sqrt(s.age[k])) * (0.94 + 0.06 * seaN[k]) : abyssBase * seaN[k];
         let depth = shelf + (abyss - shelf) * smoothstep(shelfW, shelfW + (60 + 240 * crust) * wob, d);
-        depth -= 2300 * s.ridge[k] + 2400 * s.hot[k] + 1800 * Math.max(0, s.arc[k]);
+        // a sea over a continent's own crust is a shallow one however far its shores (Hudson Bay,
+        // the North Sea, the Sunda shelf): the deep begins where the crust ends
+        if (s.age) depth = shelf + 60 * smoothstep(0, 400, d) + (depth - shelf - 60 * smoothstep(0, 400, d)) * (1 - smoothstep(0.55, 0.85, crust));
+        depth -= (s.age ? 450 : 2300) * s.ridge[k] + 2400 * s.hot[k] + 1800 * Math.max(0, s.arc[k]);
         depth += (deepest - abyss) * 0.92 * s.trench[k];
         // seamounts and ridges stay submerged away from the coast (no almost-islands awash at the surface)
         h[k] = -clamp(depth, 3 + Math.min(60, 0.45 * d), deepest);

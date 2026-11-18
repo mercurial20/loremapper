@@ -1,4 +1,4 @@
-import { mulberry32 } from '../../core/math';
+import { mulberry32, smoothstep } from '../../core/math';
 import { Simplex3, subSeed } from '../../core/noise3';
 import { blurKm, cellAreaKm2, components, distanceField, sphereTables, thresholdForFraction, type Grid } from './grid';
 
@@ -13,6 +13,9 @@ interface Plate {
   axis: [number, number, number];
   area: number;
   neighbors: Set<number>;
+  /** The middle of its cells (unit vector), and its area, km². */
+  centre: [number, number, number];
+  km2: number;
 }
 
 export interface Hotspot {
@@ -25,8 +28,12 @@ export interface Hotspot {
 export interface Tectonics {
   /** 0..1 continental crust (smoothed) */
   crust: Float32Array;
-  /** 0..1 young mountain belts at convergent boundaries */
+  /** 0..1 young mountain belts: along the leading edges of continents and where continents collide */
   orogen: Float32Array;
+  /** 0..1 crust thickened behind a collision or within a broad cordillera: a high plateau (Tibet, the Altiplano) */
+  plateau: Float32Array;
+  /** 0..1 the land bent down beside a belt by its weight: a foreland basin, a low plain at the mountains' foot (the Ganges plain, the Po) */
+  basin: Float32Array;
   /** 0..1 volcanic island arcs over ocean–ocean subduction */
   arc: Float32Array;
   /** 0..1 deep-sea trenches */
@@ -37,6 +44,10 @@ export interface Tectonics {
   rift: Float32Array;
   /** 0..1 old, worn-down mountain belts inside continents */
   old: Float32Array;
+  /** 0..1 how old the ocean floor is: 0 at a spreading ridge, 1 far from any (the floor sinks as it ages) */
+  age: Float32Array;
+  /** 0..1 near a margin where plates converge (a narrow shelf, a trench offshore); 0 on a passive margin (a broad shelf) */
+  active: Float32Array;
   /** land potential on this grid; land = landness above a share-preserving threshold */
   landness: Float32Array;
   hotspots: Hotspot[];
@@ -134,8 +145,13 @@ export function plateBase(g: Grid, seed: number): PlateBase {
   return { q, paleoDist, shapeNoise };
 }
 
-/** Choose which plates carry continental crust for a layout. */
-function chooseContinents(layout: Layout, plates: Plate[], target: number, rnd: () => number) {
+/**
+ * Choose which plates carry continental crust for a layout. Returns the clusters: plates joined
+ * into one landmass, which move together (the boundaries between them are old sutures, not
+ * plates meeting today).
+ */
+function chooseContinents(layout: Layout, plates: Plate[], target: number, rnd: () => number): Set<number>[] {
+  const clusters: Set<number>[] = [];
   const n = plates.length;
   const order = [...Array(n).keys()];
   for (let i = n - 1; i > 0; i--) {
@@ -165,6 +181,7 @@ function chooseContinents(layout: Layout, plates: Plate[], target: number, rnd: 
       area += plates[p].area;
       for (const q of plates[p].neighbors) if (!cluster.has(q)) frontier.push(q);
     }
+    clusters.push(cluster);
     return cluster;
   };
   /** spread separate continents that don't touch each other */
@@ -232,6 +249,7 @@ function chooseContinents(layout: Layout, plates: Plate[], target: number, rnd: 
         if (p !== centre && !cont.has(p) && [...plates[p].neighbors].some((q) => ring.has(q))) add(p);
       }
       cont.delete(centre);
+      clusters.push(ring);
       break;
     }
     case 'polar': {
@@ -244,11 +262,23 @@ function chooseContinents(layout: Layout, plates: Plate[], target: number, rnd: 
     }
   }
   for (const p of cont) plates[p].continental = true;
+  return clusters;
 }
 
+/** Plates meet (or part) at a boundary where their motion across it is at least this, of the fastest. */
+const MEETING = 0.05;
+
 /**
- * Plate tectonics on a whole-world grid: plates, which of them carry
- * continents, how they move, and what forms where they meet.
+ * Plate tectonics on a grid (a whole world's, or a flat map's patch of a planet): the plates, the
+ * continents they carry, how they move, and what forms where they meet.
+ *
+ * A continent rides inside its plate, not to its edges. On the side the plate moves toward, the
+ * continent reaches the boundary: there the neighbour's ocean floor sinks under it (a trench
+ * offshore, a mountain belt along the coast: the Andes) or another continent runs into it (a
+ * broad belt, a high plateau behind it, a low plain bent down before it: the Himalaya, Tibet, the
+ * Ganges). On the side it moves away from, the ocean floor it trails behind it lies between the
+ * continent and the ridge where that floor is made: a passive margin, with a broad shelf and no
+ * mountains (the Atlantic coasts). The ocean floor sinks as it ages, away from the ridge.
  */
 export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: number, base: PlateBase, plateScale = 1): Tectonics {
   const rnd = mulberry32(subSeed(seed, 1));
@@ -262,118 +292,246 @@ export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: n
     weights.push(Math.min(2.2, 0.6 * Math.pow(1 - 0.94 * rnd(), -0.45)));
   }
   const plateOf = partition(base.q, seeds, weights);
-  const N = g.w * g.h;
+  const { w, h } = g;
+  const N = w * h;
+  const T = sphereTables(g);
+  const P = (k: number): V3 => {
+    const j = (k / w) | 0;
+    const i = k - j * w;
+    return [T.cosLat[j] * T.cosLon[i], T.cosLat[j] * T.sinLon[i], T.sinLat[j]];
+  };
+  /** The four cells beside a cell (−1 past the grid's edge; east and west meet on a whole world). */
+  const beside = (k: number): [number, number, number, number] => {
+    const j = (k / w) | 0;
+    const i = k - j * w;
+    return [g.wrap ? j * w + ((i + 1) % w) : i + 1 < w ? k + 1 : -1, g.wrap ? j * w + ((i - 1 + w) % w) : i > 0 ? k - 1 : -1, j > 0 ? k - w : -1, j + 1 < h ? k + w : -1];
+  };
 
-  // areas and neighbours
-  const plates: Plate[] = seeds.map((s, k) => ({ s, weight: weights[k], continental: false, axis: [0, 0, 0], area: 0, neighbors: new Set() }));
+  // areas, middles and neighbours
+  const plates: Plate[] = seeds.map((s, k) => ({ s, weight: weights[k], continental: false, axis: [0, 0, 0], area: 0, neighbors: new Set(), centre: [0, 0, 0], km2: 0 }));
   let total = 0;
-  for (let j = 0; j < g.h; j++) {
+  for (let j = 0; j < h; j++) {
     const a = cellAreaKm2(g, j);
-    for (let i = 0; i < g.w; i++) {
-      const k = j * g.w + i;
-      const p = plateOf[k];
-      plates[p].area += a;
+    for (let i = 0; i < w; i++) {
+      const k = j * w + i;
+      const pl = plates[plateOf[k]];
+      pl.km2 += a;
       total += a;
-      const r = plateOf[j * g.w + ((i + 1) % g.w)];
-      const link = (a: number, b: number) => {
-        plates[a].neighbors.add(b);
-        plates[b].neighbors.add(a);
-      };
-      if (r !== p) link(p, r);
-      if (j + 1 < g.h) {
-        const d = plateOf[k + g.w];
-        if (d !== p) link(p, d);
-      }
+      const v = P(k);
+      pl.centre = [pl.centre[0] + v[0] * a, pl.centre[1] + v[1] * a, pl.centre[2] + v[2] * a];
+      for (const n of beside(k))
+        if (n >= 0 && plateOf[n] !== plateOf[k]) {
+          pl.neighbors.add(plateOf[n]);
+          plates[plateOf[n]].neighbors.add(plateOf[k]);
+        }
     }
   }
-  for (const p of plates) p.area /= total;
+  for (const pl of plates) {
+    pl.area = pl.km2 / total;
+    pl.centre = norm(pl.centre);
+  }
 
-  // continental crust covers a little more than the land share; the coast is cut inside it
+  // Which plates carry a continent. A continent takes up a part of its plate (most of it where
+  // plates are joined into one landmass), and the crust is a little more than the land asked for
+  // (the coast is cut inside it): so more plate than land is given to continents.
+  const joined = layout === 'pangaea' || layout === 'shattered' || layout === 'mainland' || layout === 'twoWorlds' || layout === 'innerSea';
   const crustShare = layout === 'archipelago' ? 0 : Math.min(0.9, landFraction * 1.2);
-  chooseContinents(layout, plates, crustShare, rnd);
+  const clusters = chooseContinents(layout, plates, Math.min(0.92, crustShare / (joined ? 0.85 : 0.62)), rnd);
+  const clusterOf = new Int32Array(plates.length).fill(-1);
+  clusters.forEach((c, i) => {
+    // (a lone plate is no cluster: it moves by itself)
+    if (c.size > 1) for (const p of c) clusterOf[p] = i;
+  });
 
-  // motion: random Euler poles; shattered supercontinents fly apart from their centre
+  // motion: random Euler poles; the plates of one landmass turn about one pole (with a little of
+  // their own); shattered supercontinents fly apart from their centre
   let centre: V3 = [0, 0, 0];
   for (const p of plates) if (p.continental) centre = [centre[0] + p.s[0] * p.area, centre[1] + p.s[1] * p.area, centre[2] + p.s[2] * p.area];
   centre = norm(centre);
-  for (const p of plates) {
-    const w = 0.5 + rnd();
+  const shared = clusters.map(() => {
+    const ax = randomUnit(rnd);
+    const speed = 0.5 + rnd();
+    return [ax[0] * speed, ax[1] * speed, ax[2] * speed] as V3;
+  });
+  plates.forEach((p, id) => {
+    const speed = 0.5 + rnd();
+    const own = randomUnit(rnd);
     if (layout === 'shattered' && p.continental) {
       const away = norm([p.s[0] - centre[0] * dot(p.s, centre), p.s[1] - centre[1] * dot(p.s, centre), p.s[2] - centre[2] * dot(p.s, centre)]);
       const ax = norm(cross(p.s, away));
       p.axis = [ax[0] * 1.3, ax[1] * 1.3, ax[2] * 1.3];
-    } else {
-      const ax = randomUnit(rnd);
-      p.axis = [ax[0] * w, ax[1] * w, ax[2] * w];
+    } else if (clusterOf[id] >= 0) {
+      const c = shared[clusterOf[id]];
+      p.axis = [c[0] + 0.12 * own[0], c[1] + 0.12 * own[1], c[2] + 0.12 * own[2]];
+    } else p.axis = [own[0] * speed, own[1] * speed, own[2] * speed];
+  });
+
+  // ---- boundaries: how fast the neighbour comes on across each (positive: the plates meet)
+  const isB = new Uint8Array(N);
+  const rawConv = new Float32Array(N);
+  const bOther = new Int32Array(N).fill(-1);
+  for (let k = 0; k < N; k++) {
+    const a = plateOf[k];
+    let conv = 0;
+    let cnt = 0;
+    for (const n of beside(k)) {
+      if (n < 0 || plateOf[n] === a) continue;
+      const b = plateOf[n];
+      const p = P(k);
+      const q = P(n);
+      const nrm = norm([q[0] - p[0], q[1] - p[1], q[2] - p[2]]);
+      const va = cross(plates[a].axis, p);
+      const vb = cross(plates[b].axis, p);
+      conv += -dot([vb[0] - va[0], vb[1] - va[1], vb[2] - va[2]], nrm);
+      cnt++;
+      bOther[k] = b;
+    }
+    if (cnt) {
+      isB[k] = 1;
+      rawConv[k] = Math.max(-1, Math.min(1, conv / cnt / 1.2));
     }
   }
-
-  // boundaries: convergence = how fast the neighbour approaches along the boundary normal
-  const T = sphereTables(g);
-  const P = (k: number): V3 => {
-    const j = (k / g.w) | 0;
-    const i = k - j * g.w;
-    return [T.cosLat[j] * T.cosLon[i], T.cosLat[j] * T.sinLon[i], T.sinLat[j]];
-  };
-  const isB = new Uint8Array(N);
+  // (evened out along the boundary: a margin is one kind for hundreds of km, it does not turn
+  // from trench to rift and back with every bend of the plate's edge)
   const bConv = new Float32Array(N);
-  const bOther = new Int32Array(N);
-  for (let j = 0; j < g.h; j++) {
-    for (let i = 0; i < g.w; i++) {
-      const k = j * g.w + i;
-      const a = plateOf[k];
-      let conv = 0;
-      let cnt = 0;
-      const nbs = [j * g.w + ((i + 1) % g.w), j * g.w + ((i - 1 + g.w) % g.w), j > 0 ? k - g.w : -1, j + 1 < g.h ? k + g.w : -1];
-      for (const n of nbs) {
-        if (n < 0 || plateOf[n] === a) continue;
-        const b = plateOf[n];
-        const p = P(k);
-        const q = P(n);
-        const nrm = norm([q[0] - p[0], q[1] - p[1], q[2] - p[2]]);
-        const va = cross(plates[a].axis, p);
-        const vb = cross(plates[b].axis, p);
-        conv += -dot([vb[0] - va[0], vb[1] - va[1], vb[2] - va[2]], nrm);
-        cnt++;
-        bOther[k] = b;
-      }
-      if (cnt) {
-        isB[k] = 1;
-        bConv[k] = Math.max(-1, Math.min(1, conv / cnt / 1.2));
-      }
-    }
+  {
+    const mask = Float32Array.from(isB);
+    const num = blurKm(rawConv, g, 220, 2);
+    const den = blurKm(mask, g, 220, 2);
+    for (let k = 0; k < N; k++) if (isB[k]) bConv[k] = den[k] > 1e-6 ? Math.max(-1, Math.min(1, num[k] / den[k])) : rawConv[k];
   }
   const { dist, near } = distanceField(g, isB);
+  const meeting = new Uint8Array(N);
+  const parting = new Uint8Array(N);
+  for (let k = 0; k < N; k++)
+    if (isB[k]) {
+      if (bConv[k] > MEETING) meeting[k] = 1;
+      else if (bConv[k] < -MEETING) parting[k] = 1;
+    }
+  const toMeeting = distanceField(g, meeting, 4000).dist;
+  const toParting = distanceField(g, parting, 4000).dist;
 
-  // crust: continental plates, smoothed into shelves
-  const raw = new Float32Array(N);
-  for (let k = 0; k < N; k++) raw[k] = plates[plateOf[k]].continental ? 1 : 0;
-  const crust = blurKm(raw, g, 260);
+  // ---- continents: a body of crust inside each continental plate, drawn toward the edge the
+  // plate leads with and away from the edge it trails
+  const lead: V3[] = plates.map(() => [0, 0, 0]);
+  for (let k = 0; k < N; k++) {
+    if (!isB[k] || bConv[k] <= 0) continue;
+    const pl = plates[plateOf[k]];
+    const v = P(k);
+    const l = lead[plateOf[k]];
+    l[0] += bConv[k] * (v[0] - pl.centre[0]);
+    l[1] += bConv[k] * (v[1] - pl.centre[1]);
+    l[2] += bConv[k] * (v[2] - pl.centre[2]);
+  }
+  const body = plates.map((pl, id) => {
+    // (as wide as a disc of the plate's area; its middle a quarter of that toward the leading edge)
+    const radiusKm = Math.sqrt(pl.km2 / Math.PI);
+    const l = Math.hypot(...lead[id]) > 1e-9 ? norm(lead[id]) : randomUnit(rnd);
+    const shift = (clusterOf[id] >= 0 ? 0.08 : 0.36) * (radiusKm / g.R);
+    return { middle: norm([pl.centre[0] + shift * l[0], pl.centre[1] + shift * l[1], pl.centre[2] + shift * l[2]]), radiusKm, fill: clusterOf[id] >= 0 ? 1.05 + 0.1 * rnd() : 0.7 + 0.22 * rnd() };
+  });
+  // how far inside its body each cell of a continental plate lies (above 0: crust), but for the
+  // bodies' size, which is set below to give the crust asked for
+  const reach = new Float32Array(N);
+  const bias = new Float32Array(N);
+  let contKm2 = 0;
+  for (let j = 0; j < h; j++) {
+    const a = cellAreaKm2(g, j);
+    for (let i = 0; i < w; i++) {
+      const k = j * w + i;
+      const id = plateOf[k];
+      if (!plates[id].continental) continue;
+      contKm2 += a;
+      const b = body[id];
+      const v = P(k);
+      reach[k] = (g.R * Math.acos(Math.max(-1, Math.min(1, dot(v, b.middle))))) / (b.fill * b.radiusKm);
+      // (ragged by a third of its radius: a continent is no disc)
+      bias[k] = 0.7 * gauss(toMeeting[k], 550) - (clusterOf[id] >= 0 ? 0.12 : 0.75) * gauss(toParting[k], 650) + 0.32 * base.shapeNoise[k];
+    }
+  }
+  const rawCrust = new Float32Array(N);
+  if (contKm2 > 0) {
+    const want = Math.min(0.97 * contKm2, crustShare * total);
+    let lo = 0.3;
+    let hi = 3;
+    for (let it = 0; it < 14; it++) {
+      const size = (lo + hi) / 2;
+      let km2 = 0;
+      for (let j = 0; j < h; j++) {
+        const a = cellAreaKm2(g, j);
+        for (let i = 0; i < w; i++) {
+          const k = j * w + i;
+          if (plates[plateOf[k]].continental && 1 - reach[k] / size + bias[k] > 0) km2 += a;
+        }
+      }
+      if (km2 < want) lo = size;
+      else hi = size;
+    }
+    const size = (lo + hi) / 2;
+    for (let k = 0; k < N; k++) if (plates[plateOf[k]].continental && 1 - reach[k] / size + bias[k] > 0) rawCrust[k] = 1;
+  }
+  // (smoothed into shelves)
+  const crust = blurKm(rawCrust, g, 200);
+  // the crust on each side of a boundary, at the boundary
+  const ownCont = new Uint8Array(N);
+  const otherCont = new Uint8Array(N);
+  for (let k = 0; k < N; k++) {
+    if (!isB[k]) continue;
+    ownCont[k] = rawCrust[k] > 0.5 ? 1 : 0;
+    for (const n of beside(k)) if (n >= 0 && plateOf[n] !== plateOf[k] && rawCrust[n] > 0.5) otherCont[k] = 1;
+  }
 
+  // ---- what forms along the boundaries
   const orogen = new Float32Array(N);
+  const plateau = new Float32Array(N);
+  const basin = new Float32Array(N);
   const arc = new Float32Array(N);
   const trench = new Float32Array(N);
   const ridge = new Float32Array(N);
   const rift = new Float32Array(N);
+  const suture = new Uint8Array(N);
+  const spreading = new Uint8Array(N);
   const strike = new Simplex3(subSeed(seed, 3));
   for (let k = 0; k < N; k++) {
-    const d = dist[k];
-    if (d > 1400) continue;
-    const c = bConv[near[k]];
+    const b = near[k];
+    if (b < 0) continue;
     const own = plateOf[k];
-    const other = bOther[near[k]];
-    const ownC = plates[own].continental;
-    const othC = plates[other].continental;
-    if (c > 0.05) {
-      if (ownC && othC) orogen[k] = Math.min(1, 1.6 * c * gauss(d, 430));
-      else if (ownC) orogen[k] = Math.min(1, 1.6 * c * gauss(d - 210, 230));
-      else if (othC) trench[k] = c * gauss(d - 50, 50);
-      else if (own > other) arc[k] = c * gauss(d - 140, 95);
+    // the boundary cell nearest may lie on either side of the boundary
+    const mine = plateOf[b] === own;
+    const other = mine ? bOther[b] : plateOf[b];
+    const ownC = mine ? ownCont[b] : otherCont[b];
+    const othC = mine ? otherCont[b] : ownCont[b];
+    const c = bConv[b];
+    if (isB[k] && clusterOf[own] >= 0 && clusterOf[own] === clusterOf[other] && ownC && othC) suture[k] = 1;
+    if (isB[k] && c < -MEETING && !ownC && !othC) spreading[k] = 1;
+    const d = dist[k];
+    if (d > 1600) continue;
+    if (c > MEETING) {
+      // a belt is broad in places and narrow in others along its length (the Andes with and
+      // without the Altiplano): one value across it, changing along it
+      const q = P(b);
+      const wide = 0.65 + 1.05 * smoothstep(-0.45, 0.55, strike.fbm(q[0] + 9.3, q[1], q[2], 2.6, 2));
+      if (ownC && othC) {
+        // two continents meet: a broad belt on both; behind it, on the plate that rides over, the
+        // crust thickened into a plateau; before it, on the other, the land bent down into a basin
+        const over = own > other;
+        orogen[k] = Math.min(1, 1.7 * c * gauss(d - (over ? 70 : 0), 250 * wide));
+        if (over) plateau[k] = Math.min(1, 1.6 * c * gauss(d - 540, 360));
+        else basin[k] = Math.min(1, 1.7 * c * gauss(d - 430, 190));
+      } else if (ownC) {
+        // an ocean's floor sinks under this continent: a belt along the coast, inland of the
+        // trench; where the belt is broad a plateau between its ranges; behind it a basin
+        orogen[k] = Math.min(1, 1.6 * c * gauss(d - 190 * wide, 150 * wide));
+        if (wide > 1.15) plateau[k] = Math.min(1, 2.4 * (wide - 1.15) * c * gauss(d - 330 * wide, 170 * wide));
+        basin[k] = Math.min(1, 1.2 * c * gauss(d - 560 * wide, 210));
+      } else if (othC) trench[k] = c * gauss(d - 50, 50);
+      else if (own > other) arc[k] = c * gauss(d - 150, 90);
       else trench[k] = c * gauss(d - 40, 40);
-    } else if (c < -0.05) {
+    } else if (c < -MEETING) {
       const e = -c;
-      if (!ownC) ridge[k] = e * gauss(d, 330);
-      else if (othC) rift[k] = e * gauss(d, layout === 'shattered' ? 230 : 150);
+      if (!ownC && !othC) ridge[k] = e * gauss(d, 330);
+      else if (ownC && othC) rift[k] = e * gauss(d, layout === 'shattered' ? 230 : 150);
+      else if (!ownC) ridge[k] = 0.6 * e * gauss(d, 330);
     }
   }
   // ranges rise and fall along their length
@@ -385,27 +543,49 @@ export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: n
     arc[k] *= v;
   }
 
-  // old orogens inside today's continents
+  // old orogens inside today's continents: the boundaries of an earlier arrangement of plates,
+  // and the sutures along which the plates of one landmass were joined
   const old = new Float32Array(N);
-  for (let k = 0; k < N; k++) old[k] = gauss(base.paleoDist[k], 170) * Math.min(1, Math.max(0, (crust[k] - 0.4) * 2.5));
+  const toSuture = distanceField(g, suture, 1200).dist;
+  for (let k = 0; k < N; k++) old[k] = Math.max(gauss(base.paleoDist[k], 170), 0.9 * gauss(toSuture[k], 160)) * Math.min(1, Math.max(0, (crust[k] - 0.4) * 2.5));
 
-  // land potential: crust with ragged edges, lifted by young ranges, split by rifts
+  // the ocean floor's age: young at the ridges where it is made, old far from them
+  const age = new Float32Array(N);
+  const toRidge = distanceField(g, spreading, 6000).dist;
+  for (let k = 0; k < N; k++) age[k] = Number.isFinite(toRidge[k]) ? Math.min(1, toRidge[k] / 2800) : 0.8;
+  const active = new Float32Array(N);
+  for (let k = 0; k < N; k++) active[k] = gauss(toMeeting[k], 420);
+
+  // Parts of a continent sag for ages without any plate's edge near (the basins of Hudson Bay,
+  // the Baltic, the Congo, the Caspian lowland): low land, and where low enough a shallow sea in
+  // the continent's side or its middle.
+  const sagNoise = new Simplex3(subSeed(seed, 8));
+  for (let k = 0; k < N; k++) {
+    if (crust[k] < 0.3) continue;
+    const [x, y, z] = P(k);
+    const sag = smoothstep(0.28, 0.6, sagNoise.fbm(x, y, z, 1.7, 3)) * smoothstep(0.3, 0.7, crust[k]) * (1 - Math.min(1, 2 * orogen[k] + 2 * plateau[k]));
+    if (0.7 * sag > basin[k]) basin[k] = 0.7 * sag;
+  }
+
+  // land potential: crust with ragged edges, lifted by young ranges and plateaus, split by rifts,
+  // let down in the basins (those before the ranges and those of the continents' sagging parts:
+  // some of them hold a gulf or an inland sea)
   const landness = new Float32Array(N);
   for (let k = 0; k < N; k++) {
     const n = base.shapeNoise[k];
     if (layout === 'archipelago') landness[k] = 0.3 * n + 0.5 * arc[k];
     // (a rift in a continent is a valley, a lake or a narrow sea, not a channel across it)
-    else landness[k] = crust[k] + 0.34 * n + 0.32 * orogen[k] + 0.35 * arc[k] - 0.45 * rift[k] * crust[k];
+    else landness[k] = crust[k] + 0.34 * n + 0.32 * orogen[k] + 0.22 * plateau[k] + 0.35 * arc[k] - 0.45 * rift[k] * crust[k] - 0.5 * basin[k];
   }
 
   // hotspot chains trail behind the plate that carries them
   const hotspots: Hotspot[] = [];
   const hrnd = mulberry32(subSeed(seed, 7));
-  for (let h = 0; h < HOTSPOTS[layout]; h++) {
+  for (let hs = 0; hs < HOTSPOTS[layout]; hs++) {
     const p0 = randomUnit(hrnd);
-    const j = Math.min(g.h - 1, Math.max(0, Math.floor((0.5 - Math.asin(p0[2]) / Math.PI) * g.h)));
-    const i = Math.floor((((Math.atan2(p0[1], p0[0]) / (2 * Math.PI)) % 1) + 1) % 1 * g.w) % g.w;
-    const pl = plates[plateOf[j * g.w + i]];
+    const j = Math.min(h - 1, Math.max(0, Math.floor((0.5 - Math.asin(p0[2]) / Math.PI) * h)));
+    const i = Math.floor((((Math.atan2(p0[1], p0[0]) / (2 * Math.PI)) % 1) + 1) % 1 * w) % w;
+    const pl = plates[plateOf[j * w + i]];
     const v = cross(pl.axis, p0);
     const back = norm([-v[0], -v[1], -v[2]]);
     const n = 4 + Math.floor(hrnd() * 5);
@@ -417,7 +597,7 @@ export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: n
       hotspots.push({ p, radiusKm: (55 + 45 * hrnd()) * size * (1 - b * 0.07), strength: (1 - b * 0.1) * (0.75 + 0.35 * hrnd()) });
     }
   }
-  return { crust, orogen, arc, trench, ridge, rift, old, landness, hotspots };
+  return { crust, orogen, plateau, basin, arc, trench, ridge, rift, old, age, active, landness, hotspots };
 }
 
 /** How well a coarse land mask fits the requested layout: 0 = perfect, larger = worse. */

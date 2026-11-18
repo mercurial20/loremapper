@@ -59,6 +59,11 @@ export interface Shape {
   rift: Float32Array;
   old: Float32Array;
   hot: Float32Array;
+  /** From plate tectonics (a drawn layout has none): high plateaus, basins at the mountains' foot, the ocean floor's age, margins where plates meet. */
+  plateau?: Float32Array;
+  basin?: Float32Array;
+  age?: Float32Array;
+  active?: Float32Array;
 }
 
 /** Point in polygon; on a planet the map wraps east–west, so outlines may run past either edge. */
