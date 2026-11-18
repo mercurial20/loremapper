@@ -886,46 +886,102 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
       const widthKm = 0.0045 * Math.sqrt(0.01 * r.area);
       return { points: r.points, widthKm, widthCells: 0.5 + 1.6 * Math.sqrt(r.area / maxA) };
     });
+  // (traced again on the map's own grid where its valleys are worked out there: see below)
   let rivers: GenRiver[] = realism === 'ultra' || p.rivers <= 0 ? [] : trace(mid, drained, flow, h, maxFlow);
 
-  // ---- full resolution: smooth interpolation plus fine detail where the land is rough
+  // ---- full resolution
   progress('Adding detail', 0);
   const full = G(1);
-  const height = midStep === 1 ? h.slice() : resample(h, mid, full, 'catmull');
-  const rugF = midStep === 1 ? rug : resample(rug, mid, full, 'bspline');
-  const coarseH = midStep === 1 ? null : h;
   const nD = new Simplex3(subSeed(p.seed, 60));
   const FT = sphereTables(full);
   // about one full-resolution cell per feature
   const fineF = (2 * Math.PI) / (7 * radPerCell(full));
-  // the bumps are about seven cells across, so their height scales with the cell: the same
-  // slopes on a planet's ~10 km cells and a regional map's 250 m ones, as in real terrain
-  // (300 m bumps every 1.7 km would make a regional map's every plain look like badlands)
-  const amp = (40 + 260 * rough) * Math.min(1, dyKm(full) / 9);
-  for (let j = 0; j < full.h; j++)
-    for (let i = 0; i < full.w; i++) {
-      const k = j * full.w + i;
-      let v = height[k];
-      const x = FT.cosLat[j] * FT.cosLon[i];
-      const y = FT.cosLat[j] * FT.sinLon[i];
-      const z = FT.sinLat[j];
-      // keep the coastline where the working grid put it
-      const wasLand = coarseH ? sampleAt(coarseH, mid, full.x0 + i + 0.5, full.y0 + j + 0.5) > 0 : v > 0;
-      const r = rugF[k];
-      if (wasLand && r > 0.06) v += r * r * amp * nD.fbm(x, y, z, fineF, 2);
-      height[k] = wasLand ? Math.max(1, v) : Math.min(-2, v);
-    }
-  if (realism === 'ultra') {
-    // fine valleys cut into the full-resolution relief, then rivers that follow them
-    const rainF = resample(clim.rain, mid, full, 'bspline');
-    erode(full, height, rainF, 10, ERODE_K, (i) => progress('Carving fine valleys', (i + 1) / 10));
+  let height: Float32Array;
+  // Where the map is finer than the working grid (and but for the quickest setting), its valleys
+  // and its coast are worked out again on the map's own grid: the land's small valleys, a cell
+  // or two wide, are cut by the same balance of uplift and rivers that cut the great ones, and
+  // the coast has its bays and capes down to the cell. (Else: the working grid's land enlarged
+  // smoothly, with bumps where it is rough.)
+  const refined = midStep > 1 && realism !== 'easy' && whole && !p.surface;
+  if (refined) {
+    // the coast: how far each cell lies inside the land (positive) or the sea, enlarged smoothly,
+    // with bays and capes finer than the working grid's cells
+    const side = new Float32Array(N);
+    for (let k = 0; k < N; k++) side[k] = land[k] ? Math.max(0.02, s.landness[k] - t) : Math.min(-0.02, s.landness[k] - t);
+    const sideF = resample(side, mid, full, 'bspline');
+    const hF = resample(h, mid, full, 'catmull');
+    const builtF = resample(built, mid, full, 'bspline');
+    const UF = resample(U, mid, full, 'bspline');
+    const rainF = resample(erosionRain, mid, full, 'bspline');
+    const fw = full.w;
+    const fh = full.h;
+    const isLand = new Uint8Array(fw * fh);
+    for (let j = 0; j < fh; j++)
+      for (let i = 0; i < fw; i++) {
+        const k = j * fw + i;
+        const x = FT.cosLat[j] * FT.cosLon[i];
+        const y = FT.cosLat[j] * FT.sinLon[i];
+        const z = FT.sinLat[j];
+        // (the coast moves by about a cell of the working grid at most: by how fast the field
+        // changes across it here)
+        const l = sideF[j * fw + (full.wrap ? (i - 1 + fw) % fw : Math.max(0, i - 1))];
+        const r = sideF[j * fw + (full.wrap ? (i + 1) % fw : Math.min(fw - 1, i + 1))];
+        const u = sideF[Math.max(0, j - 1) * fw + i];
+        const d = sideF[Math.min(fh - 1, j + 1) * fw + i];
+        const grad = Math.hypot(r - l, d - u) / 2;
+        const v = sideF[k] + 1.6 * midStep * grad * nD.fbm(x, y, z, fineF * 0.6, 3, 0.6);
+        isLand[k] = v > 0 ? 1 : 0;
+        // (a cell the coast gave to the land stands just above the sea, one it took just under)
+        hF[k] = isLand[k] ? Math.max(2, hF[k]) : Math.min(-3, hF[k]);
+      }
+    const relF = steadyState(full, hF, UF, rainF, { theta: THETA, maxSlope: MAX_SLOPE_M_PER_KM, passes: 1 }, () => progress('Carving fine valleys', 0.6));
+    height = hF;
+    for (let k = 0; k < height.length; k++) if (isLand[k]) height[k] = Math.max(1, soft(builtF[k] + relF[k]));
+    // (soil creep rounds the land between the smallest valleys)
+    diffuse(full, height, 1);
+    if (realism === 'ultra') erode(full, height, rainF, 6, ERODE_K, (i) => progress('Carving fine valleys', 0.6 + (0.4 * (i + 1)) / 6));
+    // the rivers, traced along the valleys they run in
     progress('Tracing rivers', 0);
     if (p.rivers > 0) {
       const d = steepest(full, height, drain(full, height, true));
-      const A = accumulate(full, d, rainF);
+      const A = accumulate(full, d, resample(clim.rain, mid, full, 'bspline'));
       let mA = 1;
       for (let k = 0; k < A.length; k++) if (height[k] > 0 && A[k] > mA) mA = A[k];
       rivers = trace(full, d, A, height, mA);
+    }
+  } else {
+    height = midStep === 1 ? h.slice() : resample(h, mid, full, 'catmull');
+    const rugF = midStep === 1 ? rug : resample(rug, mid, full, 'bspline');
+    const coarseH = midStep === 1 ? null : h;
+    // the bumps are about seven cells across, so their height scales with the cell: the same
+    // slopes on a planet's ~10 km cells and a regional map's 250 m ones, as in real terrain
+    // (300 m bumps every 1.7 km would make a regional map's every plain look like badlands)
+    const amp = (40 + 260 * rough) * Math.min(1, dyKm(full) / 9);
+    for (let j = 0; j < full.h; j++)
+      for (let i = 0; i < full.w; i++) {
+        const k = j * full.w + i;
+        let v = height[k];
+        const x = FT.cosLat[j] * FT.cosLon[i];
+        const y = FT.cosLat[j] * FT.sinLon[i];
+        const z = FT.sinLat[j];
+        // keep the coastline where the working grid put it
+        const wasLand = coarseH ? sampleAt(coarseH, mid, full.x0 + i + 0.5, full.y0 + j + 0.5) > 0 : v > 0;
+        const r = rugF[k];
+        if (wasLand && r > 0.06) v += r * r * amp * nD.fbm(x, y, z, fineF, 2);
+        height[k] = wasLand ? Math.max(1, v) : Math.min(-2, v);
+      }
+    if (realism === 'ultra') {
+      // fine valleys cut into the full-resolution relief, then rivers that follow them
+      const rainF = resample(clim.rain, mid, full, 'bspline');
+      erode(full, height, rainF, 10, ERODE_K, (i) => progress('Carving fine valleys', (i + 1) / 10));
+      progress('Tracing rivers', 0);
+      if (p.rivers > 0) {
+        const d = steepest(full, height, drain(full, height, true));
+        const A = accumulate(full, d, rainF);
+        let mA = 1;
+        for (let k = 0; k < A.length; k++) if (height[k] > 0 && A[k] > mA) mA = A[k];
+        rivers = trace(full, d, A, height, mA);
+      }
     }
   }
   // every river runs downhill in its own bed

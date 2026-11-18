@@ -572,7 +572,9 @@ export function tectonics(g: Grid, seed: number, layout: Layout, landFraction: n
     const ownC = mine ? ownCont[b] : otherCont[b];
     const othC = mine ? otherCont[b] : ownCont[b];
     const c = bConv[b];
-    if (isB[k] && clusterOf[own] >= 0 && clusterOf[own] === clusterOf[other] && ownC && othC) suture[k] = 1;
+    // (of the joins within a landmass two in five still stand as old ranges, the Urals of their
+    // world; the rest were worn flat long ago: not a net of ridges along every join)
+    if (isB[k] && clusterOf[own] >= 0 && clusterOf[own] === clusterOf[other] && ownC && othC && subSeed(seed, 900 + Math.min(own, other) * 97 + Math.max(own, other)) % 5 < 2) suture[k] = 1;
     if (isB[k] && c < -MEETING && !ownC && !othC) spreading[k] = 1;
     const d = dist[k];
     if (d > 1600) continue;
