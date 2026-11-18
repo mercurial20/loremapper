@@ -25,9 +25,9 @@ describe('small-map rivers before physical widths', { timeout: 60_000 }, () => {
   // SHA-256 of the complete river lists in Node (seed 11, 1024²): the generator's rivers do not
   // change unnoticed. Pinned again whenever the generator itself is changed.
   it.each([
-    [500, '09edee4afee26094ffba9efb658f5dc49c3f9a28e7c8611bede3b62f639fa985'],
-    [1500, '9bd2679b41c0d830ea6cb7268266cb8cd31fe3a5273be7055180da22a61d0749'],
-    [2900, '2b8addffd02246894da442b0ea48485466e315f2e35450906c71aa9a2a06713d'],
+    [500, 'b44ac6b2ab72e8fec480a05df1dce6aa6576273a67ffdcfbf1ef7a4d064cd6e5'],
+    [1500, '9f7a3497d6042416ad27f32a2d1baf87f14f42761e1591a5df764fa2c8678e1c'],
+    [2900, '9614f04adffef7f2d905ec40d7222a18a098c67475995cfb4eb0e83f4c5b5e37'],
   ] as const)('keeps the entire %i km river list bit for bit', async (km, hash) => {
     const { rivers } = generate(generatedRiverParams(km));
     expect(rivers).toHaveLength(32);

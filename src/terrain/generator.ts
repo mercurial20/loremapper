@@ -699,7 +699,7 @@ interface Outer {
   /** Heights, m. */
   h: Float32Array;
   d: Drainage;
-  /** The relief's height over what is built, m (and without the young ranges). */
+  /** Its channels' height over what is built, m (and without the young ranges). */
   rel: Float32Array;
   relB: Float32Array | null;
   /** What each cell's river carries: as the valleys are cut by it, and as the rain gives it. */
@@ -1271,9 +1271,6 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
     // (the relief hidden inside each cell: a cell's height is its channel's and this)
     const hid = hiddenRelief(mid, U, erosionRain, { theta: THETA, maxSlope: MAX_SLOPE_M_PER_KM });
     if (lakes) for (let k = 0; k < N; k++) if (lakeId[k] >= 0) hid[k] = 0;
-    // (the land beyond stands, cell for cell, at its channels' height and its own hidden relief:
-    // the edge's channels as much lower as this grid's cells hide)
-    if (edge) for (let k = 0; k < N; k++) edge.bases[0][k] = Math.max(0, edge.bases[0][k] - hid[k]);
     const rel = steadyState(mid, h, U, erosionRain, { theta: THETA, maxSlope: MAX_SLOPE_M_PER_KM, passes, lakes, frame: edge && { shut: edge.shut, base: edge.bases[0], inflow: edge.inflows[0] } }, (i) => progress('Carving valleys', (i + 1) / passes));
     // the land beneath the young ranges (what is left if one is reshaped or taken away): the same
     // balance without their uplift (whole worlds, not the small previews)
@@ -1285,7 +1282,6 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
       const Ub = Float32Array.from(U, (u, k) => u - rangeU[k]);
       hidB = hiddenRelief(mid, Ub, erosionRain, { theta: THETA, maxSlope: MAX_SLOPE_M_PER_KM });
       if (lakes) for (let k = 0; k < N; k++) if (lakeId[k] >= 0) hidB[k] = 0;
-      if (edge) for (let k = 0; k < N; k++) edge.bases[1][k] = Math.max(0, edge.bases[1][k] - hidB[k]);
       relB = steadyState(mid, h, Ub, erosionRain, { theta: THETA, maxSlope: MAX_SLOPE_M_PER_KM, passes: 1, lakes, frame: edge && { shut: edge.shut, base: edge.bases[1], inflow: edge.inflows[0] } });
       baseMid = new Float32Array(N);
       for (let k = 0; k < N; k++) baseMid[k] = land[k] ? Math.max(2, built[k] + relB[k] + hidB[k]) : h[k];
@@ -1325,12 +1321,10 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
     const a: ReturnType<typeof shapeStage> = around;
     const b = reliefStage(og, a, null, true);
     const d = steepest(og, b.h, drain(og, b.h, 'winding'));
-    // (how high the land about the map stands: its channels and the relief its cells hide)
-    const plus = (x: Float32Array, y: Float32Array) => Float32Array.from(x, (v, k) => v + y[k]);
-    outer = { g: og, h: b.h, d, rel: plus(b.rel, b.hid), relB: b.relB && b.hidB ? plus(b.relB, b.hidB) : null, flowE: accumulate(og, d, b.erosionRain), flow: accumulate(og, d, b.clim.rain) };
+    outer = { g: og, h: b.h, d, rel: b.rel, relB: b.relB, flowE: accumulate(og, d, b.erosionRain), flow: accumulate(og, d, b.clim.rain) };
   }
   const { s, land, coastKm, t } = shaped;
-  const { h, U, rug, built, baseMid, clim, erosionRain, rel, hid, soft, edge, ranged, maxE, rough, lakes, lakeLevel } = reliefStage(mid, shaped, outer, false);
+  const { h, U, rug, built, baseMid, clim, erosionRain, rel, soft, edge, ranged, maxE, rough, lakes, lakeLevel } = reliefStage(mid, shaped, outer, false);
 
   // ---- drainage: closed basins fill into flat alluvial plains; upstream area feeds rivers, swamps and farmland
   progress('Tracing rivers', 0);
@@ -1367,8 +1361,7 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
   const same = midStep === 1 && !apron;
   // The frame of a flat map, where its land runs on past it: as high as the working grid has the
   // land there, with the rivers that grid brings in over it. `hF`: the map's own heights.
-  const level = Float32Array.from(rel, (v, k) => v + hid[k]);
-  const frameFor = (hF: Float32Array) => (full.wrap || same ? null : frameOf(mid, h, drained, [level], [accumulate(mid, drained, erosionRain, undefined, edge?.inflows[0], ends), flow], full, hF));
+  const frameFor = (hF: Float32Array) => (full.wrap || same ? null : frameOf(mid, h, drained, [rel], [accumulate(mid, drained, erosionRain, undefined, edge?.inflows[0], ends), flow], full, hF));
   // the rivers, traced on the map's own grid along the valleys they run in
   const traceFull = (hF: Float32Array, rain: Float32Array, frame: ReturnType<typeof frameFor>, lk: Lakes | null) => {
     const over = drainOver(full, hF, lk, frame?.shut);
@@ -1468,7 +1461,6 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
     lakesF = lakesOn(isLand);
     const hidF = hiddenRelief(full, UF, rainF, { theta: THETA, maxSlope: MAX_SLOPE_M_PER_KM });
     if (lakesF) for (let k = 0; k < hidF.length; k++) if (lakesF.id[k] >= 0) hidF[k] = 0;
-    if (frame) for (let k = 0; k < hidF.length; k++) frame.bases[0][k] = Math.max(0, frame.bases[0][k] - hidF[k]);
     if (lakesF) {
       const low = new Float32Array(lakeLevel.length).fill(Infinity);
       for (let k = 0; k < builtF.length; k++) if (lakesF.id[k] >= 0) low[lakesF.id[k]] = Math.min(low[lakesF.id[k]], builtF[k]);

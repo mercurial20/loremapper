@@ -388,12 +388,17 @@ export function steadyState(
   // of that floor)
   const floor = new Float32Array(N);
   const floorSlope = new Float32Array(N);
+  // (the slope each cell climbs by, m/km; and the cells whose height is given: outlets and lakes)
+  const climb = new Float32Array(N);
+  const fixed = new Uint8Array(N);
   jitter(h, 0);
   for (let pass = 0; pass < o.passes; pass++) {
     const d = steepest(g, route, drain(g, route, 'winding', ws, o.frame?.shut));
     const A = accumulate(g, d, rain, ws.A, o.frame?.inflow, lakes && lakeEnds(d, lakes, stop!));
     out.fill(0);
     level?.fill(NaN);
+    fixed.fill(0);
+    for (let k = 0; k < N; k++) if (h[k] > 0 && d.rcv[k] < 0) fixed[k] = 1;
     // (where the land runs on past the grid's edge, the edge stands as high as the land beyond)
     if (o.frame) for (let k = 0; k < N; k++) if (h[k] > 0 && d.rcv[k] < 0) out[k] = o.frame.base[k];
     for (let n = 0; n < d.count; n++) {
@@ -407,6 +412,7 @@ export function steadyState(
       if (l >= 0) {
         if (Number.isNaN(level![l])) level![l] = Math.max(0.5, base + 0.5 - (lakes!.closed[l] ? lakes!.drop[l] : 0));
         out[k] = level![l];
+        fixed[k] = 1;
         continue;
       }
       // hillslopes steeper than about 35° fail in landslides, whatever the uplift
@@ -428,6 +434,48 @@ export function steadyState(
         floorSlope[k] = floorSlope[r];
       }
       out[k] = base + slope * step;
+      climb[k] = slope;
+    }
+    // A divide is a ridge, not a wall: no land stands higher above any neighbour than its own
+    // slope climbs in a cell's width. Where two rivers' lands met at different heights (each
+    // worked out along its own river), the lower river takes the land beside it: the divide moves
+    // until both sides meet (swept over the grid from its four corners, twice).
+    {
+      const { w } = g;
+      const gh = g.h;
+      for (let sweep = 0; sweep < 8; sweep++) {
+        const down = (sweep & 1) === 0;
+        const right = (sweep & 2) === 0;
+        for (let jj = 0; jj < gh; jj++) {
+          const j = down ? jj : gh - 1 - jj;
+          const dx = dxKm(g, j);
+          const dy = dyKm(g, j);
+          const dg = Math.hypot(dx, dy);
+          for (let ii = 0; ii < w; ii++) {
+            const i = right ? ii : w - 1 - ii;
+            const k = j * w + i;
+            if (h[k] <= 0 || fixed[k]) continue;
+            const s = climb[k];
+            let v = out[k];
+            for (let dj = -1; dj <= 1; dj++) {
+              const nj = j + dj;
+              if (nj < 0 || nj >= gh) continue;
+              for (let di = -1; di <= 1; di++) {
+                if (!di && !dj) continue;
+                let ni = i + di;
+                if (ni < 0 || ni >= w) {
+                  if (!g.wrap) continue;
+                  ni = (ni + w) % w;
+                }
+                const n = nj * w + ni;
+                const c = (h[n] > 0 ? out[n] : 0) + s * (di && dj ? dg : di ? dx : dy);
+                if (c < v) v = c;
+              }
+            }
+            out[k] = v;
+          }
+        }
+      }
     }
     onPass?.(pass);
     // the next pass routes over this relief (sea stays sea)
@@ -508,6 +556,26 @@ export function frameOf(og: Grid, oh: Float32Array, d: Drainage, levels: Float32
       c = r;
     }
   });
+  // Where the water of the land beyond runs out, it leaves by that land's own channel: of the
+  // edge cells that lie in one cell of the outer grid, the lowest is the way out (it stands at
+  // the level of the outer cell's channel); the rest drain to it along the edge, as the sides of
+  // a valley do. (An edge open all along, each cell at the outer cell's level, would stand as a
+  // wall beside every river that crosses it.)
+  {
+    const way = new Map<number, number>();
+    ring((i, j) => {
+      const k = j * w + i;
+      if (ih[k] <= 0 || shut[k]) return;
+      const c = cellOf(ig.x0 + (i + 0.5) * ig.step, ig.y0 + (j + 0.5) * ig.step) * 4 + (i === 0 ? 0 : i === w - 1 ? 1 : j === 0 ? 2 : 3);
+      const best = way.get(c);
+      if (best === undefined || ih[k] < ih[best]) way.set(c, k);
+    });
+    const out = new Set(way.values());
+    ring((i, j) => {
+      const k = j * w + i;
+      if (ih[k] > 0 && !shut[k] && !out.has(k)) shut[k] = 1;
+    });
+  }
   // the rivers that cross the edge inwards: each comes in at the lowest edge cell where it crosses
   const x0 = ig.x0;
   const y0 = ig.y0;
