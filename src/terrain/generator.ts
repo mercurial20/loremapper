@@ -160,6 +160,8 @@ const TROUGH = 0.04;
 const ROWS_MEAN = 0.6;
 /** A plain's swells are about this far across, km. */
 const SWELL_KM = 9;
+/** Hill country's uplands are about this far across, km. */
+const UPLAND_KM = 32;
 /** The cell the land's fine valleys are carved on, km; and the most cells carved. */
 const CARVE_KM = 0.24;
 const CARVE_CELLS = 4_400_000;
@@ -1349,6 +1351,7 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
     // (as far apart as the belt is broad allows: two or three ranges across the half of it)
     const rowsKm = clamp(broad / 2.2, 14, RANGES_KM);
     const swayF = (2 * Math.PI * R) / (5 * rowsKm * Z);
+    const uplandF = (2 * Math.PI * R) / (Math.max(UPLAND_KM, 4 * dyKm(mid)) * Z);
     // (a piece's old belts are its mountains: as steep as the mountains asked for need, so that
     // their top stands in proportion to it, as a young range's does)
     const oldSteep = Math.max(0.5 + 1.5 * clamp(p.mountains, 0, 1), 4.2 * clamp(p.mountains, 0, 1));
@@ -1424,10 +1427,13 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
           // (and no plain is a ruled slope: low swells some km across, a few metres high, turn its
           // streams this way and that, so they gather into rivers instead of running side by side)
           const swell = Math.exp(1.3 * nB.fbm(x + 12.7, y - 8.1, z + 4.4, swellF, 3));
+          // (hill country has a build of its own: uplands a dozen km and more across, standing
+          // over vales between them, not one even roughness)
+          const upland = 0.4 + 1.2 * nB.ridged(x - 5.5, y + 9.2, z + 1.1, uplandF, 2);
           // (along some stretches of its front a belt has foothills before it, the folded edge of
           // what it shed; along others it stands straight up from the plain)
           const foot = outside[k] ? smoothstep(FOOT_KM, 0.15 * FOOT_KM, before[k]) * smoothstep(-0.05, 0.3, nC.fbm(x + 6.6, y + 1.2, z - 7.4, swayF * 0.3, 2)) : 0;
-          U[k] = het * (UPLIFT.level * swell + 0.5 * UPLIFT.plain * basinN[k] * basinN[k] * sunk + UPLIFT.hills * Math.max(hillZone * sunk, 1.3 * foot) * (0.25 + rough) + (piece ? 0 : UPLIFT.old * worn[k]) + UPLIFT.arc * s.arc[k] + 0.4 * UPLIFT.hills * (s.plateau?.[k] ?? 0) + 0.8 * UPLIFT.old * shoulder) + rangeU[k];
+          U[k] = het * (UPLIFT.level * swell + 0.5 * UPLIFT.plain * basinN[k] * basinN[k] * sunk + UPLIFT.hills * Math.max(hillZone * sunk, 1.3 * foot) * (0.25 + rough) * upland + (piece ? 0 : UPLIFT.old * worn[k]) + UPLIFT.arc * s.arc[k] + 0.4 * UPLIFT.hills * (s.plateau?.[k] ?? 0) + 0.8 * UPLIFT.old * shoulder) + rangeU[k];
           // what uplift and incision don't make: tablelands and volcanoes
           // (arcs already rise through uplift; their volcanoes add only cones on top)
           built[k] = 6 + plateau + (thick + 0.45 * volc) * coastSoft;
