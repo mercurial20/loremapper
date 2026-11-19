@@ -47,7 +47,7 @@ class Heap {
  * hillside, as steep as the channel is at its head and no steeper. A length on the ground, not a
  * number of cells: valleys are as far apart on a map of fine cells as on one of coarse.
  */
-export const HEAD_KM2 = 0.5;
+export const HEAD_KM2 = 0.25;
 /** Hack's law: a river is about HACK · A^HACK_POWER km long where A km² drains to it. */
 const HACK = 1.7;
 const HACK_POWER = 0.57;
@@ -61,7 +61,7 @@ const BASIN_MEAN = 0.4;
  */
 const VALLEY_KM = 0.12;
 const VALLEY_POWER = 0.38;
-const VALLEY_RISE = 120;
+const VALLEY_RISE = 400;
 /** Half the width of the floor of a valley whose river drains `area` km² through land of steepness `uplift`, km. */
 export const valleyFloorKm = (area: number, uplift: number) => (0.5 * VALLEY_KM * Math.pow(Math.max(area, 1e-3), VALLEY_POWER)) / (1 + uplift / VALLEY_RISE);
 
@@ -131,7 +131,7 @@ function cellJitter(k: number): number {
 }
 
 /** Smooth random patches `size` cells across, −1 … 1. */
-function patch(i: number, j: number, size: number): number {
+export function patch(i: number, j: number, size: number): number {
   const u = i / size;
   const v = j / size;
   const i0 = Math.floor(u);
@@ -390,17 +390,12 @@ export function steadyState(
   // of that floor)
   const floor = new Float32Array(N);
   const floorSlope = new Float32Array(N);
-  // (the slope each cell climbs by, m/km; and the cells whose height is given: outlets and lakes)
-  const climb = new Float32Array(N);
-  const fixed = new Uint8Array(N);
   jitter(h, 0);
   for (let pass = 0; pass < o.passes; pass++) {
     const d = steepest(g, route, drain(g, route, 'winding', ws, o.frame?.shut));
     const A = accumulate(g, d, rain, ws.A, o.frame?.inflow, lakes && lakeEnds(d, lakes, stop!));
     out.fill(0);
     level?.fill(NaN);
-    fixed.fill(0);
-    for (let k = 0; k < N; k++) if (h[k] > 0 && d.rcv[k] < 0) fixed[k] = 1;
     // (where the land runs on past the grid's edge, the edge stands as high as the land beyond)
     if (o.frame) for (let k = 0; k < N; k++) if (h[k] > 0 && d.rcv[k] < 0) out[k] = o.frame.base[k];
     for (let n = 0; n < d.count; n++) {
@@ -414,11 +409,10 @@ export function steadyState(
       if (l >= 0) {
         if (Number.isNaN(level![l])) level![l] = Math.max(0.5, base + 0.5 - (lakes!.closed[l] ? lakes!.drop[l] : 0));
         out[k] = level![l];
-        fixed[k] = 1;
         continue;
       }
       // hillslopes steeper than about 35° fail in landslides, whatever the uplift
-      // (Flint's law is the channels'. Above a channel's head, where less than about half a km²
+      // (Flint's law is the channels'. Above a channel's head, where less than HEAD_KM2
       // drains, the slope is a hillside's: no steeper than the channel is at its head)
       const flint = Math.min(o.maxSlope, uplift[k] * Math.pow(Math.max(A[k], HEAD_KM2), -o.theta));
       let slope = flint;
@@ -436,48 +430,6 @@ export function steadyState(
         floorSlope[k] = floorSlope[r];
       }
       out[k] = base + slope * step;
-      climb[k] = slope;
-    }
-    // A divide is a ridge, not a wall: no land stands higher above any neighbour than its own
-    // slope climbs in a cell's width. Where two rivers' lands met at different heights (each
-    // worked out along its own river), the lower river takes the land beside it: the divide moves
-    // until both sides meet (swept over the grid from its four corners, twice).
-    {
-      const { w } = g;
-      const gh = g.h;
-      for (let sweep = 0; sweep < 8; sweep++) {
-        const down = (sweep & 1) === 0;
-        const right = (sweep & 2) === 0;
-        for (let jj = 0; jj < gh; jj++) {
-          const j = down ? jj : gh - 1 - jj;
-          const dx = dxKm(g, j);
-          const dy = dyKm(g, j);
-          const dg = Math.hypot(dx, dy);
-          for (let ii = 0; ii < w; ii++) {
-            const i = right ? ii : w - 1 - ii;
-            const k = j * w + i;
-            if (h[k] <= 0 || fixed[k]) continue;
-            const s = climb[k];
-            let v = out[k];
-            for (let dj = -1; dj <= 1; dj++) {
-              const nj = j + dj;
-              if (nj < 0 || nj >= gh) continue;
-              for (let di = -1; di <= 1; di++) {
-                if (!di && !dj) continue;
-                let ni = i + di;
-                if (ni < 0 || ni >= w) {
-                  if (!g.wrap) continue;
-                  ni = (ni + w) % w;
-                }
-                const n = nj * w + ni;
-                const c = (h[n] > 0 ? out[n] : 0) + s * (di && dj ? dg : di ? dx : dy);
-                if (c < v) v = c;
-              }
-            }
-            out[k] = v;
-          }
-        }
-      }
     }
     onPass?.(pass);
     // the next pass routes over this relief (sea stays sea)

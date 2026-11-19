@@ -100,10 +100,10 @@ const PRESETS: Preset[] = [
 ];
 
 const REALISM: { value: Realism; label: string; seconds: number; desc: string }[] = [
-  { value: 'easy', label: N_('Easy'), seconds: 3, desc: N_('Tectonic plates raise the land and rivers wear it into valleys and ridges; winds, rain shadows, rivers and biomes.') },
-  { value: 'medium', label: N_('Medium'), seconds: 3.5, desc: N_('Lets the river network settle further, for longer rivers and cleaner valleys.') },
-  { value: 'high', label: N_('High'), seconds: 4.5, desc: N_('Settles the river network fully and rounds ridges by soil creep.') },
-  { value: 'ultra', label: N_('Ultra'), seconds: 9, desc: N_('Also carves fine valleys at full resolution. The slowest option.') },
+  { value: 'easy', label: N_('Easy'), seconds: 18, desc: N_('Tectonic plates raise the land and rivers wear it into valleys and ridges; winds, rain shadows, rivers and biomes.') },
+  { value: 'medium', label: N_('Medium'), seconds: 25, desc: N_('Lets the river network settle further, for longer rivers and cleaner valleys.') },
+  { value: 'high', label: N_('High'), seconds: 30, desc: N_('Settles the river network fully and rounds ridges by soil creep.') },
+  { value: 'ultra', label: N_('Ultra'), seconds: 40, desc: N_('Also carves fine valleys at full resolution. The slowest option.') },
 ];
 
 /** Flat maps: the climate at the map's centre, as a latitude on an Earth-like world. */

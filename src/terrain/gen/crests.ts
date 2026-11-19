@@ -20,8 +20,12 @@ export interface Crest {
 const WORLD_BELT = 0.22;
 /** A crest starts only where the uplift is at least this strong. */
 const WORLD_START = 0.5;
-/** Steps (working-grid cells) between a crest's points while tracing. */
-const STEP = 2.5;
+/**
+ * Steps between a crest's points while tracing: a share of the belt's own breadth on the ground
+ * (so a crest bends as a belt can, whatever the grid's detail), and 2.5 cells at the least.
+ */
+const STEP_CELLS = 2.5;
+const STEP_OF_BELT = 0.15;
 /** A crest turns at most this much (radians) from one step to the next... */
 const TURN = 0.35;
 /** ...and, all told, this much from the way it set out (a range is a chain, not a ring). */
@@ -38,7 +42,11 @@ export function crestLines(g: Grid, raw: Float32Array, land: Uint8Array, minKm =
   const { w, h } = g;
   const N = w * h;
   // traced along the belt's broad ridge, not along every bump of it
-  const uplift = blurKm(raw, g, Math.max(60 * narrow, 2 * dyKm(g)), 2);
+  const broad = Math.max(60 * narrow, 2 * dyKm(g));
+  const uplift = blurKm(raw, g, broad, 2);
+  const STEP = Math.max(STEP_CELLS, (STEP_OF_BELT * broad) / dyKm(g));
+  // (how far across a belt its width is looked for, cells: some belts' breadth)
+  const ACROSS = Math.max(60, Math.round((4 * broad) / dyKm(g)));
   const START = narrow < 1 ? 0.34 : WORLD_START;
   const BELT = narrow < 1 ? 0.16 : WORLD_BELT;
   const at = (x: number, y: number) => {
@@ -149,7 +157,7 @@ export function crestLines(g: Grid, raw: Float32Array, land: Uint8Array, minKm =
       const ny = tx / tl;
       for (const s2 of [1, -1]) {
         let r = 0;
-        while (r < 60 && at(x + nx * s2 * (r + 1), y + ny * s2 * (r + 1)) >= BELT * 0.6) r++;
+        while (r < ACROSS && at(x + nx * s2 * (r + 1), y + ny * s2 * (r + 1)) >= BELT * 0.6) r++;
         across += r + 0.5;
         samples++;
       }

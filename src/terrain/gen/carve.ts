@@ -1,0 +1,415 @@
+import { dxKm, dyKm, type Grid } from './grid';
+import { HEAD_KM2, patch } from './hydrology';
+
+/*
+ * The land's valleys and ridges, carved by rivers and rounded by creeping soil together.
+ *
+ * `steadyState` (hydrology.ts) gives the land's broad relief in one pass, over the water's ways
+ * as they first lie. On real land rivers cut down while soil creeps downhill and rivers take each
+ * other's water, and the three together decide where valleys lie and how far apart (Perron,
+ * Kirchner & Dietrich 2009). So here the land is worked forward step by step (as the regional
+ * generator's carving of drawn ranges does, see ../upliftErosion.ts; the implicit stream-power
+ * step of Braun & Willett 2013). Each step:
+ *
+ * 1. The water's ways are found: each cell drains to its steepest lower neighbour; land that
+ *    drains to a pit is flooded from its rim inward, lowest first, so the pit fills and spills.
+ * 2. The land draining through each cell is added up (with the land beyond the grid, where a
+ *    river comes in over its rim).
+ * 3. Each cell rises by its uplift and is cut against the (already updated) cell it drains to:
+ *      z ← (z + dt·U + F·z_receiver) / (1 + F),   F = dt · A^θ / distance,
+ *    A no less than the land that drains to a channel's head: above its head a hillside is as
+ *    steep as the channel there and no steeper. Beside a great river the land hardly rises: its
+ *    valley has a level floor. No slope stands steeper than land can.
+ * 4. Soil creeps: a gentle smoothing over a length on the ground.
+ *
+ * Its steady state is Flint's law in metres: a channel's cell stands above the one it drains to
+ * by U · A^(−θ) per km, U the channel steepness as in `steadyState` (m/km at 1 km²).
+ */
+
+export interface CarveInput {
+  g: Grid;
+  /** The land to start from, metres above its outlets' level (its great valleys already where they run). */
+  start: Float32Array;
+  /** Channel steepness, m/km at 1 km² of upstream land. */
+  uplift: Float32Array;
+  /** Rainfall, about 1 (wetter land is cut lower); none: even. */
+  rain?: Float32Array | null;
+  /**
+   * How easily each cell's rock is cut, about 1 (none: even). Patches of harder and softer rock
+   * keep valleys from lying evenly: rivers cut faster through the soft and take their neighbours'
+   * water.
+   */
+  soft?: Float32Array | null;
+  /** Cells that keep their height: the sea, lakes, a grid's rim where the water leaves over it. */
+  fixed: Uint8Array;
+  /** The land beyond the grid whose water comes in at each cell, in cells (none: no water comes in). */
+  inflow?: Float32Array | null;
+  /** Concavity of river profiles (0.45). */
+  theta: number;
+  /** Steepest hillside, m/km. */
+  maxSlope: number;
+  /**
+   * Half the width, km, of the level floor of a valley whose river drains `area` km² through land
+   * of steepness `uplift` (none: no floors). A river lays its sediment down beside it and wanders
+   * over it: the land within that width of it stops rising above it.
+   */
+  floorKm?: (area: number, uplift: number) => number;
+  steps: number;
+  /**
+   * How far soil creeps in a step, km: the land between channels is smoothed over this length.
+   * (A length on the ground: on coarse cells it is next to nothing, on fine ones several passes.)
+   */
+  creepKm: number;
+  onStep?: (i: number) => void;
+}
+
+class MinHeap {
+  private idx: Int32Array;
+  private key: Float64Array;
+  size = 0;
+  constructor(cap: number) {
+    this.idx = new Int32Array(cap);
+    this.key = new Float64Array(cap);
+  }
+  push(i: number, k: number) {
+    let n = this.size++;
+    while (n > 0) {
+      const p = (n - 1) >> 1;
+      if (this.key[p] <= k) break;
+      this.idx[n] = this.idx[p];
+      this.key[n] = this.key[p];
+      n = p;
+    }
+    this.idx[n] = i;
+    this.key[n] = k;
+  }
+  pop(): number {
+    const top = this.idx[0];
+    const li = this.idx[--this.size];
+    const lk = this.key[this.size];
+    let n = 0;
+    for (;;) {
+      let c = 2 * n + 1;
+      if (c >= this.size) break;
+      if (c + 1 < this.size && this.key[c + 1] < this.key[c]) c++;
+      if (this.key[c] >= lk) break;
+      this.idx[n] = this.idx[c];
+      this.key[n] = this.key[c];
+      n = c;
+    }
+    this.idx[n] = li;
+    this.key[n] = lk;
+    return top;
+  }
+}
+
+/** Land as steep as this (channel steepness, m/km at 1 km²) and steeper has its channels' heads at HEAD_KM2; gentler land, in proportion farther down, up to GENTLE_HEADS times. */
+const GENTLE = 300;
+const GENTLE_HEADS = 12;
+
+const DX = [1, -1, 0, 0, 1, 1, -1, -1];
+const DY = [0, 0, 1, -1, 1, -1, 1, -1];
+
+/** The land after `steps` steps of rivers and creep, metres above its outlets' level. */
+export function carve(inp: CarveInput): Float32Array {
+  const { g, uplift, fixed, theta } = inp;
+  const w = g.w;
+  const h = g.h;
+  const n = w * h;
+  // (double precision: pits are filled by a hair above their outlet, finer than a float's step)
+  const z = Float64Array.from(inp.start);
+  const rec = new Int32Array(n);
+  const order = new Int32Array(n);
+  const dist = new Float32Array(n);
+  const area = new Float32Array(n);
+  // (0: land that drains to a pit, not yet flooded; 1: drained; 2: drained and on a pit basin's rim)
+  const seen = new Uint8Array(n);
+  const tmp = new Float64Array(n);
+  const heap = new MinHeap(n);
+  const BUCKETS = Math.max(1024, n >> 3);
+  const bucket = new Int32Array(BUCKETS);
+  const queued = new Int32Array(n);
+  // (the donors of each cell, to order every receiver before its donors)
+  const first = new Int32Array(n);
+  const next = new Int32Array(n);
+  const stack = new Int32Array(n);
+  // A step of a cell is `cell` km. Flint's law in the grid's own cells: with land counted in cells
+  // and distance in cells, a cell rises U · cell^(1 − 2θ) m above its receiver for each A^(−θ).
+  const lift = new Float32Array(n);
+  const stepKm = new Float32Array(h);
+  const diag = new Float32Array(h);
+  // Channels begin where enough land drains to one (HEAD_KM2). Above its head a hillside is as
+  // steep as the channel's head and no steeper: water there runs in no channel, so it cuts no
+  // gully of its own. (Without this every cell of a fine grid is a gully, steeper the finer the
+  // grid: land of nothing but sharp little ridges.) And the gentler the land, the more of it must
+  // drain to one place before the water can cut a channel at all (Montgomery & Dietrich 1992: a
+  // channel's source area grows as its slope falls): a plain has few valleys, far apart, and
+  // broad swells between them; a range is cut everywhere.
+  const head = new Float32Array(n);
+  // (a floor narrower than a cell is no floor: only rivers that drain 1 km² and more have one)
+  const least = new Float32Array(h);
+  for (let j = 0; j < h; j++) {
+    const dx = dxKm(g, j);
+    const dy = dyKm(g, j);
+    stepKm[j] = Math.sqrt(dx * dy);
+    diag[j] = Math.hypot(dx, dy) / stepKm[j];
+    least[j] = Math.max(4, 1 / (dx * dy));
+    const scale = Math.pow(stepKm[j], 1 - 2 * theta);
+    for (let i = 0; i < w; i++) {
+      const k = j * w + i;
+      // (wet land is cut lower: the uplift is the same, the steepness it holds less)
+      lift[k] = fixed[k] ? 0 : Math.max(0, uplift[k]) * scale * (inp.rain ? Math.pow(Math.max(inp.rain[k], 1e-3), -theta) : 1);
+      head[k] = (HEAD_KM2 * Math.min(GENTLE_HEADS, Math.max(1, GENTLE / Math.max(uplift[k], 1e-3)))) / (dx * dy);
+    }
+  }
+  const DT = 5;
+  // (creep over a length L smooths as L² / cell² of the neighbours' difference; in passes of an
+  // eighth of it at most: a quarter and more leaves a chequered grain)
+  const creepAll = 0.8 * (inp.creepKm / dyKm(g, h >> 1)) ** 2;
+  const creepPasses = Math.min(12, Math.ceil(creepAll / 0.125));
+  const creepShare = creepPasses ? Math.min(0.125, creepAll / creepPasses) : 0;
+  const wrap = g.wrap;
+  // (how far inside a valley's floor each cell lies, cells; 0: not on one)
+  const floor = inp.floorKm ? new Float32Array(n) : null;
+
+  /** The steepest way down from `c` to a strictly lower neighbour, steeper than `best` (the way it has). */
+  const steepest = (c: number, best: number) => {
+    const cx = c % w;
+    const cy = (c / w) | 0;
+    const zc = z[c];
+    for (let q = 0; q < 8; q++) {
+      let nx = cx + DX[q];
+      const ny = cy + DY[q];
+      if (ny < 0 || ny >= h) continue;
+      if (nx < 0 || nx >= w) {
+        if (!wrap) continue;
+        nx = (nx + w) % w;
+      }
+      const nb = ny * w + nx;
+      const d = q < 4 ? 1 : diag[cy];
+      const sl = (zc - z[nb]) / d;
+      if (sl > best) {
+        best = sl;
+        rec[c] = nb;
+        dist[c] = d;
+      }
+    }
+  };
+  /** Every receiver before its donors, in `order`. */
+  const sort = () => {
+    first.fill(-1);
+    for (let k = 0; k < n; k++) {
+      const r = rec[k];
+      if (r !== k) {
+        next[k] = first[r];
+        first[r] = k;
+      }
+    }
+    let count = 0;
+    let sp = 0;
+    for (let k = 0; k < n; k++) {
+      if (rec[k] !== k) continue;
+      stack[sp++] = k;
+      while (sp) {
+        const c = stack[--sp];
+        order[count++] = c;
+        for (let d = first[c]; d >= 0; d = next[d]) stack[sp++] = d;
+      }
+    }
+  };
+
+  for (let step = 0; step < inp.steps; step++) {
+    // 1. the water's ways: the steepest way down
+    for (let c = 0; c < n; c++) {
+      rec[c] = c;
+      dist[c] = 1;
+      if (!fixed[c]) steepest(c, 0);
+    }
+    sort();
+    // Land whose water ends in a pit, and not at a cell that keeps its height, has no way out
+    // yet. It is flooded from its rim inward, lowest first: a pit fills up to its outlet and its
+    // water runs out over it. (Only that land: the rest already drains, and flooding all of the
+    // grid every step is most of the work for nothing.)
+    let pits = 0;
+    for (let o = 0; o < n; o++) {
+      const c = order[o];
+      const r = rec[c];
+      seen[c] = r === c ? (fixed[c] ? 1 : 0) : seen[r];
+      if (!seen[c]) pits++;
+    }
+    if (pits) {
+      heap.size = 0;
+      bucket.fill(-1);
+      let low = Infinity;
+      let high = -Infinity;
+      for (let c = 0; c < n; c++) {
+        if (seen[c]) continue;
+        if (z[c] > high) high = z[c];
+        const cx = c % w;
+        const cy = (c / w) | 0;
+        for (let q = 0; q < 8; q++) {
+          let nx = cx + DX[q];
+          const ny = cy + DY[q];
+          if (ny < 0 || ny >= h) continue;
+          if (nx < 0 || nx >= w) {
+            if (!wrap) continue;
+            nx = (nx + w) % w;
+          }
+          const nb = ny * w + nx;
+          if (seen[nb] !== 1) continue;
+          seen[nb] = 2;
+          if (z[nb] < low) low = z[nb];
+          if (z[nb] > high) high = z[nb];
+        }
+      }
+      // (cells wait in buckets by height and only the lowest bucket's are kept in order, in a
+      // small heap: the same order as one heap of every cell)
+      const perM = low < high ? (BUCKETS - 1) / (high - low) : 0;
+      let cur = 0;
+      const put = (k: number, key: number) => {
+        const b = Math.min(BUCKETS - 1, Math.floor((key - low) * perM));
+        if (b <= cur) heap.push(k, key);
+        else {
+          queued[k] = bucket[b];
+          bucket[b] = k;
+        }
+      };
+      for (let k = 0; k < n; k++) if (seen[k] === 2) put(k, z[k]);
+      for (;;) {
+        if (!heap.size) {
+          while (cur < BUCKETS && bucket[cur] < 0) cur++;
+          if (cur === BUCKETS) break;
+          for (let k = bucket[cur]; k >= 0; k = queued[k]) heap.push(k, z[k]);
+          bucket[cur] = -1;
+        }
+        const c = heap.pop();
+        const cx = c % w;
+        const cy = (c / w) | 0;
+        for (let q = 0; q < 8; q++) {
+          let nx = cx + DX[q];
+          const ny = cy + DY[q];
+          if (ny < 0 || ny >= h) continue;
+          if (nx < 0 || nx >= w) {
+            if (!wrap) continue;
+            nx = (nx + w) % w;
+          }
+          const nb = ny * w + nx;
+          if (seen[nb]) continue;
+          seen[nb] = 3;
+          rec[nb] = c;
+          dist[nb] = q < 4 ? 1 : diag[ny];
+          // (a pit fills up to its outlet and a hair, so water always finds its way out; the hair
+          // uneven in patches, so the water winds across a level floor instead of crossing it in
+          // the flood's straight lines, which the rivers would then cut as a comb of gullies)
+          if (z[nb] <= z[c]) z[nb] = z[c] + 1e-5 * Math.exp(3.2 * (0.6 * patch(nx, ny, 3) + 0.4 * patch(nx + 71, ny + 37, 8)));
+          put(nb, z[nb]);
+        }
+      }
+      // (flooded land: the steepest way down where there is one now, else the flood's way; land
+      // the flood did not reach has no way out and keeps its height)
+      for (let c = 0; c < n; c++) {
+        if (seen[c] === 3) steepest(c, Math.max(0, (z[c] - z[rec[c]]) / dist[c]));
+        else if (!seen[c]) {
+          rec[c] = c;
+          dist[c] = 1;
+        }
+      }
+      sort();
+    }
+    // 2. the land draining through each cell, in cells
+    if (inp.inflow) for (let k = 0; k < n; k++) area[k] = 1 + inp.inflow[k];
+    else area.fill(1);
+    for (let o = n - 1; o >= 0; o--) {
+      const c = order[o];
+      const r = rec[c];
+      if (r !== c) area[r] += area[c];
+    }
+    // the valleys' floors: as far from each river as its floor is wide
+    if (floor && inp.floorKm) {
+      for (let j = 0; j < h; j++) {
+        const cell = stepKm[j];
+        const km2 = cell * cell;
+        const few = least[j];
+        for (let i = 0; i < w; i++) {
+          const k = j * w + i;
+          floor[k] = fixed[k] || area[k] < few ? 0 : inp.floorKm(area[k] * km2, uplift[k]) / cell;
+        }
+      }
+      for (let pass = 0; pass < 2; pass++) {
+        for (let j = 0; j < h; j++) {
+          const d = diag[j];
+          for (let i = 0; i < w; i++) {
+            const k = j * w + i;
+            let v = floor[k];
+            if (i > 0) v = Math.max(v, floor[k - 1] - 1);
+            if (j > 0) {
+              v = Math.max(v, floor[k - w] - 1);
+              if (i > 0) v = Math.max(v, floor[k - w - 1] - d);
+              if (i < w - 1) v = Math.max(v, floor[k - w + 1] - d);
+            }
+            floor[k] = v;
+          }
+        }
+        for (let j = h - 1; j >= 0; j--) {
+          const d = diag[j];
+          for (let i = w - 1; i >= 0; i--) {
+            const k = j * w + i;
+            let v = floor[k];
+            if (i < w - 1) v = Math.max(v, floor[k + 1] - 1);
+            if (j < h - 1) {
+              v = Math.max(v, floor[k + w] - 1);
+              if (i > 0) v = Math.max(v, floor[k + w - 1] - d);
+              if (i < w - 1) v = Math.max(v, floor[k + w + 1] - d);
+            }
+            floor[k] = v;
+          }
+        }
+      }
+    }
+    // 3. uplift and the rivers' cut, from the outlets up; a slope steeper than land stands gives
+    // way, along the way water runs (limiting every pair of neighbours instead cuts the land into
+    // flat, eight-sided facets)
+    for (let o = 0; o < n; o++) {
+      const c = order[o];
+      const r = rec[c];
+      if (r === c) continue;
+      const j = (c / w) | 0;
+      const a = area[c];
+      const F = (DT * (inp.soft ? inp.soft[c] : 1) * Math.pow(a > head[c] ? a : head[c], theta)) / dist[c];
+      // (land on a greater river's floor hardly rises above it; the river itself keeps its slope)
+      let rise = lift[c];
+      if (floor && floor[c] > 0) {
+        const own = a < least[j] ? 0 : inp.floorKm!(a * stepKm[j] * stepKm[j], uplift[c]) / stepKm[j];
+        rise *= 1 - 0.95 * Math.min(1, Math.max(0, floor[c] - own));
+      }
+      z[c] = Math.min((z[c] + DT * rise + F * z[r]) / (1 + F), z[r] + inp.maxSlope * dist[c] * stepKm[j]);
+    }
+    // 4. soil creep: rounds the land between channels and sets how closely valleys can lie
+    for (let it = 0; it < creepPasses; it++) {
+      for (let y = 0; y < h; y++) {
+        const ym = y > 0 ? y - 1 : y;
+        const yp = y < h - 1 ? y + 1 : y;
+        for (let x = 0; x < w; x++) {
+          const k = y * w + x;
+          if (fixed[k]) {
+            tmp[k] = z[k];
+            continue;
+          }
+          const xm = x > 0 ? x - 1 : wrap ? w - 1 : x;
+          const xp = x < w - 1 ? x + 1 : wrap ? 0 : x;
+          tmp[k] = z[k] + creepShare * (z[y * w + xm] + z[y * w + xp] + z[ym * w + x] + z[yp * w + x] - 4 * z[k]);
+        }
+      }
+      z.set(tmp);
+    }
+    // (soil creeping into a valley's floor must not dam it: every cell stays above the cell it
+    // drains to, so the next step finds the water's ways without filling pits anew)
+    for (let o = 0; o < n; o++) {
+      const c = order[o];
+      const r = rec[c];
+      if (r !== c && z[c] <= z[r]) z[c] = z[r] + 1e-6;
+    }
+    inp.onStep?.(step);
+  }
+  return Float32Array.from(z);
+}
