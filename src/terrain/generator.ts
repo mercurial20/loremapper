@@ -146,7 +146,16 @@ const ERODE_K = 0.02;
  * land has 100–400 m of relief within 2 km, slopes are 34–44 m/km where 1 km² drains and three
  * to four times that where 0.06 km² does, in the Alps' foothills, Bohemia and Pannonia alike.
  */
-const UPLIFT = { plain: 9, hills: 50, range: 500, old: 125, arc: 210 };
+const UPLIFT = { level: 1.5, plain: 9, hills: 50, range: 500, old: 125, arc: 210 };
+/** A belt's front: where its young uplift, or its old, is this strong the belt begins; and how far in from the front it stands at its full height, km. */
+const FRONT_YOUNG = 0.25;
+const FRONT_OLD = 0.4;
+const FRONT_KM = 8;
+/** A belt's ranges are this far apart at the most, km; and how much a trough between two of them rises, as a share of a range. */
+const RANGES_KM = 42;
+const TROUGH = 0.04;
+/** The mean of a belt's rows (ranges, troughs and passes together), as a share of a range. */
+const ROWS_MEAN = 0.6;
 /** The cell the land's fine valleys are carved on, km; and the most cells carved. */
 const CARVE_KM = 0.24;
 const CARVE_CELLS = 4_400_000;
@@ -159,7 +168,7 @@ const CARVED_STEEPER = 1.14;
  * km; and its beds: their spread, the breadth of the field whose level lines they follow, km, and
  * how many of them cross that field's range.
  */
-const ROCK = 2;
+const ROCK = 1.2;
 /** Land this steep (m/km at 1 km²) and steeper shows its rock in full. */
 const ROCK_BARE = 45;
 const ROCK_KM = 12;
@@ -1246,7 +1255,9 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
     const up = (f: (x: number, y: number, z: number) => number) => resample(lowField(lo, f), lo, mid, 'bspline');
     const plateauN = up((x, y, z) => smoothstep(0.12, 0.42, nA.fbm(x, y, z, 2.4, 3)));
     // (about half the land is level, a quarter hills, a quarter mountains: Meybeck et al. 2001)
-    const hillN = up((x, y, z) => smoothstep(0.05, 0.5, nA.fbm(x + 6.1, y, z, 3.2, 3)));
+    // (hill country is a land of its own kind with an edge to it, not a roughness that comes and
+    // goes: beside it the plain is a plain)
+    const hillN = up((x, y, z) => smoothstep(0.2, 0.32, nA.fbm(x + 6.1, y, z, 3.2, 3)));
     // broad sinking lowlands (sedimentary basins) between rising shields
     const basinN = up((x, y, z) => 0.3 + 1.1 * smoothstep(-0.35, 0.35, nA.fbm(x - 4.2, y + 1.3, z, 1.8, 3)));
     // broad swells of the land, a thousand km and more across: whole regions of a continent stand
@@ -1271,6 +1282,43 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
     const crestKm = (2 * Math.PI * R) / (11 * Z);
     const ridgeOctaves = clamp(Math.ceil(Math.log2(crestKm / (3 * dyKm(mid)))), 4, 10);
     const warpOctaves = clamp(ridgeOctaves + 1, 2, 10);
+    // A mountain belt is not a swelling of the land but a structure: slices of crust thrust up
+    // one behind another along the belt, each a range, with troughs between them that fill with
+    // what the ranges shed (the Tian Shan and its Issyk-Kul, Naryn and Ili basins; the Alps and
+    // their long valleys), and it ends at a front, where the last slice stands over the plain.
+    // So a belt's rise is in rows that follow its front, and stops at it.
+    const young = new Float32Array(N);
+    const worn = new Float32Array(N);
+    const outside = new Uint8Array(N);
+    for (let k = 0; k < N; k++) {
+      if (land[k]) {
+        // (more or fewer mountains: the belts widen or narrow)
+        young[k] = Math.min(1.2, Math.max(0, s.orogen[k]) * smoothstep(0.08, 0.4, s.orogen[k]) * rangeScale);
+        worn[k] = s.old[k] * smoothstep(0.1, 0.45, s.old[k]);
+      }
+      // (on a whole world an old belt is worn country, not ranges; on a piece of a continent it is the mountains)
+      outside[k] = land[k] && (young[k] >= FRONT_YOUNG || (piece && worn[k] >= FRONT_OLD)) ? 0 : 1;
+    }
+    // (how far inside a belt, from its front, km)
+    const into = distanceField(mid, outside, 600).dist;
+    let broad = 0;
+    for (let k = 0; k < N; k++) if (!outside[k] && into[k] > broad) broad = into[k];
+    // (as far apart as the belt is broad allows: two or three ranges across the half of it)
+    const rowsKm = clamp(broad / 2.2, 14, RANGES_KM);
+    const swayF = (2 * Math.PI * R) / (5 * rowsKm * Z);
+    const rowsShown = smoothstep(rowsKm / 2.5, rowsKm / 5, dyKm(mid));
+    const row = (k: number, x: number, y: number, z: number) => {
+      if (outside[k]) return 0;
+      // (the rows sway along the belt at every scale down to a few km: a range's foot is no
+      // ruled line; here a trough lies open between two ranges, there they stand as one; and a
+      // range is high along one stretch and low along the next, down to a pass)
+      const sway = rowsKm * (0.35 * nC.fbm(x + 9.1, y - 4.7, z + 2.3, swayF * 0.6, 2) + 0.12 * nC.fbm(x - 2.6, y + 8.3, z - 5.1, swayF * 4, 3));
+      const wave = 0.5 - 0.5 * Math.cos(2 * Math.PI * ((into[k] + sway) / rowsKm + 0.18));
+      const open = smoothstep(-0.25, 0.05, nC.fbm(x - 4.1, y + 2.2, z + 0.9, swayF * 0.35, 2));
+      const high = 0.55 + 0.45 * smoothstep(-0.35, 0.3, nC.fbm(x + 1.9, y + 6.4, z - 3.3, swayF * 1.3, 3));
+      // (cells too coarse to show a range and a trough apart show the belt as their mean)
+      return ROWS_MEAN + (high * (1 - open * (1 - smoothstep(0.15, 0.7, wave))) - ROWS_MEAN) * rowsShown;
+    };
     for (let j = 0; j < mid.h; j++)
       for (let i = 0; i < mid.w; i++) {
         const k = j * mid.w + i;
@@ -1280,9 +1328,13 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
         // (the distance to the coast, as on a world of true size)
         const d = coastKm[k] / forms;
         if (land[k]) {
-          // (more or fewer mountains: the belts widen or narrow)
-          // (a range has a foot: its belt's faint outer reaches are plain, not ever lower hills)
-          const o = Math.min(1.2, Math.max(0, s.orogen[k]) * smoothstep(0.08, 0.4, s.orogen[k]) * rangeScale);
+          const o = young[k];
+          // (a belt stands over the plain at its front, within a few km, and in rows)
+          // (and higher behind the first range than at it)
+          const front = smoothstep(0, FRONT_KM, into[k]) * (0.6 + 0.4 * smoothstep(0, 2 * rowsKm, into[k]));
+          const rows = row(k, x, y, z);
+          const standsY = front * smoothstep(FRONT_YOUNG - 0.06, FRONT_YOUNG, o) * (TROUGH + (1 - TROUGH) * rows);
+          const standsO = front * smoothstep(FRONT_OLD - 0.08, FRONT_OLD, worn[k]) * (TROUGH + (1 - TROUGH) * rows);
           const inland = smoothstep(0, 900, d);
           // the land bent down at the mountains' foot: a low, level plain (and little raised or roughened there)
           // (and along a rift, where it is pulled apart: a trough's floor between raised shoulders)
@@ -1306,8 +1358,8 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
           const ridges = o > 0.01 ? nB.ridged(x + wx, y - wy, z + wx - wy, 11, ridgeOctaves) : 0;
           // a range is a raised massif with ridges on it (the Andes, the Himalaya and Tibet), not
           // ridges alone on low ground
-          const mtn = mtnTop * Math.pow(Math.min(1, o), 1.15) * (0.5 + 0.6 * ridges);
-          const oldM = s.old[k] > 0.01 ? 1700 * clamp(p.mountains, 0, 1) * s.old[k] * (0.3 + 0.7 * nB.ridged(x - 3 + wy, y + wx, z + wy - wx, 13, ridgeOctaves)) : 0;
+          const mtn = mtnTop * Math.pow(Math.min(1, o), 1.15) * (0.5 + 0.6 * ridges) * (0.3 + 0.7 * standsY);
+          const oldM = s.old[k] > 0.01 ? 1700 * clamp(p.mountains, 0, 1) * s.old[k] * (0.3 + 0.7 * nB.ridged(x - 3 + wy, y + wx, z + wy - wx, 13, ridgeOctaves)) * (piece ? 0.3 + 0.7 * standsO : 1) : 0;
           // (a hotspot under a continent makes no great cone: the thick crust spreads its heat)
           const volc = (s.arc[k] > 0.01 ? 2400 * s.arc[k] * (0.35 + 0.65 * smoothstep(-0.2, 0.6, nC.fbm(x, y, z, 20, 2))) : 0) + 3600 * Math.pow(s.hot[k], 1.6) * (1 - 0.8 * smoothstep(0.5, 0.9, s.crust[k]));
           const coastSoft = 0.45 + 0.55 * smoothstep(0, 60, d);
@@ -1315,11 +1367,11 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
           // channel steepness (m/km at 1 km² of upstream area): tens on plains, hundreds in young ranges
           const het = 0.65 + 0.7 * (0.5 + 0.5 * nC.fbm(x - 1.7, y, z, 7, 3));
           // (a piece's old belts are ranges too, and follow the mountains asked for)
-          // (an old belt too has a foot)
-          const worn = s.old[k] * smoothstep(0.1, 0.45, s.old[k]);
-          rangeU[k] = lift * het * (UPLIFT.range * clamp(p.mountains, 0, 1) * Math.pow(Math.min(1, o), 1.2) + (piece ? UPLIFT.old * (0.5 + 1.5 * clamp(p.mountains, 0, 1)) * worn : 0));
+          rangeU[k] = lift * het * (UPLIFT.range * clamp(p.mountains, 0, 1) * standsY * (0.7 + 0.3 * Math.min(1, o)) + (piece ? UPLIFT.old * (0.5 + 1.5 * clamp(p.mountains, 0, 1)) * standsO * (0.6 + 0.4 * worn[k]) : 0));
           // (a plateau stands high but is not steep: rivers cut canyons into it and wear its edges back)
-          U[k] = het * (UPLIFT.plain * basinN[k] * sunk + UPLIFT.hills * hillZone * (0.25 + rough) * sunk + (piece ? 0 : UPLIFT.old * worn) + UPLIFT.arc * s.arc[k] + 0.4 * UPLIFT.hills * (s.plateau?.[k] ?? 0) + 0.8 * UPLIFT.old * shoulder) + rangeU[k];
+          // (a plain hardly rises at all: what relief it has its rivers have laid down; only here
+          // and there it rolls)
+          U[k] = het * (UPLIFT.level + UPLIFT.plain * basinN[k] * basinN[k] * sunk + UPLIFT.hills * hillZone * (0.25 + rough) * sunk + (piece ? 0 : UPLIFT.old * worn[k]) + UPLIFT.arc * s.arc[k] + 0.4 * UPLIFT.hills * (s.plateau?.[k] ?? 0) + 0.8 * UPLIFT.old * shoulder) + rangeU[k];
           // what uplift and incision don't make: tablelands and volcanoes
           // (arcs already rise through uplift; their volcanoes add only cones on top)
           built[k] = 6 + plateau + (thick + 0.45 * volc) * coastSoft;

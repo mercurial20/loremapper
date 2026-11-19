@@ -50,6 +50,16 @@ class Heap {
  * through them down to a few hundredths of a km².)
  */
 export const HEAD_KM2 = 0.04;
+/**
+ * How much of what a river carries it lays down again: the dimensionless G of the stream-power
+ * law with deposition (Davy & Lague 2009; Yuan, Braun et al. 2019; about 1 in nature, Guerit et
+ * al. 2019). At a steady state that law is Flint's with, for a channel's steepness, the land's
+ * own rise and G times the mean rise of all the land upstream, over 1 + G: a river is as steep as
+ * the load it brings needs. So below a range a river runs on steeply over its fan and ever more
+ * gently out over the plain, and land that does not rise itself lies level beside it: a plain is
+ * what rivers have laid down.
+ */
+export const SEDIMENT = 1;
 /** Hack's law: a river is about HACK · A^HACK_POWER km long where A km² drains to it. */
 const HACK = 1.7;
 const HACK_POWER = 0.57;
@@ -392,10 +402,24 @@ export function steadyState(
   // of that floor)
   const floor = new Float32Array(N);
   const floorSlope = new Float32Array(N);
+  const risen = new Float32Array(N);
+  const load = new Float32Array(N);
+  const cameIn = new Float32Array(N);
   jitter(h, 0);
   for (let pass = 0; pass < o.passes; pass++) {
     const d = steepest(g, route, drain(g, route, 'winding', ws, o.frame?.shut));
-    const A = accumulate(g, d, rain, ws.A, o.frame?.inflow, lakes && lakeEnds(d, lakes, stop!));
+    const ends = lakes && lakeEnds(d, lakes, stop!);
+    const A = accumulate(g, d, rain, ws.A, o.frame?.inflow, ends);
+    // (the rise of all the land upstream, summed as the land is: the load a river brings. A river
+    // that comes in over the grid's edge is taken to drain land like that it enters; a lake keeps
+    // what is brought into it)
+    for (let k = 0; k < N; k++) {
+      const u = Math.max(0, uplift[k]);
+      risen[k] = (rain ? rain[k] : 1) * u;
+      if (o.frame) cameIn[k] = o.frame.inflow[k] * u;
+    }
+    accumulate(g, d, risen, load, o.frame ? cameIn : null, ends);
+    if (lakes) for (let k = 0; k < N; k++) if (lakes.id[k] >= 0) load[k] = 0;
     out.fill(0);
     level?.fill(NaN);
     // (where the land runs on past the grid's edge, the edge stands as high as the land beyond)
@@ -416,12 +440,14 @@ export function steadyState(
       // hillslopes steeper than about 35° fail in landslides, whatever the uplift
       // (Flint's law is the channels'. Above a channel's head, where less than HEAD_KM2
       // drains, the slope is a hillside's: no steeper than the channel is at its head)
-      const flint = Math.min(o.maxSlope, uplift[k] * Math.pow(Math.max(A[k], HEAD_KM2), -o.theta));
+      // (as steep as its own rise and the load from upstream need: see SEDIMENT)
+      const steep = (uplift[k] + (SEDIMENT * load[k]) / Math.max(A[k], 1e-6)) / (1 + SEDIMENT);
+      const flint = Math.min(o.maxSlope, steep * Math.pow(Math.max(A[k], HEAD_KM2), -o.theta));
       let slope = flint;
       const step = r >= 0 ? stepKm(g, k, r) : dyKm(g, (k / g.w) | 0);
       // (on the floor of the valley it drains into, the land is as level as that valley's river
       // runs; a stream's own floor is as level as the stream itself)
-      const own = valleyFloorKm(A[k], uplift[k]);
+      const own = valleyFloorKm(A[k], steep);
       const left = r >= 0 && h[r] > 0 ? floor[r] - step : 0;
       if (left > 0 && floorSlope[r] < slope) slope = floorSlope[r];
       if (own >= left) {

@@ -1,5 +1,5 @@
 import { dxKm, dyKm, type Grid } from './grid';
-import { HEAD_KM2, patch } from './hydrology';
+import { HEAD_KM2, SEDIMENT, patch } from './hydrology';
 
 /*
  * The land's valleys and ridges, carved by rivers and rounded by creeping soil together.
@@ -104,6 +104,9 @@ class MinHeap {
   }
 }
 
+/** Land as steep as this (m/km at 1 km²) and steeper is bare: its soil creeps the least; on gentler land as much farther, up to SOIL_MOST times (in area). */
+const SOIL_STEEP = 240;
+const SOIL_MOST = 8;
 /** A river that drains this much land, km², feels half of what the rock under it would do to a brook. */
 const GRADED_KM2 = 3;
 
@@ -122,6 +125,7 @@ export function carve(inp: CarveInput): Float32Array {
   const order = new Int32Array(n);
   const dist = new Float32Array(n);
   const area = new Float32Array(n);
+  const load = new Float32Array(n);
   // (0: land that drains to a pit, not yet flooded; 1: drained; 2: drained and on a pit basin's rim)
   const seen = new Uint8Array(n);
   const tmp = new Float64Array(n);
@@ -163,10 +167,13 @@ export function carve(inp: CarveInput): Float32Array {
   }
   const DT = 5;
   // (creep over a length L smooths as L² / cell² of the neighbours' difference; in passes of an
-  // eighth of it at most: a quarter and more leaves a chequered grain)
+  // eighth of it at most: a quarter and more leaves a chequered grain. Gentle land is deep in
+  // soil and its slopes long and round; steep land is bare rock that holds its edges: soil creeps
+  // the farther the gentler the land, up to SOIL_MOST times as far in area)
   const creepAll = 0.8 * (inp.creepKm / dyKm(g, h >> 1)) ** 2;
-  const creepPasses = Math.min(12, Math.ceil(creepAll / 0.125));
-  const creepShare = creepPasses ? Math.min(0.125, creepAll / creepPasses) : 0;
+  const creepPasses = Math.min(12, Math.ceil((creepAll * SOIL_MOST) / 0.125));
+  const soil = new Float32Array(n);
+  for (let k = 0; k < n; k++) soil[k] = fixed[k] || !creepPasses ? 0 : Math.min(0.125, (creepAll * Math.min(SOIL_MOST, Math.max(1, SOIL_STEEP / Math.max(uplift[k], 1e-3)))) / creepPasses);
   const wrap = g.wrap;
   // (how far inside a valley's floor each cell lies, cells; 0: not on one)
   const floor = inp.floorKm ? new Float32Array(n) : null;
@@ -316,12 +323,24 @@ export function carve(inp: CarveInput): Float32Array {
       sort();
     }
     // 2. the land draining through each cell, in cells
-    if (inp.inflow) for (let k = 0; k < n; k++) area[k] = 1 + inp.inflow[k];
-    else area.fill(1);
+    // (and its rise, summed with it: the load a river brings, see SEDIMENT; a river that comes in
+    // over the rim is taken to drain land like that it enters)
+    if (inp.inflow)
+      for (let k = 0; k < n; k++) {
+        area[k] = 1 + inp.inflow[k];
+        load[k] = lift[k] * area[k];
+      }
+    else {
+      area.fill(1);
+      load.set(lift);
+    }
     for (let o = n - 1; o >= 0; o--) {
       const c = order[o];
       const r = rec[c];
-      if (r !== c) area[r] += area[c];
+      if (r !== c) {
+        area[r] += area[c];
+        load[r] += load[c];
+      }
     }
     // the valleys' floors: as far from each river as its floor is wide
     if (floor && inp.floorKm) {
@@ -379,7 +398,7 @@ export function carve(inp: CarveInput): Float32Array {
       const rock = inp.soft ? 1 + (inp.soft[c] - 1) / (1 + a / graded[j]) : 1;
       const F = (DT * rock * Math.pow(a > head[j] ? a : head[j], theta)) / dist[c];
       // (land on a greater river's floor hardly rises above it; the river itself keeps its slope)
-      let rise = lift[c];
+      let rise = (lift[c] + (SEDIMENT * load[c]) / a) / (1 + SEDIMENT);
       if (floor && floor[c] > 0) {
         const own = a < least[j] ? 0 : inp.floorKm!(a * stepKm[j] * stepKm[j], uplift[c]) / stepKm[j];
         rise *= 1 - 0.95 * Math.min(1, Math.max(0, floor[c] - own));
@@ -404,7 +423,7 @@ export function carve(inp: CarveInput): Float32Array {
           }
           const xm = x > 0 ? x - 1 : wrap ? w - 1 : x;
           const xp = x < w - 1 ? x + 1 : wrap ? 0 : x;
-          tmp[k] = z[k] + creepShare * (z[y * w + xm] + z[y * w + xp] + z[ym * w + x] + z[yp * w + x] - 4 * z[k]);
+          tmp[k] = z[k] + soil[k] * (z[y * w + xm] + z[y * w + xp] + z[ym * w + x] + z[yp * w + x] - 4 * z[k]);
         }
       }
       z.set(tmp);
