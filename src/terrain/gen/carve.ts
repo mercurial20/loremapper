@@ -104,6 +104,18 @@ class MinHeap {
   }
 }
 
+/**
+ * Bluffs: how deep a river is cut into a plain, m (BLUFF · A^0.27, A in km²: some 10 m where
+ * 10 km² drain, 30 at 1000, BLUFF_MOST at the most); land gentler than BLUFF_LAND (m/km at 1 km²)
+ * is such a plain; a stream has bluffs of its own from BLUFF_STREAM_KM2 on; a bluff climbs
+ * BLUFF_SLOPE m/km; a tributary's cut eases from the greater river's to its own by BLUFF_FADE m/km.
+ */
+const BLUFF = 5;
+const BLUFF_MOST = 70;
+const BLUFF_LAND = 20;
+const BLUFF_STREAM_KM2 = 3;
+const BLUFF_SLOPE = 45;
+const BLUFF_FADE = 2.5;
 /** Land as steep as this (m/km at 1 km²) and steeper has its channels' heads at HEAD_KM2; gentler land farther down, up to PLAIN_HEADS times. */
 const PLAIN_STEEP = 60;
 const PLAIN_HEADS = 400;
@@ -150,6 +162,11 @@ export function carve(inp: CarveInput): Float32Array {
   // its relief at 120 and 240 m, a slope steepens as less land drains through it all the way down
   // to a few hundredths of a km²: there is no stretch of even hillside to speak of.)
   const head = new Float32Array(n);
+  // (how much a plain each cell is, 0 … 1; how much of a bluff is still to climb going up from it, m;
+  // and from how much land a stream has bluffs of its own, cells)
+  const level = new Float32Array(n);
+  const owed = new Float32Array(n);
+  const stream = new Float32Array(h);
   const graded = new Float32Array(h);
   // (a floor narrower than a cell is no floor: only rivers that drain 1 km² and more have one)
   const least = new Float32Array(h);
@@ -159,6 +176,7 @@ export function carve(inp: CarveInput): Float32Array {
     stepKm[j] = Math.sqrt(dx * dy);
     diag[j] = Math.hypot(dx, dy) / stepKm[j];
     least[j] = Math.max(4, 1 / (dx * dy));
+    stream[j] = Math.max(3, BLUFF_STREAM_KM2 / (dx * dy));
     graded[j] = GRADED_KM2 / (dx * dy);
     const scale = Math.pow(stepKm[j], 1 - 2 * theta);
     for (let i = 0; i < w; i++) {
@@ -169,6 +187,7 @@ export function carve(inp: CarveInput): Float32Array {
       // Dietrich 1992, a channel's source area grows steeply as its slope falls. Hill country and
       // mountains are cut down to a few hundredths of a km², as the Earth's are; a plain has no
       // gullies, only the valleys of its streams, and broad even swells between them.)
+      level[k] = fixed[k] ? 0 : Math.min(1, Math.max(0, (BLUFF_LAND - uplift[k]) / (0.6 * BLUFF_LAND)));
       const gentle = PLAIN_STEEP / Math.max(uplift[k], 1e-3);
       head[k] = (HEAD_KM2 * Math.min(PLAIN_HEADS, Math.max(1, gentle * Math.sqrt(gentle)))) / (dx * dy);
     }
@@ -407,16 +426,32 @@ export function carve(inp: CarveInput): Float32Array {
       const F = (DT * rock * Math.pow(a > head[c] ? a : head[c], theta)) / dist[c];
       // (land on a greater river's floor hardly rises above it; the river itself keeps its slope)
       let rise = (lift[c] + (SEDIMENT * load[c]) / a) / (1 + SEDIMENT);
+      let onFloor = 0;
       if (floor && floor[c] > 0) {
         const own = a < least[j] ? 0 : inp.floorKm!(a * stepKm[j] * stepKm[j], uplift[c]) / stepKm[j];
-        rise *= 1 - 0.95 * Math.min(1, Math.max(0, floor[c] - own));
+        onFloor = Math.min(1, Math.max(0, floor[c] - own));
+        rise *= 1 - 0.95 * onFloor;
       }
+      // A plain is an older surface than its rivers' valleys: a river has cut down into it, the
+      // deeper the greater the river, and runs between bluffs. Beside a stream the land climbs a
+      // bluff as high as the stream is cut in, then lies level; a stream that joins a greater
+      // river is cut in as deep as that river where they meet, and less and less upstream.
+      let base = z[r];
+      if (level[c] > 0) {
+        const km = dist[c] * stepKm[j];
+        if (a >= stream[j] || onFloor > 0.3) owed[c] = Math.max(level[c] * Math.min(BLUFF_MOST, BLUFF * Math.pow(a * stepKm[j] * stepKm[j], 0.27)), owed[r] - BLUFF_FADE * km);
+        else {
+          const climb = Math.min(owed[r], BLUFF_SLOPE * km);
+          base += climb;
+          owed[c] = owed[r] - climb;
+        }
+      } else owed[c] = 0;
       // No slope stands steeper than its rock can: the harder the rock, the steeper. The limit is
       // a soft one (land near it is already giving way), with a hard one a little beyond.
       const most = inp.maxSlope * (inp.soft ? Math.min(1.5, Math.max(0.6, 1 / Math.sqrt(inp.soft[c]))) : 1) * dist[c] * stepKm[j];
       const want = (DT * rise) / F;
       rise /= Math.sqrt(1 + (want / most) * (want / most));
-      z[c] = Math.min((z[c] + DT * rise + F * z[r]) / (1 + F), z[r] + 1.25 * most);
+      z[c] = Math.min((z[c] + DT * rise + F * base) / (1 + F), base + 1.25 * most);
     }
     // 4. soil creep: rounds the land between channels and sets how closely valleys can lie
     for (let it = 0; it < creepPasses; it++) {
