@@ -55,6 +55,8 @@ export interface CarveInput {
    * over it: the land within that width of it stops rising above it.
    */
   floorKm?: (area: number, uplift: number) => number;
+  /** Take the water's ways between the grid's eight (on a grid a finer one will rework). */
+  scatter?: boolean;
   steps: number;
   /**
    * How far soil creeps in a step, km: the land between channels is smoothed over this length.
@@ -127,6 +129,8 @@ const GRADED_KM2 = 3;
 
 const DX = [1, -1, 0, 0, 1, 1, -1, -1];
 const DY = [0, 0, 1, -1, 1, -1, 1, -1];
+/** The two ways beside each of the eight (45° to either side). */
+const SIDE = DX.map((dx, q) => DX.map((_, o) => o).filter((o) => o !== q && Math.abs(DX[o] - dx) + Math.abs(DY[o] - DY[q]) === 1));
 
 /** The land after `steps` steps of rivers and creep, metres above its outlets' level. */
 export function carve(inp: CarveInput): Float32Array {
@@ -162,6 +166,8 @@ export function carve(inp: CarveInput): Float32Array {
   // its relief at 120 and 240 m, a slope steepens as less land drains through it all the way down
   // to a few hundredths of a km²: there is no stretch of even hillside to speak of.)
   const head = new Float32Array(n);
+  const drop = new Float64Array(8);
+  const near = new Int32Array(8);
   // (how much a plain each cell is, 0 … 1; how much of a bluff is still to climb going up from it, m;
   // and from how much land a stream has bluffs of its own, cells)
   const level = new Float32Array(n);
@@ -210,7 +216,9 @@ export function carve(inp: CarveInput): Float32Array {
     const cx = c % w;
     const cy = (c / w) | 0;
     const zc = z[c];
+    let way = -1;
     for (let q = 0; q < 8; q++) {
+      drop[q] = 0;
       let nx = cx + DX[q];
       const ny = cy + DY[q];
       if (ny < 0 || ny >= h) continue;
@@ -219,14 +227,32 @@ export function carve(inp: CarveInput): Float32Array {
         nx = (nx + w) % w;
       }
       const nb = ny * w + nx;
-      const d = q < 4 ? 1 : diag[cy];
-      const sl = (zc - z[nb]) / d;
+      const sl = (zc - z[nb]) / (q < 4 ? 1 : diag[cy]);
+      drop[q] = sl;
+      near[q] = nb;
       if (sl > best) {
         best = sl;
-        rec[c] = nb;
-        dist[c] = d;
+        way = q;
       }
     }
+    if (way < 0) return;
+    // Water runs straight down a slope, which lies along one of the grid's eight ways only by
+    // chance. On a grid that a finer one will rework, the way down is taken between the steepest
+    // neighbour and the next beside it, as often each as the slope leans to it (Fairfield &
+    // Leymarie 1991), always the same for one cell: valleys then run every way and bend, where
+    // the steepest way alone rules them along the grid for km on end.
+    if (inp.scatter) {
+      const other = drop[SIDE[way][0]] > drop[SIDE[way][1]] ? SIDE[way][0] : SIDE[way][1];
+      if (drop[other] > 0) {
+        const straight = way < 4 ? drop[way] : drop[other];
+        const slant = way < 4 ? drop[other] : drop[way];
+        const lean = Math.min(1, Math.max(0, Math.atan2(Math.SQRT2 * slant - straight, straight) / (Math.PI / 4)));
+        const toSlant = (Math.imul(c ^ 0x2545f491, 0x9e3779b1) >>> 0) / 4294967296 < lean;
+        if (toSlant !== way >= 4) way = other;
+      }
+    }
+    rec[c] = near[way];
+    dist[c] = way < 4 ? 1 : diag[cy];
   };
   /** Every receiver before its donors, in `order`. */
   const sort = () => {

@@ -942,7 +942,10 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
   const rh = whole ? p.H : Math.max(16, Math.min(p.H - ry0, Math.ceil(p.region!.y1 - p.region!.y0)));
   const region = whole ? (proj ? { x0: ox, y0: oy, w: p.W, h: p.H } : undefined) : { x0: rx0, y0: ry0, w: rw, h: rh };
   const G = (step: number) => makeGrid(WW, WH, R, step, region, proj);
-  const midStep = Math.max(rw, rh) >= 1024 ? 2 : 1;
+  // (the working grid: about a thousand cells across at the most. The land's fine valleys are
+  // carved on the map's own grid afterwards; a working grid finer than that only costs time, and
+  // makes maps of one land differ with their detail)
+  const midStep = Math.max(rw, rh) >= 1024 ? Math.max(2, 2 ** Math.ceil(Math.log2(Math.max(rw, rh) / 1024))) : 1;
   // A piece's working grid reaches a little past the map: the land runs on beyond the frame, and
   // what is worked out at a grid's very edge (where its water leaves it) is not for the map.
   const apron = piece ? Math.max(32, Math.round((0.1 * Math.max(p.W, p.H)) / 8) * 8) : 0;
@@ -1346,10 +1349,15 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
     // (how far inside a belt, from its front, km; and how far outside one)
     const into = distanceField(mid, outside, 600).dist;
     const before = distanceField(mid, Uint8Array.from(outside, (v) => 1 - v), 4 * FOOT_KM).dist;
-    let broad = 0;
-    for (let k = 0; k < N; k++) if (!outside[k] && into[k] > broad) broad = into[k];
-    // (as far apart as the belt is broad allows: two or three ranges across the half of it)
-    const rowsKm = clamp(broad / 2.2, 14, RANGES_KM);
+    // (as far apart as the world's belts are broad: closer on a small world's narrow belts. A
+    // length of the world's, not of this grid's: the same rows whatever the map's detail)
+    const rowsKm = clamp(RANGES_KM * Math.sqrt(worldBelts(mid)), 14, RANGES_KM);
+    // (the distance is counted along the grid's eight ways, so its level lines have corners and
+    // straight runs between them, and rows of ranges drawn along them would too: rounded off)
+    {
+      const round = blurKm(into, mid, rowsKm / 3, 2);
+      for (let k = 0; k < N; k++) into[k] = outside[k] ? 0 : Math.max(0.5 * dyKm(mid), round[k]);
+    }
     const swayF = (2 * Math.PI * R) / (5 * rowsKm * Z);
     const uplandF = (2 * Math.PI * R) / (Math.max(UPLAND_KM, 4 * dyKm(mid)) * Z);
     // (a piece's old belts are its mountains: as steep as the mountains asked for need, so that
@@ -1433,7 +1441,11 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
           // (along some stretches of its front a belt has foothills before it, the folded edge of
           // what it shed; along others it stands straight up from the plain)
           const foot = outside[k] ? smoothstep(FOOT_KM, 0.15 * FOOT_KM, before[k]) * smoothstep(-0.05, 0.3, nC.fbm(x + 6.6, y + 1.2, z - 7.4, swayF * 0.3, 2)) : 0;
-          U[k] = het * (UPLIFT.level * swell + 0.5 * UPLIFT.plain * basinN[k] * basinN[k] * sunk + UPLIFT.hills * Math.max(hillZone * sunk, 1.3 * foot) * (0.25 + rough) * upland + (piece ? 0 : UPLIFT.old * worn[k]) + UPLIFT.arc * s.arc[k] + 0.4 * UPLIFT.hills * (s.plateau?.[k] ?? 0) + 0.8 * UPLIFT.old * shoulder) + rangeU[k];
+          // (before a belt the plain is its fans, laid down lobe beside lobe and cut again: it
+          // rolls more than a plain far from any mountains)
+          const piedmont = outside[k] ? smoothstep(3 * FOOT_KM, 0, before[k]) : 0;
+          // (and a high plain is an old land raised: it rolls too, and its streams have cut into it)
+          U[k] = het * (UPLIFT.level * swell * (1 + 3 * piedmont + 2.5 * smoothstep(150, 700, plateau)) + 0.5 * UPLIFT.plain * basinN[k] * basinN[k] * sunk + UPLIFT.hills * Math.max(hillZone * sunk, 1.3 * foot) * (0.25 + rough) * upland + (piece ? 0 : UPLIFT.old * worn[k]) + UPLIFT.arc * s.arc[k] + 0.4 * UPLIFT.hills * (s.plateau?.[k] ?? 0) + 0.8 * UPLIFT.old * shoulder) + rangeU[k];
           // what uplift and incision don't make: tablelands and volcanoes
           // (arcs already rise through uplift; their volcanoes add only cones on top)
           built[k] = 6 + plateau + (thick + 0.45 * volc) * coastSoft;
@@ -1761,8 +1773,10 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
   const carvedLand = (isLandF: Uint8Array, hF: Float32Array): boolean => {
     if (!carving) return false;
     progress('Carving fine valleys', 0);
-    let fineStep = Math.max(1, Math.round(CARVE_KM / dyKm(full)));
-    while ((full.w / fineStep) * (full.h / fineStep) > CARVE_CELLS) fineStep++;
+    // (a power of two of the map's cells, so that maps of one land at 1024, 2048 and 4096 cells
+    // are carved on one and the same grid, and are the same land)
+    let fineStep = Math.max(1, 2 ** Math.round(Math.log2(CARVE_KM / dyKm(full))));
+    while ((full.w / fineStep) * (full.h / fineStep) > CARVE_CELLS) fineStep *= 2;
     // (the land to start from: what the working grid has above what is built, its great valleys
     // kept and its own fine gullies smoothed away: the carving cuts the small valleys anew, as
     // tributaries of the great ones)
@@ -1869,7 +1883,7 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
           }
         }
       }
-      const z = carve({ g: S, floorKm: valleyFloorKm, inflow: inflowS, start: startS, uplift: upliftS, rain: rainS, soft: softS, fixed, theta: THETA, maxSlope: MAX_SLOPE_M_PER_KM, steps, creepKm: CREEP_KM, onStep: (i) => progress('Carving fine valleys', done + (share * (i + 1)) / steps) });
+      const z = carve({ g: S, scatter: step > fineStep, floorKm: valleyFloorKm, inflow: inflowS, start: startS, uplift: upliftS, rain: rainS, soft: softS, fixed, theta: THETA, maxSlope: MAX_SLOPE_M_PER_KM, steps, creepKm: CREEP_KM, onStep: (i) => progress('Carving fine valleys', done + (share * (i + 1)) / steps) });
       // A cell's height is the mean height of its ground. Where cells are much finer than the
       // land that drains to a channel's head, the carving has cut the hillsides themselves; where
       // they are as coarse as that and coarser, every cell is a channel's, and its hillsides
@@ -1887,7 +1901,7 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
     // Coarse to fine. Rivers take each other's water a cell a step, so the great valleys and the
     // divides between them settle on coarse cells, where a step reaches far (and costs little);
     // each finer grid takes that land and cuts only the valleys the coarser could not show.
-    const plan = realism === 'easy' ? [16, 8, 5, 3] : realism === 'medium' ? [40, 20, 12, 8] : realism === 'high' ? [60, 30, 18, 12] : [80, 40, 24, 20];
+    const plan = realism === 'easy' ? [16, 8, 4, 3] : realism === 'medium' ? [40, 20, 10, 5] : realism === 'high' ? [60, 30, 14, 8] : [80, 40, 20, 12];
     const levels: [number, number][] = [];
     [8, 4, 2, 1].forEach((times, n) => {
       if (times === 1 || Math.min(full.w, full.h) / (fineStep * times) >= 96) levels.push([fineStep * times, plan[n]]);
