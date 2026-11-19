@@ -1,6 +1,6 @@
 import { smoothstep } from '../../core/math';
 import { Simplex3 } from '../../core/noise3';
-import { blurKm, dxKm, rowLat as gridRowLat, sphereTables, type Grid } from './grid';
+import { blurKm, dxKm, rowLat as gridRowLat, sphereTables, worldZoom, type Grid } from './grid';
 
 export interface Climate {
   /** mean temperature, °C */
@@ -65,7 +65,12 @@ export const defaultWindFrom = (latDeg: number) => (Math.abs(latDeg) < 30 || Mat
  * takes up moisture; over land it rains out a little all the way, and much more where it is lifted
  * over higher ground than it has already crossed, leaving a rain shadow behind a range.
  */
-function windRain(g: Grid, h: Float32Array, temp: Float32Array, cur: Float32Array, wind: Wind, rain: Float32Array, from?: (i: number, j: number) => number): Float32Array {
+/**
+ * `turn`: how far the wind is turned from its prevailing way at each cell, radians. No wind blows
+ * one way over thousands of km: it swings and bends, and its air mixes sideways as it goes, so a
+ * range's rain shadow is a tongue that bends and fades, not a ruled band across the map.
+ */
+function windRain(g: Grid, h: Float32Array, temp: Float32Array, cur: Float32Array, wind: Wind, rain: Float32Array, from?: (i: number, j: number) => number, turn?: Float32Array | null): Float32Array {
   const { w, h: gh } = g;
   const N = w * gh;
   const a = (wind.fromDeg * Math.PI) / 180;
@@ -111,12 +116,26 @@ function windRain(g: Grid, h: Float32Array, temp: Float32Array, cur: Float32Arra
     const i = k % w;
     const j = (k / w) | 0;
     const km = dxKm(g, j);
-    const x = i - ux;
-    const y = j - uy;
+    // (the way the air came here: the prevailing way, turned)
+    let vx = ux;
+    let vy = uy;
+    if (turn) {
+      const c = Math.cos(turn[k]);
+      const sn = Math.sin(turn[k]);
+      vx = ux * c - uy * sn;
+      vy = ux * sn + uy * c;
+    }
+    const x = i - vx;
+    const y = j - vy;
     const edge = x < -0.5 || y < -0.5 || x > w - 0.5 || y > gh - 0.5;
     let mm = edge ? inflow(k) : sample(m, x, y, k, inflow(k));
     // (air arriving over the map's edge comes at the height of the land there, not up from the sea)
     let lift = edge ? Math.max(0, h[k]) : sample(lifted, x, y, k, Math.max(0, h[k]));
+    if (turn && !edge) {
+      // (and mixed with the air beside it)
+      const here = mm;
+      mm = 0.5 * here + 0.25 * sample(m, x - 2 * vy, y + 2 * vx, k, here) + 0.25 * sample(m, x + 2 * vy, y - 2 * vx, k, here);
+    }
     if (h[k] <= 0) {
       // cold upwelling water gives the air little moisture; warm currents a lot
       const evap = (0.04 + 0.1 * smoothstep(-5, 28, temp[k])) * Math.min(1.6, Math.max(0.25, 1 + 1.2 * cur[k]));
@@ -227,9 +246,12 @@ function moistAir(g: Grid, h: Float32Array, temp: Float32Array, cur: Float32Arra
  * so its dry belt deepens beside cold currents (`current` < 0: Sahara,
  * Atacama, Namib) and fades beside warm ones (eastern coasts stay humid).
  */
-function latRain(latDeg: number, current = 0): number {
+function latRain(latDeg: number, current = 0, onshore = 0): number {
   const a = Math.abs(latDeg);
-  const subtropicalDry = 0.42 * (1 + 0.5 * Math.max(0, -current) - 0.85 * Math.max(0, current));
+  // (the sinking air of the horse latitudes dries the land it sinks over: the west sides and the
+  // hearts of continents. Where the wind comes in off the sea, the east sides, it rains at these
+  // latitudes as at others: Florida and south China lie as far north as the Sahara)
+  const subtropicalDry = 0.42 * (1 + 0.5 * Math.max(0, -current) - 0.85 * Math.max(0, current)) * (1 - 0.75 * onshore);
   return Math.max(0.1, 0.45 + 0.95 * Math.exp(-((latDeg / 11) ** 2)) + 0.6 * Math.exp(-(((a - 50) / 14) ** 2)) - subtropicalDry * Math.exp(-(((a - 26) / 8) ** 2)) - 0.3 * smoothstep(65, 85, a));
 }
 
@@ -348,7 +370,15 @@ export function climate(g: Grid, h: Float32Array, coastKm: Float32Array, o: Clim
   }
   let air: Float32Array | undefined;
   if (o.winds && o.winds2) moistAir(g, h, temp, cur, o.winds2, rain);
-  else if (o.winds && o.wind && !g.wrap) air = windRain(g, h, temp, cur, o.wind, rain, o.inflow);
+  else if (o.winds && o.wind && !g.wrap) {
+    // (the wind swings up to some 35° either way, over a thousand km and more; on a small map it
+    // is one wind)
+    const zoomW = worldZoom(g);
+    const turn = new Float32Array(N);
+    for (let j = 0; j < g.h; j++)
+      for (let i = 0; i < g.w; i++) turn[j * g.w + i] = 1.2 * n.fbm(zoomW * T.cosLat[j] * T.cosLon[i] + 2.7, zoomW * T.cosLat[j] * T.sinLon[i] - 6.1, zoomW * T.sinLat[j] + 0.4, 2.4, 2);
+    air = windRain(g, h, temp, cur, o.wind, rain, o.inflow, turn);
+  }
   else if (o.winds) {
     // sweep every row downwind: the air picks up moisture over the sea, rains
     // it out over land, and loses most of it climbing mountains
@@ -389,6 +419,7 @@ export function climate(g: Grid, h: Float32Array, coastKm: Float32Array, o: Clim
   }
   if (o.winds) {
     const smooth = blurKm(rain, g, o.rainBlurKm ?? 140, 2);
+    const zoom = worldZoom(g);
     for (let j = 0; j < g.h; j++) {
       const lat = (rowLat(g, j) * 180) / Math.PI;
       for (let i = 0; i < g.w; i++) {
@@ -396,10 +427,12 @@ export function climate(g: Grid, h: Float32Array, coastKm: Float32Array, o: Clim
         const x = T.cosLat[j] * T.cosLon[i];
         const y = T.cosLat[j] * T.sinLon[i];
         const z = T.sinLat[j];
-        const latJ = lat + 9 * n.fbm(x, y + 4.4, z, 1.6, 3);
+        // (the belts wander in latitude; on a flat map's smaller world as many times more often,
+        // so that there too no belt is a ruled band across the map)
+        const latJ = lat + 9 * n.fbm(zoom * x, zoom * y + 4.4, zoom * z, 1.6, 3);
         // (on a flat map with its own wind, rain also varies locally, every hundred km or two)
         const local = o.wind ? 1 + 0.18 * n.fbm(x + 3, y, z, (g.R / 150) * 1, 3) : 1;
-        rain[k] = (o.rainScale ?? 1.7) * smooth[k] * latRain(latJ, moist[k]) * (1 + 0.35 * n.fbm(x + 9, y, z, 2.2, 4)) * local;
+        rain[k] = (o.rainScale ?? 1.7) * smooth[k] * latRain(latJ, moist[k], smoothstep(0.55, 0.95, smooth[k])) * (1 + 0.35 * n.fbm(zoom * x + 9, zoom * y, zoom * z, 2.2, 4)) * local;
       }
     }
   }
