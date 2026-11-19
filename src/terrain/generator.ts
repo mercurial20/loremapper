@@ -142,9 +142,11 @@ const ERODE_K = 0.02;
  * plains of a craton, 20–80 in hills and old worn ranges (the Appalachians, the Urals), 100–250 in
  * the Alps and the Andes, more in the Himalaya. A range's is scaled by the mountains asked for.
  * (The values hold at any detail: a cell's height is its channel's and the relief hidden inside
- * the cell, see `hiddenRelief`.)
+ * the cell, see `hiddenRelief`.) Hills: measured on the Earth's relief at 240 m cells, where the
+ * land has 100–400 m of relief within 2 km, slopes are 34–44 m/km where 1 km² drains and three
+ * to four times that where 0.06 km² does, in the Alps' foothills, Bohemia and Pannonia alike.
  */
-const UPLIFT = { plain: 9, hills: 110, range: 500, old: 125, arc: 210 };
+const UPLIFT = { plain: 9, hills: 50, range: 500, old: 125, arc: 210 };
 /** The cell the land's fine valleys are carved on, km; and the most cells carved. */
 const CARVE_KM = 0.24;
 const CARVE_CELLS = 4_400_000;
@@ -152,6 +154,18 @@ const CARVE_CELLS = 4_400_000;
 const CREEP_KM = 0.14;
 /** Carved land is this much steeper than the sketch of it (its rivers run lower: see `carvedLand`). */
 const CARVED_STEEPER = 1.14;
+/**
+ * Rock, how easily it is cut: its spread (in the logarithm), the breadth of its greatest patches,
+ * km; and its beds: their spread, the breadth of the field whose level lines they follow, km, and
+ * how many of them cross that field's range.
+ */
+const ROCK = 2;
+/** Land this steep (m/km at 1 km²) and steeper shows its rock in full. */
+const ROCK_BARE = 45;
+const ROCK_KM = 12;
+const BEDS = 0.5;
+const BEDS_KM = 60;
+const BEDS_COUNT = 14;
 /** The working grid's land is smoothed over this far before its fine valleys are carved, km. */
 const START_KM = 2.5;
 /** Soil creep rounds the land between valleys over about this far, km: on plains, and on a hill's top. */
@@ -1669,6 +1683,7 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
       const lakeS = new Int32Array(n).fill(-1);
       const softS = new Float32Array(n);
       const TS = sphereTables(S);
+      const rockOctaves = clamp(Math.floor(Math.log2(ROCK_KM / dyKm(S))), 1, 6);
       for (let j = 0; j < S.h; j++)
         for (let i = 0; i < S.w; i++) {
           const k = j * S.w + i;
@@ -1707,7 +1722,14 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
           const x = TS.cosLat[j] * TS.cosLon[i];
           const y = TS.cosLat[j] * TS.sinLon[i];
           const z = TS.sinLat[j];
-          softS[k] = Math.exp(0.4 * nR.fbm(x + 5.3, y - 2.2, z + 1.7, R / 7, 4));
+          // Rock differs from place to place, at every scale from some km down to the grid's
+          // cell (as many octaves as the grid shows), and it lies in beds: the level lines of a
+          // broad field are the beds' traces, hard and soft by turns.
+          const beds = nR.fbm(x - 3.1, y + 4.4, z - 0.7, R / BEDS_KM, 2);
+          // (level land lies under its own sediment, much the same everywhere: the rock beneath
+          // shows the less the gentler the land)
+          const bare = clamp(upliftS[k] / ROCK_BARE, 0.2, 1);
+          softS[k] = Math.exp(bare * (ROCK * nR.fbm(x + 5.3, y - 2.2, z + 1.7, R / ROCK_KM, rockOctaves) + BEDS * nR.fbm(beds * BEDS_COUNT + 11.3, 0.37, -0.61, 1, 3)));
           if (!from) startS[k] *= 1 + 0.02 * nR.fbm(x, y, z, R / 3, 4, 0.6) + 0.02 * ((Math.imul(k ^ 0x9e3779b9, 0x85ebca6b) >>> 0) / 4294967296 - 0.5);
         }
       // The grid's rim, where the land runs on past it. Where the water of the land beyond runs

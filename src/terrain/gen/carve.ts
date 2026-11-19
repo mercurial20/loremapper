@@ -35,9 +35,10 @@ export interface CarveInput {
   /** Rainfall, about 1 (wetter land is cut lower); none: even. */
   rain?: Float32Array | null;
   /**
-   * How easily each cell's rock is cut, about 1 (none: even). Patches of harder and softer rock
-   * keep valleys from lying evenly: rivers cut faster through the soft and take their neighbours'
-   * water.
+   * How easily each cell's rock is cut, about 1 (none: even). Rock differs from place to place at
+   * every scale, and it is that which keeps land from being regular: beside each other slopes of
+   * one size stand steep in hard rock and gentle in soft, valleys bunch and spread, and rivers
+   * cut faster through the soft and take their neighbours' water.
    */
   soft?: Float32Array | null;
   /** Cells that keep their height: the sea, lakes, a grid's rim where the water leaves over it. */
@@ -46,7 +47,7 @@ export interface CarveInput {
   inflow?: Float32Array | null;
   /** Concavity of river profiles (0.45). */
   theta: number;
-  /** Steepest hillside, m/km. */
+  /** How steep a slope of middling rock stands at most, m/km (hard rock half as steep again, soft less). */
   maxSlope: number;
   /**
    * Half the width, km, of the level floor of a valley whose river drains `area` km² through land
@@ -103,9 +104,8 @@ class MinHeap {
   }
 }
 
-/** Land as steep as this (channel steepness, m/km at 1 km²) and steeper has its channels' heads at HEAD_KM2; gentler land, in proportion farther down, up to GENTLE_HEADS times. */
-const GENTLE = 300;
-const GENTLE_HEADS = 12;
+/** A river that drains this much land, km², feels half of what the rock under it would do to a brook. */
+const GRADED_KM2 = 3;
 
 const DX = [1, -1, 0, 0, 1, 1, -1, -1];
 const DY = [0, 0, 1, -1, 1, -1, 1, -1];
@@ -138,14 +138,12 @@ export function carve(inp: CarveInput): Float32Array {
   const lift = new Float32Array(n);
   const stepKm = new Float32Array(h);
   const diag = new Float32Array(h);
-  // Channels begin where enough land drains to one (HEAD_KM2). Above its head a hillside is as
-  // steep as the channel's head and no steeper: water there runs in no channel, so it cuts no
-  // gully of its own. (Without this every cell of a fine grid is a gully, steeper the finer the
-  // grid: land of nothing but sharp little ridges.) And the gentler the land, the more of it must
-  // drain to one place before the water can cut a channel at all (Montgomery & Dietrich 1992: a
-  // channel's source area grows as its slope falls): a plain has few valleys, far apart, and
-  // broad swells between them; a range is cut everywhere.
-  const head = new Float32Array(n);
+  // Flint's law is the channels'; they begin where enough land drains to one (HEAD_KM2), and above
+  // a channel's head a slope is no steeper than the channel there. (On the real Earth, measured on
+  // its relief at 120 and 240 m, a slope steepens as less land drains through it all the way down
+  // to a few hundredths of a km²: there is no stretch of even hillside to speak of.)
+  const head = new Float32Array(h);
+  const graded = new Float32Array(h);
   // (a floor narrower than a cell is no floor: only rivers that drain 1 km² and more have one)
   const least = new Float32Array(h);
   for (let j = 0; j < h; j++) {
@@ -154,12 +152,13 @@ export function carve(inp: CarveInput): Float32Array {
     stepKm[j] = Math.sqrt(dx * dy);
     diag[j] = Math.hypot(dx, dy) / stepKm[j];
     least[j] = Math.max(4, 1 / (dx * dy));
+    head[j] = HEAD_KM2 / (dx * dy);
+    graded[j] = GRADED_KM2 / (dx * dy);
     const scale = Math.pow(stepKm[j], 1 - 2 * theta);
     for (let i = 0; i < w; i++) {
       const k = j * w + i;
       // (wet land is cut lower: the uplift is the same, the steepness it holds less)
       lift[k] = fixed[k] ? 0 : Math.max(0, uplift[k]) * scale * (inp.rain ? Math.pow(Math.max(inp.rain[k], 1e-3), -theta) : 1);
-      head[k] = (HEAD_KM2 * Math.min(GENTLE_HEADS, Math.max(1, GENTLE / Math.max(uplift[k], 1e-3)))) / (dx * dy);
     }
   }
   const DT = 5;
@@ -375,14 +374,22 @@ export function carve(inp: CarveInput): Float32Array {
       if (r === c) continue;
       const j = (c / w) | 0;
       const a = area[c];
-      const F = (DT * (inp.soft ? inp.soft[c] : 1) * Math.pow(a > head[c] ? a : head[c], theta)) / dist[c];
+      // (a great river runs over its own gravel, graded along its whole course: the rock it
+      // crosses tells on it the less the more land it drains)
+      const rock = inp.soft ? 1 + (inp.soft[c] - 1) / (1 + a / graded[j]) : 1;
+      const F = (DT * rock * Math.pow(a > head[j] ? a : head[j], theta)) / dist[c];
       // (land on a greater river's floor hardly rises above it; the river itself keeps its slope)
       let rise = lift[c];
       if (floor && floor[c] > 0) {
         const own = a < least[j] ? 0 : inp.floorKm!(a * stepKm[j] * stepKm[j], uplift[c]) / stepKm[j];
         rise *= 1 - 0.95 * Math.min(1, Math.max(0, floor[c] - own));
       }
-      z[c] = Math.min((z[c] + DT * rise + F * z[r]) / (1 + F), z[r] + inp.maxSlope * dist[c] * stepKm[j]);
+      // No slope stands steeper than its rock can: the harder the rock, the steeper. The limit is
+      // a soft one (land near it is already giving way), with a hard one a little beyond.
+      const most = inp.maxSlope * (inp.soft ? Math.min(1.5, Math.max(0.6, 1 / Math.sqrt(inp.soft[c]))) : 1) * dist[c] * stepKm[j];
+      const want = (DT * rise) / F;
+      rise /= Math.sqrt(1 + (want / most) * (want / most));
+      z[c] = Math.min((z[c] + DT * rise + F * z[r]) / (1 + F), z[r] + 1.25 * most);
     }
     // 4. soil creep: rounds the land between channels and sets how closely valleys can lie
     for (let it = 0; it < creepPasses; it++) {

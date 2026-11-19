@@ -45,9 +45,11 @@ class Heap {
  * The land that drains to a channel's head, km². Flint's law (a channel's slope falls as the
  * land draining to it grows) is the channels' law; above a channel's head the land is a
  * hillside, as steep as the channel is at its head and no steeper. A length on the ground, not a
- * number of cells: valleys are as far apart on a map of fine cells as on one of coarse.
+ * number of cells. (Small: on the Earth's own relief, measured at 120 and 240 m cells in the
+ * Alps, the Carpathians and the Bohemian hills alike, slopes go on steepening as less land drains
+ * through them down to a few hundredths of a km².)
  */
-export const HEAD_KM2 = 0.25;
+export const HEAD_KM2 = 0.04;
 /** Hack's law: a river is about HACK · A^HACK_POWER km long where A km² drains to it. */
 const HACK = 1.7;
 const HACK_POWER = 0.57;
@@ -59,7 +61,7 @@ const BASIN_MEAN = 0.4;
  * a few hundred metres at 10 km², a km or two at 1000, ten at 100 000), and the narrower the
  * faster the land rises (a gorge in a young range, a broad floor in old hills).
  */
-const VALLEY_KM = 0.12;
+const VALLEY_KM = 0.18;
 const VALLEY_POWER = 0.38;
 const VALLEY_RISE = 400;
 /** Half the width of the floor of a valley whose river drains `area` km² through land of steepness `uplift`, km. */
