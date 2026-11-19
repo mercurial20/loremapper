@@ -4,10 +4,11 @@ import { BIOME_CHANNELS } from '../core/planet';
 import { BIOME_DESERT, BIOME_FARM, BIOME_ROCK, BIOME_SNOW, biomeWeights, climate, type Climate, type Wind } from './gen/climate';
 import { sketchClimate, sketchShape, type Shape, type Sketch } from './gen/sketch';
 import { blurKm, cellAreaKm2, components, distanceField, dxKm, dyKm, latOf, lonOf, makeGrid, mercatorPatch, radPerCell, resample, resampleMoved, sampleAt, sphereTables, thresholdForFraction, worldBelts, worldForms, worldZoom, type Grid } from './gen/grid';
-import { HEAD_KM2, accumulate, diffuse, drain, erode, frameOf, hiddenRelief, lakeEnds, steadyState, steepest, traceRivers, valleyFloorKm, type Drainage, type Lakes } from './gen/hydrology';
+import { HEAD_KM2, accumulate, diffuse, drain, erode, frameOf, hiddenRelief, lakeEnds, openHollows, reliefWithin, steadyState, steepest, traceRivers, valleyFloorKm, type Drainage, type Lakes } from './gen/hydrology';
 import { layoutMismatch, plateBase, tectonics, type Layout, type Tectonics } from './gen/plates';
 import { findWindow, type Piece } from './gen/window';
 import { carve } from './gen/carve';
+import { landLibrary, layLand, type LandLevel } from './gen/realLand';
 import { crestLines } from './gen/crests';
 import { applyBelts } from './gen/realBelts';
 import { regionalRelief, type RegionLayout, type RegionPlan } from './gen/region';
@@ -20,7 +21,7 @@ import { cartographicWidthForFlow } from '../model/rivers';
  * scaling laws. Wind-driven climate, drainage-basin rivers and biomes.
  * Deterministic: one version + settings + seed = one map.
  */
-export const GENERATOR_VERSION = 4;
+export const GENERATOR_VERSION = 5;
 
 export type GenType = 'continents' | 'pangaea' | 'island' | 'archipelago';
 export type Realism = 'easy' | 'medium' | 'high' | 'ultra';
@@ -190,6 +191,77 @@ const START_KM = 2.5;
 const CREEP_PLAIN_KM = 1.2;
 const CREEP_HILL_KM = 0.25;
 /** Concavity of river profiles (Flint's law); 0.45 is the usual reference value. */
+/**
+ * How strong the relief laid from real land is to be (see gen/realLand.ts): its spread about the
+ * broad land, as a share of the mean height at which land of that steepness stands over the
+ * channel that drains the ground the broad land smooths away. (Measured: with it mountains asked
+ * for at full strength are as rough as the Earth's young ranges, 350 to 550 m over 8 km.)
+ */
+const LAID_ROUGH = 0.68;
+/** The least relief any land has, m (the levellest plains of the Earth have 4 to 10 m over 8 km). */
+const LAID_LEAST = 4;
+/**
+ * A plain that stands above its rivers is cut by their streams: as much more relief, m, as the
+ * Earth's plains have (measured: the Ukraine, the Great Plains, the Kazakh steppe 10 to 27 m over
+ * 8 km; the West Siberian lowland 4 to 11); on land that is to have less relief than
+ * LAID_PLAIN_UNDER m of its own.
+ */
+const LAID_PLAIN = 12;
+const LAID_PLAIN_UNDER = 60;
+/**
+ * The library's second level is laid on maps whose cells are under this share of its first
+ * level's; and its relief (finer than 2 km) is this share of the first's (finer than 8 km:
+ * measured, 0.62 in the Appalachians to 0.78 in the Tian Shan).
+ */
+const LAID_FINER_UNDER = 0.6;
+const LAID_FINER_ROUGH = 0.7;
+/** Land is laid from the library on maps whose cells are no more than this many of its first level's. */
+const LAID_CELLS_UNDER = 2.2;
+/** The laid relief fades out toward the shore, over land this high, m. */
+const LAID_SHORE = 40;
+/**
+ * A great river on gentle land runs over a floor of its own sediment, level from bluff to bluff:
+ * there the land is the river's, not the laid relief's. From this much land drained (km², by its
+ * rain); the bluffs at least this broad, km; and only where the land is to be no rougher than a
+ * few times this (m of relief): in mountains a river takes the valleys the land has.
+ */
+const LAID_FLOOR_FROM = 500;
+const LAID_BLUFF_KM = 1.2;
+const LAID_FLOOR_GENTLE = 40;
+/**
+ * Where two pieces of laid land meet, a valley of one may end against a ridge of the other. The
+ * water cuts such a ridge through (see `openHollows`): no deeper than this, m, and no farther
+ * than this, km; a hollow deeper than that keeps a level floor.
+ */
+const LAID_GAP_M = 120;
+const LAID_GAP_KM = 40;
+/**
+ * A spur that stands across a valley is cut through however high, where the way through it is
+ * short: a gorge, as deep as this, m, through no more than this, km, its sides no steeper than
+ * this (a rise for a run).
+ */
+const LAID_GORGE_M = 450;
+const LAID_GORGE_KM = 1.6;
+const LAID_GORGE_SIDE = 0.8;
+/** …and on the first level's own cells, where a gap is a valley's breadth: as deep and as far as this. */
+const LAID_GAP_FIRST_M = 500;
+const LAID_GAP_FIRST_KM = 60;
+/**
+ * A hollow the water could not open holds a lake where the land is wet enough (rain, as the
+ * climate has it) and the ice has been, the hollow at least this broad, km², and filled this
+ * deep on average, m. Any other keeps a level floor: what its streams laid down.
+ */
+const LAID_LAKE_KM2 = 1.5;
+const LAID_LAKE_DEEP = 10;
+const LAID_LAKE_RAIN = 0.35;
+/** …and where the ice has been (the land cold enough: see `iceM`): lake country is the ice's work. */
+const LAID_LAKE_ICE = 0.4;
+/** A river's floor rises a little from the river to the foot of the slopes, m a km: what the side streams lay down. */
+const LAID_FLOOR_RISE = 4;
+/** …and no part of a river's floor where the land stands this high, m, over the river: that is a spur, not the valley's bottom. */
+const LAID_FLOOR_OVER = 90;
+/** …and no river's floor broader than twice this, km (the greatest rivers' floors are tens of km wide: on a map of a few hundred km that would be the whole plain). */
+const LAID_FLOOR_MOST = 5;
 const THETA = 0.45;
 /** A region's relief is carved on its full grid up to this many cells (beyond, on one half as fine). */
 const REGION_FULL_CELLS = 4_300_000;
@@ -1923,6 +1995,225 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
     for (let k = 0; k < HF.length; k++) if (isLandF[k]) hF[k] = Math.max(1, HF[k]);
     return true;
   };
+  // ---- the land's relief from real land (see gen/realLand.ts). The working grid's land gives the
+  // broad forms: where the land stands high and low, and how rough it is to be (as much relief
+  // as land of its steepness holds, by the laws of rivers). The forms themselves are the Earth's:
+  // laid on a canvas of the library's own cells, which depends on the map's place and size and
+  // not on its detail, then brought to the map's cells. Level by level: the library's first
+  // level lays the ranges and valleys of some km; on a map of finer cells its second lays, over
+  // that land's own broad forms, the spurs and gullies of some hundreds of metres.
+  const realLand = (isLandF: Uint8Array, hF: Float32Array, shut: Uint8Array | null): boolean => {
+    const lib = landLibrary();
+    const base = lib?.levels[0];
+    // (on maps whose cells are no more than twice the library's: a map of coarser cells has no
+    // room for forms so fine, and its land is carved as before)
+    if (!carving || !lib || !base || dyKm(full) > LAID_CELLS_UNDER * base.cellKm) return false;
+    progress('Laying the land', 0);
+    const law = { theta: THETA, maxSlope: MAX_SLOPE_M_PER_KM };
+    // (the ground the first level's broad land smooths away: the relief within it is what is laid)
+    const within = (1.25 * base.sigma * base.cellKm) ** 2;
+    const landM = new Float32Array(N);
+    const dryM = new Float32Array(N);
+    const iceM = new Float32Array(N);
+    const plainM = new Float32Array(N);
+    for (let k = 0; k < N; k++) {
+      if (!land[k]) continue;
+      landM[k] = 1;
+      // (a land as dry as a desert, as wet as a forest's; and one cold enough for the ice of an
+      // ice age to have shaped it: a few degrees above freezing today)
+      dryM[k] = 1 - smoothstep(0.15, 0.7, clim.rain[k]);
+      iceM[k] = smoothstep(7, -3, clim.temp[k]);
+      // (low land by the sea and the great rivers is their sediment, level; a plain that stands
+      // higher is cut by its streams)
+      plainM[k] = LAID_PLAIN * smoothstep(20, 120, h[k]);
+    }
+    // One level of the library laid on a land: `from` on grid `fromG` (the working grid's land,
+    // or the land a coarser level laid), on a canvas whose cells are `ratio` of the map's.
+    const lay = (level: LandLevel, ratio: number, from: Float32Array, fromG: Grid, coarse: number, rough: number, seed: number, done: number, share: number) => {
+      const P = 8 * level.pool;
+      const O = 2 * level.pool;
+      const part = P / 4;
+      // (the map and an overlap's breadth about it, in whole patches)
+      const span = (cells: number) => O + Math.max(1, Math.ceil((cells / ratio + O) / (P - O))) * (P - O);
+      const cw = span(full.w);
+      const ch = span(full.h);
+      const x0 = full.x0 - O * ratio;
+      const y0 = full.y0 - O * ratio;
+      const grid = (step: number) => makeGrid(WW, WH, R, ratio * step, { x0, y0, w: (cw / step - 0.5) * ratio * step, h: (ch / step - 0.5) * ratio * step }, proj);
+      const C = grid(1);
+      const L = coarse === 1 ? C : grid(coarse);
+      const parts = grid(part);
+      const wishM = new Float32Array(N);
+      for (let k = 0; k < N; k++) {
+        if (!land[k]) continue;
+        const v = LAID_ROUGH * reliefWithin(within, U[k], erosionRain[k], law);
+        wishM[k] = rough * (Math.max(LAID_LEAST, v) + plainM[k] * (1 - smoothstep(0, LAID_PLAIN_UNDER, v)));
+      }
+      const onParts = (f: Float32Array) => resample(f, mid, parts, 'bspline');
+      const share01 = onParts(landM);
+      for (let k = 0; k < share01.length; k++) share01[k] = clamp(share01[k], 0, 1);
+      const laid = layLand(level, { w: cw, h: ch, land: resample(from, fromG, L, fromG === mid ? 'bspline' : 'catmull'), coarse, share: share01, wish: onParts(wishM), dry: onParts(dryM), ice: onParts(iceM), seed, onProgress: (f) => progress('Laying the land', done + share * f) });
+      // the land laid: its broad forms and the relief on them, fading out toward the shore
+      const H = coarse === 1 ? laid.broad : resample(laid.broad, L, C, 'bspline');
+      for (let k = 0; k < H.length; k++) H[k] = H[k] + laid.relief[k] * clamp(H[k] / LAID_SHORE, 0, 1);
+      return { C, H, O, ratio };
+    };
+    // (the canvas's cells: the library's, drawn to a whole power of two of the map's own where
+    // that is within a tenth of them, so that the laid land comes to the map's cells unblurred)
+    let ratio = base.cellKm / dyKm(full);
+    const pow = 2 ** Math.round(Math.log2(ratio));
+    if (Math.abs(ratio / pow - 1) < 0.1) ratio = pow;
+    const finer = lib.levels[1] && dyKm(full) <= LAID_FINER_UNDER * base.cellKm ? lib.levels[1] : null;
+    let laid = lay(base, ratio, h, mid, 1, 1, subSeed(p.seed, 66), 0, finer ? 0.15 : 1);
+    {
+      // (the sea stays the sea: its floor is no part of the land's forms)
+      const seaC = resample(landM, mid, laid.C, 'bspline');
+      for (let k = 0; k < seaC.length; k++) laid.H[k] = seaC[k] < 0.5 ? Math.min(laid.H[k], -1) : Math.max(laid.H[k], 1);
+      // Where two pieces of the first level meet, a valley of one may end against a whole ridge
+      // of the other. The water cuts it through here, on the first level's own cells: a gap as
+      // broad as a valley of that land, however deep the ridge (the finer level then lays its
+      // forms on a land whose valleys already run through).
+      openHollows(laid.C, laid.H, { most: LAID_GAP_FIRST_M, far: Math.max(2, Math.round(LAID_GAP_FIRST_KM / dyKm(laid.C))) });
+    }
+    if (finer) {
+      const times = Math.round(base.cellKm / finer.cellKm);
+      laid = lay(finer, ratio / times, laid.H, laid.C, times, LAID_FINER_ROUGH, subSeed(p.seed, 67), 0.15, 0.85);
+    }
+    // ---- brought to the map's cells: as it is where the canvas's cells are the map's, averaged
+    // where they are a whole number of times finer, enlarged smoothly where they are coarser
+    let onMap: Float32Array;
+    const fold = Math.round(1 / laid.ratio);
+    if (fold >= 1 && Math.abs(laid.ratio * fold - 1) < 1e-6) {
+      onMap = new Float32Array(full.w * full.h);
+      const cw = laid.C.w;
+      for (let j = 0; j < full.h; j++)
+        for (let i = 0; i < full.w; i++) {
+          let v = 0;
+          for (let b = 0; b < fold; b++) {
+            const row = (laid.O + j * fold + b) * cw + laid.O + i * fold;
+            for (let a = 0; a < fold; a++) v += laid.H[row + a];
+          }
+          onMap[j * full.w + i] = v / (fold * fold);
+        }
+    } else onMap = resample(laid.H, laid.C, full, 'catmull');
+    // ---- the floors of the great rivers, as the working grid has them: how much of each cell
+    // is a river's floor, and how high that floor lies (the river's own level beside it)
+    let floorF: Float32Array | null = null;
+    let bedF: Float32Array | null = null;
+    {
+      const carried = accumulate(mid, drained, erosionRain, undefined, edge?.inflows[0], ends);
+      const great = new Uint8Array(N);
+      let some = false;
+      for (let k = 0; k < N; k++)
+        if (land[k] && carried[k] >= LAID_FLOOR_FROM && !(lakes && lakes.id[k] >= 0)) {
+          great[k] = 1;
+          some = true;
+        }
+      if (some) {
+        const { dist, near } = distanceField(mid, great, 60);
+        const floorM = new Float32Array(N);
+        const levelM = new Float32Array(N);
+        for (let k = 0; k < N; k++) {
+          const r = near[k];
+          if (!land[k] || r < 0) continue;
+          const half = Math.min(LAID_FLOOR_MOST, valleyFloorKm(carried[r], U[r]));
+          const gentle = 1 - smoothstep(LAID_FLOOR_GENTLE, 3 * LAID_FLOOR_GENTLE, LAID_ROUGH * reliefWithin(within, U[k], erosionRain[k], law));
+          const part = (1 - smoothstep(half, half + Math.max(LAID_BLUFF_KM, 0.5 * half), dist[k])) * gentle;
+          floorM[k] = part;
+          levelM[k] = part * (h[r] + LAID_FLOOR_RISE * dist[k]);
+        }
+        floorF = resample(floorM, mid, full, 'bspline');
+        bedF = resample(levelM, mid, full, 'bspline');
+      }
+    }
+    for (let k = 0; k < hF.length; k++) {
+      if (!isLandF[k]) continue;
+      let v = onMap[k];
+      if (floorF && bedF && floorF[k] > 1e-3) {
+        // (the floor lies where the land is already the valley's bottom: a spur that stands
+        // high over the river within the floor's breadth stays a spur)
+        const bed = bedF[k] / floorF[k];
+        const part = Math.min(1, floorF[k]) * (1 - smoothstep(LAID_FLOOR_OVER / 3, LAID_FLOOR_OVER, v - bed));
+        v += part * (bed - v);
+      }
+      hF[k] = Math.max(1, soft(v));
+    }
+    // (the lakes level, and the land's hollows opened to the water about them)
+    if (lakesF) for (let k = 0; k < hF.length; k++) if (lakesF.id[k] >= 0 && isLandF[k]) hF[k] = levelF[lakesF.id[k]];
+    const was = openHollows(full, hF, { most: LAID_GAP_M, far: Math.max(2, Math.round(LAID_GAP_KM / dyKm(full))), deep: LAID_GORGE_M, near: Math.max(2, Math.round(LAID_GORGE_KM / dyKm(full))), side: LAID_GORGE_SIDE, shut, keep: lakesF?.id });
+    // ---- a hollow the water could not open stands full: in a wet land a lake, where it is deep
+    // and broad enough to be one (in a dry land its floor is a level pan, and stays as it was
+    // filled). Each new lake joins the map's own, with its level.
+    {
+      const fw = full.w;
+      const fh = full.h;
+      const km2 = dyKm(full) ** 2;
+      const seen = new Uint8Array(fw * fh);
+      const stack = new Int32Array(fw * fh);
+      const found: { cells: Int32Array; level: number }[] = [];
+      for (let k0 = 0; k0 < fw * fh; k0++) {
+        if (seen[k0] || !isLandF[k0] || hF[k0] - was[k0] < 1 || (lakesF && lakesF.id[k0] >= 0)) continue;
+        let top = 0;
+        let count = 0;
+        let deep = 0;
+        let level = Infinity;
+        stack[top++] = k0;
+        seen[k0] = 1;
+        while (top > count) {
+          const c = stack[count++];
+          deep += hF[c] - was[c];
+          if (hF[c] < level) level = hF[c];
+          const ci = c % fw;
+          const cj = (c / fw) | 0;
+          for (let dj = -1; dj <= 1; dj++)
+            for (let di = -1; di <= 1; di++) {
+              const i = ci + di;
+              const j = cj + dj;
+              if (i < 0 || j < 0 || i >= fw || j >= fh) continue;
+              const q = j * fw + i;
+              if (seen[q] || !isLandF[q] || hF[q] - was[q] < 1 || (lakesF && lakesF.id[q] >= 0)) continue;
+              seen[q] = 1;
+              stack[top++] = q;
+            }
+        }
+        if (count * km2 < LAID_LAKE_KM2 || deep / count < LAID_LAKE_DEEP) continue;
+        // (how wet the land is there, as the working grid has it)
+        const mk = Math.min(mid.h - 1, Math.max(0, Math.floor((full.y0 + ((k0 / fw) | 0) + 0.5 - mid.y0) / mid.step))) * mid.w + Math.min(mid.w - 1, Math.max(0, Math.floor((full.x0 + (k0 % fw) + 0.5 - mid.x0) / mid.step)));
+        // (a lake where the land is wet and the ice has been: elsewhere the rivers have had
+        // their time, and a hollow's floor is what they laid down)
+        if (clim.rain[mk] < LAID_LAKE_RAIN || iceM[mk] < LAID_LAKE_ICE) continue;
+        found.push({ cells: stack.slice(0, count), level });
+      }
+      if (found.length) {
+        const before = levelF.length;
+        const levels = new Float32Array(before + found.length);
+        levels.set(levelF);
+        const closed = new Uint8Array(before + found.length);
+        const drop = new Float32Array(before + found.length);
+        if (lakesF) {
+          closed.set(lakesF.closed);
+          drop.set(lakesF.drop);
+        }
+        const id = lakesF ? lakesF.id : new Int32Array(fw * fh).fill(-1);
+        found.forEach((lake, n) => {
+          levels[before + n] = lake.level;
+          shaped.lakeKind.push('basin');
+          shaped.lakeDeep.push(undefined);
+          for (const c of lake.cells) {
+            // (the water stands level: ground a little above it at the hollow's edge is its shore)
+            if (was[c] >= lake.level) hF[c] = was[c];
+            else {
+              id[c] = before + n;
+              hF[c] = lake.level;
+            }
+          }
+        });
+        lakesF = { id, closed, drop };
+        levelF = levels;
+      }
+    }
+    return true;
+  };
   let lakesF: Lakes | null = null;
   // (each lake's level on the map's own grid, m)
   let levelF = lakeLevel;
@@ -1972,9 +2263,9 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
       }
     const frame = frameFor(hF);
     lakesF = lakesOn(isLand);
-    if (carvedLand(isLand, hF)) {
+    if (realLand(isLand, hF, frame?.shut ?? null) || carvedLand(isLand, hF)) {
       height = hF;
-      if (lakesF) for (let k = 0; k < height.length; k++) if (lakesF.id[k] >= 0) height[k] = lakeLevel[lakesF.id[k]];
+      if (lakesF) for (let k = 0; k < height.length; k++) if (lakesF.id[k] >= 0) height[k] = levelF[lakesF.id[k]];
       progress('Tracing rivers', 0);
       if (p.rivers > 0) rivers = traceFull(height, resample(clim.rain, mid, full, 'bspline'), frame, lakesF);
     } else {
@@ -2025,11 +2316,12 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
     // (the lakes: level, as the working grid has them)
     lakesF = lakesOn(null);
     const level = () => {
-      if (lakesF) for (let k = 0; k < height.length; k++) if (lakesF.id[k] >= 0) height[k] = height[k] > 0 ? lakeLevel[lakesF.id[k]] : ((lakesF.id[k] = -1), height[k]);
+      if (lakesF) for (let k = 0; k < height.length; k++) if (lakesF.id[k] >= 0) height[k] = height[k] > 0 ? levelF[lakesF.id[k]] : ((lakesF.id[k] = -1), height[k]);
     };
     level();
     // (a flat map's valleys carved on the map's own grid; its rivers then run in them)
-    const real = carvedLand(Uint8Array.from(height, (v) => (v > 0 ? 1 : 0)), height);
+    const isLand = Uint8Array.from(height, (v) => (v > 0 ? 1 : 0));
+    const real = realLand(isLand, height, frameFor(height)?.shut ?? null) || carvedLand(isLand, height);
     if (real) level();
     if (realism === 'ultra' && !real) {
       // fine valleys cut into the full-resolution relief, then rivers that follow them

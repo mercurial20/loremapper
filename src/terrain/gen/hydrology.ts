@@ -106,13 +106,32 @@ export function hiddenRelief(g: Grid, uplift: Float32Array, rain: Float32Array |
       if (uplift[k] <= 0) continue;
       // (wetter land wears lower: its rivers carry more for the land they drain)
       const u = uplift[k] * (rain ? Math.pow(Math.max(rain[k], 1e-3), -o.theta) : 1);
-      // (no hillside steeper than land stands; the channels near their heads are held with it)
-      const steep = u * headSlope;
-      const held = steep > o.maxSlope ? o.maxSlope / steep : 1;
-      out[k] = BASIN_MEAN * u * (channels * Math.sqrt(held) + hillside * headSlope * held);
+      out[k] = basinMean(u, channels, hillside, headSlope, o.maxSlope);
     }
   }
   return out;
+}
+
+/** The law of `hiddenRelief`: the mean height of land of steepness `u` over its basin's outlet. */
+function basinMean(u: number, channels: number, hillside: number, headSlope: number, maxSlope: number): number {
+  // (no hillside steeper than land stands; the channels near their heads are held with it)
+  const steep = u * headSlope;
+  const held = steep > maxSlope ? maxSlope / steep : 1;
+  return BASIN_MEAN * u * (channels * Math.sqrt(held) + hillside * headSlope * held);
+}
+
+/**
+ * How high land of steepness `uplift` stands, on average, above the channel that drains `area`
+ * km² of it (m; the law of `hiddenRelief`, for a basin of any size): how much relief such land
+ * holds within that much ground.
+ */
+export function reliefWithin(area: number, uplift: number, rain: number, o: { theta: number; maxSlope: number }): number {
+  if (uplift <= 0) return 0;
+  const p = HACK_POWER - o.theta;
+  const C = HACK / (1 - o.theta / HACK_POWER);
+  const channels = C * (Math.pow(Math.max(area, HEAD_KM2), p) - Math.pow(HEAD_KM2, p));
+  const hillside = HACK * Math.pow(Math.min(area, HEAD_KM2), HACK_POWER);
+  return basinMean(uplift * Math.pow(Math.max(rain, 1e-3), -o.theta), channels, hillside, Math.pow(HEAD_KM2, -o.theta), o.maxSlope);
 }
 
 /** Scratch buffers for drain(), reused across erosion iterations on big grids. */
@@ -253,6 +272,140 @@ export function drain(g: Grid, h: Float32Array, fill: boolean | 'winding', work?
   // (land shut in on every side has no way out: its edge is opened after all)
   if (shut) for (let k = 0; k < N; k++) if (!closed[k]) return drain(g, h, fill, work, null);
   return { rcv, order, count };
+}
+
+/**
+ * Open the land's hollows to the water, as rivers do. Land laid from pieces (see realLand.ts) has
+ * valleys that end against a ridge where two pieces meet; water would stand there to the lowest
+ * place in the rim and, over time, cut it down: a gap through the ridge, a gorge. So here: the
+ * flood rises from the sea and the grid's open edge (as in `drain`), and where it comes over a
+ * rim into a hollow, the way out is cut down from the hollow's floor along the water's way, no
+ * deeper than `most` m under the land as it was and no farther than `far` cells; what of a hollow
+ * lies deeper than that is filled level, as a river fills a basin it cannot yet drain. Through
+ * what stands right across the way (within `near` cells of the hollow: a spur, not a rise of the
+ * whole floor) the cut may be as deep as `deep`: a gorge, whose sides are then eased to `side`
+ * (a rise for a run). `keep`: cells neither cut nor filled (lakes: where `keep` is 0 or more).
+ * Changes `h`; returns the land as it was.
+ */
+export function openHollows(g: Grid, h: Float32Array, o: { most: number; far: number; deep?: number; near?: number; side?: number; shut?: Uint8Array | null; keep?: Int32Array | null }): Float32Array {
+  const { w, h: gh } = g;
+  const N = w * gh;
+  const closed = new Uint8Array(N);
+  const rcv = new Int32Array(N).fill(-1);
+  const heap = new Heap(N);
+  const was = Float32Array.from(h);
+  for (let k = 0; k < N; k++) if (h[k] <= 0) closed[k] = 1;
+  for (let j = 0; j < gh; j++)
+    for (let i = 0; i < w; i++) {
+      const k = j * w + i;
+      const edge = !g.wrap && (i === 0 || j === 0 || i === w - 1 || j === gh - 1) && !(o.shut && o.shut[k]);
+      if (h[k] > 0 && !edge) continue;
+      if (h[k] > 0) {
+        closed[k] = 1;
+        heap.push(k, h[k]);
+        continue;
+      }
+      let coast = false;
+      for (let dj = -1; dj <= 1 && !coast; dj++)
+        for (let di = -1; di <= 1; di++) {
+          const jj = j + dj;
+          let ii = i + di;
+          if (jj < 0 || jj >= gh) continue;
+          if (ii < 0 || ii >= w) {
+            if (!g.wrap) continue;
+            ii = (ii + w) % w;
+          }
+          if (h[jj * w + ii] > 0) {
+            coast = true;
+            break;
+          }
+        }
+      if (coast) heap.push(k, h[k]);
+    }
+  const eps = 0.02;
+  // (the cut way falls by this much a cell, m; and no cut lowers land below this, m)
+  const fall = 0.05;
+  const LEAST_LAND = 0.2;
+  while (heap.size > 0) {
+    const c = heap.pop();
+    const j = (c / w) | 0;
+    const i = c - j * w;
+    for (let dj = -1; dj <= 1; dj++) {
+      const jj = j + dj;
+      if (jj < 0 || jj >= gh) continue;
+      for (let di = -1; di <= 1; di++) {
+        if (!di && !dj) continue;
+        let ii = i + di;
+        if (ii < 0 || ii >= w) {
+          if (!g.wrap) continue;
+          ii = (ii + w) % w;
+        }
+        const n = jj * w + ii;
+        if (closed[n]) continue;
+        closed[n] = 1;
+        rcv[n] = h[c] > 0 ? c : -1;
+        if (h[c] <= 0 || h[n] > h[c] + eps || (o.keep && o.keep[n] >= 0)) {
+          heap.push(n, h[n]);
+          continue;
+        }
+        // a hollow behind the rim at `c`: how high its floor must lie for the way out to be cut
+        // within the limits, the way followed down from `c` to where the land already lies lower
+        let floor = h[n];
+        let steps = 0;
+        let can = true;
+        for (let x = c; x >= 0 && h[x] > 0; x = rcv[x]) {
+          if (h[x] <= h[n] - fall * (steps + 1)) break;
+          if (steps >= o.far || (o.keep && o.keep[x] >= 0)) {
+            can = false;
+            break;
+          }
+          floor = Math.max(floor, was[x] - (o.deep && steps < (o.near ?? 0) ? o.deep : o.most) + fall * (steps + 1));
+          steps++;
+        }
+        if (!can || floor >= h[c] + eps) h[n] = h[c] + eps;
+        else {
+          h[n] = floor;
+          let s = 1;
+          // (never down to the sea's level: the land stays land)
+          for (let x = c; x >= 0 && h[x] > 0 && h[x] > floor - fall * s; x = rcv[x], s++) h[x] = Math.max(LEAST_LAND, floor - fall * s);
+        }
+        heap.push(n, h[n]);
+      }
+    }
+  }
+  // ---- a deep cut's sides eased: beside a cell cut down by tens of metres the land stands no
+  // steeper than a gorge's side, and so on outward (lowest cuts first)
+  if (o.side) {
+    const cell = dyKm(g) * 1000;
+    const queue: number[] = [];
+    for (let k = 0; k < N; k++) if (was[k] - h[k] > 30) queue.push(k);
+    queue.sort((a, b) => h[a] - h[b]);
+    for (let head = 0; head < queue.length; head++) {
+      const c = queue[head];
+      const j = (c / w) | 0;
+      const i = c - j * w;
+      for (let dj = -1; dj <= 1; dj++) {
+        const jj = j + dj;
+        if (jj < 0 || jj >= gh) continue;
+        for (let di = -1; di <= 1; di++) {
+          if (!di && !dj) continue;
+          let ii = i + di;
+          if (ii < 0 || ii >= w) {
+            if (!g.wrap) continue;
+            ii = (ii + w) % w;
+          }
+          const n = jj * w + ii;
+          if (h[n] <= 0 || (o.keep && o.keep[n] >= 0)) continue;
+          const most = h[c] + o.side * cell * (di && dj ? Math.SQRT2 : 1);
+          if (h[n] > most) {
+            h[n] = most;
+            queue.push(n);
+          }
+        }
+      }
+    }
+  }
+  return was;
 }
 
 /**

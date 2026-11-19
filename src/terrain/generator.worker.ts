@@ -1,13 +1,13 @@
 import { generate, previewImage, type GenParams } from './generator';
-import { parseReliefLibrary, setReliefLibrary } from './reliefDetail';
+import { parseLandLibrary, setLandLibrary } from './gen/realLand';
 
-/** The library of real relief (public/relief/library.bin), loaded once; the generator does without it if it can't be had. */
+/** The library of real land (public/relief/land.bin), loaded once; the generator carves the land itself if it can't be had. */
 let library: Promise<void> | null = null;
 const loadLibrary = () =>
-  (library ??= fetch(`${import.meta.env.BASE_URL}relief/library.bin`)
+  (library ??= fetch(`${import.meta.env.BASE_URL}relief/land.bin`)
     .then((r) => (r.ok ? r.arrayBuffer() : null))
-    .then((b) => {
-      if (b) setReliefLibrary(parseReliefLibrary(b));
+    .then(async (b) => {
+      if (b) setLandLibrary(await parseLandLibrary(b));
     })
     .catch(() => {}));
 
