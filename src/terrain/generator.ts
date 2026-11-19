@@ -151,6 +151,8 @@ const UPLIFT = { level: 1.5, plain: 9, hills: 50, range: 500, old: 125, arc: 210
 const FRONT_YOUNG = 0.25;
 const FRONT_OLD = 0.4;
 const FRONT_KM = 8;
+/** Foothills reach about this far out before a belt's front, km. */
+const FOOT_KM = 28;
 /** A belt's ranges are this far apart at the most, km; and how much a trough between two of them rises, as a share of a range. */
 const RANGES_KM = 42;
 const TROUGH = 0.04;
@@ -1259,7 +1261,7 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
     // (about half the land is level, a quarter hills, a quarter mountains: Meybeck et al. 2001)
     // (hill country is a land of its own kind with an edge to it, not a roughness that comes and
     // goes: beside it the plain is a plain)
-    const hillN = up((x, y, z) => smoothstep(0.2, 0.32, nA.fbm(x + 6.1, y, z, 3.2, 3)));
+    const hillN = up((x, y, z) => smoothstep(0.26, 0.38, nA.fbm(x + 6.1, y, z, 3.2, 3)));
     // broad sinking lowlands (sedimentary basins) between rising shields
     const basinN = up((x, y, z) => 0.3 + 1.1 * smoothstep(-0.35, 0.35, nA.fbm(x - 4.2, y + 1.3, z, 1.8, 3)));
     // broad swells of the land, a thousand km and more across: whole regions of a continent stand
@@ -1301,14 +1303,16 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
       // (on a whole world an old belt is worn country, not ranges; on a piece of a continent it is the mountains)
       outside[k] = land[k] && (young[k] >= FRONT_YOUNG || (piece && worn[k] >= FRONT_OLD)) ? 0 : 1;
     }
-    // (how far inside a belt, from its front, km)
+    // (how far inside a belt, from its front, km; and how far outside one)
     const into = distanceField(mid, outside, 600).dist;
+    const before = distanceField(mid, Uint8Array.from(outside, (v) => 1 - v), 4 * FOOT_KM).dist;
     let broad = 0;
     for (let k = 0; k < N; k++) if (!outside[k] && into[k] > broad) broad = into[k];
     // (as far apart as the belt is broad allows: two or three ranges across the half of it)
     const rowsKm = clamp(broad / 2.2, 14, RANGES_KM);
     const swayF = (2 * Math.PI * R) / (5 * rowsKm * Z);
-    const swellF = (2 * Math.PI * R) / (SWELL_KM * Z);
+    // (no finer than the grid can show: three cells and more)
+    const swellF = (2 * Math.PI * R) / (Math.max(SWELL_KM, 3 * dyKm(mid)) * Z);
     const rowsShown = smoothstep(rowsKm / 2.5, rowsKm / 5, dyKm(mid));
     const row = (k: number, x: number, y: number, z: number) => {
       if (outside[k]) return 0;
@@ -1377,7 +1381,10 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
           // (and no plain is a ruled slope: low swells some km across, a few metres high, turn its
           // streams this way and that, so they gather into rivers instead of running side by side)
           const swell = Math.exp(1.3 * nB.fbm(x + 12.7, y - 8.1, z + 4.4, swellF, 3));
-          U[k] = het * (UPLIFT.level * swell + UPLIFT.plain * basinN[k] * basinN[k] * sunk + UPLIFT.hills * hillZone * (0.25 + rough) * sunk + (piece ? 0 : UPLIFT.old * worn[k]) + UPLIFT.arc * s.arc[k] + 0.4 * UPLIFT.hills * (s.plateau?.[k] ?? 0) + 0.8 * UPLIFT.old * shoulder) + rangeU[k];
+          // (along some stretches of its front a belt has foothills before it, the folded edge of
+          // what it shed; along others it stands straight up from the plain)
+          const foot = outside[k] ? smoothstep(FOOT_KM, 0.15 * FOOT_KM, before[k]) * smoothstep(-0.05, 0.3, nC.fbm(x + 6.6, y + 1.2, z - 7.4, swayF * 0.3, 2)) : 0;
+          U[k] = het * (UPLIFT.level * swell + UPLIFT.plain * basinN[k] * basinN[k] * sunk + UPLIFT.hills * Math.max(hillZone * sunk, 1.3 * foot) * (0.25 + rough) + (piece ? 0 : UPLIFT.old * worn[k]) + UPLIFT.arc * s.arc[k] + 0.4 * UPLIFT.hills * (s.plateau?.[k] ?? 0) + 0.8 * UPLIFT.old * shoulder) + rangeU[k];
           // what uplift and incision don't make: tablelands and volcanoes
           // (arcs already rise through uplift; their volcanoes add only cones on top)
           built[k] = 6 + plateau + (thick + 0.45 * volc) * coastSoft;
