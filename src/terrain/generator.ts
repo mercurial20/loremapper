@@ -1311,6 +1311,9 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
     // (as far apart as the belt is broad allows: two or three ranges across the half of it)
     const rowsKm = clamp(broad / 2.2, 14, RANGES_KM);
     const swayF = (2 * Math.PI * R) / (5 * rowsKm * Z);
+    // (a piece's old belts are its mountains: as steep as the mountains asked for need, so that
+    // their top stands in proportion to it, as a young range's does)
+    const oldSteep = Math.max(0.5 + 1.5 * clamp(p.mountains, 0, 1), 4.2 * clamp(p.mountains, 0, 1));
     // (no finer than the grid can show: three cells and more)
     const swellF = (2 * Math.PI * R) / (Math.max(SWELL_KM, 3 * dyKm(mid)) * Z);
     const rowsShown = smoothstep(rowsKm / 2.5, rowsKm / 5, dyKm(mid));
@@ -1374,7 +1377,7 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
           // channel steepness (m/km at 1 km² of upstream area): tens on plains, hundreds in young ranges
           const het = 0.65 + 0.7 * (0.5 + 0.5 * nC.fbm(x - 1.7, y, z, 7, 3));
           // (a piece's old belts are ranges too, and follow the mountains asked for)
-          rangeU[k] = lift * het * (UPLIFT.range * clamp(p.mountains, 0, 1) * standsY * (0.7 + 0.3 * Math.min(1, o)) + (piece ? UPLIFT.old * (0.5 + 1.5 * clamp(p.mountains, 0, 1)) * standsO * (0.6 + 0.4 * worn[k]) : 0));
+          rangeU[k] = lift * het * (UPLIFT.range * clamp(p.mountains, 0, 1) * standsY * (0.7 + 0.3 * Math.min(1, o)) + (piece ? UPLIFT.old * oldSteep * standsO * (0.6 + 0.4 * worn[k]) : 0));
           // (a plateau stands high but is not steep: rivers cut canyons into it and wear its edges back)
           // (a plain hardly rises at all: what relief it has its rivers have laid down; only here
           // and there it rolls)
