@@ -156,6 +156,8 @@ const RANGES_KM = 42;
 const TROUGH = 0.04;
 /** The mean of a belt's rows (ranges, troughs and passes together), as a share of a range. */
 const ROWS_MEAN = 0.6;
+/** A plain's swells are about this far across, km. */
+const SWELL_KM = 9;
 /** The cell the land's fine valleys are carved on, km; and the most cells carved. */
 const CARVE_KM = 0.24;
 const CARVE_CELLS = 4_400_000;
@@ -1306,6 +1308,7 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
     // (as far apart as the belt is broad allows: two or three ranges across the half of it)
     const rowsKm = clamp(broad / 2.2, 14, RANGES_KM);
     const swayF = (2 * Math.PI * R) / (5 * rowsKm * Z);
+    const swellF = (2 * Math.PI * R) / (SWELL_KM * Z);
     const rowsShown = smoothstep(rowsKm / 2.5, rowsKm / 5, dyKm(mid));
     const row = (k: number, x: number, y: number, z: number) => {
       if (outside[k]) return 0;
@@ -1371,7 +1374,10 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
           // (a plateau stands high but is not steep: rivers cut canyons into it and wear its edges back)
           // (a plain hardly rises at all: what relief it has its rivers have laid down; only here
           // and there it rolls)
-          U[k] = het * (UPLIFT.level + UPLIFT.plain * basinN[k] * basinN[k] * sunk + UPLIFT.hills * hillZone * (0.25 + rough) * sunk + (piece ? 0 : UPLIFT.old * worn[k]) + UPLIFT.arc * s.arc[k] + 0.4 * UPLIFT.hills * (s.plateau?.[k] ?? 0) + 0.8 * UPLIFT.old * shoulder) + rangeU[k];
+          // (and no plain is a ruled slope: low swells some km across, a few metres high, turn its
+          // streams this way and that, so they gather into rivers instead of running side by side)
+          const swell = Math.exp(1.3 * nB.fbm(x + 12.7, y - 8.1, z + 4.4, swellF, 3));
+          U[k] = het * (UPLIFT.level * swell + UPLIFT.plain * basinN[k] * basinN[k] * sunk + UPLIFT.hills * hillZone * (0.25 + rough) * sunk + (piece ? 0 : UPLIFT.old * worn[k]) + UPLIFT.arc * s.arc[k] + 0.4 * UPLIFT.hills * (s.plateau?.[k] ?? 0) + 0.8 * UPLIFT.old * shoulder) + rangeU[k];
           // what uplift and incision don't make: tablelands and volcanoes
           // (arcs already rise through uplift; their volcanoes add only cones on top)
           built[k] = 6 + plateau + (thick + 0.45 * volc) * coastSoft;

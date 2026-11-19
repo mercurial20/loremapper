@@ -463,17 +463,20 @@ export function biomeWeights(c: BiomeInput, out: Float32Array) {
   // only the coldest land is ice whatever falls (Antarctica, Greenland)
   const snow = Math.max(smoothstep(-14, -20, t), smoothstep(-5, -12, t) * smoothstep(0.3, 0.6, m));
   const tundra = smoothstep(1, -6, t) * (1 - snow);
-  const rock = clamp01(smoothstep(2400, 3900, elev) + 0.75 * smoothstep(35, 90, slope) * smoothstep(700, 1600, elev)) * (1 - snow);
+  // Up a mountain the cover goes in belts, by the cold: forest to the tree line (a mean of about
+  // 0 °C), meadow above it, then bare rock, then snow; a wall too steep to hold soil is bare at
+  // any height. (Not by the slope: a steep valley side in the forest belt is forest.)
+  const rock = clamp01(smoothstep(-4, -9, t) + smoothstep(480, 640, slope)) * (1 - snow);
   const oasis = c.bigRiver;
   const desert = smoothstep(0.2, 0.08, m) * smoothstep(0, 10, t) * (1 - rock) * (1 - snow) * (1 - 0.95 * oasis);
   const steppe = clamp01(smoothstep(0.07, 0.16, m) * smoothstep(0.34, 0.22, m) * smoothstep(-6, 2, t) * (1 - desert) + 0.6 * tundra) * (1 - rock) * (1 - 0.7 * oasis);
   // (marshes are rare: only very wet, level lowlands and the floodplains of big rivers)
   const swamp =
-    clamp01(smoothstep(1.0, 1.4, m) * smoothstep(120, 20, elev) + 0.5 * smoothstep(0.75, 0.95, c.flow) * smoothstep(0.55, 0.9, m) * smoothstep(100, 10, elev)) *
+    clamp01(smoothstep(1.25, 1.6, m) * smoothstep(40, 8, elev) + 0.5 * smoothstep(0.75, 0.95, c.flow) * smoothstep(0.55, 0.9, m) * smoothstep(60, 10, elev)) *
     flat *
     smoothstep(4, 12, t) *
     (1 - desert);
-  const forest = smoothstep(0.42, 0.62, m) * smoothstep(-7, 0, t) * (1 - desert) * (1 - snow) * (1 - rock) * (1 - swamp) * (1 - 0.6 * tundra);
+  const forest = smoothstep(0.42, 0.62, m) * smoothstep(-3, 1, t) * (1 - desert) * (1 - snow) * (1 - rock) * (1 - swamp) * (1 - 0.6 * tundra);
   // fertile land: temperate flat lowlands watered by rain near a river or the coast (patchy fields),
   // or irrigated from a great river through dry country (fields sharing a green floodplain)
   const arable = smoothstep(4, 10, t) * smoothstep(32, 25, t) * flat * smoothstep(1300, 400, elev);
