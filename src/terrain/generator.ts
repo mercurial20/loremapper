@@ -179,6 +179,9 @@ const ROCK_KM = 12;
 const BEDS = 0.5;
 const BEDS_KM = 60;
 const BEDS_COUNT = 14;
+/** Inside a belt: a bed's breadth across the belt, km, and the beds' spread. */
+const STRIKE_KM = 3.2;
+const BEDS_BELT = 0.75;
 /** The working grid's land is smoothed over this far before its fine valleys are carved, km. */
 const START_KM = 2.5;
 /** Soil creep rounds the land between valleys over about this far, km: on plains, and on a hill's top. */
@@ -552,6 +555,8 @@ function paintBiomes(
   maxFlow: number,
   rivers: GenRiver[],
   bg: { x0: number; y0: number; w: number; h: number },
+  /** The finished land, where it is finer than the working grid's sketch: heights (m above the sea) over the region `x0, y0, w, h` of world cells of `km` km. */
+  fine?: { height: Float32Array; x0: number; y0: number; w: number; h: number; km: number } | null,
 ): Uint8Array {
   const N = mid.w * mid.h;
   // round watered fields, whatever the climate (a drawn layout)
@@ -615,22 +620,55 @@ function paintBiomes(
       const mk = mj * mid.w + mi;
       // coastal lowlands sit only metres above the sea: land if either the cell or its neighbourhood is
       let e = sampleAt(h, mid, wx, wy);
-      if (e <= 0 && h[mk] <= 0) continue;
-      e = Math.max(e, h[mk], 1);
+      // The cover lies on the land as it was finished, not as it was sketched: a valley cut into
+      // a range is as much warmer than the crest over it as it is lower (forest up the valley,
+      // rock and snow on the crests), and its floor is level where the sketch had a slope.
+      let warmer = 0;
+      let steep = slope[mk];
+      if (fine) {
+        const fi = Math.floor(wx - 1 - fine.x0);
+        const fj = Math.floor(wy - 1 - fine.y0);
+        if (fi >= 0 && fj >= 0 && fi + 1 < fine.w && fj + 1 < fine.h) {
+          const fk = fj * fine.w + fi;
+          const a = fine.height[fk];
+          const b = fine.height[fk + 1];
+          const c = fine.height[fk + fine.w];
+          const d = fine.height[fk + fine.w + 1];
+          const here = (a + b + c + d) / 4;
+          if (Math.max(a, b, c, d) <= 0) continue;
+          const sketched = Math.max(1, e, h[mk]);
+          e = Math.max(1, here);
+          warmer = ((sketched - e) / 1000) * 6.5;
+          // (over some cells about, as the sketch's slope is over a cell of its own)
+          const r = Math.max(1, Math.round(mid.step / 2));
+          const i0 = Math.max(0, fi - r);
+          const i1 = Math.min(fine.w - 1, fi + 1 + r);
+          const j0 = Math.max(0, fj - r);
+          const j1 = Math.min(fine.h - 1, fj + 1 + r);
+          const up = (v: number) => Math.max(0, v);
+          steep = Math.hypot((up(fine.height[fj * fine.w + i1]) - up(fine.height[fj * fine.w + i0])) / ((i1 - i0) * fine.km), (up(fine.height[j1 * fine.w + fi]) - up(fine.height[j0 * fine.w + fi])) / ((j1 - j0) * fine.km));
+        } else {
+          if (e <= 0 && h[mk] <= 0) continue;
+          e = Math.max(e, h[mk], 1);
+        }
+      } else {
+        if (e <= 0 && h[mk] <= 0) continue;
+        e = Math.max(e, h[mk], 1);
+      }
       const dRiver = riv.dist[mk];
       const bigness = riv.near[mk] >= 0 ? smoothstep(3, 9, size[riv.near[mk]]) : 0;
       const lat = latOf(mid, wy);
       const lon = lonOf(mid, wx);
       biomeWeights(
         {
-          t: sampleAt(clim.temp, mid, wx, wy),
+          t: sampleAt(clim.temp, mid, wx, wy) + warmer,
           // (a drawn layout: moisture uneven at every scale, wetter along rivers, so forest gives way to
           // steppe through groves and strips, not along one edge)
           r: p.plan
             ? sampleAt(clim.rain, mid, wx, wy) * (1 + 0.5 * patchN.fbm((wx * p.flat!.cellKm!) / 350, (wy * p.flat!.cellKm!) / 350, 5.5, 1, 5, 0.6)) + 0.3 * Math.exp(-dRiver / 16)
             : sampleAt(clim.rain, mid, wx, wy),
           elev: e,
-          slope: slope[mk],
+          slope: steep,
           flow: flow[mk] > 1 ? Math.max(0, Math.log(flow[mk]) / logMax) : 0,
           river: Math.exp(-dRiver / riverKm),
           bigRiver: Math.exp(-dRiver / bigRiverKm) * bigness,
@@ -1326,8 +1364,10 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
       const wave = 0.5 - 0.5 * Math.cos(2 * Math.PI * ((into[k] + sway) / rowsKm + 0.18));
       const open = smoothstep(-0.25, 0.05, nC.fbm(x - 4.1, y + 2.2, z + 0.9, swayF * 0.35, 2));
       const high = 0.55 + 0.45 * smoothstep(-0.35, 0.3, nC.fbm(x + 1.9, y + 6.4, z - 3.3, swayF * 1.3, 3));
+      // (and here and there the rows are lost in a knot of mountains, a massif as broad as two or three of them)
+      const knot = smoothstep(0.18, 0.4, nC.fbm(x - 7.7, y - 1.4, z + 6.2, swayF * 0.45, 2));
       // (cells too coarse to show a range and a trough apart show the belt as their mean)
-      return ROWS_MEAN + (high * (1 - open * (1 - smoothstep(0.15, 0.7, wave))) - ROWS_MEAN) * rowsShown;
+      return ROWS_MEAN + (high * (1 - open * (1 - knot) * (1 - smoothstep(0.15, 0.7, wave))) - ROWS_MEAN) * rowsShown;
     };
     for (let j = 0; j < mid.h; j++)
       for (let i = 0; i < mid.w; i++) {
@@ -1543,7 +1583,7 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
       clim = climate(mid, h, coastKm, climOpts);
       if (p.sketch) sketchClimate(p.sketch, mid, clim.temp, clim.rain);
     }
-    return { h, U, rug, built, baseMid, clim, erosionRain, rel, relB, hid, hidB, soft, edge, ranged, maxE, rough, lakes, lakeLevel };
+    return { h, U, rug, built, baseMid, clim, erosionRain, rel, relB, hid, hidB, soft, edge, ranged, maxE, rough, lakes, lakeLevel, strike: into };
   };
   // The map's land is shaped first (its sea level gives the land asked for); a piece of a continent
   // then has the land about it worked out, coarsely, over its whole world: how high that land
@@ -1593,7 +1633,7 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
     }
     if (craters.length) struck = stampCraters(mid, craters, p.seed, land, shaped.lakeId, shaped.lakeKind, shaped.lakeDeep);
   }
-  const { h, U, rug, built, baseMid, clim, erosionRain, rel, soft, edge, ranged, maxE, rough, lakes, lakeLevel } = reliefStage(mid, shaped, outer, false);
+  const { h, U, rug, built, baseMid, clim, erosionRain, rel, soft, edge, ranged, maxE, rough, lakes, lakeLevel, strike } = reliefStage(mid, shaped, outer, false);
 
   // ---- drainage: closed basins fill into flat alluvial plains; upstream area feeds rivers, swamps and farmland
   progress('Tracing rivers', 0);
@@ -1744,6 +1784,7 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
       // them on the working grid, by about an eighth: the land is that much steeper for it, so the
       // mountains asked for stand as high carved as sketched)
       const upliftS = onto(U);
+      const strikeS = onto(strike);
       for (let k = 0; k < n; k++) upliftS[k] *= CARVED_STEEPER;
       const rainS = onto(erosionRain);
       const startS = from ? resample(from.z, from.g, S, 'bspline') : onto(startMid);
@@ -1793,11 +1834,13 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
           // Rock differs from place to place, at every scale from some km down to the grid's
           // cell (as many octaves as the grid shows), and it lies in beds: the level lines of a
           // broad field are the beds' traces, hard and soft by turns.
-          const beds = nR.fbm(x - 3.1, y + 4.4, z - 0.7, R / BEDS_KM, 2);
+          // (inside a belt the beds lie along it, slice behind slice: strike ridges and the long
+          // valleys between them)
+          const beds = strikeS[k] > 0 ? strikeS[k] / STRIKE_KM + 0.5 * nR.fbm(x - 3.1, y + 4.4, z - 0.7, R / 25, 2) : nR.fbm(x - 3.1, y + 4.4, z - 0.7, R / BEDS_KM, 2) * BEDS_COUNT;
           // (level land lies under its own sediment, much the same everywhere: the rock beneath
           // shows the less the gentler the land)
           const bare = clamp(upliftS[k] / ROCK_BARE, 0.2, 1);
-          softS[k] = Math.exp(bare * (ROCK * nR.fbm(x + 5.3, y - 2.2, z + 1.7, R / ROCK_KM, rockOctaves) + BEDS * nR.fbm(beds * BEDS_COUNT + 11.3, 0.37, -0.61, 1, 3)));
+          softS[k] = Math.exp(bare * (ROCK * nR.fbm(x + 5.3, y - 2.2, z + 1.7, R / ROCK_KM, rockOctaves) + (strikeS[k] > 0 ? BEDS_BELT : BEDS) * nR.fbm(beds + 11.3, 0.37, -0.61, 1, 3)));
           if (!from) startS[k] *= 1 + 0.02 * nR.fbm(x, y, z, R / 3, 4, 0.6) + 0.02 * ((Math.imul(k ^ 0x9e3779b9, 0x85ebca6b) >>> 0) / 4294967296 - 0.5);
         }
       // The grid's rim, where the land runs on past it. Where the water of the land beyond runs
@@ -2021,7 +2064,7 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
     for (let i = 0; i < height.length; i++) height[i] = k(height[i]);
     rivers = [];
     if (p.biomes) biome = paintSurface(p, mid, h, { x0: bx0, y0: by0, w: bw, h: bh });
-  } else if (p.biomes) biome = paintBiomes(p, mid, h, clim, coastKm, flow, maxFlow, rivers, { x0: bx0, y0: by0, w: bw, h: bh });
+  } else if (p.biomes) biome = paintBiomes(p, mid, h, clim, coastKm, flow, maxFlow, rivers, { x0: bx0, y0: by0, w: bw, h: bh }, { height, x0: rx0, y0: ry0, w: rw, h: rh, km: dyKm(full) });
 
   for (let k = 0; k < height.length; k++) height[k] = clamp(p.seaLevel + height[k], p.minElevation, p.seaLevel + maxE);
 
