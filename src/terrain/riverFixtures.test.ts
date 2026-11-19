@@ -27,7 +27,7 @@ describe('small-map rivers before physical widths', { timeout: 60_000 }, () => {
   it.each([
     [500, 'f11a5e331772e94306c398d52f235a28ac8555dbdfcaf0165461f2c840712e79'],
     [1500, 'ac4eee37210a377e9ba48e4770b4a39872e289ef6d31571c17a0db82dd43e00b'],
-    [2900, 'd44534828f22c514249455814f35d31b59da26153a1661151697f9b7da5eab5a'],
+    [2900, 'b12eb96904662effa3ad4bf8ba75850fdc17cc14c7a1d2b0449fcb5c5dd9832e'],
   ] as const)('keeps the entire %i km river list bit for bit', async (km, hash) => {
     const { rivers } = generate(generatedRiverParams(km));
     expect(rivers).toHaveLength(32);

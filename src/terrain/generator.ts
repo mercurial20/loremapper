@@ -1172,9 +1172,9 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
         }
       }
       // The pockets made land are land beyond the share asked for: the sea rises a little on the
-      // other coasts to give it back (a few per cent at most: more would drown the land's shape).
+      // other coasts to give it back (some per cent at most: more would drown the land's shape).
       if (!p.sketch && tGiven === null && filledKm2 > 0.01 * allKm2) {
-        const giveBack = Math.min(filledKm2 / allKm2, 0.06);
+        const giveBack = Math.min(filledKm2 / allKm2, 0.14);
         const t2 = seaAt(s.landness, Math.max(0.01, p.landFraction - giveBack));
         for (let k = 0; k < N; k++) if (land[k] && !filled[k] && s.landness[k] <= t2) land[k] = 0;
         t = t2;
