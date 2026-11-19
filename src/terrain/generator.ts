@@ -1261,7 +1261,7 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
     // (about half the land is level, a quarter hills, a quarter mountains: Meybeck et al. 2001)
     // (hill country is a land of its own kind with an edge to it, not a roughness that comes and
     // goes: beside it the plain is a plain)
-    const hillN = up((x, y, z) => smoothstep(0.26, 0.38, nA.fbm(x + 6.1, y, z, 3.2, 3)));
+    const hillN = up((x, y, z) => smoothstep(0.3, 0.42, nA.fbm(x + 6.1, y, z, 3.2, 3)));
     // broad sinking lowlands (sedimentary basins) between rising shields
     const basinN = up((x, y, z) => 0.3 + 1.1 * smoothstep(-0.35, 0.35, nA.fbm(x - 4.2, y + 1.3, z, 1.8, 3)));
     // broad swells of the land, a thousand km and more across: whole regions of a continent stand
@@ -1387,7 +1387,7 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
           // (along some stretches of its front a belt has foothills before it, the folded edge of
           // what it shed; along others it stands straight up from the plain)
           const foot = outside[k] ? smoothstep(FOOT_KM, 0.15 * FOOT_KM, before[k]) * smoothstep(-0.05, 0.3, nC.fbm(x + 6.6, y + 1.2, z - 7.4, swayF * 0.3, 2)) : 0;
-          U[k] = het * (UPLIFT.level * swell + UPLIFT.plain * basinN[k] * basinN[k] * sunk + UPLIFT.hills * Math.max(hillZone * sunk, 1.3 * foot) * (0.25 + rough) + (piece ? 0 : UPLIFT.old * worn[k]) + UPLIFT.arc * s.arc[k] + 0.4 * UPLIFT.hills * (s.plateau?.[k] ?? 0) + 0.8 * UPLIFT.old * shoulder) + rangeU[k];
+          U[k] = het * (UPLIFT.level * swell + 0.5 * UPLIFT.plain * basinN[k] * basinN[k] * sunk + UPLIFT.hills * Math.max(hillZone * sunk, 1.3 * foot) * (0.25 + rough) + (piece ? 0 : UPLIFT.old * worn[k]) + UPLIFT.arc * s.arc[k] + 0.4 * UPLIFT.hills * (s.plateau?.[k] ?? 0) + 0.8 * UPLIFT.old * shoulder) + rangeU[k];
           // what uplift and incision don't make: tablelands and volcanoes
           // (arcs already rise through uplift; their volcanoes add only cones on top)
           built[k] = 6 + plateau + (thick + 0.45 * volc) * coastSoft;
