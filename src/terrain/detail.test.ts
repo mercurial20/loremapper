@@ -43,7 +43,8 @@ function land(p: GenParams, cellKm: number, baseKm: number) {
 
 describe('the same land at every detail', { timeout: 120_000 }, () => {
   it.each([
-    ['a part of a continent, 500 km', 500, 256, 'part', 0.68, 0.4],
+    // (at cells of under a km: there, and at the cells of the maps a user makes, the land is laid from real land)
+    ['a part of a continent, 500 km', 500, 512, 'part', 0.68, 0.4],
     ['a world of 5000 km', 5000, 512, 'none', 0.3, 0.75],
   ] as const)('%s: twice the cells, the same heights and as much level land', (_name, km, cells, template, landFraction, mountains) => {
     const baseKm = Math.max(2, (2 * km) / cells);

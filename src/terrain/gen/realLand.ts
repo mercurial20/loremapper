@@ -22,6 +22,8 @@ export interface LandRegion {
   arid: number;
   /** How much of its form the ice gave, 0..1. */
   ice: number;
+  /** How long ago its mountains or uplands were raised, 0 (young: high and sharp) to 1 (ancient: worn low and round). */
+  age: number;
   w: number;
   h: number;
   /** Metres to a step of `detail`. */
@@ -71,6 +73,7 @@ interface PackedRegion {
   name: string;
   arid: number;
   ice: number;
+  age: number;
   w: number;
   h: number;
   q: number;
@@ -112,6 +115,7 @@ function regionOf(buf: ArrayBuffer, base: number, head: Packed, r: PackedRegion,
     name: r.name,
     arid: r.arid,
     ice: r.ice,
+    age: r.age ?? 0.5,
     w: r.w,
     h: r.h,
     q: r.q,
@@ -186,6 +190,18 @@ const USED = 0.15;
 /** …of a land drier or wetter than the map's is there, of one the ice shaped more or less. */
 const ARID = 1.2;
 const ICE = 0.6;
+/** …of mountains or uplands older or younger than the map's are there (where the map's land has an age to speak of). */
+const AGE = 2;
+/**
+ * …of a single form that stands far above what the land is to have (or is cut far below it). A
+ * piece may be as rough as the land asks on the whole and yet hold one giant, a volcano's cone
+ * over low country or a canyon in a plain: real, but with a cause of its own (a volcano, a great
+ * river) that the map's land does not have there. A form may stand this many times over the
+ * relief the land is to have in its roughest part, and so many metres more, at no cost.
+ */
+const TALL = 15;
+const TALL_OVER = 5;
+const TALL_FREE = 60;
 /**
  * What it is worth for a patch to be the piece of land that lies on beyond its neighbour's, in
  * the same real country: then the two meet without a seam, and where the map's land allows it a
@@ -210,6 +226,8 @@ export interface LandIndex {
   roughMean: Float32Array;
   /** The relief's strength over the whole patch, m. */
   rms: Float32Array;
+  /** How far its relief goes from the broad land at the most, up or down, m: its highest single form. */
+  peak: Float32Array;
   /** The patches in order of `roughMean`. */
   order: Int32Array;
   /** By piece: its patches by their place (rows of `cols` places, STRIDE blocks apart; −1 where there is none). */
@@ -251,6 +269,7 @@ function indexOf(level: LandLevel): LandIndex {
   const rough: number[] = [];
   const roughMean: number[] = [];
   const rms: number[] = [];
+  const peak: number[] = [];
   const per = F / PARTS;
   const lookup: Int32Array[] = [];
   const cols: number[] = [];
@@ -261,19 +280,24 @@ function indexOf(level: LandLevel): LandIndex {
     const places = new Int32Array(across * (Math.floor((mh - F) / STRIDE) + 1)).fill(-1);
     lookup.push(places);
     cols.push(across);
-    // the relief's strength in each block: the mean of its square, m²
+    // the relief's strength in each block: the mean of its square, m²; and the most of it there, m
     const sq = new Float32Array(mw * mh);
+    const most = new Float32Array(mw * mh);
     for (let j = 0; j < mh; j++)
       for (let i = 0; i < mw; i++) {
         let s = 0;
+        let m = 0;
         for (let b = 0; b < pool; b++) {
           const row = (j * pool + b) * r.w + i * pool;
           for (let a = 0; a < pool; a++) {
             const v = r.detail[row + a];
             s += v * v;
+            if (v > m) m = v;
+            else if (-v > m) m = -v;
           }
         }
         sq[j * mw + i] = (s * r.q * r.q) / (pool * pool);
+        most[j * mw + i] = m * r.q;
       }
     const block = new Float32Array(F * F);
     for (let y = 0; y + F <= mh; y += STRIDE)
@@ -281,6 +305,7 @@ function indexOf(level: LandLevel): LandIndex {
         let wet = false;
         let mean = 0;
         let all = 0;
+        let top = 0;
         for (let b = 0; b < F && !wet; b++)
           for (let a = 0; a < F; a++) {
             const k = (y + b) * mw + x + a;
@@ -291,6 +316,7 @@ function indexOf(level: LandLevel): LandIndex {
             block[b * F + a] = r.broad[k];
             mean += r.broad[k];
             all += sq[k];
+            if (most[k] > top) top = most[k];
           }
         if (wet) continue;
         mean /= F * F;
@@ -313,6 +339,7 @@ function indexOf(level: LandLevel): LandIndex {
           }
         roughMean.push(m / (PARTS * PARTS));
         rms.push(Math.sqrt(all / (F * F)));
+        peak.push(top);
         places[(y / STRIDE) * across + x / STRIDE] = region.length;
         region.push(ri);
         bx.push(x);
@@ -321,7 +348,7 @@ function indexOf(level: LandLevel): LandIndex {
   });
   const count = region.length;
   const order = Int32Array.from({ length: count }, (_, k) => k).sort((a, b) => roughMean[a] - roughMean[b]);
-  level.index = { count, region: Uint16Array.from(region), bx: Uint16Array.from(bx), by: Uint16Array.from(by), shape: Float32Array.from(shape), relief: Float32Array.from(relief), rough: Float32Array.from(rough), roughMean: Float32Array.from(roughMean), rms: Float32Array.from(rms), order, lookup, cols };
+  level.index = { count, region: Uint16Array.from(region), bx: Uint16Array.from(bx), by: Uint16Array.from(by), shape: Float32Array.from(shape), relief: Float32Array.from(relief), rough: Float32Array.from(rough), roughMean: Float32Array.from(roughMean), rms: Float32Array.from(rms), peak: Float32Array.from(peak), order, lookup, cols };
   return level.index;
 }
 
@@ -377,6 +404,9 @@ export interface LayInput {
   /** By part: how dry the land is, 0 (wet) to 1 (desert), and how much the ice shaped it, 0..1: a place takes its relief from a land like it. */
   dry?: Float32Array | null;
   ice?: Float32Array | null;
+  /** By part: how old the land's mountains or uplands are, 0 (young) to 1 (ancient), and how much that is to count, 0 (a plain: no age to speak of) to 1. */
+  age?: Float32Array | null;
+  aged?: Float32Array | null;
   seed: number;
   onProgress?: (done: number) => void;
 }
@@ -449,7 +479,10 @@ export function layLand(level: LandLevel, inp: LayInput): { broad: Float32Array;
       let landShare = 0;
       let dry = 0;
       let ice = 0;
+      let age = 0;
+      let aged = 0;
       let wishAll = 0;
+      let wishTop = 0;
       for (let pj = 0; pj < PARTS; pj++)
         for (let pi = 0; pi < PARTS; pi++) {
           const k = (py / part + pj) * pw + px / part + pi;
@@ -459,13 +492,21 @@ export function layLand(level: LandLevel, inp: LayInput): { broad: Float32Array;
           qRough[pj * PARTS + pi] = Math.log(v + C1);
           landShare += c;
           wishAll += c * v * v;
+          if (c > 0 && v > wishTop) wishTop = v;
           if (inp.dry) dry += c * inp.dry[k];
           if (inp.ice) ice += c * inp.ice[k];
+          if (inp.age && inp.aged) {
+            const counts = Math.min(1, Math.max(0, inp.aged[k]));
+            age += c * counts * inp.age[k];
+            aged += c * counts;
+          }
         }
       if (landShare < 1e-3) continue;
       const wishRms = Math.sqrt(wishAll / landShare);
       dry /= landShare;
       ice /= landShare;
+      age = aged > 1e-6 ? age / aged : 0;
+      aged /= landShare;
       let whole = true;
       let hasAny = 0;
       for (let k = 0; k < PARTS * PARTS; k++) {
@@ -537,7 +578,8 @@ export function layLand(level: LandLevel, inp: LayInput): { broad: Float32Array;
       const misfit = (win: number) => {
         const made = level.regions[ix.region[win]];
         const dRel = ix.relief[win] - qRelief;
-        return BETA * dRel * dRel + USED * used[win] + ARID * (made.arid - dry) ** 2 + ICE * (made.ice - ice) ** 2;
+        const tall = (ix.peak[win] * clampGain(wishRms, ix.rms[win])) / (TALL_OVER * wishTop + TALL_FREE);
+        return BETA * dRel * dRel + USED * used[win] + ARID * (made.arid - dry) ** 2 + ICE * (made.ice - ice) ** 2 + AGE * aged * (made.age - age) ** 2 + (tall > 1 ? TALL * Math.log(tall) ** 2 : 0);
       };
       const turned = (win: number, s: number, fixed: number, bound: number) => {
         // (the land's wish, turned as the piece is turned)

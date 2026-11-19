@@ -120,16 +120,31 @@ for (const map of MAPS) {
     if (apart.metres > 0.35 * Math.max(300, std.m.mean)) fails.push(`${id}: the preview's heights differ from the map's by ${Math.round(apart.metres)} m`);
   }
 
-  // ---- mountain height: "up to …"
+  // ---- mountain height: "up to …" (the height of young mountains: old ones are lower, see the age below)
   let last = null;
   for (const v of [0, 0.25, 0.5, 0.75, 1]) {
-    const x = make({ mountains: v });
+    const x = make({ mountains: v, mountainAge: -1 });
     say(id, `mountains ${v}`, x.m, `promised up to ${Math.round(promised(v))} m`);
     row(`mountains ${v}`, x, { promised: promised(v) });
     if (x.m.top > promised(v) * 1.08 + 600) fails.push(`${id} mountains ${v}: top ${Math.round(x.m.top)} m, promised up to ${Math.round(promised(v))} m`);
     if (v >= 0.25 && x.m.top < 0.6 * promised(v)) fails.push(`${id} mountains ${v}: top ${Math.round(x.m.top)} m, far below the ${Math.round(promised(v))} m promised`);
     if (last && x.m.top < last.m.top * 0.98) fails.push(`${id} mountains ${v}: lower peaks than at the setting below`);
     last = x;
+  }
+
+  // ---- mountain age: young … ancient (the older, the lower the peaks and the less of the land is mountains)
+  last = null;
+  for (const v of [-1, 0, 1]) {
+    const x = make({ mountainAge: v });
+    say(id, `age ${v}`, x.m);
+    row(`age ${v}`, x);
+    // (the pieces of real land a place is given change with its age, and a peak with them: by a tenth at the most)
+    if (last && x.m.top > last.m.top * 1.1) fails.push(`${id} age ${v}: higher peaks than at the younger setting`);
+    last = x;
+  }
+  if (last) {
+    const young = make({ mountainAge: -1 });
+    if (last.m.top > 0.8 * young.m.top) fails.push(`${id}: ancient mountains nearly as high as young ones (${Math.round(last.m.top)} m of ${Math.round(young.m.top)} m)`);
   }
 
   // ---- mountain ranges: none … most

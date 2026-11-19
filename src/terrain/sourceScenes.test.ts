@@ -9,7 +9,7 @@ import { generatedRiverParams, generatedRiverSources, wetFlowDrops } from './riv
 import { median, riverMetrics } from './riverMetrics';
 import { RiverSegments, selfCrossing } from './riverSegments';
 import { carvingDepth, runSources, type Water } from './sourceRun';
-import { TerrainModel } from './TerrainModel';
+import { NO_WATER, TerrainModel } from './TerrainModel';
 import { isOpenWater, lakeDepthAt } from './lakes';
 import { simulateSource } from './waterSim';
 
@@ -37,6 +37,8 @@ describe('sources on generated terrain', () => {
     const fresh = () => {
       const model = new TerrainModel({ ...flatMap(km, km), gridWidth: params.W, gridHeight: params.H, cellKm: km / params.W });
       model.height.loadFull(generated.height);
+      // (and the generated lakes stand in their beds, as on a map made in the app)
+      if (generated.lake) model.replaceLayer('lake', generated.lake, NO_WATER);
       return model;
     };
     // (on places found on the generated land: the highest ground, a foothill, a plain)
@@ -97,7 +99,8 @@ describe('sources on generated terrain', () => {
         if (m.straight > 0.15 * m.checked) failures.push(`${place}: ${m.straight}/${m.checked} straight reaches`);
       }
       const widthRatio = Math.sqrt(metrics.at(-1)!.qMouth / metrics[0].qSource);
-      if (valleyKm > 100 && widthRatio < 2) failures.push(`${place}: width ratio ${widthRatio}`);
+      // (a place that falls on a great river's floor starts with that river's water: no doubling to ask of it)
+      if (valleyKm > 100 && metrics[0].qSource < 10 && widthRatio < 2) failures.push(`${place}: width ratio ${widthRatio}`);
       const repeat = runSources(fresh(), { paths: {}, sources: {} }, { [place]: source }, [place], [], [], options);
       expect(repeat.after.paths).toEqual(result.after.paths);
     }

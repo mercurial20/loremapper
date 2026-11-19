@@ -284,10 +284,11 @@ export function drain(g: Grid, h: Float32Array, fill: boolean | 'winding', work?
  * lies deeper than that is filled level, as a river fills a basin it cannot yet drain. Through
  * what stands right across the way (within `near` cells of the hollow: a spur, not a rise of the
  * whole floor) the cut may be as deep as `deep`: a gorge, whose sides are then eased to `side`
- * (a rise for a run). `keep`: cells neither cut nor filled (lakes: where `keep` is 0 or more).
+ * (a rise for a run). A way out is cut no farther than `worth` km for each metre the hollow is deep
+ * (a quarter of a km unless said). `keep`: cells neither cut nor filled (lakes: where `keep` is 0 or more).
  * Changes `h`; returns the land as it was.
  */
-export function openHollows(g: Grid, h: Float32Array, o: { most: number; far: number; deep?: number; near?: number; side?: number; shut?: Uint8Array | null; keep?: Int32Array | null }): Float32Array {
+export function openHollows(g: Grid, h: Float32Array, o: { most: number; far: number; deep?: number; near?: number; side?: number; worth?: number; shut?: Uint8Array | null; keep?: Int32Array | null }): Float32Array {
   const { w, h: gh } = g;
   const N = w * gh;
   const closed = new Uint8Array(N);
@@ -326,6 +327,9 @@ export function openHollows(g: Grid, h: Float32Array, o: { most: number; far: nu
   // (the cut way falls by this much a cell, m; and no cut lowers land below this, m)
   const fall = 0.05;
   const LEAST_LAND = 0.2;
+  // (a way out is cut only as far as it is worth: so many cells for each metre the hollow is
+  // deep. A shallow dip in level ground is not ditched across the plain: it is filled)
+  const worth = (o.worth ?? 0.25) / dyKm(g);
   while (heap.size > 0) {
     const c = heap.pop();
     const j = (c / w) | 0;
@@ -353,16 +357,21 @@ export function openHollows(g: Grid, h: Float32Array, o: { most: number; far: nu
         let floor = h[n];
         let steps = 0;
         let can = true;
+        let deepest = 0;
         for (let x = c; x >= 0 && h[x] > 0; x = rcv[x]) {
           if (h[x] <= h[n] - fall * (steps + 1)) break;
           if (steps >= o.far || (o.keep && o.keep[x] >= 0)) {
             can = false;
             break;
           }
+          deepest = Math.max(deepest, h[x] - h[n]);
           floor = Math.max(floor, was[x] - (o.deep && steps < (o.near ?? 0) ? o.deep : o.most) + fall * (steps + 1));
           steps++;
         }
-        if (!can || floor >= h[c] + eps) h[n] = h[c] + eps;
+        if (steps > 2 + worth * deepest) can = false;
+        // (filled as `drain` fills: unevenly, so that the water winds and gathers across the
+        // level floor instead of running in the flood's straight lines)
+        if (!can || floor >= h[c] + eps) h[n] = h[c] + eps * (0.2 + cellJitter(n)) * Math.exp(3.2 * (0.6 * patch(ii, jj, 3) + 0.4 * patch(ii + 71, jj + 37, 8)));
         else {
           h[n] = floor;
           let s = 1;

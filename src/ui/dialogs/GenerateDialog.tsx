@@ -175,6 +175,8 @@ export function GenerateDialog() {
   // (a region's highest peaks as an average range's, a few km; a whole world's, its highest range's)
   const [mountains, setMountains] = useState(smallMap ? 0.4 : 0.75);
   const [ranges, setRanges] = useState(0.5);
+  // (the mountains' age: in the middle, as the world's plates left them)
+  const [age, setAge] = useState(0);
   // the middle of the "Hills" setting is land as on Earth (its value for the generator: 0.35)
   const [hills, setHills] = useState(0.5);
   const rough = hills < 0.5 ? hills * 0.7 : 0.35 + (hills - 0.5) * 1.3;
@@ -220,6 +222,7 @@ export function GenerateDialog() {
     landFraction: land,
     mountains,
     ranges,
+    mountainAge: age,
     roughness: rough,
     warmth,
     wetness,
@@ -237,8 +240,8 @@ export function GenerateDialog() {
     () =>
       preset.view
         ? null
-        : { type: preset.type, template: preset.template, realism: 'easy', seed: seedNumber(seed), landFraction: land, mountains, ranges, roughness: rough, warmth, wetness, biomes, rivers: 'none', settlements: false, region: 'world', climateLat: Number(climateLat), surface: preset.surface, wind },
-    [preset, seed, land, mountains, ranges, rough, warmth, wetness, biomes, climateLat, wind],
+        : { type: preset.type, template: preset.template, realism: 'easy', seed: seedNumber(seed), landFraction: land, mountains, ranges, mountainAge: age, roughness: rough, warmth, wetness, biomes, rivers: 'none', settlements: false, region: 'world', climateLat: Number(climateLat), surface: preset.surface, wind },
+    [preset, seed, land, mountains, ranges, age, rough, warmth, wetness, biomes, climateLat, wind],
   );
   useEffect(() => {
     if (!previewOptions) return;
@@ -384,6 +387,7 @@ export function GenerateDialog() {
           )}
           <Slider label={t('Mountain height')} value={mountains} min={0} max={1} onChange={setMountains} format={(v) => t('up to {h}', { h: formatHeight(v * (planet?.maxElevation ?? 10000) * 0.95, units) })} />
           <Slider label={t('Mountain ranges')} value={ranges} min={0} max={1} onChange={setRanges} format={(v) => (v < 0.03 ? t('None') : describe(v * 2 - 1, [t('Few'), t('Some'), t('As on Earth'), t('Many'), t('Mostly mountains')]))} />
+          <Slider label={t('Mountain age')} value={age} min={-1} max={1} onChange={setAge} format={(v) => describe(v, [t('Young: high and sharp'), t('Younger'), t('As the world has them'), t('Older'), t('Ancient: low and worn')])} />
           <Slider label={t('Hills')} value={hills} min={0} max={1} onChange={setHills} format={(v) => describe(v * 2 - 1, [t('Flat plains'), t('Gentle'), t('As on Earth'), t('Hilly'), t('Rugged')])} />
           <Slider label={t('Temperature')} value={warmth} min={-1} max={1} onChange={setWarmth} format={(v) => describe(v, [t('Ice age'), t('Cool'), t('Earth-like'), t('Earth-like'), t('Warm'), t('Hothouse')])} />
           <Slider label={t('Rainfall')} value={wetness} min={-1} max={1} onChange={setWetness} format={(v) => describe(v, [t('Arid'), t('Dry'), t('Earth-like'), t('Earth-like'), t('Wet'), t('Lush')])} />

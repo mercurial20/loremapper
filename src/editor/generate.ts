@@ -28,6 +28,8 @@ export interface GenerateOptions {
   mountains: number;
   /** How much of the land mountain ranges cover, 0 … 1 (0.5 if unset: as on Earth). */
   ranges?: number;
+  /** How old the mountains are, −1 (all young) … +1 (all ancient); 0 or unset: as the world's plates left them. */
+  mountainAge?: number;
   roughness: number;
   warmth: number;
   wetness: number;
@@ -111,6 +113,7 @@ export function genParams(o: GenerateOptions, size?: { W: number; H: number }): 
     landFraction: o.landFraction,
     mountains: o.mountains,
     ranges: o.ranges ?? 0.5,
+    mountainAge: o.mountainAge ?? 0,
     roughness: o.roughness,
     warmth: o.warmth,
     wetness: o.wetness,
