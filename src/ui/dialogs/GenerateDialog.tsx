@@ -100,10 +100,10 @@ const PRESETS: Preset[] = [
 ];
 
 const REALISM: { value: Realism; label: string; seconds: number; desc: string }[] = [
-  { value: 'easy', label: N_('Easy'), seconds: 18, desc: N_('Tectonic plates raise the land and rivers wear it into valleys and ridges; winds, rain shadows, rivers and biomes.') },
-  { value: 'medium', label: N_('Medium'), seconds: 25, desc: N_('Lets the river network settle further, for longer rivers and cleaner valleys.') },
-  { value: 'high', label: N_('High'), seconds: 30, desc: N_('Settles the river network fully and rounds ridges by soil creep.') },
-  { value: 'ultra', label: N_('Ultra'), seconds: 40, desc: N_('Also carves fine valleys at full resolution. The slowest option.') },
+  { value: 'easy', label: N_('Easy'), seconds: 19, desc: N_('Tectonic plates raise the land and rivers wear it into valleys and ridges; winds, rain shadows, rivers and biomes.') },
+  { value: 'medium', label: N_('Medium'), seconds: 22, desc: N_('Lets the river network settle further, for longer rivers and cleaner valleys.') },
+  { value: 'high', label: N_('High'), seconds: 28, desc: N_('Settles the river network fully and rounds ridges by soil creep.') },
+  { value: 'ultra', label: N_('Ultra'), seconds: 33, desc: N_('Also carves fine valleys at full resolution. The slowest option.') },
 ];
 
 /** Flat maps: the climate at the map's centre, as a latitude on an Earth-like world. */
@@ -275,8 +275,10 @@ export function GenerateDialog() {
 
   const r = REALISM.find((x) => x.value === realism)!;
   const sizeFactor = planet ? (planet.gridWidth * planet.gridHeight) / (4096 * 2048) : 1;
+  // (measured: most of the time goes on grids of one size whatever the map's detail, a fifth of
+  // it grows with the map's cells; a globe, whose fine valleys are not carved, takes half)
   const secs = (x: number) => {
-    const s = x * sizeFactor;
+    const s = x * (0.79 + 0.21 * sizeFactor) * (flat ? 1 : 0.5);
     return s < 60 ? t('≈ {n} s', { n: Math.max(1, Math.round(s)) }) : t('≈ {n} min', { n: Math.round(s / 60) });
   };
   const mapKm2 = planet ? surfaceAreaKm2(planet) : 510e6;
