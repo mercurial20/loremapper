@@ -5,6 +5,7 @@ import { surfaceAreaKm2 } from '../../core/planet';
 import { formatArea, formatHeight } from '../../core/units';
 import { generateWorld, genParams, PreviewWorker, SMALL_MAP_KM, type GenerateOptions, type RiverAmount } from '../../editor/generate';
 import type { GenType, Realism, Surface, Template } from '../../terrain/generator';
+import { earthSized } from '../../terrain/earthSize';
 import { defaultWindFrom } from '../../terrain/gen/climate';
 import { useDoc } from '../../store/docStore';
 import { useEditor } from '../../store/editorStore';
@@ -280,8 +281,11 @@ export function GenerateDialog() {
   const sizeFactor = planet ? (planet.gridWidth * planet.gridHeight) / (4096 * 2048) : 1;
   // (measured: most of the time goes on grids of one size whatever the map's detail, a fifth of
   // it grows with the map's cells; a globe, whose fine valleys are not carved, takes half)
+  // (a flat map of a region is laid of pieces of the real Earth, read over the net as the map is
+  // made: how long that takes goes by the map's cells, whatever the realism; measured)
+  const onEarth = !!previewOptions && earthSized(genParams(previewOptions));
   const secs = (x: number) => {
-    const s = x * (0.79 + 0.21 * sizeFactor) * (flat ? 1 : 0.5);
+    const s = onEarth && planet ? 13 + (3.3 * planet.gridWidth * planet.gridHeight) / 1e6 : x * (0.79 + 0.21 * sizeFactor) * (flat ? 1 : 0.5);
     return s < 60 ? t('≈ {n} s', { n: Math.max(1, Math.round(s)) }) : t('≈ {n} min', { n: Math.round(s / 60) });
   };
   const mapKm2 = planet ? surfaceAreaKm2(planet) : 510e6;
@@ -305,7 +309,7 @@ export function GenerateDialog() {
       footer={
         <div className="btn-row end">
           <span className="gen-foot-hint">
-            <Clock size={13} /> {t('{level}: {time} · you can undo it', { level: t(r.label), time: secs(r.seconds) })}
+            <Clock size={13} /> {onEarth ? t('{time} · you can undo it', { time: secs(0) }) : t('{level}: {time} · you can undo it', { level: t(r.label), time: secs(r.seconds) })}
           </span>
           <button className="btn" onClick={close}>
             {t('Cancel')}
@@ -334,12 +338,23 @@ export function GenerateDialog() {
               <Segmented value={climateLat} onChange={setClimateLat} options={CLIMATE_ZONES.map((z) => ({ ...z, label: t(z.label) }))} />
             </>
           )}
-          <h3 className="gen-h">{t('Realism')}</h3>
-          <Segmented value={realism} onChange={setRealism} options={REALISM.map((x) => ({ value: x.value, label: t(x.label), title: `${t(x.desc)} (${secs(x.seconds)})` }))} />
-          <p className="hint">
-            {t(r.desc)} <b>{secs(r.seconds)}</b>
-            {(realism === 'high' || realism === 'ultra') && ' — this can take a while; you can cancel it.'}
-          </p>
+          {onEarth ? (
+            <>
+              <h3 className="gen-h">{t('Real land')}</h3>
+              <p className="hint">
+                {t('The land is laid of real places of the Earth, found to fit this map and sewn together; its relief is read over the net while the map is made. Without the net the land is drawn by rules instead.')} <b>{secs(0)}</b>
+              </p>
+            </>
+          ) : (
+            <>
+              <h3 className="gen-h">{t('Realism')}</h3>
+              <Segmented value={realism} onChange={setRealism} options={REALISM.map((x) => ({ value: x.value, label: t(x.label), title: `${t(x.desc)} (${secs(x.seconds)})` }))} />
+              <p className="hint">
+                {t(r.desc)} <b>{secs(r.seconds)}</b>
+                {(realism === 'high' || realism === 'ultra') && ' — this can take a while; you can cancel it.'}
+              </p>
+            </>
+          )}
         </div>
 
         <div className="gen-right">

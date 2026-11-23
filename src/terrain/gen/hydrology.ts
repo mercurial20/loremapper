@@ -189,9 +189,11 @@ export interface Drainage {
  * Priority-Flood (Barnes et al. 2014) from the coast inwards. Every land cell
  * gets a receiver that leads to the sea, even out of closed basins. With
  * `fill`, basins are filled to their spill level with a tiny gradient, which
- * turns them into flat alluvial plains.
+ * turns them into flat alluvial plains. `sinks`: cells of land where water ends as it does at the
+ * sea (the floor of a basin in a dry land: its water is lost to the air there); a hollow with one
+ * is no hollow, and is not filled.
  */
-export function drain(g: Grid, h: Float32Array, fill: boolean | 'winding', work?: DrainWork, shut?: Uint8Array | null): Drainage {
+export function drain(g: Grid, h: Float32Array, fill: boolean | 'winding', work?: DrainWork, shut?: Uint8Array | null, sinks?: Uint8Array | null): Drainage {
   const { w, h: gh } = g;
   const N = w * gh;
   const ws = work ?? new DrainWork(N);
@@ -210,7 +212,7 @@ export function drain(g: Grid, h: Float32Array, fill: boolean | 'winding', work?
     for (let i = 0; i < w; i++) {
       const k = j * w + i;
       // (but for the edge cells the water comes in over from the land beyond: see `Frame`)
-      const edge = !g.wrap && (i === 0 || j === 0 || i === w - 1 || j === gh - 1) && !(shut && shut[k]);
+      const edge = (!g.wrap && (i === 0 || j === 0 || i === w - 1 || j === gh - 1) && !(shut && shut[k])) || (!!sinks && !!sinks[k]);
       if (h[k] > 0 && !edge) continue;
       if (h[k] > 0) {
         closed[k] = 1;
@@ -270,7 +272,7 @@ export function drain(g: Grid, h: Float32Array, fill: boolean | 'winding', work?
     }
   }
   // (land shut in on every side has no way out: its edge is opened after all)
-  if (shut) for (let k = 0; k < N; k++) if (!closed[k]) return drain(g, h, fill, work, null);
+  if (shut) for (let k = 0; k < N; k++) if (!closed[k]) return drain(g, h, fill, work, null, sinks);
   return { rcv, order, count };
 }
 

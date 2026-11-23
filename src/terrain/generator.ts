@@ -9,6 +9,10 @@ import { layoutMismatch, plateBase, tectonics, type Layout, type Tectonics } fro
 import { findWindow, type Piece } from './gen/window';
 import { carve } from './gen/carve';
 import { landLibrary, layLand, type LandLevel } from './gen/realLand';
+import { earth } from './gen/earth';
+import { NoPiece, fineJobs, fineLand, holds, jobsOn, landOn, ownersOn, planOf, quilt, type Target } from './gen/pieces';
+import { readJobs, type Job, type TileFetch } from './gen/tiles';
+import { earthSized } from './earthSize';
 import { crestLines } from './gen/crests';
 import { applyBelts } from './gen/realBelts';
 import { regionalRelief, type RegionLayout, type RegionPlan } from './gen/region';
@@ -19,9 +23,10 @@ import { cartographicWidthForFlow } from '../model/rivers';
  * fast; the relief is the steady state of that uplift against river incision
  * (stream-power law), so valleys, ridges and river networks follow real
  * scaling laws. Wind-driven climate, drainage-basin rivers and biomes.
- * Deterministic: one version + settings + seed = one map.
+ * Deterministic: one version + settings + seed = one map (and, for a map whose land is laid of
+ * pieces of the real Earth, the Earth's own data as it is read: see `generateOnEarth`).
  */
-export const GENERATOR_VERSION = 5;
+export const GENERATOR_VERSION = 6;
 
 export type GenType = 'continents' | 'pangaea' | 'island' | 'archipelago';
 export type Realism = 'easy' | 'medium' | 'high' | 'ultra';
@@ -273,6 +278,10 @@ const THETA = 0.45;
 const REGION_FULL_CELLS = 4_300_000;
 /** Flat maps under this size (km) are a region of a land, made at its true size by the regional generator. */
 export const REGION_KM = 3000;
+/** A map laid from the Earth is planned on itself as it would be at this many cells of its longer side: the same plan, and so the same land, whatever the map's detail. */
+const PLAN_CELLS = 256;
+/** Land laid from the Earth is raised by no more than this, where the highest mountains are asked for (see where it is used). */
+const EARTH_RAISE = 1.8;
 /** More rivers than this are asked for only of a great map (the most a region is given). */
 export const MANY_RIVERS = 70;
 /** About 35°: steeper hillslopes fail. */
@@ -585,9 +594,12 @@ function densify(pts: [number, number][], step: number): [number, number][] {
  * Cut each river's bed into the full-resolution heights (metres above sea):
  * the bed never rises from source to mouth, and a shallow valley follows it.
  */
-export function carveRivers(g: Grid, height: Float32Array, rivers: GenRiver[], cellKm: number) {
+export function carveRivers(g: Grid, height: Float32Array, rivers: GenRiver[], cellKm: number, water?: Float32Array | null) {
   // the bed follows the terrain as it was, not the trench already cut behind it
-  const terrain = height.slice();
+  // (`water`: land laid from the Earth has its valleys already. Its rivers are cut no trench:
+  // only what stands in a river's way above its water is cut down to it, the water's level being
+  // the land with its small hollows full, as the rivers were traced; a pool under a river stays)
+  const terrain = water ?? height.slice();
   for (const r of rivers) {
     // a river ends where it first reaches the sea (fine coastlines can cut it short of its traced mouth)
     const end = r.points.findIndex(([x, y]) => sampleAt(terrain, g, x, y) <= 0);
@@ -596,8 +608,8 @@ export function carveRivers(g: Grid, height: Float32Array, rivers: GenRiver[], c
   // twice: the second pass lets every river meet the beds cut near it by the others
   for (let pass = 0; pass < 2; pass++) for (const r of rivers) {
     const widthCells = r.widthKm / cellKm;
-    const radius = Math.min(4, 1.6 + widthCells * 0.7);
-    const depth = 4 + 3 * widthCells;
+    const radius = water ? 1.3 : Math.min(4, 1.6 + widthCells * 0.7);
+    const depth = water ? 0 : 4 + 3 * widthCells;
     let bed = Infinity;
     for (const [x, y] of densify(r.points, 0.5)) {
       // the river's own end was trimmed above; a dip into a narrow strait on the way is just skipped
@@ -642,7 +654,7 @@ export function carveRivers(g: Grid, height: Float32Array, rivers: GenRiver[], c
     // down lowers the cells above it by how near they lie, not by their order along the river
     // (where a steep course doubles back, a cell could be left higher than the one before it).
     let low = Infinity;
-    for (const [x, y] of r.points) {
+    if (!water) for (const [x, y] of r.points) {
       let i = Math.floor(x - g.x0);
       const j = Math.min(g.h - 1, Math.max(0, Math.floor(y - g.y0)));
       if (g.wrap) i = ((i % g.w) + g.w) % g.w;
@@ -981,6 +993,87 @@ interface Outer {
  * the busy indicator.
  */
 export function generate(p: GenParams, progress: Progress = () => {}): GenResult {
+  const run = stages(p, progress, null);
+  let r = run.next();
+  while (!r.done) r = run.next(undefined);
+  return r.value;
+}
+
+/** What only the judge's rig says of how a map's land is taken from the Earth (see gen/pieces.ts). */
+export interface EarthOptions {
+  /** Pieces only of this part of the Earth, 0..3. */
+  fold?: number;
+  /** Ground no piece may touch. */
+  withheld?: (lat: number, lon: number) => boolean;
+  /** Told where the pieces a map is laid of lie on the Earth (their middles, degrees). */
+  laid?: (pieces: { lat: number; lon: number }[]) => void;
+  /** The land as it is laid, its hollows neither opened nor filled (to tell what the land's making costs from what its water does). */
+  bare?: boolean;
+}
+
+/** Is a map of these settings one whose land is laid of pieces of the real Earth, the Earth's library being at hand? */
+export const fromEarth = (p: GenParams): boolean => !!earth() && earthSized(p);
+
+/**
+ * A map whose land is the real Earth's: whole pieces of it, found to fit the map's own geography
+ * (its plan: where land and sea lie, how high the land stands), sewn, and read at the map's cells
+ * from open elevation tiles (`fetchTile`: see gen/tiles.ts). Its climate, lakes, rivers and land
+ * cover are then worked out on that land. Where a map is not of that kind (see `fromEarth`), or
+ * the tiles cannot be had, the map is the generator's own, as `generate` makes it.
+ */
+export async function generateOnEarth(p: GenParams, progress: Progress, fetchTile: TileFetch, options: EarthOptions = {}): Promise<GenResult> {
+  const e = earth();
+  if (!e || !fromEarth(p)) return generate(p, progress);
+  // the plan: the generator's own map of these settings, as it would be at PLAN_CELLS cells
+  const k = PLAN_CELLS / Math.max(p.W, p.H);
+  const even = (v: number) => Math.max(32, Math.round((v * k) / 2) * 2);
+  let from: Draft | null = null;
+  const plan = stages({ ...p, W: even(p.W), H: even(p.H), flat: { ...p.flat!, cellKm: p.flat!.cellKm! / k }, realism: 'easy', rivers: 0, biomes: false, region: null }, (stage, f) => progress(stage, f), { options, draft: (d) => (from = d) });
+  for (let r = plan.next(); !r.done; r = plan.next(undefined));
+  if (!from) return generate(p, progress);
+  try {
+    const run = stages(p, progress, { options, from });
+    let r = run.next();
+    while (!r.done) r = run.next(await readJobs(e, r.value, fetchTile, (f) => progress('Reading the land', f)));
+    return r.value;
+  } catch (err) {
+    // (no piece of the Earth fits some part of this map's plan: the land is the generator's own)
+    if (err instanceof NoPiece) return generate(p, progress);
+    throw err;
+  }
+}
+
+/** The generator's own map of some settings at PLAN_CELLS cells, as far as its land's first draft: the plan a land of the Earth is laid by. */
+interface Draft {
+  /** The cell's side, km. */
+  cellKm: number;
+  /** The world's size and where on it the map lies, cells. */
+  WW: number;
+  WH: number;
+  ox: number;
+  oy: number;
+  /** The working grid: its corner on the world, its size, its heights (m; the sea below zero). */
+  x0: number;
+  y0: number;
+  w: number;
+  h: number;
+  land: Float32Array;
+  /** How moist the air is that comes to the map from the world about it, at a point of the world (0..1 each way); null where no world is made about the map. */
+  air: ((u: number, v: number) => number) | null;
+}
+
+/** How a map is being made with the Earth: its plan asked for (`draft` is given it), or the plan given (`from`). */
+interface OnEarth {
+  options: EarthOptions;
+  draft?: (d: Draft) => void;
+  from?: Draft;
+}
+
+/**
+ * A map's making, in stages. With the Earth (`on.from`) it stops once, when it knows which cells
+ * of which places it needs, and goes on when given them (or undefined: they could not be had).
+ */
+function* stages(p: GenParams, progress: Progress, on: OnEarth | null): Generator<Job[], GenResult, Float32Array[] | undefined> {
   let R = p.radiusKm ?? 6371;
   const realism: Realism = p.realism ?? 'easy';
   const whole = !p.region || p.type === 'continents' || p.type === 'pangaea';
@@ -1017,7 +1110,12 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
   }
   const proj = p.flat ? mercatorPatch(WW, WH, R, spanLon) : undefined;
   let given: { coarse: Grid; t: Tectonics } | undefined;
-  if (piece) {
+  if (piece && on?.from) {
+    // (the map lies on its world where its plan was made: see `Draft`)
+    const times = on.from.cellKm / p.flat!.cellKm!;
+    ox = Math.max(0, Math.min(WW - p.W, Math.round((on.from.ox * times) / 2) * 2));
+    oy = Math.max(0, Math.min(WH - p.H, Math.round((on.from.oy * times) / 2) * 2));
+  } else if (piece) {
     progress('Moving tectonic plates', 0);
     const coarse = makeGrid(WW, WH, R, WW / 320, { x0: 0, y0: 0, w: WW, h: WH }, proj);
     const base = plateBase(coarse, p.seed);
@@ -1090,6 +1188,17 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
       for (let k = 0; k < hh.length; k++) if (isLand[k]) hh[k] = Math.max(2, hh[k] + 0.6 * (near[k] - hh[k]));
     }
   };
+  // flat maps: a band of climate around the chosen latitude instead of the patch's own latitudes
+  const climateLat =
+    proj && p.flat
+      ? (lat: number) => {
+          // (from the map's top to its bottom, wherever the map lies on its patch)
+          const middle = proj.lat(oy + p.H / 2);
+          return ((p.flat!.climateLatDeg + ((lat - middle) / Math.max(1e-6, proj.lat(oy) - middle)) * (p.flat!.climateSpanDeg / 2)) * Math.PI) / 180;
+        }
+      : undefined;
+  /** The climate's settings (`inflow`: the air that comes in over a grid's edge, where it is known). */
+  const climOptsOf = (inflow?: (i: number, j: number) => number) => ({ warmth: p.warmth ?? 0, wetness: p.wetness ?? 0, winds: true, seed: subSeed(p.seed, 50), climateLat, wind: p.flat ? p.wind : undefined, rainBlurKm: p.flat ? 60 : 140, inflow });
   let beltGain = 1;
   // (whether the map's land is laid from the library of real land: see `realLand`)
   const willLay = !!proj && whole && !p.surface && !!landLibrary()?.levels[0] && (p.flat?.cellKm ?? Infinity) <= LAID_CELLS_UNDER * landLibrary()!.levels[0].cellKm;
@@ -1661,15 +1770,6 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
 
     // ---- climate: prevailing winds and rain shadows at every realism level, so previews match the result
     progress('Simulating climate', 0);
-    // flat maps: a band of climate around the chosen latitude instead of the patch's own latitudes
-    const climateLat =
-      proj && p.flat
-        ? (lat: number) => {
-            // (from the map's top to its bottom, wherever the map lies on its patch)
-            const middle = proj.lat(oy + p.H / 2);
-            return ((p.flat!.climateLatDeg + ((lat - middle) / Math.max(1e-6, proj.lat(oy) - middle)) * (p.flat!.climateSpanDeg / 2)) * Math.PI) / 180;
-          }
-        : undefined;
     // The air that comes in over the grid's edge. A map that is a window on a world takes it as
     // that world left it (after its seas, its plains and its ranges: a land behind mountains, or
     // deep in a continent, is steppe and desert). The world about an inland country lies itself
@@ -1681,7 +1781,7 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
       : light && (piece === 'inland' || piece === 'crater')
         ? () => 0.42 + 0.35 * hum
         : undefined;
-    const climOpts = { warmth: p.warmth ?? 0, wetness: p.wetness ?? 0, winds: true, seed: subSeed(p.seed, 50), climateLat, wind: p.flat ? p.wind : undefined, rainBlurKm: p.flat ? 60 : 140, inflow };
+    const climOpts = climOptsOf(inflow);
     let clim = climate(mid, h, coastKm, climOpts);
     if (p.sketch) sketchClimate(p.sketch, mid, clim.temp, clim.rain);
 
@@ -1762,7 +1862,130 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
   const mapMid = apron ? G(midStep) : null;
   let around: ReturnType<typeof shapeStage> | null = null;
   const world = piece && given ? given.coarse : null;
-  const shaped = shapeStage(mid, null, mapMid, world ? (t) => void (around = shapeStage(world, t, null)) : undefined);
+  // ---- The land itself from the real Earth (see gen/pieces.ts), where the map is of that kind
+  // and its plan has been made (`on.from`: this same map as the generator makes it by its own
+  // rules, coarsely). Whole pieces of the Earth are found that fit the plan and sewn; here they
+  // are read at the working grid's cells and the map's own, and joined. The land's shape, its
+  // shores and its lakes are then the Earth's; the climate, the rivers and the land cover are
+  // worked out on it below as on any land.
+  let real: { shaped: ReturnType<typeof shapeStage>; relief: ReturnType<typeof reliefStage>; ground: Float32Array; fine: { h: Float32Array; lake: Int32Array } | null } | null = null;
+  if (on?.from && fromEarth(p)) {
+    const e = earth()!;
+    const d = on.from;
+    progress('Laying the land', 0);
+    // the plan on the canvas's cells (two of the draft's a side: a block of the plan is an eighth of the map)
+    const cw = Math.ceil(d.w / 2);
+    const ch = Math.ceil(d.h / 2);
+    const wanted = new Float32Array(cw * ch).fill(NaN);
+    for (let j = 0; j < ch; j++)
+      for (let i = 0; i < cw; i++) {
+        let all = 0;
+        let count = 0;
+        let sum = 0;
+        for (let b = 0; b < 2; b++)
+          for (let a = 0; a < 2; a++) {
+            if (2 * i + a >= d.w || 2 * j + b >= d.h) continue;
+            const v = d.land[(2 * j + b) * d.w + 2 * i + a];
+            all++;
+            if (v > 0) {
+              count++;
+              sum += v;
+            }
+          }
+        if (all) wanted[j * cw + i] = 2 * count >= all ? Math.max(1, sum / count) : -1;
+      }
+    // (a map whose draft has the sea all along its frame is a map of land in the sea: its land keeps off the frame)
+    const mx0 = Math.round(ox / (d.cellKm / p.flat!.cellKm!)) - d.x0;
+    const my0 = Math.round(oy / (d.cellKm / p.flat!.cellKm!)) - d.y0;
+    const mw = Math.round(flatKm / d.cellKm / (Math.max(p.W, p.H) / p.W));
+    const mh = Math.round(flatKm / d.cellKm / (Math.max(p.W, p.H) / p.H));
+    let dry = 0;
+    for (let j = my0; j < my0 + mh; j++)
+      for (let i = mx0; i < mx0 + mw; i++) {
+        if (i < 0 || j < 0 || i >= d.w || j >= d.h) continue;
+        if ((i < mx0 + 2 || j < my0 + 2 || i >= mx0 + mw - 2 || j >= my0 + mh - 2) && d.land[j * d.w + i] > 0) dry++;
+      }
+    const island = dry <= 0.005 * 4 * (mw + mh) ? { x0: mx0 / 2, y0: my0 / 2, x1: (mx0 + mw) / 2, y1: (my0 + mh) / 2 } : undefined;
+    const laid = quilt(e, planOf(wanted, cw, ch), flatKm / (PLAN_CELLS / 2), { seed: subSeed(p.seed, 300), allLand: p.landFraction >= 0.995, fold: on.options.fold, withheld: on.options.withheld, island });
+    on.options.laid?.(laid.pieces.map((q) => ({ lat: q.lat, lon: q.lon })));
+    const hold = holds(laid);
+    // (the map's cells to one of the draft's; a grid's place on the canvas)
+    const times = d.cellKm / p.flat!.cellKm!;
+    const target = (x0: number, y0: number, step: number, w: number, h: number): Target => ({ x0: (x0 / times - d.x0) / 2, y0: (y0 / times - d.y0) / 2, cell: step / times / 2, w, h });
+    const tm = target(mid.x0, mid.y0, mid.step, mid.w, mid.h);
+    const ownM = ownersOn(laid, hold, tm);
+    const jobsM = jobsOn(laid, tm, (q, k) => ownM[k] === q, 1);
+    // (a map finer than the working grid: the same places read finer again, over the map alone)
+    const tf = midStep > 1 ? target(rx0, ry0, 1, rw, rh) : null;
+    const jobsF = tf ? fineJobs(laid, hold, tf) : [];
+    const cells = yield [...jobsM, ...jobsF];
+    // (the tiles could not be had: the map is the generator's own)
+    if (!cells) return generate(p, progress);
+    progress('Laying the land', 0.6);
+    const landM = landOn(laid, tm, ownM, jobsM, cells.slice(0, jobsM.length));
+    const fine = tf ? fineLand(laid, hold, tf, jobsF, cells.slice(jobsM.length), landM, tm) : null;
+    // The mountains asked for. The land's heights are the Earth's own, and its highest summit is
+    // what the pieces happen to hold. It is brought no higher than the height asked for ("up to"),
+    // the whole land lowered in proportion; and where more than the usual is asked for (the
+    // setting above its middle) the land is raised toward it, by no more than EARTH_RAISE at the
+    // setting's end: a land half as high again is the Earth's land still, twice as high is not.
+    {
+      const asked = 0.95 * clamp(p.mountains, 0, 1) * p.maxElevation;
+      let top = 0;
+      for (let j = 0; j < mid.h; j++) {
+        const y = mid.y0 + (j + 0.5) * mid.step;
+        if (y < ry0 || y >= ry0 + rh) continue;
+        for (let i = 0; i < mid.w; i++) {
+          const x = mid.x0 + (i + 0.5) * mid.step;
+          if (x >= rx0 && x < rx0 + rw && landM.h[j * mid.w + i] > top) top = landM.h[j * mid.w + i];
+        }
+      }
+      const most = 1 + (EARTH_RAISE - 1) * clamp((p.mountains - 0.4) / 0.6, 0, 1);
+      const gain = top > 0 ? Math.min(most, Math.max(0.05, asked / top)) : 1;
+      if (gain !== 1) {
+        for (let k = 0; k < landM.h.length; k++) if (landM.h[k] > 0) landM.h[k] = Math.max(0.5, landM.h[k] * gain);
+        if (fine) for (let k = 0; k < fine.h.length; k++) if (fine.h[k] > 0) fine.h[k] = Math.max(0.5, fine.h[k] * gain);
+        for (let l = 0; l < landM.level.length; l++) landM.level[l] = Math.max(0.5, landM.level[l] * gain);
+      }
+    }
+    const hM = new Float32Array(landM.h);
+    const landMask = Uint8Array.from(hM, (v) => (v > 0 ? 1 : 0));
+    const isCoast = new Uint8Array(N);
+    for (let j = 0; j < mid.h; j++)
+      for (let i = 0; i < mid.w; i++) {
+        const k = j * mid.w + i;
+        const r = i + 1 < mid.w ? k + 1 : k;
+        const dn = j + 1 < mid.h ? k + mid.w : k;
+        if (landMask[r] !== landMask[k]) isCoast[k] = isCoast[r] = 1;
+        if (landMask[dn] !== landMask[k]) isCoast[k] = isCoast[dn] = 1;
+      }
+    const coast = distanceField(mid, isCoast, 4000).dist;
+    const air = d.air;
+    const clim = climate(mid, hM, coast, climOptsOf(air ? (i, j) => air((mid.x0 + (i + 0.5) * mid.step) / WW, (mid.y0 + (j + 0.5) * mid.step) / WH) : undefined));
+    // (the lakes the Earth's own data holds: each a level water; in a dry land a lake's water ends in it)
+    const kinds: LakeKind[] = landM.level.map(() => 'basin');
+    const lakesM: Lakes | null = kinds.length ? { id: landM.lake, closed: new Uint8Array(kinds.length), drop: new Float32Array(kinds.length) } : null;
+    if (lakesM) {
+      const rain = new Float32Array(kinds.length);
+      const count = new Float32Array(kinds.length);
+      for (let k = 0; k < N; k++) {
+        const l = landM.lake[k];
+        if (l < 0) continue;
+        rain[l] += clim.rain[k];
+        count[l]++;
+      }
+      for (let l = 0; l < kinds.length; l++) lakesM.closed[l] = rain[l] / Math.max(1, count[l]) < 0.4 ? 1 : 0;
+    }
+    // (nothing of the generator's own relief is on this land: what stands for it below is level ground)
+    const none = new Float32Array(N);
+    real = {
+      shaped: { s: null as unknown as Shape, t: 0, land: landMask, coastKm: coast, lakeId: landM.lake, lakeKind: kinds, lakeDeep: [] },
+      relief: { h: hM, U: none, rug: none, built: none, baseMid: null, clim, erosionRain: clim.rain.map((r) => Math.max(0.4, r)), rel: none, relB: null, hid: none, hidB: null, soft: (v: number) => v, edge: null, ranged: false, maxE: p.maxElevation, rough: clamp(p.roughness, 0, 1), lakes: lakesM, lakeLevel: Float32Array.from(landM.level), strike: none, ageM: none, agedM: none, oro: none, anc: none },
+      ground: landM.h,
+      fine,
+    };
+  }
+  const shaped = real ? real.shaped : shapeStage(mid, null, mapMid, world ? (t) => void (around = shapeStage(world, t, null)) : undefined);
   let outer: Outer | null = null;
   if (world && around) {
     const og = world;
@@ -1784,7 +2007,9 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
       const lo = lonOf(mid, wx);
       return [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)];
     };
-    if (piece === 'crater') {
+    if (real) {
+      // (land laid from the Earth is as the Earth has it)
+    } else if (piece === 'crater') {
       // (as great as the greatest the Earth keeps, Vredefort and Chicxulub, on a map with room for one)
       const radiusKm = Math.max(5 * cell, Math.min(150, (0.16 + 0.1 * rnd()) * mapKm));
       craters.push({ p: at(ox + (0.4 + 0.2 * rnd()) * p.W, oy + (0.4 + 0.2 * rnd()) * p.H), radiusKm, fresh: 0.6 + 0.4 * rnd() });
@@ -1804,7 +2029,15 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
     }
     if (craters.length) struck = stampCraters(mid, craters, p.seed, land, shaped.lakeId, shaped.lakeKind, shaped.lakeDeep);
   }
-  const { h, U, rug, built, baseMid, clim, erosionRain, rel, soft, edge, ranged, maxE, rough, lakes, lakeLevel, strike, ageM, agedM, oro, anc } = reliefStage(mid, shaped, outer, false);
+  const drafted = real ? real.relief : reliefStage(mid, shaped, outer, false);
+  if (on?.draft) {
+    // (only the plan was asked for: the land's first draft, and the air of the world about it)
+    const air = (outer as Outer | null)?.air;
+    const og = (outer as Outer | null)?.g;
+    on.draft({ cellKm: p.flat!.cellKm!, WW, WH, ox, oy, x0: mid.x0, y0: mid.y0, w: mid.w, h: mid.h, land: drafted.h, air: air && og ? (u, v) => sampleAt(air, og, u * WW, v * WH) : null });
+    return { height: new Float32Array(0), biome: null, biomeRegion: { x0: 0, y0: 0, w: 0, h: 0 }, region: { x0: 0, y0: 0, w: 0, h: 0 }, rivers: [] };
+  }
+  const { h, U, rug, built, baseMid, clim, erosionRain, rel, soft, edge, ranged, maxE, rough, lakes, lakeLevel, strike, ageM, agedM, oro, anc } = drafted;
 
   // ---- drainage: closed basins fill into flat alluvial plains; upstream area feeds rivers, swamps and farmland
   progress('Tracing rivers', 0);
@@ -1812,13 +2045,95 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
   const minRiverArea = 24 * midCellKm * midCellKm;
   // (a lake keeps its level: the water's way is found over it as over any hollow, filled to its
   // rim; a lake without an outflow is where its water ends)
-  const drainOver = (g: Grid, hh: Float32Array, lk: Lakes | null, shut?: Uint8Array | null) => {
+  const drainOver = (g: Grid, hh: Float32Array, lk: Lakes | null, shut?: Uint8Array | null, sinks?: Uint8Array | null) => {
     const kept = lk ? hh.slice() : null;
-    const d = steepest(g, hh, drain(g, hh, 'winding', undefined, shut));
+    const d = steepest(g, hh, drain(g, hh, 'winding', undefined, shut, sinks));
     if (lk && kept) for (let k = 0; k < kept.length; k++) if (lk.id[k] >= 0) hh[k] = kept[k];
     return { d, ends: lk ? lakeEnds(d, lk) : null };
   };
-  const { d: drained, ends } = drainOver(mid, h, lakes, edge?.shut);
+  // ---- The water on land laid from the Earth. Real land has hollows no water runs out of: the
+  // data's own small pits; valleys shut where two pieces meet; and whole basins without an
+  // outlet (a fifth of the Earth's land drains to no sea). The water opens what it can, as rivers
+  // do (see `openHollows`), and fills the small ones level. A hollow it cannot open, deep and
+  // broad enough for a lake (LAID_LAKE_KM2, LAID_LAKE_DEEP), is a lake in a wet land (`lakesToo`:
+  // on the map's own cells); in a dry one it is left as the Earth has it, and its streams end on
+  // its floor. Changes `hh`; the lakes with the new ones, and the cells where water ends.
+  const settleWater = (g: Grid, hh: Float32Array, lk: Lakes | null, levels: Float32Array, shut: Uint8Array | null, lakesToo: boolean): { lakes: Lakes | null; levels: Float32Array; sinks: Uint8Array | null } => {
+    const gw = g.w;
+    const gh = g.h;
+    const cells = gw * gh;
+    const km = dyKm(g);
+    const was = openHollows(g, hh, { most: LAID_GAP_M, far: Math.max(2, Math.round(LAID_GAP_KM / km)), deep: LAID_GORGE_M, near: Math.max(2, Math.round(LAID_GORGE_KM / km)), side: LAID_GORGE_SIDE, shut, keep: lk?.id });
+    const seen = new Uint8Array(cells);
+    const stack = new Int32Array(cells);
+    const found: { cells: Int32Array; level: number }[] = [];
+    let sinks: Uint8Array | null = null;
+    const filled = (k: number) => hh[k] > 0 && hh[k] - was[k] >= 1 && !(lk && lk.id[k] >= 0);
+    for (let k0 = 0; k0 < cells; k0++) {
+      if (seen[k0] || !filled(k0)) continue;
+      let top = 0;
+      let count = 0;
+      let deep = 0;
+      let level = Infinity;
+      let bottom = k0;
+      stack[top++] = k0;
+      seen[k0] = 1;
+      while (top > count) {
+        const c = stack[count++];
+        deep += hh[c] - was[c];
+        if (hh[c] < level) level = hh[c];
+        if (was[c] < was[bottom]) bottom = c;
+        const ci = c % gw;
+        const cj = (c / gw) | 0;
+        for (let dj = -1; dj <= 1; dj++)
+          for (let di = -1; di <= 1; di++) {
+            const i = ci + di;
+            const j = cj + dj;
+            if (i < 0 || j < 0 || i >= gw || j >= gh) continue;
+            const q = j * gw + i;
+            if (seen[q] || !filled(q)) continue;
+            seen[q] = 1;
+            stack[top++] = q;
+          }
+      }
+      if (count * km * km < LAID_LAKE_KM2 || deep / count < LAID_LAKE_DEEP) continue;
+      // (how wet the land is there, as the working grid has it)
+      const mk = Math.min(mid.h - 1, Math.max(0, Math.floor((g.y0 + (((bottom / gw) | 0) + 0.5) * g.step - mid.y0) / mid.step))) * mid.w + Math.min(mid.w - 1, Math.max(0, Math.floor((g.x0 + ((bottom % gw) + 0.5) * g.step - mid.x0) / mid.step)));
+      if (clim.rain[mk] >= LAID_LAKE_RAIN) {
+        if (lakesToo) found.push({ cells: stack.slice(0, count), level });
+        continue;
+      }
+      for (let q = 0; q < count; q++) hh[stack[q]] = was[stack[q]];
+      (sinks ??= new Uint8Array(cells))[bottom] = 1;
+    }
+    if (!found.length) return { lakes: lk, levels, sinks };
+    const before = levels.length;
+    const all = new Float32Array(before + found.length);
+    all.set(levels);
+    const closed = new Uint8Array(before + found.length);
+    const drop = new Float32Array(before + found.length);
+    if (lk) {
+      closed.set(lk.closed);
+      drop.set(lk.drop);
+    }
+    const id = lk ? lk.id : new Int32Array(cells).fill(-1);
+    found.forEach((lake, n) => {
+      all[before + n] = lake.level;
+      shaped.lakeKind.push('basin');
+      shaped.lakeDeep.push(undefined);
+      for (const c of lake.cells) {
+        // (the water stands level: ground a little above it at the hollow's edge is its shore)
+        if (was[c] >= lake.level) hh[c] = was[c];
+        else {
+          id[c] = before + n;
+          hh[c] = lake.level;
+        }
+      }
+    });
+    return { lakes: { id, closed, drop }, levels: all, sinks };
+  };
+  const sinksM = real ? settleWater(mid, h, lakes, lakeLevel, null, false).sinks : null;
+  const { d: drained, ends } = drainOver(mid, h, lakes, edge?.shut, sinksM);
   const flow = accumulate(mid, drained, clim.rain, undefined, edge?.inflows[1], ends);
   let maxFlow = 1;
   for (let k = 0; k < N; k++) if (h[k] > 0 && flow[k] > maxFlow) maxFlow = flow[k];
@@ -1843,8 +2158,8 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
   // land there, with the rivers that grid brings in over it. `hF`: the map's own heights.
   const frameFor = (hF: Float32Array) => (full.wrap || same ? null : frameOf(mid, h, drained, [rel], [accumulate(mid, drained, erosionRain, undefined, edge?.inflows[0], ends), flow], full, hF));
   // the rivers, traced on the map's own grid along the valleys they run in
-  const traceFull = (hF: Float32Array, rain: Float32Array, frame: ReturnType<typeof frameFor>, lk: Lakes | null) => {
-    const over = drainOver(full, hF, lk, frame?.shut);
+  const traceFull = (hF: Float32Array, rain: Float32Array, frame: ReturnType<typeof frameFor>, lk: Lakes | null, sinks?: Uint8Array | null) => {
+    const over = drainOver(full, hF, lk, frame?.shut, sinks);
     const A = accumulate(full, over.d, rain, undefined, frame?.inflows[1], over.ends);
     let mA = 1;
     for (let k = 0; k < A.length; k++) if (hF[k] > 0 && A[k] > mA) mA = A[k];
@@ -2296,6 +2611,8 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
     return true;
   };
   let lakesF: Lakes | null = null;
+  // (land laid from the Earth: the level its rivers' water stands at, see `carveRivers`)
+  let riverLevel: Float32Array | null = null;
   // (each lake's level on the map's own grid, m)
   let levelF = lakeLevel;
   let height: Float32Array;
@@ -2305,7 +2622,43 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
   // the coast has its bays and capes down to the cell. (Else: the working grid's land enlarged
   // smoothly, with bumps where it is rough.)
   const refined = midStep > 1 && realism !== 'easy' && whole && !p.surface;
-  if (refined) {
+  if (real) {
+    // ---- land laid from the Earth: on the map's own cells as it was read there (a map finer
+    // than the working grid), else the working grid's own; then its water
+    const fw = full.w;
+    let lakeIdF: Int32Array;
+    if (real.fine) {
+      height = new Float32Array(real.fine.h);
+      lakeIdF = real.fine.lake;
+    } else {
+      height = new Float32Array(fw * full.h);
+      lakeIdF = new Int32Array(fw * full.h).fill(-1);
+      const i0 = Math.round((full.x0 - mid.x0) / mid.step);
+      const j0 = Math.round((full.y0 - mid.y0) / mid.step);
+      for (let j = 0; j < full.h; j++)
+        for (let i = 0; i < fw; i++) {
+          const k = (j0 + j) * mid.w + i0 + i;
+          height[j * fw + i] = real.ground[k];
+          if (lakes) lakeIdF[j * fw + i] = lakes.id[k];
+        }
+    }
+    lakesF = lakes ? { id: lakeIdF, closed: lakes.closed, drop: lakes.drop } : null;
+    const frame = frameFor(height);
+    const water = on?.options.bare ? { lakes: lakesF, levels: levelF, sinks: null } : settleWater(full, height, lakesF, levelF, frame?.shut ?? null, true);
+    lakesF = water.lakes;
+    levelF = new Float32Array(water.levels);
+    if (lakesF) for (let k = 0; k < height.length; k++) if (lakesF.id[k] >= 0) height[k] = levelF[lakesF.id[k]];
+    progress('Tracing rivers', 0);
+    if (p.rivers > 0) {
+      // (the water's ways are found over the land with its small hollows full; the land itself stays as the Earth has it)
+      riverLevel = height.slice();
+      const over = drainOver(full, riverLevel, lakesF, frame?.shut, water.sinks);
+      const A = accumulate(full, over.d, same ? clim.rain : resample(clim.rain, mid, full, 'bspline'), undefined, frame?.inflows[1], over.ends);
+      let mA = 1;
+      for (let k = 0; k < A.length; k++) if (height[k] > 0 && A[k] > mA) mA = A[k];
+      rivers = trace(full, over.d, A, riverLevel, mA, lakesF);
+    }
+  } else if (refined) {
     // the coast: how far each cell lies inside the land (positive) or the sea, enlarged smoothly,
     // with bays and capes finer than the working grid's cells
     const side = new Float32Array(N);
@@ -2414,7 +2767,7 @@ export function generate(p: GenParams, progress: Progress = () => {}): GenResult
     } else if ((apron || real) && p.rivers > 0) rivers = traceFull(height, same ? clim.rain : resample(clim.rain, mid, full, 'bspline'), frameFor(height), lakesF);
   }
   // every river runs downhill in its own bed
-  carveRivers(full, height, rivers, dyKm(full));
+  carveRivers(full, height, rivers, dyKm(full), riverLevel);
 
   // ---- the lakes: each cell's water level on the lake layer, and the lake's bed under it (deep
   // in a rift, shallow in a basin; never below the sea: a bed under the sea would be sea)

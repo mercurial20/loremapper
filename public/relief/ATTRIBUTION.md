@@ -1,6 +1,6 @@
 # Relief libraries
 
-Two files here hold relief of the real Earth that Loremapper's generator draws on. Both are
+Three files here hold relief of the real Earth that Loremapper's generator draws on. All are
 built from the Terrarium elevation tiles of the
 [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) open dataset on AWS, made by
 Mapzen (Tilezen Joerd) from these public sources:
@@ -12,6 +12,20 @@ Mapzen (Tilezen Joerd) from these public sources:
 - and the national elevation models listed in the
   [Joerd attribution](https://github.com/tilezen/joerd/blob/master/docs/attribution.md),
   some of which ask to be named: see that list
+
+## `earth.bin`
+
+The whole Earth between 72° N and 61.5° S in cells of 4 km, built by
+`scripts/build-earth-library.mjs`: each cell of land its mean height, each cell of sea its mean
+depth. With it the generator finds, for a map's own geography (where land and sea lie, how high
+the land stands), whole pieces of the real Earth that fit it.
+
+A flat map of a region (up to a thousand km across) is then laid of those pieces: the land
+itself, at the map's own cells, is read when the map is made from the same Terrain Tiles
+dataset, over the net, at those very places. The pieces are turned, mirrored, mildly bent and
+sewn; places people know at sight are not taken (`src/terrain/gen/knownPlaces.ts`). So the land
+of such a map is real land of the Earth, though of places set together as they lie nowhere.
+Without the net the generator makes the land itself, by its own rules and `land.bin`.
 
 ## `land.bin`
 
