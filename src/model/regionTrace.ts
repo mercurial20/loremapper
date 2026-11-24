@@ -1,4 +1,4 @@
-import { simplifyPath } from '../core/math';
+import { settleOnZero, simplifyPath } from '../core/math';
 import type { Vec2 } from './types';
 
 /**
@@ -13,6 +13,12 @@ export interface TraceGrid {
   h: number;
   step: number;
   land: Uint8Array;
+  /**
+   * How high the land stands over the sea at a point (map cells; under nought: sea), where that is
+   * known. An outline's shore then runs where the height comes down to the sea, between the grid's
+   * cells, as the map draws the shore; without it, half-way between a land cell and a sea cell.
+   */
+  level?: (x: number, y: number) => number;
 }
 
 export interface TracedRegion {
@@ -26,6 +32,12 @@ export interface TracedRegion {
 
 /** How far past its end a border is carried on to meet the shore or another border, in grid cells. */
 const REACH = 8;
+/** A shore between two grid cells is looked for this many times by halves (the ground between two middles is no straight line), then along a straight line. */
+const HALVINGS = 4;
+/** An outline's points are kept to this share of a map cell. */
+const FINE = 100;
+/** Along a shore an outline has a point this often at the least, in grid cells: an islet a cell across is then round as the map draws it, not a diamond of four points. */
+const SHORE_STEP = 0.34;
 
 /** A line's points at even steps along it, both ends kept. */
 export function resample(pts: Vec2[], spacing: number): Vec2[] {
@@ -54,6 +66,20 @@ export function resample(pts: Vec2[], spacing: number): Vec2[] {
   return out;
 }
 
+/**
+ * The tracing's working arrays, kept from one tracing to the next: on a map read cell for cell
+ * they are over a hundred megabytes, and realms are traced again after every change of a border.
+ */
+let scratch: { cells: number; wall: Uint8Array; label: Uint16Array; stack: Int32Array } | null = null;
+function scratchFor(cells: number) {
+  if (scratch?.cells !== cells) scratch = { cells, wall: new Uint8Array(cells), label: new Uint16Array(cells), stack: new Int32Array(cells) };
+  else {
+    scratch.wall.fill(0);
+    scratch.label.fill(0);
+  }
+  return scratch;
+}
+
 function line(x0: number, y0: number, x1: number, y1: number, each: (x: number, y: number) => void) {
   const dx = Math.abs(x1 - x0);
   const dy = Math.abs(y1 - y0);
@@ -80,9 +106,9 @@ function line(x0: number, y0: number, x1: number, y1: number, each: (x: number, 
  * as drawn). A border that stops a little short of the shore or of another border is carried on
  * to it. Null for a point in the sea or on a border.
  */
-export function traceRegions(grid: TraceGrid, borders: Vec2[][], seeds: Vec2[], tolerance = 0.8): (TracedRegion | null)[] {
-  const { w, h, step, land } = grid;
-  const wall = new Uint8Array(w * h);
+export function traceRegions(grid: TraceGrid, borders: Vec2[][], seeds: Vec2[], tolerance = 0.1): (TracedRegion | null)[] {
+  const { w, h, step, land, level } = grid;
+  const { wall, label, stack } = scratchFor(w * h);
   const cell = (v: number) => Math.floor(v / step);
   // the points outlines are drawn through along a border: the border's own, at even steps
   const lines = borders.filter((b) => b.length >= 2).map((b) => resample(b, 2 * step));
@@ -169,8 +195,6 @@ export function traceRegions(grid: TraceGrid, borders: Vec2[][], seeds: Vec2[], 
     return best;
   };
 
-  const label = new Uint16Array(w * h);
-  const stack = new Int32Array(w * h);
   const out: (TracedRegion | null)[] = [];
   const start: number[] = [];
   seeds.forEach((s, n) => {
@@ -214,7 +238,47 @@ export function traceRegions(grid: TraceGrid, borders: Vec2[][], seeds: Vec2[], 
     out.push({ points: outline(min, id), area: 0, first: n });
   });
 
-  /** Round the region clockwise from the corner of its first cell, a point at every cell's corner. */
+  /**
+   * Where the shore lies between a region's cell and the cell beyond it: null where there is no
+   * shore between them (that cell is land too, and a border runs there; or it lies off the map,
+   * whose edge runs along the cells' own corners). Between two cells' middles the height comes
+   * down to the sea at one point: the shore as the map draws it.
+   */
+  function shoreAt(ix: number, iy: number, ox: number, oy: number): Vec2 | null {
+    if (ox < 0 || oy < 0 || ox >= w || oy >= h || land[oy * w + ox]) return null;
+    const ax = (ix + 0.5) * step;
+    const ay = (iy + 0.5) * step;
+    const bx = (ox + 0.5) * step;
+    const by = (oy + 0.5) * step;
+    let t = 0.5;
+    if (level) {
+      let lo = 0;
+      let hi = 1;
+      let above = level(ax, ay);
+      let under = level(bx, by);
+      if (above >= 0 && under < 0) {
+        for (let q = 0; q < HALVINGS; q++) {
+          const m = (lo + hi) / 2;
+          const v = level(ax + (bx - ax) * m, ay + (by - ay) * m);
+          if (v >= 0) {
+            lo = m;
+            above = v;
+          } else {
+            hi = m;
+            under = v;
+          }
+        }
+        t = lo + ((hi - lo) * above) / (above - under);
+      }
+    }
+    return [Math.round((ax + (bx - ax) * t) * FINE) / FINE, Math.round((ay + (by - ay) * t) * FINE) / FINE];
+  }
+
+  /**
+   * Round the region clockwise from the corner of its first cell. Along a border, a point at every
+   * cell's corner (the border's own points are found from them); along the shore, a point where
+   * the shore itself lies beside each cell: the outline runs with the shore, not round the cells.
+   */
   function outline(first: number, id: number): Vec2[] {
     const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && label[y * w + x] === id;
     const x0 = first % w;
@@ -232,9 +296,10 @@ export function traceRegions(grid: TraceGrid, borders: Vec2[][], seeds: Vec2[], 
     const LY = [-1, 0, 0, -1];
     const limit = 4 * w * h + 8;
     for (let n = 0; n < limit; n++) {
-      ring.push([x * step, y * step]);
       if (!inside(x + RX[d], y + RY[d])) d = (d + 1) % 4;
       else if (inside(x + LX[d], y + LY[d])) d = (d + 3) % 4;
+      // (the side now walked along: the region's cell on its right, what lies beyond on its left)
+      ring.push(shoreAt(x + RX[d], y + RY[d], x + LX[d], y + LY[d]) ?? [x * step, y * step]);
       x += DX[d];
       y += DY[d];
       if (x === x0 && y === y0) break;
@@ -252,6 +317,12 @@ export function traceRegions(grid: TraceGrid, borders: Vec2[][], seeds: Vec2[], 
   }
   // (regions shared with an earlier point were copied before they were fitted)
   return out.map((r) => (r && out[r.first] && r !== out[r.first] ? { ...out[r.first]!, first: r.first } : r));
+
+  /** A stretch of shore, as fine as the shore the map draws: points set between its own and laid on the shore (where the land's height is known). */
+  function shoreline(line: Vec2[], closed: boolean): Vec2[] {
+    if (!level) return line;
+    return settleOnZero(line, closed, level, SHORE_STEP * step, 0.5 * step).map((p): Vec2 => [Math.round(p[0] * FINE) / FINE, Math.round(p[1] * FINE) / FINE]);
+  }
 
   /** Corners beside a border go onto the border's points; the rest, the shore, is thinned. */
   function fit(ring: Vec2[]): Vec2[] {
@@ -281,14 +352,15 @@ export function traceRegions(grid: TraceGrid, borders: Vec2[][], seeds: Vec2[], 
     const from = on.indexOf(true);
     if (from < 0) {
       // all shore: cut the ring in two where it is farthest from its start
+      const fine = shoreline(pts, true);
       let far = 1;
       let best = -1;
-      for (let i = 1; i < n; i++) {
-        const d = (pts[i][0] - pts[0][0]) ** 2 + (pts[i][1] - pts[0][1]) ** 2;
+      for (let i = 1; i < fine.length; i++) {
+        const d = (fine[i][0] - fine[0][0]) ** 2 + (fine[i][1] - fine[0][1]) ** 2;
         if (d > best) (best = d), (far = i);
       }
-      const a = simplifyPath(pts.slice(0, far + 1), tol);
-      const b = simplifyPath([...pts.slice(far), pts[0]], tol);
+      const a = simplifyPath(fine.slice(0, far + 1), tol);
+      const b = simplifyPath([...fine.slice(far), fine[0]], tol);
       return [...a, ...b.slice(1, -1)];
     }
     const res: Vec2[] = [];
@@ -298,7 +370,7 @@ export function traceRegions(grid: TraceGrid, borders: Vec2[][], seeds: Vec2[], 
       if (on[i]) {
         if (run.length) {
           // the stretch of shore between two border points, its ends kept
-          const s = simplifyPath([res[res.length - 1], ...run, pts[i]], tol);
+          const s = simplifyPath(shoreline([res[res.length - 1], ...run, pts[i]], false), tol);
           res.push(...s.slice(1, -1));
           run = [];
         }

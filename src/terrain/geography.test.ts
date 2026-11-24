@@ -99,4 +99,43 @@ describe('geography', () => {
     // the sea around the land stays one water body, apart from the lake
     expect(f.water.length).toBe(2);
   });
+
+  it('draws a shore where the ground comes down to the water, not round the cells', () => {
+    // a round island, a cone 300 m high and 19.4 cells in radius, its middle off the cells' lines
+    const W2 = 64;
+    const H2 = 56;
+    const R2 = 19.4;
+    const cone = (x: number, y: number) => (300 * (R2 - Math.hypot(x - 31.3, y - 27.8))) / R2;
+    const ground = new Float32Array(W2 * H2);
+    for (let y = 0; y < H2; y++) for (let x = 0; x < W2; x++) ground[y * W2 + x] = cone(x + 0.5, y + 0.5);
+    const f = analyzeGeography(ground, W2, H2, { kind: 'flat', cellKm: 1 }, 0);
+    expect(f.land.length).toBe(1);
+    const lines = f.land[0].outlines.map((n) => f.outlines[n].pts);
+    expect(lines.length).toBe(1);
+    const pts = lines[0];
+    // every point on the shore itself, to a few hundredths of a cell (half-way between a land
+    // cell and a sea cell lies up to half a cell off it)
+    for (let i = 0; i < pts.length; i += 2) expect(Math.abs(Math.hypot(pts[i] - 31.3, pts[i + 1] - 27.8) - R2)).toBeLessThan(0.05);
+    // (and enough of them for a round shore)
+    expect(pts.length / 2).toBeGreaterThan(24);
+  });
+
+  it('gives an islet of one cell a shore of its own size, and keeps a map’s edge where it is', () => {
+    const W2 = 24;
+    const H2 = 16;
+    const ground = new Float32Array(W2 * H2).fill(-10);
+    // an islet 30 m high in a sea 10 m deep: its shore lies three quarters of the way to its neighbours' middles
+    ground[6 * W2 + 9] = 30;
+    // and land along the map's left edge, 40 m high
+    for (let y = 0; y < H2; y++) for (let x = 0; x < 3; x++) ground[y * W2 + x] = 40;
+    const f = analyzeGeography(ground, W2, H2, { kind: 'flat', cellKm: 1 }, 0);
+    const islet = f.land.find((r) => r.areaKm2 === 1)!;
+    const p = f.outlines[islet.outlines[0]].pts;
+    for (let i = 0; i < p.length; i += 2) expect(Math.hypot(p[i] - 9.5, p[i + 1] - 6.5)).toBeCloseTo(0.75, 5);
+    const edge = f.land.find((r) => r.areaKm2 === 3 * H2)!;
+    const xs = edge.outlines.flatMap((n) => [...f.outlines[n].pts.filter((_, i) => i % 2 === 0)]);
+    expect(Math.min(...xs)).toBe(0);
+    // (its shore: four fifths of the way from the land's last middle, x = 2.5, to the sea's first)
+    expect(Math.max(...xs)).toBeCloseTo(3.3, 5);
+  });
 });

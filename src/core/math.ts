@@ -169,6 +169,57 @@ export function simplifyPath(pts: [number, number][], tolerance: number): [numbe
   return pts.filter((_, i) => keep[i]);
 }
 
+/**
+ * A line that runs from cell to cell along the zero line of a field (a shore: the field is the
+ * ground's height over the water), made as fine as the field itself. Between each two of its
+ * points new ones are set, no farther apart than `spacing`, and each is moved straight across the
+ * line to where the field is nought, on the nearer side; where it is not within `reach`, none is
+ * set. The line's own points stay where they are. `closed`: the last point runs on to the first.
+ */
+export function settleOnZero(pts: [number, number][], closed: boolean, field: (x: number, y: number) => number, spacing: number, reach: number): [number, number][] {
+  const n = pts.length;
+  if (n < 2) return pts.slice();
+  const out: [number, number][] = [];
+  /** How far along a way from a point the field first takes the other sign than `here` has, by halves: −1 if not within reach. */
+  const cross = (x: number, y: number, ux: number, uy: number, here: number) => {
+    if ((field(x + ux * reach, y + uy * reach) > 0) === (here > 0)) return -1;
+    let lo = 0;
+    let hi = reach;
+    for (let k = 0; k < 6; k++) {
+      const mid = (lo + hi) / 2;
+      if ((field(x + ux * mid, y + uy * mid) > 0) === (here > 0)) lo = mid;
+      else hi = mid;
+    }
+    return (lo + hi) / 2;
+  };
+  const last = closed ? n : n - 1;
+  for (let i = 0; i < last; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    out.push(a);
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const len = Math.hypot(dx, dy);
+    const parts = Math.ceil(len / spacing);
+    if (parts < 2 || len < 1e-9) continue;
+    const nx = -dy / len;
+    const ny = dx / len;
+    for (let q = 1; q < parts; q++) {
+      const x = a[0] + (dx * q) / parts;
+      const y = a[1] + (dy * q) / parts;
+      const here = field(x, y);
+      const fore = here === 0 ? 0 : cross(x, y, nx, ny, here);
+      const back = here === 0 ? 0 : cross(x, y, -nx, -ny, here);
+      // (no zero line within reach: no point is set here, the line stays as it was)
+      if (fore < 0 && back < 0) continue;
+      const s = fore >= 0 && (back < 0 || fore <= back) ? fore : -back;
+      out.push([x + nx * s, y + ny * s]);
+    }
+  }
+  if (!closed) out.push(pts[n - 1]);
+  return out;
+}
+
 /** Sample a Catmull-Rom spline through control points. */
 export function catmullRom(pts: [number, number][], samplesPerSeg = 8, closed = false): [number, number][] {
   const n = pts.length;

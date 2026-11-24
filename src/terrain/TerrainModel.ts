@@ -1,5 +1,6 @@
 import { Geo } from '../core/geo';
 import { BIOME_CHANNELS, type PlanetSettings } from '../core/planet';
+import { drawnAt } from './drawnHeight';
 import { TileGrid, type RasterArray } from './TileGrid';
 
 export type RasterLayer = 'height' | 'biome' | 'fog' | 'water' | 'relief' | 'lake';
@@ -130,6 +131,11 @@ export class TerrainModel {
 
   heightAt(x: number, y: number): number {
     return this.height.sample(x, y);
+  }
+
+  /** The height at a point as the map draws the ground close up (see drawnHeight.ts): the shore on the screen is this height's. */
+  drawnHeightAt(x: number, y: number): number {
+    return drawnAt((i, j) => this.height.get(i, j), x, y);
   }
 
   /** Dominant painted biome at a world position (index into BIOMES) or -1. */

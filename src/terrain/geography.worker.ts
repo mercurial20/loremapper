@@ -1,4 +1,5 @@
-import { analyzeGeography, NO_LAKE, type Surface } from './geography';
+import { drawnAt, drawnRows } from './drawnHeight';
+import { analyzeGeography, NO_LAKE, type DrawnLand, type Surface } from './geography';
 
 export interface GeographyRequest {
   /** the height raster as tiles (copied, so the editor can keep painting) */
@@ -37,6 +38,33 @@ function toInt16(req: GeographyRequest): { height: Int16Array; sea: number } {
   return { height, sea };
 }
 
+/** Maps of more cells than this keep to the cells' own heights for their shores: every cell's height as it is, unrounded, is twice the memory of the whole metres counted on. */
+const DRAWN_CELLS = 40_000_000;
+
+/**
+ * The land as the map draws it (see drawnHeight.ts): the shore on the screen is the drawn
+ * ground's, not the cells' own. Which cells the map shows as land, and the drawn height anywhere.
+ */
+function drawnLand(req: GeographyRequest): DrawnLand | null {
+  const { W, H, tileSize: TS, seaLevel } = req;
+  if (W * H > DRAWN_CELLS) return null;
+  const wrap = req.surface.kind === 'planet';
+  const ground = new Float32Array(W * H).fill(req.defaultHeight);
+  for (const { tx, ty, data } of req.tiles)
+    for (let j = 0; j < TS; j++) {
+      const y = ty * TS + j;
+      if (y >= H) break;
+      const n = Math.min(TS, W - tx * TS);
+      if (n > 0) ground.set(data.subarray(j * TS, j * TS + n), y * W + tx * TS);
+    }
+  const land = new Uint8Array(W * H);
+  drawnRows(W, H, wrap, (y, into) => into.set(ground.subarray(y * W, y * W + W)), (y, row) => {
+    for (let x = 0; x < W; x++) if (row[x] > seaLevel) land[y * W + x] = 1;
+  });
+  const at = (i: number, j: number) => ground[(j < 0 ? 0 : j >= H ? H - 1 : j) * W + (wrap ? ((i % W) + W) % W : i < 0 ? 0 : i >= W ? W - 1 : i)];
+  return { land, height: (x, y) => drawnAt(at, x, y) };
+}
+
 /**
  * Per cell, the level of the lake standing above the ground there (whole metres), or NO_LAKE.
  * Read before the heights are rounded, so water just above the ground still counts.
@@ -71,10 +99,12 @@ function lakeLevels(req: GeographyRequest): Int16Array | null {
 self.onmessage = (e: MessageEvent<GeographyRequest>) => {
   const req = e.data;
   const lake = lakeLevels(req);
+  const drawn = drawnLand(req);
   const { height, sea } = toInt16(req);
   req.tiles.length = 0;
   req.lakeTiles.length = 0;
-  const g = analyzeGeography(height, req.W, req.H, req.surface, sea, lake);
+  // (the drawn ground against the sea's own level, not the whole metre the heights are rounded to)
+  const g = analyzeGeography(height, req.W, req.H, req.surface, drawn ? req.seaLevel : sea, lake, drawn);
   const transfer: Transferable[] = [g.labels.buffer as ArrayBuffer, ...g.outlines.map((o) => o.pts.buffer as ArrayBuffer)];
   (self as unknown as Worker).postMessage(g, transfer);
 };

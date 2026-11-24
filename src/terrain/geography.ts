@@ -1,4 +1,4 @@
-import { simplifyPath } from '../core/math';
+import { settleOnZero, simplifyPath } from '../core/math';
 
 export type RegionKind = 'continent' | 'island' | 'islet' | 'ocean' | 'sea' | 'lake';
 
@@ -54,6 +54,12 @@ export interface Geography {
   mapKm2: number;
 }
 
+/** The land as the map draws it: which cells it shows as land (1), and the drawn ground's height at any point (in cells, a cell's middle at i + 0.5; metres). */
+export interface DrawnLand {
+  land: Uint8Array;
+  height: (x: number, y: number) => number;
+}
+
 /** How cells map to ground: a sphere (equirectangular rows) or a flat map with square cells. */
 export type Surface = { kind: 'planet'; radiusKm: number } | { kind: 'flat'; cellKm: number };
 
@@ -69,8 +75,12 @@ export const NO_LAKE = -32768;
  * `lake` (optional) holds, per cell, the level of a lake standing above the ground there (whole
  * metres) or NO_LAKE: lakes are water too, so an island in a lake is an island of its own, and a
  * lake is a water body of its own (never joined to the sea or another lake beside it).
+ *
+ * `drawn` (optional) is the land as the map draws it (see drawnHeight.ts). Where it is given, land
+ * is what the map shows as land, and the outlines run along the shore on the screen; a region's
+ * heights and depths are still measured on the cells' own heights.
  */
-export function analyzeGeography(height: Int16Array | Float32Array, W: number, H: number, surface: Surface, seaLevel: number, lake: Int16Array | null = null): Geography {
+export function analyzeGeography(height: Int16Array | Float32Array, W: number, H: number, surface: Surface, seaLevel: number, lake: Int16Array | null = null, drawn: DrawnLand | null = null): Geography {
   const N = W * H;
   const wrap = surface.kind === 'planet';
   // per-row geometry
@@ -96,7 +106,7 @@ export function analyzeGeography(height: Int16Array | Float32Array, W: number, H
   }
 
   // ---- connected regions: 8-connected land and water, scanline flood fill
-  const isLand = (k: number) => height[k] > seaLevel && (!lake || lake[k] === NO_LAKE);
+  const isLand = drawn ? (k: number) => drawn.land[k] === 1 && (!lake || lake[k] === NO_LAKE) : (k: number) => height[k] > seaLevel && (!lake || lake[k] === NO_LAKE);
   /** Cells that join into one region: land with land, sea with sea, a lake with the same lake. */
   const sameBody = (a: number, b: number) => (isLand(a) ? isLand(b) : !isLand(b) && (!lake || lake[a] === lake[b]));
   const labels = new Int32Array(N).fill(-2147483648);
@@ -258,7 +268,7 @@ export function analyzeGeography(height: Int16Array | Float32Array, W: number, H
   for (const r of land) r.kind = r.areaKm2 >= mapKm2 * 0.008 ? 'continent' : r.areaKm2 < Math.max(mapKm2 * 1.5e-5, cellKm2 * 6) ? 'islet' : 'island';
   water.forEach((r, i) => (r.kind = r.level !== undefined ? 'lake' : i === 0 ? (wrap ? 'ocean' : 'sea') : r.areaKm2 >= mapKm2 * 5e-4 ? 'sea' : 'lake'));
 
-  const outlines = traceOutlines(labels, W, H, wrap);
+  const outlines = traceOutlines(labels, W, H, wrap, height, seaLevel, lake, drawn, (id) => water[id].level !== undefined);
   outlines.forEach((o, n) => {
     land[o.land].outlines.push(n);
     if (o.water >= 0) water[o.water].outlines.push(n);
@@ -266,12 +276,20 @@ export function analyzeGeography(height: Int16Array | Float32Array, W: number, H
   return { W, H, labels, land, water, outlines, landKm2, mapKm2 };
 }
 
+/** An outline lies no farther than this from its shore, in cells, once thinned. */
+const OUTLINE_FINE = 0.1;
+/** Along a drawn shore an outline has a point this often at the least, in cells: an islet a cell across is round as the map draws it, not a diamond of four points. */
+const OUTLINE_STEP = 0.34;
+
 /**
  * Marching squares on the land/water labels (corners at cell centres),
  * chained into polylines and simplified. Each line separates one landmass
- * from one water body (or from the map edge).
+ * from one water body (or from the map edge). A line's points lie where the
+ * ground comes down to the water's level between a land cell's middle and a
+ * water cell's, as the map draws the shore: not half-way between the two,
+ * which made a diamond of an islet a cell across and a zigzag of any shore.
  */
-function traceOutlines(labels: Int32Array, W: number, H: number, wrap: boolean): Outline[] {
+function traceOutlines(labels: Int32Array, W: number, H: number, wrap: boolean, height: Int16Array | Float32Array, seaLevel: number, lake: Int16Array | null, drawn: DrawnLand | null, lakeWater: (water: number) => boolean): Outline[] {
   const at = (i: number, j: number) => {
     if (j < 0 || j >= H) return null;
     if (i < 0 || i >= W) {
@@ -363,7 +381,51 @@ function traceOutlines(labels: Int32Array, W: number, H: number, wrap: boolean):
     link(segB[s], s);
   }
   const used = new Uint8Array(S);
-  const unkey = (k: number): [number, number] => [((k % KW) - 4) / 2, (Math.floor(k / KW) - 4) / 2];
+  /** How far from the first cell's middle toward the second's the shore lies between them (0 … 1): half-way where one of them is off the map. */
+  const shore = (i: number, j: number, i1: number, j1: number): number => {
+    const a = at(i, j);
+    const b = at(i1, j1);
+    if (a === null || b === null || (a >= 0) === (b >= 0)) return 0.5;
+    const ka = j * W + ((i + W) % W);
+    const kb = j1 * W + ((i1 + W) % W);
+    const [kl, kw] = a >= 0 ? [ka, kb] : [kb, ka];
+    const byLake = !!lake && lake[kw] !== NO_LAKE;
+    if (drawn && !byLake) {
+      // the sea's shore as the map draws it: where the drawn ground comes down to the sea between the two middles, by halves
+      const y0 = j + 0.5;
+      const y1 = j1 + 0.5;
+      const over = (t: number) => drawn.height(i + 0.5 + (i1 - i) * t, y0 + (y1 - y0) * t) - seaLevel;
+      let lo = 0;
+      let hi = 1;
+      // (from the land's middle to the water's)
+      const toward = a >= 0 ? (t: number) => t : (t: number) => 1 - t;
+      for (let q = 0; q < 5; q++) {
+        const mid = (lo + hi) / 2;
+        if (over(toward(mid)) > 0) lo = mid;
+        else hi = mid;
+      }
+      return toward((lo + hi) / 2);
+    }
+    // (a lake's shore: where the ground comes down to the lake's own level)
+    const level = byLake ? lake![kw] : seaLevel;
+    const above = Math.max(1e-3, height[kl] - level);
+    const under = Math.max(0, level - height[kw]);
+    const t = above / (above + under);
+    return a >= 0 ? t : 1 - t;
+  };
+  // (a point's key is in half cells: between two cells side by side its y is odd, one above the other its x)
+  const unkey = (k: number): [number, number] => {
+    const x2 = (k % KW) - 4;
+    const y2 = Math.floor(k / KW) - 4;
+    if (y2 & 1) {
+      const i = x2 / 2 - 1;
+      const j = (y2 - 1) / 2;
+      return [i + 0.5 + shore(i, j, i + 1, j), j + 0.5];
+    }
+    const i = (x2 - 1) / 2;
+    const j = y2 / 2 - 1;
+    return [i + 0.5, j + 0.5 + shore(i, j, i, j + 1)];
+  };
   const next = (p: number, from: number) => {
     for (const s of byPoint.get(p)!) if (!used[s] && segLand[s] === segLand[from] && segWater[s] === segWater[from]) return s;
     return -1;
@@ -388,7 +450,15 @@ function traceOutlines(labels: Int32Array, W: number, H: number, wrap: boolean):
       back.push(head);
     }
     const keys = [...back.reverse(), segA[s0], ...fwd];
-    const pts = simplifyPath(keys.map(unkey), 0.35);
+    let line = keys.map(unkey);
+    // (the sea's shore as fine as the map draws it; a lake's is the map's own to show, and the map's edge is no shore)
+    const water = segWater[s0];
+    if (drawn && water >= 0 && !lakeWater(water)) {
+      const closed = line.length > 3 && keys[0] === keys[keys.length - 1];
+      line = settleOnZero(closed ? line.slice(0, -1) : line, closed, (x, y) => drawn.height(x, y) - seaLevel, OUTLINE_STEP, 0.5);
+      if (closed) line.push(line[0]);
+    }
+    const pts = simplifyPath(line, OUTLINE_FINE);
     const flat = new Float32Array(pts.length * 2);
     pts.forEach(([x, y], n) => {
       flat[2 * n] = x;

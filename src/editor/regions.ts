@@ -5,13 +5,18 @@ import type { MapDocument, PathFeature, Territory, Vec2 } from '../model/types';
 import { sampleSpline } from '../render/vectorGeometry';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
+import { drawnRows } from '../terrain/drawnHeight';
 import type { TerrainModel } from '../terrain/TerrainModel';
 import { editor } from './Editor';
 
 /** Realms filled between borders: the land as a grid, the borders as lines, and the tracing kept in step with them. */
 
-/** The land grid has at most this many cells (a larger map is read at every 2nd, 3rd… cell). */
-const MAX_CELLS = 4_500_000;
+/**
+ * The land grid has at most this many cells: a map of up to 4096 × 4096 cells is read cell for
+ * cell, so an island of a single cell is found and has its own shore; a larger one at every 2nd,
+ * 3rd… cell.
+ */
+const MAX_CELLS = 17_000_000;
 
 let landOf: { model: TerrainModel; rev: number; sea: number; grid: TraceGrid } | null = null;
 
@@ -23,8 +28,15 @@ function landGrid(model: TerrainModel): TraceGrid {
   const h = Math.ceil(model.H / step);
   const land = new Uint8Array(w * h);
   const sea = model.seaLevel;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (model.heightAt((x + 0.5) * step, (y + 0.5) * step) >= sea) land[y * w + x] = 1;
-  const grid = { w, h, step, land };
+  // The land is the land the map draws: the ground as its shader smooths it (see drawnHeight.ts),
+  // not the cells' own heights, whose shore lies up to half a cell off the one on the screen.
+  if (step === 1)
+    drawnRows(w, h, model.height.wrap, (y, into) => model.height.row(y, into), (y, row) => {
+      for (let x = 0; x < w; x++) if (row[x] >= sea) land[y * w + x] = 1;
+    });
+  else for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (model.drawnHeightAt((x + 0.5) * step, (y + 0.5) * step) >= sea) land[y * w + x] = 1;
+  // (an outline's shore: where that ground comes down to the sea)
+  const grid: TraceGrid = { w, h, step, land, level: (x, y) => model.drawnHeightAt(x, y) - sea };
   landOf = { model, rev, sea, grid };
   return grid;
 }

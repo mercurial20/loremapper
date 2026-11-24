@@ -88,6 +88,23 @@ export class TileGrid<T extends RasterArray> {
     return t[((y - ty * TS) * TS + (x - tx * TS)) * this.channels + c];
   }
 
+  /** A whole row of cells (the first channel), copied into `out` (W long): far quicker than `get` cell by cell. */
+  row(y: number, out: Float32Array) {
+    const { TS, NX, W, channels } = this;
+    if (y < 0) y = 0;
+    else if (y >= this.H) y = this.H - 1;
+    const ty = (y / TS) | 0;
+    const from = (y - ty * TS) * TS;
+    for (let tx = 0; tx < NX; tx++) {
+      const x0 = tx * TS;
+      const n = Math.min(TS, W - x0);
+      const t = this.tiles.get(ty * NX + tx);
+      if (!t) out.fill(this.defaultValue, x0, x0 + n);
+      else if (channels === 1) out.set(t.subarray(from, from + n), x0);
+      else for (let i = 0; i < n; i++) out[x0 + i] = t[(from + i) * channels];
+    }
+  }
+
   /** Bilinear sample at continuous world position; cell centres sit at i + 0.5. */
   sample(x: number, y: number, c = 0): number {
     const u = x - 0.5;
