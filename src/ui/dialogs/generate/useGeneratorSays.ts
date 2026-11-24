@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { worldRequest, type GenerateOptions } from '../../../editor/generate';
+import { worldRequest, type GenerateOptions } from '../../../editor/generation/request';
 import { DEFAULT_GENERATOR, generatorInfo } from '../../../terrain/generators/catalog';
 import type { Realism } from '../../../terrain/generators/contract';
 import { seedNumber } from './seeds';

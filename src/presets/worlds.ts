@@ -1,4 +1,4 @@
-import type { GenerateOptions } from '../editor/generate';
+import type { GenerateOptions } from '../editor/generation/request';
 import type { WorldFeatures } from '../editor/worldFeatures';
 import type { MapPoint, Sketch } from '../terrain/gen/sketch';
 import { N_ } from '../i18n/mark';

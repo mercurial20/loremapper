@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { PlanetSettings } from '../../../core/planet';
-import { SMALL_MAP_KM, type GenerateOptions } from '../../../editor/generate';
+import { SMALL_MAP_KM, type GenerateOptions } from '../../../editor/generation/request';
 import { defaultWindFrom } from '../../../terrain/gen/climate';
 import { DEFAULT_GENERATOR } from '../../../terrain/generators/catalog';
 import type { GeneratorId, Realism, RiverAmount } from '../../../terrain/generators/contract';

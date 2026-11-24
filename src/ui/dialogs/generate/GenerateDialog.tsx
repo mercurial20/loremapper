@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { generateWorld } from '../../../editor/generate';
+import { generateWorld } from '../../../editor/generation/generateWorld';
 import { useDoc } from '../../../store/docStore';
 import { useEditor } from '../../../store/editorStore';
 import { Modal } from '../Modal';

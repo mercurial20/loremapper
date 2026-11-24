@@ -4,7 +4,7 @@ import { COMMUNITY_LINKS } from '../community';
 import { defaultPlanet, flatMap } from '../core/planet';
 import { formatLength } from '../core/units';
 import { editor } from '../editor/Editor';
-import { generateWorld } from '../editor/generate';
+import { generateWorld } from '../editor/generation/generateWorld';
 import { addWorldFeatures } from '../editor/worldFeatures';
 import { WORLD_PRESETS, type WorldPreset } from '../presets/worlds';
 import { useEditor } from '../store/editorStore';

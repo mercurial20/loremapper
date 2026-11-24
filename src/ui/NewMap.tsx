@@ -4,7 +4,7 @@ import { defaultPlanet, flatMap, FLAT_PRESETS, GRID_PRESETS, surfaceAreaKm2, typ
 import { formatArea, formatLength, KM_PER_MI } from '../core/units';
 import { editor } from '../editor/Editor';
 import { importProject } from '../editor/exporter';
-import { generateWorld } from '../editor/generate';
+import { generateWorld } from '../editor/generation/generateWorld';
 import { useEditor } from '../store/editorStore';
 import { MeasureField, Select, TextField } from './controls/controls';
 import { UnitsSwitch } from './UnitsSwitch';

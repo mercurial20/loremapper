@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { PreviewWorker, worldRequest, type GenerateOptions } from '../../../editor/generate';
+import { PreviewWorker } from '../../../editor/generation/generatorWorker';
+import { worldRequest, type GenerateOptions } from '../../../editor/generation/request';
 import type { GeneratorId } from '../../../terrain/generators/contract';
 import { PREVIEW } from './presets';
 import { randomSeed } from './seeds';
