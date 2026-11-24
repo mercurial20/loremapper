@@ -1,0 +1,43 @@
+import { useEditor } from '../../../store/editorStore';
+import { Hint, MeasureField, Segmented } from '../../controls/controls';
+import { useTranslation } from 'react-i18next';
+import { BrushControls } from './BrushControls';
+
+/** Raise and Lower: the brush, and why land comes up fast out of the sea. */
+export function RaiseLowerOptions() {
+  const { t } = useTranslation();
+  return (
+    <>
+      <BrushControls group="terrain" />
+      <Hint>{t('Raising is boosted below sea level so new land emerges quickly from the deep ocean floor.')}</Hint>
+    </>
+  );
+}
+
+/** Smooth: the brush alone. */
+export function SmoothOptions() {
+  return <BrushControls group="terrain" />;
+}
+
+/** Flatten: to the height under the cursor or to a set one, and the brush. */
+export function FlattenOptions() {
+  const { t } = useTranslation();
+  const st = useEditor();
+  return (
+    <>
+        <Segmented
+          label={t('Target height')}
+          value={st.flattenMode}
+          onChange={(v) => st.set({ flattenMode: v })}
+          options={[
+            { value: 'sample', label: t('Under cursor') },
+            { value: 'fixed', label: t('Fixed') },
+          ]}
+        />
+        {st.flattenMode === 'fixed' && (
+          <MeasureField label={t('Height above sea level')} kind="height" value={st.flattenHeight} min={-11000} max={10000} step={{ metric: 50, imperial: 100 }} onChange={(v) => st.set({ flattenHeight: v })} />
+        )}
+      <BrushControls group="terrain" />
+    </>
+  );
+}

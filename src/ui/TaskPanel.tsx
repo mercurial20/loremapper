@@ -6,11 +6,11 @@ import { TASK_TOOLS, UNIVERSAL_TOOLS, taskOf, useEditor, type TaskId, type ToolI
 import { Toggle } from './controls/controls';
 import { AreasList } from './panels/AreasPanel';
 import { LandsList } from './panels/GeographyPanel';
-import { LayersPanel } from './panels/LayersPanel';
+import { LayersPanel } from './panels/layers/LayersPanel';
 import { NameGroupsPanel } from './panels/NameStyles';
-import { ToolOptions } from './panels/ToolOptions';
+import { ToolOptions } from './panels/toolOptions/ToolOptions';
 import { TASKS, toolDef } from './toolDefs';
-import { ViewMenu } from './TopBar';
+import { ViewMenu } from './topbar/ViewMenu';
 
 /**
  * The left side of the editor: a rail with the tools at hand everywhere and the tasks (world,

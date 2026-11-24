@@ -7,7 +7,7 @@ import { mapSpan } from '../model/names';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import { tools } from '../tools/ToolController';
-import { ASSET_DRAG_TYPE } from './panels/AssetPanel';
+import { ASSET_DRAG_TYPE } from './panels/assets/assetDrag';
 
 /** Hosts the Pixi canvas; wires resize, tools and drag-and-drop placement. */
 export function MapView() {
