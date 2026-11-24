@@ -29,8 +29,148 @@ export function clampRadius(km: number, group: string): number {
   return clamp(km, r.min, r.max);
 }
 
+/** The letter of each tool. */
+const TOOL_KEYS: Record<string, ToolId> = {
+  v: 'select',
+  h: 'pan',
+  r: 'raise',
+  l: 'lower',
+  s: 'smooth',
+  f: 'flatten',
+  m: 'ridge',
+  b: 'paint',
+  e: 'erase',
+  w: 'river',
+  k: 'lake',
+  d: 'road',
+  n: 'border',
+  o: 'object',
+  t: 'label',
+  g: 'territory',
+  x: 'fog',
+  i: 'select',
+  u: 'measure',
+  p: 'peak',
+  a: 'area',
+};
+
 /** The keys: shortcuts of the editor, of the draft being drawn and of the brushes, and the tools' letters. */
 export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure: MeasureTool) {
+  /** Space held: the pointer pans. */
+  function holdSpace(e: KeyboardEvent) {
+    if (!s.spaceDown) {
+      s.spaceDown = true;
+      look.updateCursorStyle();
+      look.updateBrushCursor();
+    }
+    e.preventDefault();
+  }
+
+  /** With Ctrl or Cmd: undo and redo, save, duplicate, select all, fit the view, the order of symbols. */
+  function shortcut(e: KeyboardEvent, st: ReturnType<typeof useEditor.getState>, k: string) {
+    const lk = k.toLowerCase();
+    if (lk === 'z') {
+      e.preventDefault();
+      if (e.shiftKey) history.redo();
+      else history.undo();
+    } else if (lk === 'y') {
+      e.preventDefault();
+      history.redo();
+    } else if (lk === 's') {
+      e.preventDefault();
+      st.set({ saveStatus: 'pending' });
+      void editor.saveNow();
+    } else if (lk === 'd') {
+      e.preventDefault();
+      duplicateRefs(st.selection, 12 / editor.zoom);
+    } else if (lk === 'a' && st.tool === 'select') {
+      e.preventDefault();
+      const doc = useDoc.getState().doc;
+      st.select([
+        ...Object.values(doc.objects).filter((o) => !o.hidden).map((o) => ({ kind: 'object' as const, id: o.id })),
+        ...Object.values(doc.labels).filter((l) => !l.hidden).map((l) => ({ kind: 'label' as const, id: l.id })),
+      ]);
+    } else if (k === '0') {
+      e.preventDefault();
+      editor.renderer?.camera.fitWorld();
+      editor.renderer?.viewChanged();
+    } else if (k === ']' || k === '[') {
+      e.preventDefault();
+      const ids = st.selection.filter((r) => r.kind === 'object').map((r) => r.id);
+      if (ids.length) reorderObjects(ids, k === ']' ? (e.shiftKey ? 'front' : 'forward') : e.shiftKey ? 'back' : 'backward');
+    }
+  }
+
+  /** Escape lets go of what is in hand, the nearest first: placing the picture, a draft, a measurement, a detail area, the selection. */
+  function escape(st: ReturnType<typeof useEditor.getState>) {
+    if (st.referenceEdit) {
+      st.set({ referenceEdit: false });
+      return;
+    }
+    if (st.tool === 'area') areaCancel();
+    if (draw.draft) draw.cancelDraft();
+    else if (s.tool === 'measure') measure.clearMeasure();
+    // (working inside a detail area: Esc leaves it, once nothing is selected)
+    else if (st.insideArea && !st.selection.length) st.set({ insideArea: null });
+    else st.deselect();
+  }
+
+  /** Enter ends the line being drawn or measured. */
+  function enter() {
+    if (draw.draft) draw.finishDraft();
+    else if (s.tool === 'measure') {
+      measure.finish();
+    }
+  }
+
+  /** Delete takes away the draft's last point, or the selection, or the source being edited. */
+  function remove(e: KeyboardEvent, st: ReturnType<typeof useEditor.getState>) {
+    if (draw.draft) {
+      draw.draft.points.pop();
+      if (!draw.draft.points.length) draw.cancelDraft();
+      else draw.showDraft(draw.draft.points, null);
+    } else if (st.selection.length) deleteRefs(st.selection);
+    // placing sources: the source being edited goes, with its rivers and lakes
+    else if (st.tool === 'river' && st.riverMode === 'source' && st.activeSource) deleteSource(st.activeSource);
+    e.preventDefault();
+  }
+
+  /** The arrows nudge the selection (Shift: by ten). */
+  function nudge(e: KeyboardEvent, st: ReturnType<typeof useEditor.getState>, k: string) {
+    const step = (e.shiftKey ? 10 : 1) / editor.zoom;
+    const dx = k === 'ArrowLeft' ? -step : k === 'ArrowRight' ? step : 0;
+    const dy = k === 'ArrowUp' ? -step : k === 'ArrowDown' ? step : 0;
+    moveRefs(
+      st.selection.filter((r) => r.kind !== 'peak'),
+      dx,
+      dy,
+      undefined,
+      'nudge',
+    );
+    e.preventDefault();
+  }
+
+  /** The brackets size the brush (Shift: its strength) or the symbol about to be placed. */
+  function resize(e: KeyboardEvent, st: ReturnType<typeof useEditor.getState>, k: string) {
+    const up = k === ']' || k === '}';
+    const g = brushGroupOf(st.tool);
+    if (g) {
+      const b = st.brushes[g];
+      if (e.shiftKey) st.setBrush(g, { strength: clamp(b.strength + (up ? 0.05 : -0.05), 0.01, 1) });
+      else st.setBrush(g, { radiusKm: clampRadius(b.radiusKm * (up ? 1.15 : 1 / 1.15), g) });
+    } else if (st.tool === 'object') {
+      st.set({ stamp: { ...st.stamp, share: clamp(st.stamp.share * (up ? 1.15 : 1 / 1.15), ICON_SHARE_MIN, ICON_SHARE_MAX) } });
+      look.updateStampPreview();
+      editor.requestRender();
+    }
+  }
+
+  /** A digit picks the biome to paint. */
+  function pickBiome(st: ReturnType<typeof useEditor.getState>, k: string) {
+    st.set({ biome: Number(k) - 1 });
+    st.notify(t('Biome: {name}', { name: t(BIOMES[Number(k) - 1].name) }));
+  }
+
   const onKeyDown = (e: KeyboardEvent) => {
     if (isTyping(e)) return;
     if (e.key === '\\' && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -47,137 +187,15 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
     const st = useEditor.getState();
     const mod = e.metaKey || e.ctrlKey;
     const k = e.key;
-    if (k === ' ') {
-      if (!s.spaceDown) {
-        s.spaceDown = true;
-        look.updateCursorStyle();
-        look.updateBrushCursor();
-      }
-      e.preventDefault();
-      return;
-    }
-    if (mod) {
-      const lk = k.toLowerCase();
-      if (lk === 'z') {
-        e.preventDefault();
-        if (e.shiftKey) history.redo();
-        else history.undo();
-      } else if (lk === 'y') {
-        e.preventDefault();
-        history.redo();
-      } else if (lk === 's') {
-        e.preventDefault();
-        st.set({ saveStatus: 'pending' });
-        void editor.saveNow();
-      } else if (lk === 'd') {
-        e.preventDefault();
-        duplicateRefs(st.selection, 12 / editor.zoom);
-      } else if (lk === 'a' && st.tool === 'select') {
-        e.preventDefault();
-        const doc = useDoc.getState().doc;
-        st.select([
-          ...Object.values(doc.objects).filter((o) => !o.hidden).map((o) => ({ kind: 'object' as const, id: o.id })),
-          ...Object.values(doc.labels).filter((l) => !l.hidden).map((l) => ({ kind: 'label' as const, id: l.id })),
-        ]);
-      } else if (k === '0') {
-        e.preventDefault();
-        editor.renderer?.camera.fitWorld();
-        editor.renderer?.viewChanged();
-      } else if (k === ']' || k === '[') {
-        e.preventDefault();
-        const ids = st.selection.filter((r) => r.kind === 'object').map((r) => r.id);
-        if (ids.length) reorderObjects(ids, k === ']' ? (e.shiftKey ? 'front' : 'forward') : e.shiftKey ? 'back' : 'backward');
-      }
-      return;
-    }
-    if (k === 'Escape' && st.referenceEdit) {
-      st.set({ referenceEdit: false });
-      return;
-    }
-    if (k === 'Escape') {
-      if (st.tool === 'area') areaCancel();
-      if (draw.draft) draw.cancelDraft();
-      else if (s.tool === 'measure') measure.clearMeasure();
-      // (working inside a detail area: Esc leaves it, once nothing is selected)
-      else if (st.insideArea && !st.selection.length) st.set({ insideArea: null });
-      else st.deselect();
-      return;
-    }
-    if (k === 'Enter') {
-      if (draw.draft) draw.finishDraft();
-      else if (s.tool === 'measure') {
-        measure.finish();
-      }
-      return;
-    }
-    if (k === 'Delete' || k === 'Backspace') {
-      if (draw.draft) {
-        draw.draft.points.pop();
-        if (!draw.draft.points.length) draw.cancelDraft();
-        else draw.showDraft(draw.draft.points, null);
-      } else if (st.selection.length) deleteRefs(st.selection);
-      // placing sources: the source being edited goes, with its rivers and lakes
-      else if (st.tool === 'river' && st.riverMode === 'source' && st.activeSource) deleteSource(st.activeSource);
-      e.preventDefault();
-      return;
-    }
-    if (k.startsWith('Arrow') && st.selection.length) {
-      const step = (e.shiftKey ? 10 : 1) / editor.zoom;
-      const dx = k === 'ArrowLeft' ? -step : k === 'ArrowRight' ? step : 0;
-      const dy = k === 'ArrowUp' ? -step : k === 'ArrowDown' ? step : 0;
-      moveRefs(
-        st.selection.filter((r) => r.kind !== 'peak'),
-        dx,
-        dy,
-        undefined,
-        'nudge',
-      );
-      e.preventDefault();
-      return;
-    }
-    if (k === '[' || k === ']' || k === '{' || k === '}') {
-      const up = k === ']' || k === '}';
-      const g = brushGroupOf(st.tool);
-      if (g) {
-        const b = st.brushes[g];
-        if (e.shiftKey) st.setBrush(g, { strength: clamp(b.strength + (up ? 0.05 : -0.05), 0.01, 1) });
-        else st.setBrush(g, { radiusKm: clampRadius(b.radiusKm * (up ? 1.15 : 1 / 1.15), g) });
-      } else if (st.tool === 'object') {
-        st.set({ stamp: { ...st.stamp, share: clamp(st.stamp.share * (up ? 1.15 : 1 / 1.15), ICON_SHARE_MIN, ICON_SHARE_MAX) } });
-        look.updateStampPreview();
-        editor.requestRender();
-      }
-      return;
-    }
-    if (st.tool === 'paint' && /^[1-8]$/.test(k)) {
-      st.set({ biome: Number(k) - 1 });
-      st.notify(t('Biome: {name}', { name: t(BIOMES[Number(k) - 1].name) }));
-      return;
-    }
-    const map: Record<string, ToolId> = {
-      v: 'select',
-      h: 'pan',
-      r: 'raise',
-      l: 'lower',
-      s: 'smooth',
-      f: 'flatten',
-      m: 'ridge',
-      b: 'paint',
-      e: 'erase',
-      w: 'river',
-      k: 'lake',
-      d: 'road',
-      n: 'border',
-      o: 'object',
-      t: 'label',
-      g: 'territory',
-      x: 'fog',
-      i: 'select',
-      u: 'measure',
-      p: 'peak',
-      a: 'area',
-    };
-    const tool = map[k.toLowerCase()];
+    if (k === ' ') return holdSpace(e);
+    if (mod) return shortcut(e, st, k);
+    if (k === 'Escape') return escape(st);
+    if (k === 'Enter') return enter();
+    if (k === 'Delete' || k === 'Backspace') return remove(e, st);
+    if (k.startsWith('Arrow') && st.selection.length) return nudge(e, st, k);
+    if (k === '[' || k === ']' || k === '{' || k === '}') return resize(e, st, k);
+    if (st.tool === 'paint' && /^[1-8]$/.test(k)) return pickBiome(st, k);
+    const tool = TOOL_KEYS[k.toLowerCase()];
     if (tool && !e.altKey) {
       st.setTool(tool);
       return;
