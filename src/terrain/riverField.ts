@@ -1,9 +1,9 @@
 import { RIVER_HW_MIN, RIVER_MIN_PX, riverCurve, riverNet, riverShape, type RiverNet, type RiverShape } from '../model/rivers';
 import { smoothstep } from '../core/math';
-import { isOpenWater, waterNear } from '../terrain/lakes';
+import { isOpenWater, waterNear } from './lakes';
 import type { PathFeature } from '../model/types';
-import type { CellRect, TerrainModel } from '../terrain/TerrainModel';
-import { TileGrid } from '../terrain/TileGrid';
+import type { CellRect, TerrainModel } from './TerrainModel';
+import { TileGrid } from './TileGrid';
 
 /*
  * Rivers drawn by the terrain shader, as the same water as the sea and lakes: where they meet,

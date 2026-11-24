@@ -1,5 +1,5 @@
 import { t } from '../i18n';
-import { brushRange } from '../ui/format';
+import { brushRange } from '../terrain/brushes';
 import { history } from '../model/history';
 import type { DetailArea } from '../model/types';
 import { areaTileBytes, dropOrphanAreaTiles, loadAreaTiles, saveAreaTiles } from '../persistence/areaTiles';
@@ -8,7 +8,7 @@ import type { MapRenderer } from '../render/MapRenderer';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import type { CellRect, TerrainModel, TileChange } from '../terrain/TerrainModel';
-import { AreaLand, KERNEL_VERSION } from './areaLand';
+import { AreaLand, KERNEL_VERSION } from '../terrain/areaLand';
 
 /** An area is shown with its relief once it is this wide on screen (px); narrower, the world's cells under it show what it holds. */
 const SHOW_PX = 48;

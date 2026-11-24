@@ -3,7 +3,8 @@ import { roadLook, roadSurface } from '../model/roads';
 import type { MapDocument, PathFeature, RoadSurface, Vec2 } from '../model/types';
 import type { WorldLayer } from './MapRenderer';
 import { hexToNumber, type StylePreset } from './styles';
-import { cutNearView, dashes, dots, sampleSpline, strokePolyline, viewInside, type ViewRect } from './vectorGeometry';
+import { sampleSpline } from '../model/curves';
+import { cutNearView, dashes, dots, strokePolyline, viewInside, type ViewRect } from './vectorGeometry';
 
 interface Entry {
   path: PathFeature;

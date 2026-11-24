@@ -34,18 +34,18 @@ import {
   type Vec2,
 } from '../../model/types';
 import { namedPieces, realmList, realmPieces } from '../../model/realms';
-import { objectSize } from '../../model/geometry';
+import { objectSize } from '../../assets/objectGeometry';
 import { labelGroup, labelOwn, labelStyle, mapLong, mapSpan, PATH_SHARE_MAX, PATH_SHARE_MIN, objectNameGroup, objectNameStyle, pathNameGroup, pathNameStyle, peakNameGroup, peakNameStyle } from '../../model/names';
 import { labelResetPatch, labelStylePatch, ownStylePatch } from '../../editor/names';
 import { ItemNameStyle } from './NameStyles';
 import { useDoc } from '../../store/docStore';
 import { useEditor, useViewInfo } from '../../store/editorStore';
-import { fixedOutline, outlineCurve, sampleSpline } from '../../render/vectorGeometry';
+import { fixedOutline, outlineCurve, sampleSpline } from '../../model/curves';
 import { retraceNow } from '../../editor/regions';
 import { ColorField, Hint, MeasureField, NumberField, Select, Slider, TextField, Toggle } from '../controls/controls';
 import { useTranslation } from 'react-i18next';
 import { t } from '../../i18n';
-import { riverEnd, tributaries } from '../../editor/waterLinks';
+import { riverEnd, tributaries } from '../../terrain/waterLinks';
 import { RiverSource, SourceWidth } from './SourceControls';
 import { RiverWidth } from './RiverWidth';
 import { widthForFlow } from '../../model/rivers';

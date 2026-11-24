@@ -1,6 +1,6 @@
 import type { PathFeature, Vec2 } from '../model/types';
-import { isOpenWater, lakeAt } from '../terrain/lakes';
-import { isLake, type TerrainModel } from '../terrain/TerrainModel';
+import { isOpenWater, lakeAt } from './lakes';
+import { isLake, type TerrainModel } from './TerrainModel';
 
 /*
  * How the waters of the map connect, read off the map itself (not stored, so it never goes

@@ -1,5 +1,5 @@
-import { assetLibrary } from '../assets/library';
-import type { MapObject, Vec2 } from './types';
+import { assetLibrary } from './library';
+import type { MapObject, Vec2 } from '../model/types';
 
 export function objectSize(o: MapObject): { w: number; h: number } {
   const aspect = assetLibrary.get(o.assetId)?.aspect ?? 1;

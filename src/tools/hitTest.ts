@@ -1,11 +1,11 @@
 import { roadLook } from '../model/roads';
 import type { Geo } from '../core/geo';
 import { distToSegment, pointInPolygon } from '../core/math';
-import { objectHandles, toLocal } from '../model/geometry';
+import { objectHandles, toLocal } from '../assets/objectGeometry';
 import type { MapDocument, SelectionRef, Vec2 } from '../model/types';
 import type { ResolvedPeak } from '../terrain/peaks';
-import { outlineCurve, sampleSpline } from '../render/vectorGeometry';
-import { objectSize } from '../model/geometry';
+import { outlineCurve, sampleSpline } from '../model/curves';
+import { objectSize } from '../assets/objectGeometry';
 
 /** Shift x so it is the copy of `x` nearest to `ref` (longitude wrap). */
 export function nearX(geo: Geo, ref: number, x: number): number {

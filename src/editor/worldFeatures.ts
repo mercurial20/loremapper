@@ -2,12 +2,23 @@ import { simplifyPath, uid } from '../core/math';
 import { Simplex3 } from '../core/noise3';
 import { history } from '../model/history';
 import type { MapDocument, MapLabel, MapObject, Territory, Vec2 } from '../model/types';
-import type { WorldFeatures } from '../presets/worlds';
 import { STYLE_PRESETS } from '../render/styles';
 import { useDoc } from '../store/docStore';
+import type { MapPoint } from '../terrain/gen/sketch';
 import { editor } from './Editor';
 import { newObject } from './commands';
 import { t } from '../i18n';
+
+/**
+ * What a built-in world brings besides terrain: realms (their borders follow
+ * the generated coast), named places and the names of seas, bays and islands.
+ * Positions are map fractions, like the sketch.
+ */
+export interface WorldFeatures {
+  realms?: { name: string; color: string; pts: MapPoint[] }[];
+  places?: { name: string; at: MapPoint; kind: 'capital' | 'city' | 'town' | 'village' | 'port' | 'temple' | 'fortress' | 'ruins' }[];
+  names?: { text: string; at: MapPoint; kind: 'ocean' | 'sea' | 'bay' | 'island' | 'region'; rotation?: number }[];
+}
 
 const PLACE_ASSET: Record<NonNullable<WorldFeatures['places']>[number]['kind'], [asset: string, scale: number]> = {
   capital: ['builtin:city-capital', 1.45],

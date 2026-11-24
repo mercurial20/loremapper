@@ -1,6 +1,6 @@
 import type { PlanetSettings } from '../core/planet';
 import type { WaterSource } from '../model/types';
-import { RiverField, type PreparedRiver } from '../render/riverField';
+import { RiverField, type PreparedRiver } from './riverField';
 import { buildCatchment, type Catchment } from './catchment';
 import { affectedSources } from './sourceDependencies';
 import { runSources, type SourceRunOptions, type Water, type WaterRun } from './sourceRun';

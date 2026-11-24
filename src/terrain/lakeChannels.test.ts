@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { flatMap } from '../core/planet';
 import { riverCurve } from '../model/rivers';
 import type { PathFeature } from '../model/types';
-import { RiverField, riverDistance } from '../render/riverField';
+import { RiverField, riverDistance } from './riverField';
 import { TerrainModel } from './TerrainModel';
 import { lakeChannels } from './lakeChannels';
 import { isOpenWater, setLake } from './lakes';

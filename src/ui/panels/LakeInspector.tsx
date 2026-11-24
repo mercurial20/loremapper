@@ -6,7 +6,7 @@ import { editor } from '../../editor/Editor';
 import { deleteSelectedLake, selectedLake, setLakeLevel } from '../../editor/lakes';
 import { useEditor } from '../../store/editorStore';
 import { useDoc } from '../../store/docStore';
-import { lakeLinks } from '../../editor/waterLinks';
+import { lakeLinks } from '../../terrain/waterLinks';
 import type { LakeInfo } from '../../terrain/lakes';
 import { Slider } from '../controls/controls';
 

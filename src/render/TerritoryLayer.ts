@@ -7,7 +7,8 @@ import type { Camera } from './Camera';
 import type { WorldLayer } from './MapRenderer';
 import { hexToNumber, type StylePreset } from './styles';
 import { TextLabel } from './TextLabel';
-import { cutNearView, dashes, dots, outlineCurve, strokePolyline, viewInside, type ViewRect } from './vectorGeometry';
+import { outlineCurve } from '../model/curves';
+import { cutNearView, dashes, dots, strokePolyline, viewInside, type ViewRect } from './vectorGeometry';
 
 interface TEntry {
   t: Territory;

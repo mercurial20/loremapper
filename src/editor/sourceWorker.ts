@@ -1,7 +1,7 @@
 import { t } from '../i18n';
 import { history } from '../model/history';
 import type { WaterSource } from '../model/types';
-import { registerPreparedRivers, type PreparedRiver } from '../render/riverField';
+import { registerPreparedRivers, type PreparedRiver } from '../terrain/riverField';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import type { SourceReply, SourceRequest } from '../terrain/source.worker';

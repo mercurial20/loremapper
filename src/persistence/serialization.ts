@@ -1,7 +1,7 @@
 import { defaultPlanet } from '../core/planet';
 import { NO_WATER } from '../terrain/TerrainModel';
-import type { ProjectRecord } from '../persistence/db';
-import { ADAPTIVE_DEFAULT, ADAPTIVE_PX, defaultView, emptyDocument, type MapDocument, type NameStyle, type MapLabel, type MapObject, type PathFeature, type ProjectMeta } from './types';
+import type { ProjectRecord } from './db';
+import { ADAPTIVE_DEFAULT, ADAPTIVE_PX, defaultView, emptyDocument, type MapDocument, type NameStyle, type MapLabel, type MapObject, type PathFeature, type ProjectMeta } from '../model/types';
 import { t } from '../i18n';
 
 /**

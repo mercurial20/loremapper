@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { flatMap } from '../core/planet';
 import type { DetailArea, PathFeature } from '../model/types';
-import { TerrainModel } from '../terrain/TerrainModel';
+import { TerrainModel } from './TerrainModel';
 import { AreaLand } from './areaLand';
 
 /** A flat 500 km world with gentle hills, and a 2 km area on it. */

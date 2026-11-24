@@ -1,14 +1,15 @@
 import { Container, Graphics, Text, TextStyle } from 'pixi.js';
 import type { Geo } from '../core/geo';
 import { simplifyPath } from '../core/math';
-import { objectCorners, objectHandles, rotateHandle } from '../model/geometry';
+import { objectCorners, objectHandles, rotateHandle } from '../assets/objectGeometry';
 import type { MapDocument, SelectionRef, Vec2 } from '../model/types';
 import { brushWeight } from '../terrain/brushes';
 import { roadLook } from '../model/roads';
 import { FONT_FAMILY } from './fonts';
 import type { WorldLayer } from './MapRenderer';
 import { territoryLabelPos } from './TerritoryLayer';
-import { fixedOutline, outlineCurve, sampleSpline, strokePolyline } from './vectorGeometry';
+import { fixedOutline, outlineCurve, sampleSpline } from '../model/curves';
+import { strokePolyline } from './vectorGeometry';
 
 export interface BrushCursor {
   x: number;

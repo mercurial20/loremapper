@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FORMAT_VERSION, migrateProject, normalizeDoc } from './serialization';
-import { emptyDocument } from './types';
-import { ownWidth } from './rivers';
+import { emptyDocument } from '../model/types';
+import { ownWidth } from '../model/rivers';
 
 describe('project serialisation', () => {
   it('keeps version 10 sources opt-in to terrain runoff', () => {

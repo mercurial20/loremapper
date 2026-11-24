@@ -1,4 +1,4 @@
-import { FORMAT_VERSION, migrateProject } from '../model/serialization';
+import { FORMAT_VERSION, migrateProject } from './serialization';
 import type { MapDocument, ProjectMeta } from '../model/types';
 import { RASTER_LAYERS, TerrainModel, WATER_DETAIL, type RasterLayer } from '../terrain/TerrainModel';
 import type { RasterArray } from '../terrain/TileGrid';

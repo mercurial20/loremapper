@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { autoSize, groupStyle, labelGroup, labelStyle, objectNameGroup, objectNameStyle, objectShowsName, pathNameGroup, readableAt, screenPx } from './names';
-import { normalizeDoc } from './serialization';
+import { normalizeDoc } from '../persistence/serialization';
 import { emptyDocument, NAME_GROUP, type MapDocument, type MapLabel, type MapObject, type PathFeature } from './types';
 
 const L = 2048;

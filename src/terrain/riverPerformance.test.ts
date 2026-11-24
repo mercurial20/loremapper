@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { riverPerformanceScene } from '../terrain/riverFixtures';
+import { riverPerformanceScene } from './riverFixtures';
 import { RiverField } from './riverField';
 
 describe('river field edit budgets', () => {

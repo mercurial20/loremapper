@@ -1,7 +1,7 @@
 import { alongCurve, nearestOnCurve, riverCurve } from '../model/rivers';
 import type { PathFeature, PathOutlet, Vec2 } from '../model/types';
-import { isOpenWater, lakeDepthAt } from '../terrain/lakes';
-import type { TerrainModel } from '../terrain/TerrainModel';
+import { isOpenWater, lakeDepthAt } from './lakes';
+import type { TerrainModel } from './TerrainModel';
 
 /*
  * Snapping a river's ends while it is drawn: a river runs into the sea, a lake or another river.

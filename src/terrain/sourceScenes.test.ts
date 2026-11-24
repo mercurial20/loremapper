@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { flatMap } from '../core/planet';
 import { curveLengths, riverCurve, riverNet, riverShape } from '../model/rivers';
 import type { PathFeature, Vec2, WaterSource } from '../model/types';
-import { riverDistance, RiverField } from '../render/riverField';
+import { riverDistance, RiverField } from './riverField';
 import { buildCatchment, collectRunoff } from './catchment';
 import { generate } from './generator';
 import { generatedRiverParams, generatedRiverSources, wetFlowDrops } from './riverFixtures';

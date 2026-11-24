@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { flatMap } from '../core/planet';
 import { nearestOnCurve, riverCurve, riverNet, riverShape } from '../model/rivers';
 import type { PathFeature, Vec2 } from '../model/types';
-import { TerrainModel } from '../terrain/TerrainModel';
-import { thinConfluenceScene, wideRiverScene } from '../terrain/riverFixtures';
+import { TerrainModel } from './TerrainModel';
+import { thinConfluenceScene, wideRiverScene } from './riverFixtures';
 import { registerPreparedRivers, riverDistance, RiverField } from './riverField';
 
 /*

@@ -2,9 +2,9 @@ import type { Vec2 } from '../model/types';
 import { useEditor } from '../store/editorStore';
 import { clearLake, lakeInfo, relevelLake, type LakeInfo } from '../terrain/lakes';
 import { t } from '../i18n';
-import { pushTileChange } from '../tools/ToolController';
 import { editor } from './Editor';
 import { ensureGeography, freshGeography, regionAt } from './geography';
+import { pushTileChange } from './rasterHistory';
 
 /*
  * The selected lake: its figures, its level and removing it. A lake has no id; it is the water

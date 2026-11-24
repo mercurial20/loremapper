@@ -1,7 +1,6 @@
 import { assetLibrary } from '../assets/library';
 import { inspectAt, pickRegionAt } from '../editor/geography';
 import { formatLength } from '../core/units';
-import { brushRange } from '../ui/format';
 import { clamp, simplifyPath, uid } from '../core/math';
 import { BIOMES } from '../core/planet';
 import {
@@ -22,8 +21,8 @@ import {
 import { editor } from '../editor/Editor';
 import { areaCancel, areaCursor, areaDown, areaMove, areaUp, areaWheel } from './areaTool';
 import { areaLands } from '../editor/areaLands';
-import { areaRate, type AreaLand } from '../editor/areaLand';
-import { handleCursor, HANDLE_DIRS, objectSize, rotateHandle } from '../model/geometry';
+import { areaRate, type AreaLand } from '../terrain/areaLand';
+import { handleCursor, HANDLE_DIRS, objectSize, rotateHandle } from '../assets/objectGeometry';
 import { territoryLabelPos } from '../render/TerritoryLayer';
 import { autoNameSize, joinRealm } from '../model/realms';
 import { history } from '../model/history';
@@ -33,19 +32,20 @@ import type { MapDocument, MapLabel, MapObject, PathFeature, PathOutlet, Selecti
 import { hexToNumber, STYLE_PRESETS } from '../render/styles';
 import { useDoc } from '../store/docStore';
 import { brushGroupOf, togglePanel, useEditor, type ToolId } from '../store/editorStore';
-import { Stroke, type TerrainOp } from '../terrain/brushes';
+import { brushRange, Stroke, type TerrainOp } from '../terrain/brushes';
 import { cellsAlong, erodeRiver, newWaterCells, waterIn } from '../terrain/riverErosion';
 import { carveUplift } from '../terrain/upliftStroke';
-import { clearLake, fillBasin, lakeAt, lakeDepthAt, lakesFollowGround, paintLake, setLake, touchingLakes } from '../terrain/lakes';
+import { clearLake, fillBasin, lakeAt, lakeDepthAt, paintLake, setLake, touchingLakes } from '../terrain/lakes';
 import { pickLake, selectLake } from '../editor/lakes';
-import { riverSnapAt, snapRiver, type SnappedRiver } from '../editor/riverSnap';
+import { pushTileChange, pushTileChanges } from '../editor/rasterHistory';
+import { riverSnapAt, snapRiver, type SnappedRiver } from '../terrain/riverSnap';
 import { addCrestLine, snapToCrest } from '../editor/ranges';
-import { addSource, deleteSource, previewSource, pushGroundChange, sourceAt, updateSource } from '../editor/sources';
+import { addSource, deleteSource, previewSource, sourceAt, updateSource } from '../editor/sources';
 import { crestCurve } from '../terrain/ranges';
-import { fixedOutline, sampleSpline } from '../render/vectorGeometry';
+import { fixedOutline, sampleSpline } from '../model/curves';
 import { routeThrough } from '../model/borderRoute';
 import { fillAt } from '../editor/regions';
-import type { TerrainModel, TileChange } from '../terrain/TerrainModel';
+import type { TerrainModel } from '../terrain/TerrainModel';
 import { curveLengths, riverCurve, riverNet, widthAt } from '../model/rivers';
 import { groupStyle, ICON_SHARE_MAX, ICON_SHARE_MIN, mapLong, mapSpan, nameGroup } from '../model/names';
 import { pathFraction } from '../render/NameLayer';
@@ -1976,62 +1976,6 @@ function lakeLevelAt(m: TerrainModel, x: number, y: number): number | null {
   if (y < 0 || y >= m.H) return null;
   const { depth, level } = lakeDepthAt(m, m.geo.wrapX(x), y);
   return depth > 0 ? level : null;
-}
-
-/**
- * Lakes follow edits of the ground, in the same undo step: an edit's height changes, plus how
- * the lakes near it changed (none for the Lake tool's own edits, which shape lakes themselves).
- */
-function withLakes(changes: TileChange[], model: TerrainModel): TileChange[] {
-  if (changes.some((c) => c.layer === 'lake')) return changes;
-  const out = [...changes];
-  for (const c of changes) {
-    const lc = c.layer === 'height' ? lakesFollowGround(model, c) : null;
-    if (lc) out.push(lc);
-  }
-  return out;
-}
-
-/**
- * Push several raster changes (e.g. water and the valley it cut) as one undo step (`extra`: what
- * else its undo and redo do, after the rasters: the detail areas that followed the land).
- */
-export function pushTileChanges(changes: TileChange[], label: string, model = editor.model!, extra: { undo(): void; redo(): void } | null = null) {
-  changes = withLakes(changes, model);
-  let bytes = 0;
-  for (const c of changes) for (const v of [...c.before.values(), ...c.after.values()]) bytes += v?.byteLength ?? 0;
-  pushGroundChange(model, changes, {
-    label,
-    cost: bytes,
-    undo: () => {
-      for (const c of changes.slice().reverse()) model.applyTiles(c, 'before');
-      extra?.undo();
-    },
-    redo: () => {
-      for (const c of changes) model.applyTiles(c, 'after');
-      extra?.redo();
-    },
-  });
-  track('first_edit');
-}
-
-/** Push a raster change onto the undo stack. */
-export function pushTileChange(change: TileChange, label: string, model = editor.model!) {
-  if (change.layer === 'height') {
-    // lakes and water sources follow the new ground
-    pushTileChanges([change], label, model);
-    return;
-  }
-  let bytes = 0;
-  for (const v of change.before.values()) bytes += v?.byteLength ?? 0;
-  for (const v of change.after.values()) bytes += v?.byteLength ?? 0;
-  history.push({
-    label,
-    cost: bytes,
-    undo: () => model.applyTiles(change, 'before'),
-    redo: () => model.applyTiles(change, 'after'),
-  });
-  track('first_edit');
 }
 
 useDoc.subscribe((s, prev) => {

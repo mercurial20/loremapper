@@ -1,5 +1,5 @@
 import { Container } from 'pixi.js';
-import { objectSize } from '../model/geometry';
+import { objectSize } from '../assets/objectGeometry';
 import { MIN_ICON_PX, MIN_NAME_PX, objectNameGroup, objectNameStyle, objectShowsName, pathNameGroup, pathNameStyle, pathShowsName, readableAt, sameStyle, screenPx } from '../model/names';
 import type { MapDocument, MapObject, NameGroup, NameStyle, PathFeature, Vec2 } from '../model/types';
 import type { Camera } from './Camera';
@@ -7,7 +7,7 @@ import type { WorldLayer } from './MapRenderer';
 import type { StylePreset } from './styles';
 import type { LabelLayer } from './TerritoryLayer';
 import { TextLabel } from './TextLabel';
-import { sampleSpline } from './vectorGeometry';
+import { sampleSpline } from '../model/curves';
 
 interface Entry {
   kind: 'object' | 'path';

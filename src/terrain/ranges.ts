@@ -1,6 +1,6 @@
 import { clamp } from '../core/math';
 import type { MountainRange, Vec2 } from '../model/types';
-import { sampleSpline } from '../render/vectorGeometry';
+import { sampleSpline } from '../model/curves';
 import type { RasterArray } from './TileGrid';
 import type { TerrainModel, TileChange } from './TerrainModel';
 import { WIDTH_VARIATION, type RangeJob, type RangeJobRange } from './rangeUplift';

@@ -1,5 +1,5 @@
 import { Container, Sprite, Texture, type UniformGroup } from 'pixi.js';
-import type { AreaLand } from '../editor/areaLand';
+import type { AreaLand } from '../terrain/areaLand';
 import type { MapRenderer, WorldLayer } from './MapRenderer';
 import type { RasterTileLayer } from './RasterTileLayer';
 import type { ViewRect } from './vectorGeometry';

@@ -1,7 +1,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import { RenderTexture } from 'pixi.js';
 import { assetLibrary } from '../assets/library';
-import { FORMAT_VERSION, migrateProject } from '../model/serialization';
+import { FORMAT_VERSION, migrateProject } from '../persistence/serialization';
 import type { AssetRecord, ProjectRecord, TileRecord } from '../persistence/db';
 import { getProjectRecord, writeFullProject } from '../persistence/projects';
 import { shuffleBytes, unshuffleBytes, type TileEncoding } from '../persistence/tileCodec';

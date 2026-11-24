@@ -2,7 +2,7 @@ import { polygonCentroid } from '../../core/math';
 import { formatHeight, formatLength } from '../../core/units';
 import { editor } from '../../editor/Editor';
 import { TERRITORY_TYPE_LABELS } from '../../model/types';
-import { sampleSpline } from '../../render/vectorGeometry';
+import { sampleSpline } from '../../model/curves';
 import { useDoc } from '../../store/docStore';
 import { useEditor } from '../../store/editorStore';
 import { formatPlace } from '../format';

@@ -8,7 +8,7 @@ import { simulateSource } from './waterSim';
 import { curveLengths, riverCurve } from '../model/rivers';
 import { defaultPlanet } from '../core/planet';
 import { TerrainModel } from './TerrainModel';
-import { RiverField, riverDistance } from '../render/riverField';
+import { RiverField, riverDistance } from './riverField';
 import { isOpenWater } from './lakes';
 
 describe('terrain-fed river courses', () => {

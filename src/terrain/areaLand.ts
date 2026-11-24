@@ -1,11 +1,11 @@
 import { areaGrid } from '../model/areas';
 import { riverNet, riverShape } from '../model/rivers';
 import type { DetailArea, PathFeature, Vec2 } from '../model/types';
-import { RiverField } from '../render/riverField';
-import { bedDepthM, cutBeds, enlarge, KERNEL_V1, type KernelRiver } from '../terrain/detail/v1';
-import { NO_WATER, TerrainModel, type CellRect, type RasterLayer, type TileChange } from '../terrain/TerrainModel';
-import type { RasterArray } from '../terrain/TileGrid';
-import { isOpenWater } from '../terrain/lakes';
+import { RiverField } from './riverField';
+import { bedDepthM, cutBeds, enlarge, KERNEL_V1, type KernelRiver } from './detail/v1';
+import { NO_WATER, TerrainModel, type CellRect, type RasterLayer, type TileChange } from './TerrainModel';
+import type { RasterArray } from './TileGrid';
+import { isOpenWater } from './lakes';
 
 /** The version of the detail kernel new areas are made with (see terrain/detail). */
 export const KERNEL_VERSION = KERNEL_V1;

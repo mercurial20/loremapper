@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { defaultPlanet, flatMap } from '../core/planet';
 import type { PathFeature, Vec2 } from '../model/types';
-import { TerrainModel } from '../terrain/TerrainModel';
+import { TerrainModel } from './TerrainModel';
 import { nearestOnCurve, riverCurve, riverNet, riverShape } from '../model/rivers';
-import { isOpenWater } from '../terrain/lakes';
+import { isOpenWater } from './lakes';
 import { keptOffset, keptWidth, packOffset, packWidth, riverDistance, RiverField, slopeBits, slopeOf, unpackOffset, unpackWidth } from './riverField';
 
 const river = (id: string, points: Vec2[], extra: Partial<PathFeature> = {}): PathFeature => ({

@@ -2,7 +2,7 @@ import { t } from '../i18n';
 import { history } from '../model/history';
 import { traceRegions, type TraceGrid, type TracedRegion } from '../model/regionTrace';
 import type { MapDocument, PathFeature, Territory, Vec2 } from '../model/types';
-import { sampleSpline } from '../render/vectorGeometry';
+import { sampleSpline } from '../model/curves';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import { drawnRows } from '../terrain/drawnHeight';

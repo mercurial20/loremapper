@@ -7,7 +7,7 @@ import { continueSource, deleteAllSources, deleteSource, detachSource, rerunAllS
 import { formatNumber, t } from '../../i18n';
 import { N_ } from '../../i18n/mark';
 import type { PathFeature, SourceEnd, WaterSource } from '../../model/types';
-import { sampleSpline } from '../../render/vectorGeometry';
+import { sampleSpline } from '../../model/curves';
 import { useDoc } from '../../store/docStore';
 import { useEditor } from '../../store/editorStore';
 import { climateLatAt } from '../../terrain/waterSim';
