@@ -3,13 +3,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { seedFromString } from '../../core/math';
 import { surfaceAreaKm2 } from '../../core/planet';
 import { formatArea, formatHeight } from '../../core/units';
-import { generateWorld, genParams, PreviewWorker, SMALL_MAP_KM, type GenerateOptions, type RiverAmount } from '../../editor/generate';
-import type { GenType, Realism, Surface, Template } from '../../terrain/generator';
-import { earthSized } from '../../terrain/earthSize';
+import { generateWorld, PreviewWorker, SMALL_MAP_KM, worldRequest, type GenerateOptions } from '../../editor/generate';
 import { defaultWindFrom } from '../../terrain/gen/climate';
+import { DEFAULT_GENERATOR, generatorInfo } from '../../terrain/generators/catalog';
+import type { GenType, GeneratorId, Realism, RiverAmount, Surface, Template } from '../../terrain/generators/contract';
 import { useDoc } from '../../store/docStore';
 import { useEditor } from '../../store/editorStore';
 import { Segmented, Slider, TextField, Toggle } from '../controls/controls';
+import { GeneratorChoice } from './GeneratorChoice';
 import { Modal } from './Modal';
 import { useTranslation } from 'react-i18next';
 import { N_ } from '../../i18n';
@@ -100,11 +101,14 @@ const PRESETS: Preset[] = [
   },
 ];
 
-const REALISM: { value: Realism; label: string; seconds: number; desc: string }[] = [
-  { value: 'easy', label: N_('Easy'), seconds: 19, desc: N_('Tectonic plates raise the land and rivers wear it into valleys and ridges; winds, rain shadows, rivers and biomes.') },
-  { value: 'medium', label: N_('Medium'), seconds: 22, desc: N_('Lets the river network settle further, for longer rivers and cleaner valleys.') },
-  { value: 'high', label: N_('High'), seconds: 28, desc: N_('Settles the river network fully and rounds ridges by soil creep.') },
-  { value: 'ultra', label: N_('Ultra'), seconds: 33, desc: N_('Also carves fine valleys at full resolution. The slowest option.') },
+/** The dialog's small pictures of a world: this many cells (a flat map keeps its own proportions). */
+const PREVIEW = { W: 512, H: 256 };
+
+const REALISM: { value: Realism; label: string; desc: string }[] = [
+  { value: 'easy', label: N_('Easy'), desc: N_('Tectonic plates raise the land and rivers wear it into valleys and ridges; winds, rain shadows, rivers and biomes.') },
+  { value: 'medium', label: N_('Medium'), desc: N_('Lets the river network settle further, for longer rivers and cleaner valleys.') },
+  { value: 'high', label: N_('High'), desc: N_('Settles the river network fully and rounds ridges by soil creep.') },
+  { value: 'ultra', label: N_('Ultra'), desc: N_('Also carves fine valleys at full resolution. The slowest option.') },
 ];
 
 /** Flat maps: the climate at the map's centre, as a latitude on an Earth-like world. */
@@ -167,6 +171,7 @@ export function GenerateDialog() {
   const smallMap = planet?.mapType === 'flat' && Math.max(planet.gridWidth, planet.gridHeight) * (planet.cellKm ?? 1) < SMALL_MAP_KM;
   const [presetId, setPresetId] = useState(() => (smallMap ? 'part' : 'continents'));
   const preset = PRESETS.find((p) => p.id === presetId)!;
+  const [generator, setGenerator] = useState<GeneratorId>(DEFAULT_GENERATOR);
   const [realism, setRealism] = useState<Realism>('medium');
   const [seed, setSeed] = useState(randomSeed);
   // (the land share of the preset chosen at first, as when a preset is picked)
@@ -215,41 +220,27 @@ export function GenerateDialog() {
     setVariants(null);
   };
 
-  const options = (s: string): GenerateOptions => ({
-    type: preset.type,
-    template: preset.template,
-    realism,
-    seed: seedNumber(s),
-    landFraction: land,
-    mountains,
-    ranges,
-    mountainAge: age,
-    roughness: rough,
-    warmth,
-    wetness,
-    biomes,
-    rivers,
-    settlements,
-    region: preset.view ? 'view' : 'world',
-    climateLat: Number(climateLat),
-    surface: preset.surface,
-    wind,
-  });
+  // everything chosen here but the seed (the dialog also shows the same choices by other seeds)
+  const chosen = useMemo<Omit<GenerateOptions, 'seed'>>(
+    () => ({ generator, type: preset.type, template: preset.template, realism, landFraction: land, mountains, ranges, mountainAge: age, roughness: rough, warmth, wetness, biomes, rivers, settlements, region: preset.view ? 'view' : 'world', climateLat: Number(climateLat), surface: preset.surface, wind }),
+    [generator, preset, realism, land, mountains, ranges, age, rough, warmth, wetness, biomes, rivers, settlements, climateLat, wind],
+  );
+  const options = (s: string): GenerateOptions => ({ ...chosen, seed: seedNumber(s) });
 
   // live preview of exactly this seed and these settings (shape and climate; rivers and erosion are added on generate)
   const previewOptions = useMemo<GenerateOptions | null>(
     () =>
       preset.view
         ? null
-        : { type: preset.type, template: preset.template, realism: 'easy', seed: seedNumber(seed), landFraction: land, mountains, ranges, mountainAge: age, roughness: rough, warmth, wetness, biomes, rivers: 'none', settlements: false, region: 'world', climateLat: Number(climateLat), surface: preset.surface, wind },
-    [preset, seed, land, mountains, ranges, age, rough, warmth, wetness, biomes, climateLat, wind],
+        : { generator, type: preset.type, template: preset.template, realism: 'easy', seed: seedNumber(seed), landFraction: land, mountains, ranges, mountainAge: age, roughness: rough, warmth, wetness, biomes, rivers: 'none', settlements: false, region: 'world', climateLat: Number(climateLat), surface: preset.surface, wind },
+    [generator, preset, seed, land, mountains, ranges, age, rough, warmth, wetness, biomes, climateLat, wind],
   );
   useEffect(() => {
     if (!previewOptions) return;
     let live = true;
     const t = setTimeout(() => {
       setPreviewBusy(true);
-      void worker.current?.render(genParams(previewOptions, { W: 512, H: 256 })).then((img) => {
+      void worker.current?.render(generator, worldRequest(previewOptions, PREVIEW)).then((img) => {
         if (!live) return;
         if (img) setPreview(img);
         setPreviewBusy(false);
@@ -259,13 +250,13 @@ export function GenerateDialog() {
       live = false;
       clearTimeout(t);
     };
-  }, [previewOptions]);
+  }, [previewOptions, generator]);
 
   const showVariants = () => {
     const seeds = Array.from({ length: 6 }, randomSeed);
     setVariants(seeds.map((s) => ({ seed: s, image: null })));
     seeds.forEach((s, i) => {
-      void worker.current?.render(genParams(options(s), { W: 512, H: 256 })).then((img) => {
+      void worker.current?.render(generator, worldRequest(options(s), PREVIEW)).then((img) => {
         setVariants((v) => (v && v[i]?.seed === s ? v.map((x, k) => (k === i ? { ...x, image: img } : x)) : v));
       });
     });
@@ -278,16 +269,14 @@ export function GenerateDialog() {
   };
 
   const r = REALISM.find((x) => x.value === realism)!;
-  const sizeFactor = planet ? (planet.gridWidth * planet.gridHeight) / (4096 * 2048) : 1;
-  // (measured: most of the time goes on grids of one size whatever the map's detail, a fifth of
-  // it grows with the map's cells; a globe, whose fine valleys are not carved, takes half)
-  // (a flat map of a region is laid of pieces of the real Earth, read over the net as the map is
-  // made: how long that takes goes by the map's cells, whatever the realism; measured)
-  const onEarth = !!previewOptions && earthSized(genParams(previewOptions));
-  const secs = (x: number) => {
-    const s = onEarth && planet ? 13 + (3.3 * planet.gridWidth * planet.gridHeight) / 1e6 : x * (0.79 + 0.21 * sizeFactor) * (flat ? 1 : 0.5);
+  // what the chosen generator says of the map asked for: how long it takes, and whether the realism tells on it
+  const info = generatorInfo(generator);
+  const asked = useMemo(() => worldRequest({ ...chosen, seed: seedNumber(seed) }), [chosen, seed]);
+  const timeAt = (level: Realism) => {
+    const s = info.seconds({ ...asked, choices: { ...asked.choices, realism: level } });
     return s < 60 ? t('≈ {n} s', { n: Math.max(1, Math.round(s)) }) : t('≈ {n} min', { n: Math.round(s / 60) });
   };
+  const byRealism = info.realism(asked);
   const mapKm2 = planet ? surfaceAreaKm2(planet) : 510e6;
   // a small flat map is a region: its own kinds of land (no continents fit in it)
   const small = flat && !!planet && Math.max(planet.gridWidth, planet.gridHeight) * (planet.cellKm ?? 1) < SMALL_MAP_KM;
@@ -309,7 +298,7 @@ export function GenerateDialog() {
       footer={
         <div className="btn-row end">
           <span className="gen-foot-hint">
-            <Clock size={13} /> {onEarth ? t('{time} · you can undo it', { time: secs(0) }) : t('{level}: {time} · you can undo it', { level: t(r.label), time: secs(r.seconds) })}
+            <Clock size={13} /> {byRealism.applies ? t('{level}: {time} · you can undo it', { level: t(r.label), time: timeAt(realism) }) : t('{time} · you can undo it', { time: timeAt(realism) })}
           </span>
           <button className="btn" onClick={close}>
             {t('Cancel')}
@@ -322,6 +311,7 @@ export function GenerateDialog() {
     >
       <div className="gen-layout">
         <div className="gen-left">
+          <GeneratorChoice value={generator} onChange={setGenerator} />
           <h3 className="gen-h">
             {flat ? t('Whole map') : t('Whole planet')} <small>{t('replaces the map')}</small>
           </h3>
@@ -338,20 +328,20 @@ export function GenerateDialog() {
               <Segmented value={climateLat} onChange={setClimateLat} options={CLIMATE_ZONES.map((z) => ({ ...z, label: t(z.label) }))} />
             </>
           )}
-          {onEarth ? (
+          {byRealism.applies ? (
             <>
-              <h3 className="gen-h">{t('Real land')}</h3>
+              <h3 className="gen-h">{t('Realism')}</h3>
+              <Segmented value={realism} onChange={setRealism} options={REALISM.map((x) => ({ value: x.value, label: t(x.label), title: `${t(x.desc)} (${timeAt(x.value)})` }))} />
               <p className="hint">
-                {t('The land is laid of real places of the Earth, found to fit this map and sewn together; its relief is read over the net while the map is made. Without the net the land is drawn by rules instead.')} <b>{secs(0)}</b>
+                {t(r.desc)} <b>{timeAt(realism)}</b>
+                {(realism === 'high' || realism === 'ultra') && ' — this can take a while; you can cancel it.'}
               </p>
             </>
           ) : (
             <>
-              <h3 className="gen-h">{t('Realism')}</h3>
-              <Segmented value={realism} onChange={setRealism} options={REALISM.map((x) => ({ value: x.value, label: t(x.label), title: `${t(x.desc)} (${secs(x.seconds)})` }))} />
+              <h3 className="gen-h">{t(byRealism.title)}</h3>
               <p className="hint">
-                {t(r.desc)} <b>{secs(r.seconds)}</b>
-                {(realism === 'high' || realism === 'ultra') && ' — this can take a while; you can cancel it.'}
+                {t(byRealism.note)} <b>{timeAt(realism)}</b>
               </p>
             </>
           )}
@@ -402,7 +392,7 @@ export function GenerateDialog() {
           )}
           <Slider label={t('Mountain height')} value={mountains} min={0} max={1} onChange={setMountains} format={(v) => t('up to {h}', { h: formatHeight(v * (planet?.maxElevation ?? 10000) * 0.95, units) })} />
           <Slider label={t('Mountain ranges')} value={ranges} min={0} max={1} onChange={setRanges} format={(v) => (v < 0.03 ? t('None') : describe(v * 2 - 1, [t('Few'), t('Some'), t('As on Earth'), t('Many'), t('Mostly mountains')]))} />
-          <Slider label={t('Mountain age')} value={age} min={-1} max={1} onChange={setAge} format={(v) => describe(v, [t('Young: high and sharp'), t('Younger'), t('As the world has them'), t('Older'), t('Ancient: low and worn')])} />
+          {info.mountainAge && <Slider label={t('Mountain age')} value={age} min={-1} max={1} onChange={setAge} format={(v) => describe(v, [t('Young: high and sharp'), t('Younger'), t('As the world has them'), t('Older'), t('Ancient: low and worn')])} />}
           <Slider label={t('Hills')} value={hills} min={0} max={1} onChange={setHills} format={(v) => describe(v * 2 - 1, [t('Flat plains'), t('Gentle'), t('As on Earth'), t('Hilly'), t('Rugged')])} />
           <Slider label={t('Temperature')} value={warmth} min={-1} max={1} onChange={setWarmth} format={(v) => describe(v, [t('Ice age'), t('Cool'), t('Earth-like'), t('Earth-like'), t('Warm'), t('Hothouse')])} />
           <Slider label={t('Rainfall')} value={wetness} min={-1} max={1} onChange={setWetness} format={(v) => describe(v, [t('Arid'), t('Dry'), t('Earth-like'), t('Earth-like'), t('Wet'), t('Lush')])} />

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { generate, NO_LAKE, type GenParams } from './generator';
+import { generate, type GenParams } from './generator';
+import { NO_LAKE } from './generators/contract';
 
 /*
  * A map is the same land whatever its detail. A cell's height is the mean height of its ground

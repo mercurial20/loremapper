@@ -4,11 +4,9 @@ import { history } from '../model/history';
 import type { MapDocument, MapObject, PathFeature } from '../model/types';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
-import type { Wind } from '../terrain/gen/climate';
-import type { RegionPlan } from '../terrain/gen/region';
-import type { Sketch } from '../terrain/gen/sketch';
-import type { GenParams, GenResult, GenType, Realism, Surface, Template } from '../terrain/generator';
-import type { WorkerReply, WorkerRequest } from '../terrain/generator.worker';
+import { DEFAULT_GENERATOR } from '../terrain/generators/catalog';
+import type { CellRect, GenResult, GeneratorId, WorldChoices, WorldRequest } from '../terrain/generators/contract';
+import type { WorkerReply, WorkerRequest } from '../terrain/generators/worker';
 import type { RasterArray } from '../terrain/TileGrid';
 import { NO_WATER, type TileChange } from '../terrain/TerrainModel';
 import { editor } from './Editor';
@@ -16,45 +14,16 @@ import { newObject } from './commands';
 import { track } from '../analytics';
 import { t } from '../i18n';
 
-export type RiverAmount = 'none' | 'few' | 'normal' | 'many';
-const RIVERS: Record<RiverAmount, [world: number, view: number]> = { none: [0, 0], few: [14, 4], normal: [32, 8], many: [70, 16] };
-
-export interface GenerateOptions {
-  type: GenType;
-  template: Template;
-  realism: Realism;
-  seed: number;
-  landFraction: number;
-  mountains: number;
-  /** How much of the land mountain ranges cover, 0 … 1 (0.5 if unset: as on Earth). */
-  ranges?: number;
-  /** How old the mountains are, −1 (all young) … +1 (all ancient); 0 or unset: as the world's plates left them. */
-  mountainAge?: number;
-  roughness: number;
-  warmth: number;
-  wetness: number;
-  biomes: boolean;
-  rivers: RiverAmount;
+/** What the Generate dialog (or a built-in world) asks for: the map maker's choices for the world, and what the editor does about it. */
+export interface GenerateOptions extends WorldChoices {
+  /** The generator that makes the world (the default one if unset). */
+  generator?: GeneratorId;
   settlements: boolean;
   /** island / archipelago: generate into the visible area */
   region: 'view' | 'world';
-  /** Flat maps: latitude (degrees) of the climate at the map's centre. */
-  climateLat?: number;
-  /** A built-in world's layout (replaces the plate layout). */
-  sketch?: Sketch;
-  /** A drawn layout at true size: the map maker's coast and crest lines. */
-  plan?: RegionPlan;
-  /** A waterless world of one surface (sand or snow). */
-  surface?: Surface;
-  /** Flat maps: the prevailing wind. */
-  wind?: Wind;
 }
 
-/**
- * Flat maps smaller than this (km) are a region of a land: they have presets of their own, and the
- * regional generator makes them; a greater flat map is a world, made as a planet is (the
- * generator's REGION_KM).
- */
+/** Flat maps smaller than this (km) are a region of a land: they have presets of their own; a greater flat map is a world. */
 export const SMALL_MAP_KM = 3000;
 
 /** The most settlements a map is given. */
@@ -63,79 +32,31 @@ const MOST_SETTLEMENTS = 400;
 /** How many settlements a great flat map is given: a region's 26 at SMALL_MAP_KM, growing with the map's area. */
 export const settlementCount = (sizeKm: number) => Math.min(MOST_SETTLEMENTS, Math.round(26 * (sizeKm / SMALL_MAP_KM) ** 2));
 
-/** The most rivers a map is given: more would hold the page while they are drawn. */
-const MOST_RIVERS = 1500;
-
 /**
- * How many rivers a whole flat map is given: a region's count up to SMALL_MAP_KM, then growing with
- * the map's area (a land four times as large has four times the rivers).
+ * A world asked of a generator: the map maker's choices, and the map as it is (`preview`: asked for
+ * as a small picture of that many cells). The same request for every generator: each turns it into
+ * its own settings.
  */
-export function riverCount(amount: RiverAmount, sizeKm: number): number {
-  const n = RIVERS[amount][0];
-  return sizeKm < SMALL_MAP_KM ? n : Math.min(MOST_RIVERS, Math.round(n * (sizeKm / SMALL_MAP_KM) ** 2));
-}
-
-/** Generator parameters for options on the current map (`size` overrides the grid, for previews). */
-export function genParams(o: GenerateOptions, size?: { W: number; H: number }): GenParams {
+export function worldRequest(o: GenerateOptions, preview: { W: number; H: number } | null = null): WorldRequest {
   const model = editor.model!;
   const p = model.planet;
   const geo = model.geo;
-  // flat maps: the climate band is as tall as the map is on the ground (≈111 km per degree)
-  // (a flat map is generated at its true size, whatever its size)
-  const sizeKm = Math.max(geo.W, geo.H) * geo.cellKm;
-  const flat = geo.flat
-    ? {
-        spanLonDeg: (geo.W * geo.cellKm) / ((Math.PI * p.radiusKm) / 180),
-        climateLatDeg: o.climateLat ?? 45,
-        climateSpanDeg: Math.min(60, Math.max(2, (geo.H * geo.cellKm) / 111.2)),
-        // (a preview is the same land on a smaller grid: its cells are larger)
-        cellKm: geo.cellKm * (size ? geo.W / size.W : 1),
-      }
-    : undefined;
-  const whole = o.type === 'continents' || o.type === 'pangaea' || o.region === 'world';
-  let region: GenParams['region'] = null;
-  if (!whole && !size) {
+  const { generator: _generator, settlements: _settlements, region: scope, ...choices } = o;
+  let view: CellRect | null = null;
+  if (scope === 'view' && !preview) {
     const v = editor.renderer!.camera.visible;
     // flat maps end at their edges; planets wrap east–west
-    region = geo.flat
+    view = geo.flat
       ? { x0: Math.max(0, v.x0), y0: Math.max(0, v.y0), x1: Math.min(model.W, v.x1), y1: Math.min(model.H, v.y1) }
       : { x0: v.x0, y0: Math.max(0, v.y0), x1: v.x1, y1: Math.min(model.H, v.y1) };
   }
-  return {
-    type: o.type,
-    template: whole ? o.template : 'none',
-    realism: size ? 'easy' : o.realism,
-    seed: o.seed,
-    W: size?.W ?? model.W,
-    // previews of flat maps keep the map's proportions
-    H: size ? (geo.flat ? Math.max(64, Math.round((size.W * model.H) / model.W / 2) * 2) : size.H) : model.H,
-    radiusKm: p.radiusKm,
-    landFraction: o.landFraction,
-    mountains: o.mountains,
-    ranges: o.ranges ?? 0.5,
-    mountainAge: o.mountainAge ?? 0,
-    roughness: o.roughness,
-    warmth: o.warmth,
-    wetness: o.wetness,
-    seaLevel: p.seaLevel,
-    maxElevation: p.maxElevation,
-    minElevation: p.minElevation,
-    oceanFloor: p.oceanFloor,
-    region,
-    biomes: o.biomes,
-    // a waterless world has no rivers; a great map has as many as its land holds
-    rivers: size || o.surface ? 0 : whole && geo.flat ? riverCount(o.rivers, sizeKm) : RIVERS[o.rivers][whole ? 0 : 1],
-    flat,
-    sketch: whole ? o.sketch : undefined,
-    plan: whole ? o.plan : undefined,
-    surface: whole ? o.surface : undefined,
-    wind: geo.flat ? o.wind : undefined,
-  };
+  const map = { W: model.W, H: model.H, flat: geo.flat, cellKm: geo.cellKm, radiusKm: p.radiusKm, seaLevel: p.seaLevel, maxElevation: p.maxElevation, minElevation: p.minElevation, oceanFloor: p.oceanFloor };
+  return { choices, map, scope, view, preview };
 }
 
-const newWorker = () => new Worker(new URL('../terrain/generator.worker.ts', import.meta.url), { type: 'module' });
+const newWorker = () => new Worker(new URL('../terrain/generators/worker.ts', import.meta.url), { type: 'module' });
 
-/** A long-lived worker that renders small previews; stale requests are dropped. */
+/** A long-lived worker that draws small pictures of worlds (the dialog's previews); stale requests are dropped. */
 export class PreviewWorker {
   private w = newWorker();
   private id = 0;
@@ -143,16 +64,16 @@ export class PreviewWorker {
   constructor() {
     this.w.onmessage = (e: MessageEvent<WorkerReply>) => {
       const m = e.data;
-      if (m.kind === 'preview') this.waiting.get(m.id)?.(new ImageData(new Uint8ClampedArray(m.image), m.w, m.h));
+      if (m.kind === 'picture') this.waiting.get(m.id)?.(new ImageData(new Uint8ClampedArray(m.image), m.w, m.h));
       else if (m.kind === 'error' && m.id !== undefined) this.waiting.get(m.id)?.(null);
-      if ((m.kind === 'preview' || m.kind === 'error') && m.id !== undefined) this.waiting.delete(m.id);
+      if ((m.kind === 'picture' || m.kind === 'error') && m.id !== undefined) this.waiting.delete(m.id);
     };
   }
-  render(p: GenParams): Promise<ImageData | null> {
+  render(generator: GeneratorId, request: WorldRequest): Promise<ImageData | null> {
     const id = ++this.id;
     return new Promise((resolve) => {
       this.waiting.set(id, resolve);
-      this.w.postMessage({ kind: 'preview', id, params: p } satisfies WorkerRequest);
+      this.w.postMessage({ kind: 'picture', id, generator, request } satisfies WorkerRequest);
     });
   }
   dispose() {
@@ -183,8 +104,8 @@ export function makeName(kind: keyof typeof SUFFIXES, rnd: () => number = Math.r
 
 class Cancelled extends Error {}
 
-/** Run the generator in a worker; the busy overlay shows its progress and can cancel it. */
-function runWorker(p: GenParams): Promise<GenResult> {
+/** Have a generator make a world, in a worker; the busy overlay shows its progress and can cancel it. */
+function runWorker(generator: GeneratorId, request: WorldRequest): Promise<GenResult> {
   return new Promise((resolve, reject) => {
     const w = newWorker();
     const done = () => {
@@ -214,7 +135,7 @@ function runWorker(p: GenParams): Promise<GenResult> {
       done();
       reject(new Error(e.message));
     };
-    w.postMessage({ kind: 'generate', params: p } satisfies WorkerRequest);
+    w.postMessage({ kind: 'generate', generator, request } satisfies WorkerRequest);
   });
 }
 
@@ -259,7 +180,7 @@ export async function generateWorld(o: GenerateOptions, opts: { sample?: boolean
   const whole = o.type === 'continents' || o.type === 'pangaea' || o.region === 'world';
   st.set({ busy: t('Generating terrain…') });
   try {
-    const res = await runWorker(genParams(o));
+    const res = await runWorker(o.generator ?? DEFAULT_GENERATOR, worldRequest(o));
     const changes: TileChange[] = [];
     if (whole && res.region.w === model.W) {
       changes.push(model.replaceLayer('height', res.height));
@@ -329,7 +250,8 @@ export async function generateWorld(o: GenerateOptions, opts: { sample?: boolean
       const p2 = { ...d.paths };
       const objs = { ...d.objects };
       const mapKm = Math.max(model.geo.W, model.geo.H) * model.geo.cellKm;
-      const greatMap = whole && model.geo.flat && mapKm >= SMALL_MAP_KM;
+      // (a great flat map made at its true size: many rivers, as wide as they truly are)
+      const greatMap = whole && model.geo.flat && mapKm >= SMALL_MAP_KM && res.trueSize;
       for (const river of res.rivers) {
         const simp = evenSpacing(simplifyPath(chaikin(river.points, 2), 0.6), 5);
         if (simp.length < 2) continue;

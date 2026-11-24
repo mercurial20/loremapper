@@ -17,6 +17,7 @@ import { crestLines } from './gen/crests';
 import { applyBelts } from './gen/realBelts';
 import { regionalRelief, type RegionLayout, type RegionPlan } from './gen/region';
 import { cartographicWidthForFlow } from '../model/rivers';
+import { NO_LAKE, type GenRange, type GenResult, type GenRiver, type GenType, type Progress, type Realism, type Surface, type Template } from './generators/contract';
 
 /**
  * World generator, version 3: plate tectonics set where land rises and how
@@ -28,11 +29,7 @@ import { cartographicWidthForFlow } from '../model/rivers';
  */
 export const GENERATOR_VERSION = 6;
 
-export type GenType = 'continents' | 'pangaea' | 'island' | 'archipelago';
-export type Realism = 'easy' | 'medium' | 'high' | 'ultra';
-/** Whole-world layouts beyond the basic types. */
-export type Template = 'none' | 'twoWorlds' | 'innerSea' | 'polar' | 'shattered' | 'mainland' | 'part' | 'coast' | 'peninsula' | 'inland' | 'isle' | 'crater';
-
+/** This engine's own settings for one world (see generators/earth/request.ts for how a world request becomes them). */
 export interface GenParams {
   type: GenType;
   seed: number;
@@ -88,48 +85,8 @@ export interface GenParams {
   surface?: Surface;
 }
 
-export type Surface = 'sand' | 'snow';
-
-export interface GenRiver {
-  points: [number, number][];
-  /** width at the mouth, km (on the virtual planet for flat maps) */
-  widthKm: number;
-  /** width at the mouth in map cells */
-  widthCells: number;
-}
-
-/** A mountain range of the generated world, as the line objects a map maker draws. */
-export interface GenRange {
-  /** Points along its crest, world cells, x unwrapped. */
-  points: [number, number][];
-  /** Its highest summits, metres above sea level. */
-  heightM: number;
-  /** Its width, km. */
-  widthKm: number;
-}
-
-export interface GenResult {
-  /** Heights for the region (or world), row-major, region width × height. */
-  height: Float32Array;
-  /** The mountain ranges (whole worlds), and their relief over the land beneath (metres, same layout as `height`). */
-  ranges?: GenRange[];
-  relief?: Float32Array;
-  /** Biome weights at half resolution over `biomeRegion` (half-res grid cells). */
-  biome: Uint8Array | null;
-  biomeRegion: { x0: number; y0: number; w: number; h: number };
-  region: { x0: number; y0: number; w: number; h: number };
-  rivers: GenRiver[];
-  /**
-   * The lakes: on the cells under a lake the level of its water, metres (as `height`); NO_LAKE
-   * elsewhere. Same layout as `height`, which under a lake is its bed. None: no lakes.
-   */
-  lake?: Float32Array;
-}
-
-/** The lake layer's value where there is no lake (the editor's NO_WATER). */
-export const NO_LAKE = -30000;
-
-export type Progress = (stage: string, fraction: number) => void;
+/** What this engine gives: a world as the generators' contract has it, but for what the generator's own entry adds (see generators/earth). */
+export type EngineResult = Omit<GenResult, 'trueSize'>;
 
 function layoutFor(p: GenParams): Layout {
   if (p.template === 'isle') return 'isle';
@@ -992,7 +949,7 @@ interface Outer {
  * Generate a world (or land inside a region). `progress` reports stages for
  * the busy indicator.
  */
-export function generate(p: GenParams, progress: Progress = () => {}): GenResult {
+export function generate(p: GenParams, progress: Progress = () => {}): EngineResult {
   const run = stages(p, progress, null);
   let r = run.next();
   while (!r.done) r = run.next(undefined);
@@ -1021,7 +978,7 @@ export const fromEarth = (p: GenParams): boolean => !!earth() && earthSized(p);
  * cover are then worked out on that land. Where a map is not of that kind (see `fromEarth`), or
  * the tiles cannot be had, the map is the generator's own, as `generate` makes it.
  */
-export async function generateOnEarth(p: GenParams, progress: Progress, fetchTile: TileFetch, options: EarthOptions = {}): Promise<GenResult> {
+export async function generateOnEarth(p: GenParams, progress: Progress, fetchTile: TileFetch, options: EarthOptions = {}): Promise<EngineResult> {
   const e = earth();
   if (!e || !fromEarth(p)) return generate(p, progress);
   // the plan: the generator's own map of these settings, as it would be at PLAN_CELLS cells
@@ -1073,7 +1030,7 @@ interface OnEarth {
  * A map's making, in stages. With the Earth (`on.from`) it stops once, when it knows which cells
  * of which places it needs, and goes on when given them (or undefined: they could not be had).
  */
-function* stages(p: GenParams, progress: Progress, on: OnEarth | null): Generator<Job[], GenResult, Float32Array[] | undefined> {
+function* stages(p: GenParams, progress: Progress, on: OnEarth | null): Generator<Job[], EngineResult, Float32Array[] | undefined> {
   let R = p.radiusKm ?? 6371;
   const realism: Realism = p.realism ?? 'easy';
   const whole = !p.region || p.type === 'continents' || p.type === 'pangaea';
@@ -2882,7 +2839,7 @@ function* stages(p: GenParams, progress: Progress, on: OnEarth | null): Generato
  * A region at its true size: land, belts and rivers as large as on Earth (see gen/region.ts), then
  * the same climate, rivers and biomes as a world.
  */
-function generateRegion(p: GenParams, rg: Grid, mid: Grid, full: Grid, progress: Progress): GenResult {
+function generateRegion(p: GenParams, rg: Grid, mid: Grid, full: Grid, progress: Progress): EngineResult {
   const N = mid.w * mid.h;
   const t = p.template ?? 'none';
   const regionKinds: Template[] = ['part', 'coast', 'peninsula', 'inland', 'isle', 'crater', 'innerSea', 'shattered', 'mainland'];
@@ -3081,7 +3038,7 @@ function generateRegion(p: GenParams, rg: Grid, mid: Grid, full: Grid, progress:
 }
 
 /** Small RGBA picture of a generated world for previews (biomes, depth and hill shading). */
-export function previewImage(r: GenResult, w: number): Uint8ClampedArray {
+export function previewImage(r: EngineResult, w: number): Uint8ClampedArray {
   const H = r.region.h;
   const out = new Uint8ClampedArray(w * H * 4);
   const pal: [number, number, number][] = [

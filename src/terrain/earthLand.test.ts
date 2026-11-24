@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { fromEarth, generate, generateOnEarth, NO_LAKE, type GenParams } from './generator';
+import { fromEarth, generate, generateOnEarth, type GenParams } from './generator';
+import { NO_LAKE } from './generators/contract';
 import { earth, earthAt, known } from './gen/earth';
 import type { Tile } from './gen/tiles';
 
