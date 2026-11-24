@@ -1,5 +1,5 @@
 import { editor } from '../editor/Editor';
-import { inspectAt } from '../editor/geography';
+import { inspectAt } from '../editor/geography/inspect';
 import { togglePanel, useEditor } from '../store/editorStore';
 import type { PointerLook } from './pointerLook';
 import type { Session } from './session';

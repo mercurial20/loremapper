@@ -16,7 +16,7 @@ import { RiverSource, SourceWidth } from '../SourceControls';
 import { RiverWidth } from '../RiverWidth';
 import { widthForFlow } from '../../../model/rivers';
 import { ROAD_CLASS_M, ROAD_MAX_M, ROAD_MIN_M, roadClass, roadSurface, roadWidthM } from '../../../model/roads';
-import { nameAt } from '../../../editor/geography';
+import { nameAt } from '../../../editor/geography/names';
 import { Actions } from './Actions';
 import { geo, longSide } from './shared';
 

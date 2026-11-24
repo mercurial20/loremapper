@@ -104,6 +104,18 @@ describe('the app’s layers', () => {
   });
 });
 
+describe('the workers', () => {
+  it('are started from files that are there', () => {
+    // (a worker is named by a path in a string, which no type check follows)
+    const lost: string[] = [];
+    for (const [file, text] of Object.entries(files)) {
+      if (isTest(file)) continue;
+      for (const m of text.matchAll(/new URL\(\s*['"](\.[^'"]*)['"]\s*,\s*import\.meta\.url/g)) if (!target(file, m[1])) lost.push(`${file} -> ${m[1]}`);
+    }
+    expect(lost).toEqual([]);
+  });
+});
+
 describe('the world generators', () => {
   const HOME = 'terrain/generators/';
   /** The generator a file belongs to (its folder's name), or null: the contract and what is shared by all. */

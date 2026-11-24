@@ -5,7 +5,7 @@ import type { SystemLayerId } from '../model/types';
 import { TASK_TOOLS, UNIVERSAL_TOOLS, taskOf, useEditor, type TaskId, type ToolId } from '../store/editorStore';
 import { Toggle } from './controls/controls';
 import { AreasList } from './panels/AreasPanel';
-import { LandsList } from './panels/GeographyPanel';
+import { LandsList } from './panels/geography/LandsList';
 import { LayersPanel } from './panels/layers/LayersPanel';
 import { NameGroupsPanel } from './panels/NameStyles';
 import { ToolOptions } from './panels/toolOptions/ToolOptions';

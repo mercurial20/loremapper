@@ -1,6 +1,9 @@
 import { useEffect, useMemo } from 'react';
 import { combineRealm, separatePieces, updateFeature } from '../../../editor/commands';
-import { defaultName, ensureGeography, formatArea, freshGeography, landInside, regionName } from '../../../editor/geography';
+import { defaultName, regionName } from '../../../editor/geography/names';
+import { ensureGeography, freshGeography } from '../../../editor/geography/current';
+import { formatArea } from '../../../core/units';
+import { landInside } from '../../../editor/geography/realms';
 import type { Geography } from '../../../terrain/geography';
 import { TERRITORY_TYPES, TERRITORY_TYPE_LABELS, type BorderStyle, type Territory, type TerritoryType, type Vec2 } from '../../../model/types';
 import { namedPieces, realmList, realmPieces } from '../../../model/realms';

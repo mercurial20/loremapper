@@ -1,6 +1,6 @@
 import { assetLibrary } from '../assets/library';
 import { ANNOUNCEMENT, ANNOUNCEMENT_KEY } from '../announcement';
-import { refreshGeographyIfShown, resetGeography } from './geography';
+import { refreshGeographyIfShown, resetGeography } from './geography/current';
 import { brushRange } from '../terrain/brushes';
 import { history } from '../model/history';
 import { normalizeDoc, normalizeMeta } from '../persistence/serialization';

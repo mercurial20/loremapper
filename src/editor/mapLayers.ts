@@ -11,7 +11,7 @@ import { LabelLayer, TerritoryLayer } from '../render/TerritoryLayer';
 import { useEditor } from '../store/editorStore';
 import { isOpenWater } from '../terrain/lakes';
 import type { TerrainModel } from '../terrain/TerrainModel';
-import { freshGeography, regionAt } from './geography';
+import { freshGeography, regionAt } from './geography/current';
 
 /** What is drawn over the terrain of the open map, a layer a kind. */
 export interface Layers {

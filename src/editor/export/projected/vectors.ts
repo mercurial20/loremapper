@@ -12,7 +12,7 @@ import { outlineCurve, sampleSpline } from '../../../model/curves';
 import { useDoc } from '../../../store/docStore';
 import { useEditor } from '../../../store/editorStore';
 import { editor } from '../../Editor';
-import { freshGeography, regionAt } from '../../geography';
+import { freshGeography, regionAt } from '../../geography/current';
 import { Painter } from './Painter';
 import { PI } from './source';
 import { drawText, fontCss } from './text';

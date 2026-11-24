@@ -2,22 +2,16 @@ import { X } from 'lucide-react';
 import { useDoc } from '../store/docStore';
 import { togglePanel, useEditor } from '../store/editorStore';
 import { Section } from './controls/controls';
-import { clearInspect, kindLabel, useInspectedRegion } from '../editor/geography';
-import { LandsList, RegionInspector } from './panels/GeographyPanel';
+import { clearInspect, useInspectedRegion } from '../editor/geography/inspect';
+import { kindLabel } from '../editor/geography/names';
+import { LandsList } from './panels/geography/LandsList';
+import { RegionInspector } from './panels/geography/RegionInspector';
 import { ViewerLayers } from './panels/layers/ViewerLayers';
 import { ViewerInfo } from './panels/ViewerInfo';
 import { SelectionInspector } from './panels/inspectors/SelectionInspector';
 import { LakeControls } from './panels/LakeInspector';
 import { selectionTitle } from './panels/selectionTitle';
 import { useTranslation } from 'react-i18next';
-
-/** The editor's panel on the right has something to show: a selection, a lake, a land or sea. */
-export function useInspecting(): boolean {
-  const sel = useEditor((s) => s.selection.length > 0);
-  const lake = useEditor((s) => !!s.selectedLake);
-  const region = useInspectedRegion();
-  return sel || lake || !!region;
-}
 
 export function RightPanel() {
   const { t } = useTranslation();

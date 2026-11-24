@@ -2,7 +2,7 @@ import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import { landStats } from '../terrain/landStats';
 import { detectPeaks, resolvePeaks, type DetectedPeak } from '../terrain/peaks';
-import { refreshGeographyIfShown } from './geography';
+import { refreshGeographyIfShown } from './geography/current';
 import type { OpenMap } from './mapLayers';
 
 /**

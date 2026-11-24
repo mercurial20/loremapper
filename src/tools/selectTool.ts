@@ -2,7 +2,7 @@ import { handleCursor, HANDLE_DIRS, objectSize, rotateHandle } from '../assets/o
 import { uid } from '../core/math';
 import { moveRefs, updateFeature, updateObjects } from '../editor/commands';
 import { editor } from '../editor/Editor';
-import { pickRegionAt } from '../editor/geography';
+import { pickRegionAt } from '../editor/geography/inspect';
 import { pickLake } from '../editor/lakes';
 import { fixedOutline } from '../model/curves';
 import type { MapDocument, MapObject, PathOutlet, SelectionRef, Territory, Vec2 } from '../model/types';

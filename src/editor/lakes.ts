@@ -3,7 +3,7 @@ import { useEditor } from '../store/editorStore';
 import { clearLake, lakeInfo, relevelLake, type LakeInfo } from '../terrain/lakes';
 import { t } from '../i18n';
 import { editor } from './Editor';
-import { ensureGeography, freshGeography, regionAt } from './geography';
+import { ensureGeography, freshGeography, regionAt } from './geography/current';
 import { pushTileChange } from './rasterHistory';
 
 /*
