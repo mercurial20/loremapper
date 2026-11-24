@@ -1,5 +1,5 @@
 import type { RiverAmount, WorldRequest } from '../contract';
-import type { GenParams } from './engine/generator';
+import type { GenParams } from './engine/params';
 
 /*
  * A world request in the Earth generator's terms: the settings of its engine.

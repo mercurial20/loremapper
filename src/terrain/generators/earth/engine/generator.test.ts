@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Simplex3 } from '../../../../core/noise3';
-import { carveRivers, generate, type GenParams } from './generator';
+import { carveRivers } from './rivers';
+import { generate } from './generator';
+import type { GenParams } from './params';
 import { cellAreaKm2, components, makeGrid, sampleAt } from '../../../gen/grid';
 import { drain, steadyState } from '../../../gen/hydrology';
 

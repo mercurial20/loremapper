@@ -270,7 +270,8 @@ function git(cmd) {
 const source = git('rev-parse --show-toplevel') ? `${git('rev-parse --abbrev-ref HEAD')} ${git('rev-parse --short HEAD')}${git('status --porcelain') ? ' + uncommitted changes' : ''}` : root;
 
 const server = await createServer({ root, configFile: false, server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } });
-const { generate, GENERATOR_VERSION } = await server.ssrLoadModule('/src/terrain/generators/earth/engine/generator.ts');
+const { generate } = await server.ssrLoadModule('/src/terrain/generators/earth/engine/generator.ts');
+const { GENERATOR_VERSION } = await server.ssrLoadModule('/src/terrain/generators/earth/engine/params.ts');
 // (the library of real land, as the app's worker loads it, for a tree whose generator uses it)
 if (!args.includes('--no-library')) {
   const file = path.join(root, 'public', 'relief', 'land.bin');

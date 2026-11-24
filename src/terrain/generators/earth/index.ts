@@ -1,5 +1,6 @@
 import type { GeneratorFactory } from '../contract';
-import { generateOnEarth, previewImage } from './engine/generator';
+import { generateOnEarth } from './engine/generator';
+import { previewImage } from './engine/preview';
 import { earthLibraries } from './libraries';
 import { earthParams } from './request';
 import { tileSource } from './tileSource';
