@@ -1,5 +1,6 @@
 import { dxKm, dyKm, type Grid } from '../../../gen/grid';
 import { HEAD_KM2, SEDIMENT, patch } from '../../../gen/hydrology';
+import { CellHeap } from '../../../../core/heap';
 
 /*
  * The land's valleys and ridges, carved by rivers and rounded by creeping soil together.
@@ -66,46 +67,6 @@ export interface CarveInput {
   onStep?: (i: number) => void;
 }
 
-class MinHeap {
-  private idx: Int32Array;
-  private key: Float64Array;
-  size = 0;
-  constructor(cap: number) {
-    this.idx = new Int32Array(cap);
-    this.key = new Float64Array(cap);
-  }
-  push(i: number, k: number) {
-    let n = this.size++;
-    while (n > 0) {
-      const p = (n - 1) >> 1;
-      if (this.key[p] <= k) break;
-      this.idx[n] = this.idx[p];
-      this.key[n] = this.key[p];
-      n = p;
-    }
-    this.idx[n] = i;
-    this.key[n] = k;
-  }
-  pop(): number {
-    const top = this.idx[0];
-    const li = this.idx[--this.size];
-    const lk = this.key[this.size];
-    let n = 0;
-    for (;;) {
-      let c = 2 * n + 1;
-      if (c >= this.size) break;
-      if (c + 1 < this.size && this.key[c + 1] < this.key[c]) c++;
-      if (this.key[c] >= lk) break;
-      this.idx[n] = this.idx[c];
-      this.key[n] = this.key[c];
-      n = c;
-    }
-    this.idx[n] = li;
-    this.key[n] = lk;
-    return top;
-  }
-}
-
 /**
  * Bluffs: how deep a river is cut into a plain, m (BLUFF · A^0.27, A in km²: some 10 m where
  * 10 km² drain, 30 at 1000, BLUFF_MOST at the most); land gentler than BLUFF_LAND (m/km at 1 km²)
@@ -148,7 +109,7 @@ export function carve(inp: CarveInput): Float32Array {
   // (0: land that drains to a pit, not yet flooded; 1: drained; 2: drained and on a pit basin's rim)
   const seen = new Uint8Array(n);
   const tmp = new Float64Array(n);
-  const heap = new MinHeap(n);
+  const heap = new CellHeap(n);
   const BUCKETS = Math.max(1024, n >> 3);
   const bucket = new Int32Array(BUCKETS);
   const queued = new Int32Array(n);

@@ -1,5 +1,6 @@
 import { chaikin, simplifyPath } from '../core/math';
 import type { Vec2 } from './types';
+import { CostHeap } from '../core/heap';
 
 /*
  * The roads between a map's settlements, as people would have worn them: each town joined to the
@@ -40,52 +41,6 @@ const NEAREST = 3;
 const CLIMB = 8;
 /** A way already made costs this share of open ground. */
 const WORN = 0.3;
-
-/** A binary heap of cells by cost. */
-class Heap {
-  private k: number[] = [];
-  private v: number[] = [];
-  get size() {
-    return this.k.length;
-  }
-  push(key: number, val: number) {
-    const { k, v } = this;
-    let i = k.length;
-    k.push(key);
-    v.push(val);
-    while (i > 0) {
-      const p = (i - 1) >> 1;
-      if (k[p] <= key) break;
-      k[i] = k[p];
-      v[i] = v[p];
-      i = p;
-    }
-    k[i] = key;
-    v[i] = val;
-  }
-  pop(): number {
-    const { k, v } = this;
-    const top = v[0];
-    const key = k.pop()!;
-    const val = v.pop()!;
-    const n = k.length;
-    if (n) {
-      let i = 0;
-      for (;;) {
-        let c = 2 * i + 1;
-        if (c >= n) break;
-        if (c + 1 < n && k[c + 1] < k[c]) c++;
-        if (k[c] >= key) break;
-        k[i] = k[c];
-        v[i] = v[c];
-        i = c;
-      }
-      k[i] = key;
-      v[i] = val;
-    }
-    return top;
-  }
-}
 
 /** The roads joining these settlements over this land: great roads first, then the lesser, each drawn only where no road ran yet. */
 export function roadNet(land: RoadLand, nodes: RoadNode[]): Road[] {
@@ -159,7 +114,7 @@ export function roadNet(land: RoadLand, nodes: RoadNode[]): Road[] {
     stamp++;
     const bi = b % gw;
     const bj = (b / gw) | 0;
-    const heap = new Heap();
+    const heap = new CostHeap();
     cost[a] = 0;
     seen[a] = stamp;
     from[a] = -1;

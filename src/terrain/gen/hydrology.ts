@@ -1,45 +1,5 @@
 import { cellAreaKm2, dxKm, dyKm, type Grid } from './grid';
-
-/** Binary min-heap of cell indices keyed by height. */
-class Heap {
-  private idx: Int32Array;
-  private key: Float64Array;
-  size = 0;
-  constructor(cap: number) {
-    this.idx = new Int32Array(cap);
-    this.key = new Float64Array(cap);
-  }
-  push(i: number, k: number) {
-    let n = this.size++;
-    while (n > 0) {
-      const p = (n - 1) >> 1;
-      if (this.key[p] <= k) break;
-      this.idx[n] = this.idx[p];
-      this.key[n] = this.key[p];
-      n = p;
-    }
-    this.idx[n] = i;
-    this.key[n] = k;
-  }
-  pop(): number {
-    const top = this.idx[0];
-    const li = this.idx[--this.size];
-    const lk = this.key[this.size];
-    let n = 0;
-    for (;;) {
-      let c = 2 * n + 1;
-      if (c >= this.size) break;
-      if (c + 1 < this.size && this.key[c + 1] < this.key[c]) c++;
-      if (this.key[c] >= lk) break;
-      this.idx[n] = this.idx[c];
-      this.key[n] = this.key[c];
-      n = c;
-    }
-    this.idx[n] = li;
-    this.key[n] = lk;
-    return top;
-  }
-}
+import { CellHeap } from '../../core/heap';
 
 /**
  * The land that drains to a channel's head, km². Flint's law (a channel's slope falls as the
@@ -139,7 +99,7 @@ export class DrainWork {
   rcv: Int32Array;
   order: Int32Array;
   closed: Uint8Array;
-  heap: Heap;
+  heap: CellHeap;
   pit: Int32Array;
   A: Float32Array;
   readonly N: number;
@@ -148,7 +108,7 @@ export class DrainWork {
     this.rcv = new Int32Array(N);
     this.order = new Int32Array(N);
     this.closed = new Uint8Array(N);
-    this.heap = new Heap(N);
+    this.heap = new CellHeap(N);
     this.pit = new Int32Array(N);
     this.A = new Float32Array(N);
   }
@@ -295,7 +255,7 @@ export function openHollows(g: Grid, h: Float32Array, o: { most: number; far: nu
   const N = w * gh;
   const closed = new Uint8Array(N);
   const rcv = new Int32Array(N).fill(-1);
-  const heap = new Heap(N);
+  const heap = new CellHeap(N);
   const was = Float32Array.from(h);
   for (let k = 0; k < N; k++) if (h[k] <= 0) closed[k] = 1;
   for (let j = 0; j < gh; j++)
