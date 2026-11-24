@@ -1,0 +1,304 @@
+import { track } from '../analytics';
+import { areaLands } from '../editor/areaLands';
+import { editor } from '../editor/Editor';
+import { pushTileChange, pushTileChanges } from '../editor/rasterHistory';
+import { history } from '../model/history';
+import type { MapDocument, Vec2 } from '../model/types';
+import { useDoc } from '../store/docStore';
+import { brushGroupOf, useEditor, type ToolId } from '../store/editorStore';
+import { areaRate, type AreaLand } from '../terrain/areaLand';
+import { Stroke, type TerrainOp } from '../terrain/brushes';
+import { erodeRiver, newWaterCells, waterIn } from '../terrain/riverErosion';
+import { carveUplift } from '../terrain/upliftStroke';
+import type { LakeTool } from './lakeTool';
+import type { Session } from './session';
+import { t } from '../i18n';
+
+/** Vector content removed by one eraser stroke (applied live, undone together with the biome erase). */
+interface EraseState {
+  before: Pick<MapDocument, 'objects' | 'paths' | 'labels'> | null;
+}
+
+/** A stroke being painted (`land`: a relief stroke inside a detail area, on its grid; `last` and `start` are then in its cells). */
+interface StrokeDrag {
+  stroke: Stroke;
+  last: Vec2;
+  lastDab: number;
+  erase?: EraseState;
+  lakeErase?: boolean;
+  start?: Vec2;
+  land?: AreaLand;
+}
+
+/** The names of the brushes' steps in the history. */
+const STROKE_NAMES = (): Record<TerrainOp, string> => ({
+  raise: t('Raise terrain'),
+  lower: t('Lower terrain'),
+  smooth: t('Smooth terrain'),
+  flatten: t('Flatten terrain'),
+  ridge: t('Build mountains'),
+  paint: t('Paint biome'),
+  erase: t('Erase biome'),
+  fogHide: t('Hide with fog'),
+  fogReveal: t('Reveal fog'),
+  waterPaint: t('Paint river'),
+  waterErase: t('Erase water'),
+});
+
+/** Whether the layer a brush paints is locked (and says so). */
+export function layerLocked(tool: ToolId): boolean {
+  const sl = useDoc.getState().doc.systemLayers;
+  const lockedLayer = tool === 'paint' ? sl.biomes : tool === 'fog' ? sl.fog : tool === 'erase' ? null : sl.terrain;
+  if (lockedLayer?.locked) {
+    useEditor.getState().notify(t('That layer is locked — unlock it in the Layers panel'));
+    return true;
+  }
+  return false;
+}
+
+/** The Fog tool's stroke: hiding or revealing, turned about by Shift or Alt. */
+export function fogOp(s: Session): TerrainOp {
+  const inv = s.shift || s.alt;
+  const hide = useEditor.getState().fogMode === 'hide';
+  return hide !== inv ? 'fogHide' : 'fogReveal';
+}
+
+/** The brushes: relief, biomes, fog, painted water and the eraser. A press begins a stroke, which dabs as the pointer moves (and while it rests). */
+export function brushTool(s: Session, lake: LakeTool) {
+  function beginStroke(tool: ToolId, x: number, y: number) {
+    const st = useEditor.getState();
+    const g = brushGroupOf(tool)!;
+    // inside a detail area the relief brushes shape its own grid (and nothing outside it)
+    const land = g === 'terrain' ? areaLands.inside : null;
+    if (land) {
+      if (!land.holds(x, y)) return;
+      [x, y] = land.toArea(x, y);
+    }
+    const model = land?.model ?? editor.model!;
+    const inv = s.shift || s.alt;
+    let op: TerrainOp;
+    switch (tool) {
+      case 'raise':
+        op = inv ? 'lower' : 'raise';
+        break;
+      case 'lower':
+        op = inv ? 'raise' : 'lower';
+        break;
+      case 'smooth':
+        op = 'smooth';
+        break;
+      case 'flatten':
+        op = 'flatten';
+        break;
+      case 'ridge':
+        op = 'ridge';
+        break;
+      case 'paint':
+        op = inv ? 'erase' : 'paint';
+        break;
+      case 'fog':
+        op = fogOp(s);
+        break;
+      case 'river':
+        op = inv ? 'waterErase' : 'waterPaint';
+        break;
+      case 'lake':
+        // the lake's shape is painted as water, then becomes a lake (or, inverted, the water to remove)
+        op = 'waterPaint';
+        break;
+      default:
+        op = 'erase';
+    }
+    const flattenTarget = tool === 'flatten' && st.flattenMode === 'fixed' ? model.seaLevel + st.flattenHeight : undefined;
+    // (a relief stroke on the world: the detail areas near it are opened, so their detail can follow the land)
+    if (!land && g === 'terrain') areaLands.openAround(x, y, (st.brushes[g].radiusKm / model.geo.kmPerCellY) * 4);
+    const stroke = new Stroke(model, op, strokeParams(op, g, land), {
+      biome: st.biome,
+      flattenTarget,
+      seed: (useDoc.getState().meta?.seed ?? 1) % 9973,
+      rateScale: land ? areaRate(st.brushes[g].radiusKm) : undefined,
+      // (inside an area the brush fades out towards its edge, so its detail meets the world without a seam)
+      weightAt: land ? (ax, ay) => land.edgeWeight(ax, ay) : undefined,
+    });
+    const erase: EraseState | undefined = tool === 'erase' ? { before: null } : undefined;
+    if (tool !== 'erase' || st.eraseTargets.biomes) stroke.dab(x, y);
+    if (erase) eraseFeaturesAt(x, y, erase);
+    const d: StrokeDrag = { stroke, last: [x, y], lastDab: performance.now(), erase, lakeErase: tool === 'lake' && inv, start: [x, y], land: land ?? undefined };
+    s.drag = { kind: 'stroke', move: (_e, mx, my) => strokeTo(d, mx, my), end: () => released(d), frame: () => airbrush(d) };
+  }
+
+  function strokeTo(d: StrokeDrag, x: number, y: number) {
+    if (d.land) [x, y] = d.land.toArea(x, y);
+    const model = d.land?.model ?? editor.model!;
+    const st = useEditor.getState();
+    const g = brushGroupOf(s.tool) ?? 'terrain';
+    d.stroke.setParams(strokeParams(d.stroke.op, g, d.land));
+    const geo = model.geo;
+    const rCells = st.brushes[g].radiusKm / geo.kmPerCellY;
+    // dabs overlap at least by half, so even the finest river brush leaves no gaps
+    const spacing = Math.max(Math.min(0.35, rCells * 0.5), rCells * 0.16);
+    const dx = geo.deltaX(d.last[0], x);
+    const dy = y - d.last[1];
+    const dist = Math.hypot(dx, dy);
+    if (dist < spacing) return;
+    const n = Math.ceil(dist / spacing);
+    const biomesOn = s.tool !== 'erase' || st.eraseTargets.biomes;
+    for (let i = 1; i <= n; i++) {
+      const px = d.last[0] + (dx * i) / n;
+      const py = d.last[1] + (dy * i) / n;
+      if (biomesOn) d.stroke.dab(px, py);
+      if (d.erase) eraseFeaturesAt(px, py, d.erase);
+    }
+    d.last = [d.last[0] + dx, y];
+    d.lastDab = performance.now();
+  }
+
+  /** The brush held still goes on painting (an airbrush). */
+  function airbrush(d: StrokeDrag): boolean {
+    const now = performance.now();
+    if (now - d.lastDab > 55) {
+      const [x, y] = d.land ? d.land.toArea(s.pointer.x, s.pointer.y) : [s.pointer.x, s.pointer.y];
+      d.stroke.dab(x, y, 0.6);
+      if (d.erase) eraseFeaturesAt(x, y, d.erase);
+      d.lastDab = now;
+    }
+    return true;
+  }
+
+  function released(d: StrokeDrag) {
+    if (s.tool === 'lake') lake.strokeReleased(d);
+    else endStroke(d.stroke, d.erase, d.land);
+  }
+
+  /** Raising by uplift paints its preview as smooth land up to a third of the peak, with no ragged edge. */
+  function strokeParams(op: TerrainOp, g: NonNullable<ReturnType<typeof brushGroupOf>>, land?: AreaLand | null) {
+    const st = useEditor.getState();
+    const b = st.brushes[g];
+    // (in an area, no ceiling of the plains preset and no ragged coast: the land is shaped as it is)
+    if (land) return { ...b, ceiling: undefined, ceilingVar: 0, roughness: 0 };
+    if (!upliftStroke(op)) return b;
+    return { ...b, ceiling: st.upliftPeak * 0.35, ceilingVar: 0, roughness: 0 };
+  }
+
+  function upliftStroke(op: TerrainOp) {
+    return !areaLands.inside && op === 'raise' && s.tool === 'raise' && useEditor.getState().raiseMethod === 'erosion';
+  }
+
+  function endStroke(stroke: Stroke, erase?: EraseState, land?: AreaLand) {
+    if (land) {
+      const change = stroke.finish();
+      if (change) areaLands.strokeEnded(land, change, STROKE_NAMES()[stroke.op]);
+      return;
+    }
+    // (the detail areas the stroke went over follow the new land now, in its step of the history)
+    const areas = stroke.layer === 'height' ? areaLands.afterWorldStroke() : null;
+    if (upliftStroke(stroke.op)) {
+      void endUpliftStroke(stroke);
+      return;
+    }
+    const change = stroke.finish();
+    const model = editor.model!;
+    if (erase?.before) {
+      // one undo step for everything this eraser stroke removed
+      const before = erase.before;
+      const cur = useDoc.getState().doc;
+      const after = { objects: cur.objects, paths: cur.paths, labels: cur.labels };
+      const setVec = (v: typeof before) => useDoc.setState((s) => ({ doc: { ...s.doc, ...v }, revision: s.revision + 1 }));
+      history.push({
+        label: t('Erase'),
+        cost: 4096 + (change ? [...change.before.values(), ...change.after.values()].reduce((a, t) => a + (t?.byteLength ?? 0), 0) : 0),
+        undo: () => {
+          if (change) model.applyTiles(change, 'before');
+          setVec(before);
+        },
+        redo: () => {
+          if (change) model.applyTiles(change, 'after');
+          setVec(after);
+        },
+      });
+      track('first_edit');
+      return;
+    }
+    if (!change) return;
+    const names: Record<TerrainOp, string> = {
+      raise: t('Raise terrain'),
+      lower: t('Lower terrain'),
+      smooth: t('Smooth terrain'),
+      flatten: t('Flatten terrain'),
+      ridge: t('Build mountains'),
+      paint: t('Paint biome'),
+      erase: t('Erase biome'),
+      fogHide: t('Hide with fog'),
+      fogReveal: t('Reveal fog'),
+      waterPaint: t('Paint river'),
+      waterErase: t('Erase water'),
+    };
+    // painted rivers cut their bed and valley into the terrain, in the same undo step
+    if (stroke.op === 'waterPaint' && useEditor.getState().riverCarve) {
+      const carve = erodeRiver(model, { fresh: newWaterCells(model, change), wet: (x, y) => waterIn(model, x, y) });
+      if (carve) {
+        pushTileChanges([change, carve], names[stroke.op], model, areas);
+        return;
+      }
+    }
+    // (the detail areas it went over follow the new land, in the same step)
+    pushTileChanges([change], names[stroke.op], model, areas);
+  }
+
+  /** Raise by uplift: rivers carve the stroke's uplift into mountains, in one undo step with it. */
+  async function endUpliftStroke(stroke: Stroke) {
+    const reach = new Map(stroke.reach);
+    const change = stroke.finish();
+    if (!change) return;
+    const model = editor.model!;
+    const st = useEditor.getState();
+    const label = t('Raise mountains');
+    st.set({ busy: t('Rivers are carving the mountains…'), busyCancel: null });
+    try {
+      const carved = await carveUplift(model, change, reach, st.upliftPeak, Math.floor(Math.random() * 1e9));
+      pushTileChange(carved ?? change, label, model);
+    } catch (e) {
+      // the preview stays, as plain raised land
+      console.error(e);
+      pushTileChange(change, label, model);
+    } finally {
+      useEditor.getState().set({ busy: null });
+    }
+  }
+
+  /** Eraser: remove objects / path points / labels under the brush. */
+  function eraseFeaturesAt(x: number, y: number, state: EraseState) {
+    const st = useEditor.getState();
+    const t = st.eraseTargets;
+    if (!t.objects && !t.paths && !t.labels) return;
+    const model = editor.model!;
+    const geo = model.geo;
+    const doc = useDoc.getState().doc;
+    const r = st.brushes.erase.radiusKm;
+    const within = (px: number, py: number) => geo.distanceKm(x, y, px, py) <= r;
+    const objs = t.objects
+      ? Object.values(doc.objects).filter((o) => !o.locked && !o.hidden && !doc.objectLayers.find((l) => l.id === o.layerId)?.locked && within(o.x, o.y))
+      : [];
+    const paths = t.paths ? Object.values(doc.paths).filter((p) => !p.locked && p.points.some(([px, py]) => within(px, py))) : [];
+    const labels = t.labels ? Object.values(doc.labels).filter((l) => !l.locked && within(l.x, l.y)) : [];
+    if (!objs.length && !paths.length && !labels.length) return;
+    if (!state.before) state.before = { objects: doc.objects, paths: doc.paths, labels: doc.labels };
+    const apply = (d: MapDocument) => {
+        const objects = { ...d.objects };
+        for (const o of objs) delete objects[o.id];
+        const ps = { ...d.paths };
+        for (const p of paths) {
+          // drop the points under the brush; split-free: keep the longer remainder
+          const keep = p.points.filter(([px, py]) => !within(px, py));
+          if (keep.length < 2) delete ps[p.id];
+          else ps[p.id] = { ...p, points: keep };
+        }
+        const ls = { ...d.labels };
+        for (const l of labels) delete ls[l.id];
+        return { objects, paths: ps, labels: ls };
+    };
+    useDoc.setState((s) => ({ doc: { ...s.doc, ...apply(s.doc) }, revision: s.revision + 1 }));
+  }
+
+  return { beginStroke };
+}

@@ -1,0 +1,108 @@
+import { assetLibrary } from '../assets/library';
+import { editor } from '../editor/Editor';
+import { mapSpan } from '../model/names';
+import { hexToNumber, STYLE_PRESETS } from '../render/styles';
+import { brushGroupOf, useEditor, type ToolId } from '../store/editorStore';
+import { lakeDepthAt } from '../terrain/lakes';
+import type { TerrainModel } from '../terrain/TerrainModel';
+import { areaCursor } from './areaTool';
+import { fogOp } from './brushTool';
+import type { Session } from './session';
+
+const BRUSH_COLORS: Partial<Record<ToolId, number>> = {
+  raise: 0xffffff,
+  lower: 0x8fd6ff,
+  smooth: 0xc9f5a6,
+  flatten: 0xf6d77c,
+  ridge: 0xffb27a,
+  erase: 0xff8a8a,
+  river: 0x7fd3ff,
+};
+
+/** The level of the lake at a point, where the map shows its water. */
+function lakeLevelAt(m: TerrainModel, x: number, y: number): number | null {
+  if (y < 0 || y >= m.H) return null;
+  const { depth, level } = lakeDepthAt(m, m.geo.wrapX(x), y);
+  return depth > 0 ? level : null;
+}
+
+/** How the pointer looks over the map: its cursor, the brush's ring, a symbol about to be placed, and what the status bar says is under it. */
+export function pointerLook(s: Session) {
+  let cursorRaf = 0;
+
+  function updateCursorStyle() {
+    if (!s.canvas) return;
+    const tool = s.tool;
+    let c = 'crosshair';
+    if (useEditor.getState().referenceEdit) c = 'move';
+    else if (tool === 'pan') c = s.drag?.kind === 'pan' ? 'grabbing' : 'grab';
+    else if (tool === 'select') c = s.handleCursor ?? 'default';
+    else if (brushGroupOf(tool)) c = 'none';
+    else if (tool === 'label') c = 'text';
+    else if (tool === 'area') c = areaCursor(s.pointer.x, s.pointer.y);
+    s.canvas.style.cursor = c;
+  }
+
+  function updateBrushCursor() {
+    if (!editor.layers) return;
+    const st = useEditor.getState();
+    const tool = s.tool;
+    const g = brushGroupOf(tool);
+    if (!g || !s.pointer.inside) {
+      s.overlay().set({ brush: null });
+    } else {
+      let color = BRUSH_COLORS[tool] ?? 0xffffff;
+      if (tool === 'paint') color = hexToNumber(STYLE_PRESETS.atlas.biomes[st.biome] ?? '#ffffff');
+      if (tool === 'fog') color = fogOp(s) === 'fogHide' ? 0xd8ccff : 0xfff2a8;
+      if ((tool === 'raise' || tool === 'lower') && (s.shift || s.alt)) color = tool === 'raise' ? 0x8fd6ff : 0xffffff;
+      const b = st.brushes[g];
+      s.overlay().set({ brush: { x: s.pointer.x, y: s.pointer.y, radiusKm: b.radiusKm, falloff: b.falloff, color } });
+    }
+    updateStampPreview();
+    editor.requestRender();
+  }
+
+  function updateStampPreview() {
+    const st = useEditor.getState();
+    if (s.tool !== 'object' || !st.assetId || !s.pointer.inside) {
+      s.overlay().set({ stampPreview: null });
+      return;
+    }
+    const info = assetLibrary.get(st.assetId);
+    const w = st.stamp.share * mapSpan(editor.model!.W, editor.model!.H);
+    s.overlay().set({ stampPreview: { x: s.pointer.x, y: s.pointer.y, w, h: w * (info?.aspect ?? 1), rotation: 0 } });
+  }
+
+  function updateCursorInfo() {
+    if (cursorRaf) return;
+    cursorRaf = requestAnimationFrame(() => {
+      cursorRaf = 0;
+      const m = editor.model;
+      if (!m || !s.pointer.inside) {
+        useEditor.getState().set({ cursor: null });
+        return;
+      }
+      const { x, y } = s.pointer;
+      if (y < 0 || y > m.H) {
+        useEditor.getState().set({ cursor: null });
+        return;
+      }
+      useEditor.getState().set({
+        cursor: {
+          x: m.geo.wrapX(x),
+          y,
+          lat: m.geo.lat(y),
+          lon: m.geo.lon(x),
+          elevation: m.heightAt(x, y) - m.seaLevel,
+          biome: m.biomeAt(x, y),
+          fog: m.fogAt(x, y),
+          lake: lakeLevelAt(m, x, y),
+        },
+      });
+    });
+  }
+
+  return { updateCursorStyle, updateBrushCursor, updateStampPreview, updateCursorInfo };
+}
+
+export type PointerLook = ReturnType<typeof pointerLook>;

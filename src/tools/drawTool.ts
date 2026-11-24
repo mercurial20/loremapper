@@ -1,0 +1,346 @@
+import { track } from '../analytics';
+import { simplifyPath, uid } from '../core/math';
+import { addFeature, addFeatures } from '../editor/commands';
+import { editor } from '../editor/Editor';
+import { addCrestLine, snapToCrest } from '../editor/ranges';
+import { fillAt } from '../editor/regions';
+import { routeThrough } from '../model/borderRoute';
+import { sampleSpline } from '../model/curves';
+import { history } from '../model/history';
+import { mapSpan } from '../model/names';
+import { autoNameSize, joinRealm } from '../model/realms';
+import { curveLengths, riverCurve, riverNet, widthAt } from '../model/rivers';
+import type { PathFeature, Territory, Vec2 } from '../model/types';
+import { hexToNumber } from '../render/styles';
+import { useDoc } from '../store/docStore';
+import { useEditor, type ToolId } from '../store/editorStore';
+import { crestCurve } from '../terrain/ranges';
+import { cellsAlong, erodeRiver } from '../terrain/riverErosion';
+import { riverSnapAt, snapRiver, type SnappedRiver } from '../terrain/riverSnap';
+import { nearX } from './hitTest';
+import { CREST_SNAP_PX, riverSnapRadius } from './reach';
+import type { Session } from './session';
+import type { SourceTool } from './sourceTool';
+import { t } from '../i18n';
+
+/** A line drawn freehand: a press that does not move is a click (a point added to the draft). */
+interface FreehandDrag {
+  points: Vec2[];
+  startScreen: Vec2;
+  moved: boolean;
+}
+
+function darken(hex: string): string {
+  const v = hex.replace('#', '');
+  const f = (i: number) => Math.round(parseInt(v.slice(i, i + 2), 16) * 0.55).toString(16).padStart(2, '0');
+  return `#${f(0)}${f(2)}${f(4)}`;
+}
+
+/** The tools that draw lines, by clicks or freehand: rivers, roads, borders, realms, the crests of ranges. */
+export function drawTool(s: Session, source: SourceTool) {
+  /** Draft for click-to-add drawing (paths, territories). */
+  let draft: { tool: ToolId; points: Vec2[] } | null = null;
+
+  function down(e: PointerEvent, x: number, y: number) {
+    const tool = s.tool;
+    const st = useEditor.getState();
+    if (tool === 'territory' && st.territoryDefaults.method === 'fill') {
+      fillRealm(x, y);
+      return;
+    }
+    if (tool === 'river' && st.riverMode === 'source') {
+      source.down(e, x, y);
+      return;
+    }
+    const d: FreehandDrag = { points: [[x, y]], startScreen: [e.clientX, e.clientY], moved: false };
+    s.drag = {
+      kind: 'freehand',
+      move(e, x, y) {
+        const last = d.points[d.points.length - 1];
+        const px = nearX(editor.model!.geo, d.points[0][0], x);
+        if (Math.hypot(e.clientX - d.startScreen[0], e.clientY - d.startScreen[1]) > 6) d.moved = true;
+        if (d.moved && Math.hypot(px - last[0], y - last[1]) * editor.zoom > 4) d.points.push([px, y]);
+        if (d.moved) showDraft(d.points, null);
+        if (s.tool === 'river') showRiverSnap(x, y);
+      },
+      end: () => finishFreehand(d),
+    };
+  }
+
+  /** The free pointer: the draft runs on to it, and where a line's end would snap is marked. */
+  function hover(x: number, y: number) {
+    if (draft) showDraft(draft.points, [nearX(editor.model!.geo, draft.points[0][0], x), y]);
+    if (crestLines()) showCrestSnap(x, y);
+    if (s.tool === 'river' && useEditor.getState().riverMode !== 'source') showRiverSnap(x, y);
+  }
+
+  /** A double click ends the draft, if there is one. */
+  function dblclick(): boolean {
+    if (!draft) return false;
+    // the second click of the double-click already added a point; drop it
+    if (draft.points.length > 2) draft.points.pop();
+    finishDraft();
+    return true;
+  }
+
+  /** Whether the Mountain range tool is drawing crest lines. */
+  function crestLines() {
+    return s.tool === 'ridge' && useEditor.getState().rangeMode === 'lines';
+  }
+
+  /** Mark the point of a crest a line would branch from, when starting or ending one near it. */
+  /** River tool: where the river's end would snap (a shore, or another river). */
+  function showRiverSnap(x: number, y: number) {
+    const at = riverSnapAt(editor.model!, useDoc.getState().doc.paths, [x, y], riverSnapRadius(editor.zoom));
+    const prev = s.overlay().state.snap;
+    const next = at && at.d > 0 ? at.at : null;
+    if (prev === next || (prev && next && prev[0] === next[0] && prev[1] === next[1])) return;
+    s.overlay().set({ snap: next });
+    editor.requestRender();
+  }
+
+  function showCrestSnap(x: number, y: number) {
+    const at = snapToCrest([x, y], CREST_SNAP_PX / editor.zoom);
+    s.overlay().set({ snap: at ? at.at : null });
+    editor.requestRender();
+  }
+
+  /** Show the crest lines of mountain ranges while drawing them. */
+  function syncCrests() {
+    if (!editor.layers) return;
+    const st = useEditor.getState();
+    const crests = crestLines()
+      ? Object.values(useDoc.getState().doc.ranges).map((r) => ({ lines: r.lines.map((l) => crestCurve(l.points)), active: r.id === st.activeRange }))
+      : null;
+    s.overlay().set({ crests, snap: crests ? s.overlay().state.snap : null });
+    editor.requestRender();
+  }
+
+  function showDraft(points: Vec2[], cursor: Vec2 | null) {
+    const t = draft?.tool ?? s.tool;
+    const st = useEditor.getState();
+    const color =
+      t === 'river'
+        ? hexToNumber(st.pathDefaults.river.color)
+        : t === 'road' || t === 'border'
+          ? hexToNumber(st.pathDefaults[t].color)
+          : t === 'ridge'
+            ? 0x3b2a1e
+            : hexToNumber(st.territoryDefaults.color);
+    s.overlay().set({ draft: { points, closed: t === 'territory', color, cursor } });
+    editor.requestRender();
+  }
+
+  function finishFreehand(d: FreehandDrag) {
+    const tool = s.tool;
+    if (d.moved && d.points.length >= 2) {
+      // freehand stroke → simplified, editable spline
+      // (a border led along a crest or a river is drawn roughly: the line between its points is found on the land)
+      const loose = tool === 'border' && useEditor.getState().pathDefaults.border.follow !== 'free';
+      let pts = simplifyPath(d.points, (loose ? 14 : 2.2) / editor.zoom);
+      if (tool === 'territory' && pts.length > 3) {
+        // a lasso that ends where it began must not repeat its first point
+        const [fx, fy] = pts[0];
+        const near = (p: Vec2) => Math.hypot(p[0] - fx, p[1] - fy) * editor.zoom < 14;
+        while (pts.length > 3 && near(pts[pts.length - 1])) pts = pts.slice(0, -1);
+      }
+      draft = null;
+      commitDrawing(tool, pts);
+      s.overlay().set({ draft: null });
+      editor.requestRender();
+      return;
+    }
+    // click mode: add a vertex to the draft
+    const p = d.points[0];
+    if (!draft || draft.tool !== tool) draft = { tool, points: [] };
+    const pts = draft.points;
+    if (tool === 'territory' && pts.length >= 3) {
+      const [fx, fy] = pts[0];
+      if (Math.hypot(nearX(editor.model!.geo, fx, p[0]) - fx, p[1] - fy) * editor.zoom < 10) {
+        finishDraft();
+        return;
+      }
+    }
+    pts.push(pts.length ? [nearX(editor.model!.geo, pts[0][0], p[0]), p[1]] : p);
+    showDraft(pts, null);
+  }
+
+  function finishDraft() {
+    const dr = draft;
+    draft = null;
+    s.overlay().set({ draft: null });
+    editor.requestRender();
+    if (!dr) return;
+    commitDrawing(dr.tool, dr.points);
+  }
+
+  /** A drawn river and the valley it cuts, as one undo step. */
+  function addRiverWithValley(p: PathFeature) {
+    const model = editor.model!;
+    const W = model.W;
+    // the cells under the river's line, as wide as the river
+    const cells = cellsAlong(model, sampleSpline(p.points, 6), p.width);
+    const before = useDoc.getState().doc.paths;
+    const after = { ...before, [p.id]: p };
+    const setPaths = (paths: typeof before) => useDoc.setState((s) => ({ doc: { ...s.doc, paths }, revision: s.revision + 1 }));
+    setPaths(after);
+    const end = p.points[p.points.length - 1];
+    const carve = erodeRiver(model, { fresh: cells.values(), wet: (x, y) => cells.has(y * W + x), mouth: [end[0], end[1]] });
+    history.push({
+      label: t('Draw river'),
+      cost: carve ? [...carve.before.values(), ...carve.after.values()].reduce((a, t) => a + (t?.byteLength ?? 0), 2048) : 2048,
+      undo: () => {
+        if (carve) model.applyTiles(carve, 'before');
+        setPaths(before);
+      },
+      redo: () => {
+        if (carve) model.applyTiles(carve, 'after');
+        setPaths(after);
+      },
+    });
+    track('first_edit');
+  }
+
+  function cancelDraft() {
+    draft = null;
+    s.overlay().set({ draft: null });
+    editor.requestRender();
+  }
+
+  function commitDrawing(tool: ToolId, raw: Vec2[]) {
+    const st = useEditor.getState();
+    const geo = editor.model!.geo;
+    if (!raw.length) return;
+    // normalise so the first point lies in [0, W)
+    const shift = geo.wrapX(raw[0][0]) - raw[0][0];
+    const pts = raw.map(([x, y]) => [x + shift, y] as Vec2);
+    const zoom = editor.zoom;
+    if (tool === 'ridge' && pts.length >= 2) {
+      addCrestLine(pts, CREST_SNAP_PX / zoom);
+      s.overlay().set({ snap: null });
+    } else if (tool === 'border' && pts.length >= 2) {
+      const def = st.pathDefaults.border;
+      const model = editor.model!;
+      const rivers = def.follow === 'river' ? Object.values(useDoc.getState().doc.paths).filter((p) => p.kind === 'river' && !p.hidden && p.points.length >= 2).map((p) => riverCurve(p.points)) : [];
+      const land = { w: model.W, h: model.H, seaLevel: model.seaLevel, heightAt: (x: number, y: number) => model.heightAt(x, y) };
+      const border: PathFeature = {
+        id: uid('path-'),
+        kind: 'border',
+        points: routeThrough(land, pts, def.follow, rivers),
+        width: def.share * mapSpan(model.W, model.H),
+        color: def.color,
+        style: def.style,
+        taper: false,
+        name: '',
+        hidden: false,
+        locked: false,
+      };
+      addFeature('path', border, t('Draw border'));
+      st.select([{ kind: 'path', id: border.id }]);
+    } else if ((tool === 'river' || tool === 'road') && pts.length >= 2) {
+      const def = tool === 'river' ? st.pathDefaults.river : st.pathDefaults.road;
+      // a river's mouth meets the sea, a lake or another river; one drawn on through a lake
+      // goes on as a second river flowing out of it
+      const snapped: SnappedRiver = tool === 'river' ? snapRiver(editor.model!, useDoc.getState().doc.paths, pts, riverSnapRadius(zoom)) : { points: pts };
+      s.overlay().set({ snap: null });
+      // a width on the map, the same whatever the zoom it is drawn at; a tributary starts narrower
+      // than the river it joins, so it does not come out as wide as it, or as a thread
+      const paths = useDoc.getState().doc.paths;
+      const net = riverNet(paths);
+      const widthFor = (r: SnappedRiver) => {
+        const w = st.pathDefaults.river.widthM / (1000 * geo.kmPerCellY);
+        const main = r.outlet?.kind === 'path' ? paths[r.outlet.id] : undefined;
+        if (!main || r.outlet?.kind !== 'path' || main.kind !== 'river') return w;
+        const mc = riverCurve(main.points);
+        return Math.min(w, 0.6 * widthAt(main, r.outlet.t, net, curveLengths(mc)[mc.length - 1]));
+      };
+      const make = (r: SnappedRiver): PathFeature => ({
+        id: uid('path-'),
+        kind: tool,
+        points: r.points,
+        ...(r.outlet ? { outlet: r.outlet } : {}),
+        width: tool === 'river' ? widthFor(r) : st.pathDefaults.road.share * mapSpan(editor.model!.W, editor.model!.H),
+        ...(tool === 'river' ? { physicalWidth: true } : {}),
+        color: def.color,
+        style: tool === 'road' ? st.pathDefaults.road.style : 'solid',
+        taper: tool === 'river' ? st.pathDefaults.river.taper : false,
+        name: '',
+        hidden: false,
+        locked: false,
+      });
+      const all = [snapped, ...(snapped.more ?? [])].filter((r) => r.points.length >= 2).map(make);
+      if (!all.length) return;
+      if (tool === 'river' && st.riverCarve) for (const p of all) addRiverWithValley(p);
+      else if (all.length > 1) addFeatures('path', all, t('Draw river'));
+      else addFeature('path', all[0], tool === 'river' ? t('Draw river') : t('Draw road'));
+      st.select(all.map((p) => ({ kind: 'path' as const, id: p.id })));
+    } else if (tool === 'territory' && pts.length >= 3) addTerritory(pts);
+  }
+
+  /** A new territory with this outline; with `seed`, one filled between the borders around that point. */
+  function addTerritory(pts: Vec2[], seed?: Vec2) {
+    const st = useEditor.getState();
+    const zoom = editor.zoom;
+    const d = st.territoryDefaults;
+    const count = Object.keys(useDoc.getState().doc.territories).length;
+    const terr: Territory = {
+      id: uid('terr-'),
+      name: t('New realm {n}', { n: count + 1 }),
+      type: d.type,
+      points: pts,
+      color: d.color,
+      fillOpacity: 0.22,
+      borderColor: darken(d.color),
+      borderStyle: d.borderStyle,
+      borderWidth: 2,
+      showLabel: true,
+      labelSize: 26 / zoom,
+      labelPos: null,
+      description: '',
+      hidden: false,
+      locked: false,
+      // (its edge is the borders and the shore: no line of its own over them)
+      ...(seed ? { seed, fillOnly: true } : {}),
+    };
+    // one more piece of the selected territory's realm (an island of it): its name and colours, and its name on the map only where it lies far from the rest
+    const host = d.piece && st.selection.length === 1 && st.selection[0].kind === 'territory' ? useDoc.getState().doc.territories[st.selection[0].id] : null;
+    if (host) {
+      terr.showLabel = false;
+      terr.labelSize = autoNameSize(pts, host.labelSize);
+      useDoc.getState().commit(t('Draw territory'), (doc) => ({ territories: joinRealm({ ...doc.territories, [terr.id]: terr }, [terr.id], host.id, () => uid('realm-')) }));
+    } else addFeature('territory', terr, t('Draw territory'));
+    st.select([{ kind: 'territory', id: terr.id }]);
+  }
+
+  /** Territory tool, filling: the land under the click, as far as the borders and the shore, becomes a realm. */
+  function fillRealm(x: number, y: number) {
+    const st = useEditor.getState();
+    const px = editor.model!.geo.wrapX(x);
+    const { region, taken } = fillAt(px, y);
+    if (taken) {
+      st.select([{ kind: 'territory', id: taken.id }]);
+      st.notify(t('This land is a realm already: {name}.', { name: taken.name }));
+      return;
+    }
+    if (!region || region.points.length < 3) {
+      st.notify(t('Click on land: a realm is filled as far as the borders and the shore.'));
+      return;
+    }
+    addTerritory(region.points, [px, y]);
+  }
+
+  return {
+    get draft() {
+      return draft;
+    },
+    down,
+    hover,
+    dblclick,
+    syncCrests,
+    showDraft,
+    finishDraft,
+    cancelDraft,
+  };
+}
+
+export type DrawTool = ReturnType<typeof drawTool>;

@@ -1,0 +1,11 @@
+/* How near the pointer must be for a press or a line's end to count, in screen pixels. */
+
+/** How close to a source (screen px) a press picks it. */
+export const SOURCE_HIT_PX = 12;
+
+/** How close to a crest (screen px) a new line's end joins it. */
+export const CREST_SNAP_PX = 14;
+/** How close to a shore or another river (screen px) a river's end snaps to it. */
+export const RIVER_SNAP_PX = 24;
+/** The snapping distance in world cells at a zoom: the screen distance, kept to 3 … 15 cells. */
+export const riverSnapRadius = (zoom: number) => Math.min(15, Math.max(3, RIVER_SNAP_PX / zoom));
