@@ -1,0 +1,74 @@
+import { assetLibrary } from '../assets/library';
+import { mapLong } from '../model/names';
+import type { MapRenderer } from '../render/MapRenderer';
+import { NameLayer } from '../render/NameLayer';
+import { ObjectLayer } from '../render/ObjectLayer';
+import { OverlayLayer } from '../render/OverlayLayer';
+import { PathLayer } from '../render/PathLayer';
+import { PeakLayer } from '../render/PeakLayer';
+import { ReferenceLayer } from '../render/ReferenceLayer';
+import { LabelLayer, TerritoryLayer } from '../render/TerritoryLayer';
+import { useEditor } from '../store/editorStore';
+import { isOpenWater } from '../terrain/lakes';
+import type { TerrainModel } from '../terrain/TerrainModel';
+import { freshGeography, regionAt } from './geography';
+
+/** What is drawn over the terrain of the open map, a layer a kind. */
+export interface Layers {
+  objects: ObjectLayer;
+  paths: PathLayer;
+  /** Political borders: drawn and shown with the territories they divide. */
+  borders: PathLayer;
+  territories: TerritoryLayer;
+  labels: LabelLayer;
+  names: NameLayer;
+  peaks: PeakLayer;
+  overlay: OverlayLayer;
+  reference: ReferenceLayer;
+}
+
+/** The map the editor has open: its rasters, its picture, the layers over it (none while no map is open). */
+export interface OpenMap {
+  model: TerrainModel | null;
+  renderer: MapRenderer | null;
+  layers: Layers | null;
+}
+
+/** The layers of a map just opened, made and handed to its renderer in the order they lie. */
+export function buildLayers(renderer: MapRenderer, model: TerrainModel): Layers {
+  const objects = new ObjectLayer(() => renderer.requestRender());
+  const paths = new PathLayer();
+  // (roads' true widths are in metres)
+  paths.setScale(model.geo.kmPerCellY);
+  const borders = new PathLayer('border');
+  const territories = new TerritoryLayer();
+  const longSide = () => mapLong(model.W, model.H);
+  // a label naming a landmass or body of water shows while that is still there
+  // (and an adaptive one hides when it is smaller on screen than the name: its size as measured,
+  // or as it was when the label was made)
+  const labels = new LabelLayer(
+    renderer.camera,
+    longSide,
+    (a) => isOpenWater(model, a.x, a.y) !== a.land,
+    (a) => {
+      const g = freshGeography();
+      const r = g ? regionAt(g, a.x, a.y) : null;
+      if (r && r.land === a.land) return [r.x1 - r.x0, r.y1 - r.y0];
+      return a.w ? [a.w, a.h ?? a.w] : null;
+    },
+  );
+  const names = new NameLayer(renderer.camera, longSide, model.W);
+  // names keep clear of labels, peak markers of both
+  names.labels = labels;
+  const peaks = new PeakLayer(renderer.camera, model.W, longSide);
+  peaks.avoid = names;
+  const overlay = new OverlayLayer(model.geo, (id) => labels.bounds(id));
+  {
+    const st = useEditor.getState();
+    overlay.set({ areas: { show: st.task === 'world' || st.tool === 'area', active: null, hover: null, handles: st.tool === 'area' } });
+  }
+  // the tracing picture sits on the terrain, under borders, rivers and symbols
+  const reference = new ReferenceLayer((id) => assetLibrary.referenceBlob(id), () => renderer.requestRender());
+  renderer.addLayers([reference, territories, borders, paths, objects, names, labels, peaks], overlay);
+  return { objects, paths, borders, territories, labels, names, peaks, overlay, reference };
+}
