@@ -1,6 +1,6 @@
 import { Mountain } from 'lucide-react';
 import { useState } from 'react';
-import { exportHeightmap } from '../../../editor/exporter';
+import { exportHeightmap } from '../../../editor/export/heightmap';
 import { useDoc } from '../../../store/docStore';
 import { Segmented } from '../../controls/controls';
 import { useTranslation } from 'react-i18next';

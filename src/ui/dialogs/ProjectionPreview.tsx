@@ -1,8 +1,9 @@
 import { LoaderCircle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { makeProjection, type ProjectionParams } from '../../core/projections';
-import type { FogExport } from '../../editor/exporter';
-import { drawProjected, projectedSize, renderProjectionSource, type ProjectionSource } from '../../editor/projectedExport';
+import type { FogExport } from '../../editor/export/image';
+import { drawProjected } from '../../editor/export/projected/projectedImage';
+import { projectedSize, renderProjectionSource, type ProjectionSource } from '../../editor/export/projected/source';
 import { useTranslation } from 'react-i18next';
 
 const PREVIEW_W = 480;

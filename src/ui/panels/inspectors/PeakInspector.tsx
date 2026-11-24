@@ -2,7 +2,7 @@ import { Trash2 } from 'lucide-react';
 import { formatHeight } from '../../../core/units';
 import { formatPlace } from '../../format';
 import { annotatePeak, removePeak } from '../../../editor/commands';
-import { type NameStyleKey, type PeakAnnotation } from '../../../model/types';
+import type { NameStyleKey, PeakAnnotation } from '../../../model/types';
 import { peakNameGroup, peakNameStyle } from '../../../model/names';
 import { ownStylePatch } from '../../../editor/names';
 import { ItemNameStyle } from '../NameStyles';

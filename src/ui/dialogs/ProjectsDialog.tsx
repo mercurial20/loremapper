@@ -1,7 +1,7 @@
 import { Copy, FolderOpen, Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { editor } from '../../editor/Editor';
-import { importProject } from '../../editor/exporter';
+import { importProject } from '../../editor/export/projectFile';
 import { deleteProject, duplicateProject, estimateStorage, listProjects, renameProject, type ProjectSummary } from '../../persistence/projects';
 import { useDoc } from '../../store/docStore';
 import { useEditor } from '../../store/editorStore';

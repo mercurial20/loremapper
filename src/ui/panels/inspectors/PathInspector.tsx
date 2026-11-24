@@ -1,7 +1,7 @@
 import { formatLength } from '../../../core/units';
 import { updateFeature } from '../../../editor/commands';
 import { editor } from '../../../editor/Editor';
-import { type NameStyleKey, type PathFeature, type RoadStyle, type RoadClass, type RoadSurface } from '../../../model/types';
+import type { NameStyleKey, PathFeature, RoadStyle, RoadClass, RoadSurface } from '../../../model/types';
 import { mapSpan, PATH_SHARE_MAX, PATH_SHARE_MIN, pathNameGroup, pathNameStyle } from '../../../model/names';
 import { ownStylePatch } from '../../../editor/names';
 import { ItemNameStyle } from '../NameStyles';

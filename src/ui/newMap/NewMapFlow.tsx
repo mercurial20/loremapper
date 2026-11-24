@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { defaultPlanet, flatMap, FLAT_PRESETS, GRID_PRESETS, surfaceAreaKm2, type GridPreset } from '../../core/planet';
 import { formatArea, formatLength, KM_PER_MI } from '../../core/units';
 import { editor } from '../../editor/Editor';
-import { importProject } from '../../editor/exporter';
+import { importProject } from '../../editor/export/projectFile';
 import { useEditor } from '../../store/editorStore';
 import { MeasureField, Select, TextField } from '../controls/controls';
 import { WorldPicker } from '../WorldPicker';

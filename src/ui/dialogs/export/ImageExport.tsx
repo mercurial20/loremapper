@@ -1,10 +1,11 @@
 import { Image } from 'lucide-react';
 import { useState } from 'react';
-import { exportImage, exportSize, type FogExport } from '../../../editor/exporter';
+import { exportImage, exportSize, type FogExport } from '../../../editor/export/image';
 import { useEditor } from '../../../store/editorStore';
 import { useDoc } from '../../../store/docStore';
 import { PROJECTIONS, type ProjectionId, type ProjectionParams } from '../../../core/projections';
-import { exportProjectedImage, projectedSize } from '../../../editor/projectedExport';
+import { exportProjectedImage } from '../../../editor/export/projected/projectedImage';
+import { projectedSize } from '../../../editor/export/projected/source';
 import { Segmented, Select, Slider, Toggle } from '../../controls/controls';
 import { ProjectionPreview } from '../ProjectionPreview';
 import { setReference } from '../../../editor/commands';

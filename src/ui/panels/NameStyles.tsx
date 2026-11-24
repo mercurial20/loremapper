@@ -5,7 +5,7 @@ import { formatLength } from '../../core/units';
 import { editor } from '../../editor/Editor';
 import { addNameGroup, deleteNameGroup, updateNameGroup } from '../../editor/names';
 import { groupName, groupStyle, mapLong } from '../../model/names';
-import { type LabelFont, type NameStyle, type NameStyleKey } from '../../model/types';
+import type { LabelFont, NameStyle, NameStyleKey } from '../../model/types';
 import { FONT_LABEL, FONT_STACK } from '../../render/fonts';
 import { useDoc } from '../../store/docStore';
 import { useEditor } from '../../store/editorStore';

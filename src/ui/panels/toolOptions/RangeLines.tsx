@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { formatHeight, formatLength } from '../../../core/units';
 import { bakeRange, deleteRange, updateRange } from '../../../editor/ranges';
 import { editor } from '../../../editor/Editor';
-import { type MountainRange } from '../../../model/types';
+import type { MountainRange } from '../../../model/types';
 import { useDoc } from '../../../store/docStore';
 import { useEditor } from '../../../store/editorStore';
 import { WIDTH_VARIATION } from '../../../terrain/rangeUplift';

@@ -1,6 +1,6 @@
 import { FileArchive } from 'lucide-react';
 import { useState } from 'react';
-import { exportProject } from '../../../editor/exporter';
+import { exportProject } from '../../../editor/export/projectFile';
 import { useDoc } from '../../../store/docStore';
 import { Toggle } from '../../controls/controls';
 import { assetLibrary } from '../../../assets/library';

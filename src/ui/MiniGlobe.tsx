@@ -2,7 +2,7 @@ import { Globe2, Minus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { makeProjection, type Projection } from '../core/projections';
 import { editor } from '../editor/Editor';
-import { renderWorldPixels } from '../editor/exporter';
+import { renderWorldPixels } from '../editor/export/image';
 import { STYLE_PRESETS } from '../render/styles';
 import { useDoc } from '../store/docStore';
 import { useEditor, useViewInfo } from '../store/editorStore';

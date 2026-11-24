@@ -2,7 +2,7 @@ import { putProjectRecord, saveDirtyTiles } from '../persistence/projects';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import { areaLands } from './areaLands';
-import { renderThumbnail } from './exporter';
+import { renderThumbnail } from './export/image';
 import type { OpenMap } from './mapLayers';
 import { t } from '../i18n';
 

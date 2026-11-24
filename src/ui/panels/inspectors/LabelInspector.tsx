@@ -1,7 +1,7 @@
 import { Link2, Unlink } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { updateFeature } from '../../../editor/commands';
-import { type MapLabel } from '../../../model/types';
+import type { MapLabel } from '../../../model/types';
 import { labelGroup, labelOwn, labelStyle } from '../../../model/names';
 import { labelResetPatch, labelStylePatch } from '../../../editor/names';
 import { ItemNameStyle } from '../NameStyles';

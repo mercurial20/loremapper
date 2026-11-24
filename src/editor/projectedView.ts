@@ -5,7 +5,9 @@ import { PROJECT_FRAGMENT, PROJECT_VERTEX } from '../render/shaders';
 import { STYLE_PRESETS, hexToVec3 } from '../render/styles';
 import { useDoc } from '../store/docStore';
 import { editor } from './Editor';
-import { assetImageNow, drawVectors, Painter } from './projectedExport';
+import { assetImageNow } from './export/projected/assetImages';
+import { drawVectors } from './export/projected/vectors';
+import { Painter } from './export/projected/Painter';
 
 const PI = Math.PI;
 const PROJ_ID: Record<ProjectionParams['id'], number> = { equirectangular: 0, mercator: 1, mollweide: 2, equalEarth: 3, orthographic: 4, azimuthal: 5, gott: 6 };

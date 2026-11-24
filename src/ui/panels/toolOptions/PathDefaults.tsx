@@ -1,7 +1,7 @@
 import { formatLength } from '../../../core/units';
 import { editor } from '../../../editor/Editor';
 import type { BorderFollow } from '../../../model/borderRoute';
-import { type RoadStyle } from '../../../model/types';
+import type { RoadStyle } from '../../../model/types';
 import { useEditor } from '../../../store/editorStore';
 import { mapSpan, PATH_SHARE_MAX, PATH_SHARE_MIN } from '../../../model/names';
 import { RiverWidth } from '../RiverWidth';

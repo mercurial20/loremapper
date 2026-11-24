@@ -2,7 +2,7 @@ import { Castle, Map as Upload, WandSparkles } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { defaultPlanet } from '../../core/planet';
 import { editor } from '../../editor/Editor';
-import { importProject } from '../../editor/exporter';
+import { importProject } from '../../editor/export/projectFile';
 import { generateWorld } from '../../editor/generation/generateWorld';
 import { useEditor } from '../../store/editorStore';
 import { WorldPicker } from '../WorldPicker';

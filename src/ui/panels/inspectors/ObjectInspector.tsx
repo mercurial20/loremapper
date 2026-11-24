@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, BringToFront, FlipHorizontal2, Plus, RotateCcw, Sen
 import { useAssets } from '../../../assets/library';
 import { formatPlace } from '../../format';
 import { reorderObjects, updateObjects } from '../../../editor/commands';
-import { type NameStyleKey, type MapObject } from '../../../model/types';
+import type { NameStyleKey, MapObject } from '../../../model/types';
 import { objectSize } from '../../../assets/objectGeometry';
 import { objectNameGroup, objectNameStyle } from '../../../model/names';
 import { ownStylePatch } from '../../../editor/names';

@@ -1,7 +1,7 @@
 import { Copy, Trash2 } from 'lucide-react';
 import { combineRealm, deleteRefs, duplicateRefs, separatePieces } from '../../../editor/commands';
 import { editor } from '../../../editor/Editor';
-import { type Territory, type Vec2 } from '../../../model/types';
+import type { Territory, Vec2 } from '../../../model/types';
 import { useDoc } from '../../../store/docStore';
 import { useEditor } from '../../../store/editorStore';
 import { Hint } from '../../controls/controls';
