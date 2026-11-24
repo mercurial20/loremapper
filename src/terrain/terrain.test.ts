@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultPlanet } from '../core/planet';
 import { Stroke } from './brushes';
-import { generate } from './generator';
+import { generate } from './generators/earth/engine/generator';
 import { detectPeaks, resolvePeaks } from './peaks';
 import { TerrainModel } from './TerrainModel';
 import { TileGrid } from './TileGrid';

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { fromEarth, generate, generateOnEarth, type GenParams } from './generator';
-import { NO_LAKE } from './generators/contract';
-import { earth, earthAt, known } from './gen/earth';
-import type { Tile } from './gen/tiles';
+import { NO_LAKE } from '../../contract';
+import { earth, earthAt, known } from './earth';
+import type { Tile } from './tiles';
 
 /*
- * A map whose land is laid of whole pieces of the real Earth (see gen/pieces.ts). The app reads
+ * A map whose land is laid of whole pieces of the real Earth (see pieces.ts). The app reads
  * the land from the Earth's own tiles over the net; here the tiles are made from the library of
  * the Earth itself (the Earth as the library holds it, in cells of 4 km, read at any zoom), so
  * the tests need no net and make the same maps every time.

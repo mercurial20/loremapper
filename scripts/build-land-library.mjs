@@ -255,7 +255,7 @@ async function cut(lat0, lon0, cellM, n) {
   return h;
 }
 
-/** A Gaussian blur as three box blurs (edges held), the same as the generator's own (gen/realLand.ts `smooth`). */
+/** A Gaussian blur as three box blurs (edges held), the same as the generator's own (src/terrain/generators/earth/engine/realLand.ts `smooth`). */
 function smooth(a, w, h, sigma) {
   const r = Math.max(1, Math.round((Math.sqrt(4 * sigma * sigma + 1) - 1) / 2));
   const out = Float32Array.from(a);

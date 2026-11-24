@@ -1,5 +1,5 @@
-import { dxKm, dyKm, type Grid } from './grid';
-import { HEAD_KM2, SEDIMENT, patch } from './hydrology';
+import { dxKm, dyKm, type Grid } from '../../../gen/grid';
+import { HEAD_KM2, SEDIMENT, patch } from '../../../gen/hydrology';
 
 /*
  * The land's valleys and ridges, carved by rivers and rounded by creeping soil together.

@@ -10,7 +10,7 @@
 //
 // With this the generator finds, for the plan of a map (where land and sea lie, how high the
 // land stands), whole pieces of the real Earth that fit it, and cuts the seams between them (see
-// src/terrain/gen/earth.ts and pieces.ts). The land itself, at the map's own cells, is then read
+// src/terrain/generators/earth/engine/earth.ts and pieces.ts). The land itself, at the map's own cells, is then read
 // from the same open tiles at those very places.
 //
 // The file: a JSON header (its length first, 4 bytes), then the cells row by row, packed as said

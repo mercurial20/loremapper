@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { Simplex3 } from '../../core/noise3';
-import { carveRivers, generate, type GenParams } from '../generator';
-import { cellAreaKm2, components, makeGrid, sampleAt } from './grid';
-import { drain, steadyState } from './hydrology';
+import { Simplex3 } from '../../../../core/noise3';
+import { carveRivers, generate, type GenParams } from './generator';
+import { cellAreaKm2, components, makeGrid, sampleAt } from '../../../gen/grid';
+import { drain, steadyState } from '../../../gen/hydrology';
 
 const params = (o: Partial<GenParams>): GenParams => ({
   type: 'continents',

@@ -1,5 +1,5 @@
 import type { GeneratorServices } from '../contract';
-import { decodeTile, tileUrl, type Tile, type TileFetch } from '../../gen/tiles';
+import { decodeTile, tileUrl, type Tile, type TileFetch } from './engine/tiles';
 
 /** This many tiles are kept: a preview and the map made after it read the same places. */
 const TILES_KEPT = 160;

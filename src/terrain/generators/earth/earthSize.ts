@@ -1,4 +1,4 @@
-import type { GenParams } from './generator';
+import type { GenParams } from './engine/generator';
 
 /**
  * A flat map from this size up to this, km across, has its land laid of whole pieces of the real

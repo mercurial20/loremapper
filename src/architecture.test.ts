@@ -48,7 +48,8 @@ const files: Record<string, string> = Object.fromEntries(
   Object.entries(import.meta.glob<string>('./**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true })).map(([path, text]) => [path.replace(/^\.\//, ''), text]),
 );
 
-const isTest = (file: string) => /\.test\.tsx?$/.test(file);
+/** A test, or the scenes tests are run on. */
+const isTest = (file: string) => /\.test\.tsx?$/.test(file) || /Fixtures\.ts$/.test(file);
 
 function layerOf(file: string): Layer | null {
   const [top, ...rest] = file.split('/');

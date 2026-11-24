@@ -1,6 +1,6 @@
-import { mulberry32, smoothstep } from '../../core/math';
-import { Simplex3, subSeed } from '../../core/noise3';
-import { blurKm, cellAreaKm2, components, distanceField, sphereTables, thresholdForFraction, worldBelts, worldForms, worldZoom, type Grid } from './grid';
+import { mulberry32, smoothstep } from '../../../../core/math';
+import { Simplex3, subSeed } from '../../../../core/noise3';
+import { blurKm, cellAreaKm2, components, distanceField, sphereTables, thresholdForFraction, worldBelts, worldForms, worldZoom, type Grid } from '../../../gen/grid';
 
 /** How continental crust is arranged on the planet. */
 export type Layout = 'continents' | 'pangaea' | 'archipelago' | 'twoWorlds' | 'innerSea' | 'polar' | 'shattered' | 'mainland' | 'isle';

@@ -1,5 +1,5 @@
 import type { GeneratorFactory } from '../contract';
-import { generateOnEarth, previewImage } from '../../generator';
+import { generateOnEarth, previewImage } from './engine/generator';
 import { earthLibraries } from './libraries';
 import { earthParams } from './request';
 import { tileSource } from './tileSource';
@@ -14,8 +14,11 @@ import { tileSource } from './tileSource';
  *   libraries.ts   the files of the Earth it reads, once
  *   tileSource.ts  the Earth's relief over the net, tile by tile
  *   facts.ts       what the dialog says of it
+ *   earthSize.ts   which maps are made at their true size on the Earth
+ *   engine/        the engine itself: generator.ts runs its stages, the rest are its parts
  *
- * Its engine is terrain/generator.ts with terrain/gen/ (not yet in this folder).
+ * What the engine shares with the editor (the grid, the flow of water, the climate, a drawn
+ * layout, a built-in world's sketch) stays in terrain/gen/.
  */
 export const createEarthGenerator: GeneratorFactory = (services) => {
   const libraries = earthLibraries(services);

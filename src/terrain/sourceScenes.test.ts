@@ -4,7 +4,7 @@ import { curveLengths, riverCurve, riverNet, riverShape } from '../model/rivers'
 import type { PathFeature, Vec2, WaterSource } from '../model/types';
 import { riverDistance, RiverField } from './riverField';
 import { buildCatchment, collectRunoff } from './catchment';
-import { generate } from './generator';
+import { generate } from './generators/earth/engine/generator';
 import { generatedRiverParams, generatedRiverSources, wetFlowDrops } from './riverFixtures';
 import { median, riverMetrics } from './riverMetrics';
 import { RiverSegments, selfCrossing } from './riverSegments';

@@ -1,5 +1,5 @@
-import { mulberry32 } from '../../core/math';
-import { subSeed } from '../../core/noise3';
+import { mulberry32 } from '../../../../core/math';
+import { subSeed } from '../../../../core/noise3';
 
 /*
  * A piece of a continent: a map of a region's size shows a part of a land far greater than the

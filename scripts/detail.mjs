@@ -72,12 +72,12 @@ function apart(coarse, fine, f) {
 }
 
 const server = await createServer({ root, configFile: false, server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } });
-const { generate } = await server.ssrLoadModule('/src/terrain/generator.ts');
+const { generate } = await server.ssrLoadModule('/src/terrain/generators/earth/engine/generator.ts');
 // (the library of real land, as the app's worker loads it, for a tree whose generator uses it)
 {
   const file = path.join(root, 'public', 'relief', 'land.bin');
   if (fs.existsSync(path.join(root, 'src', 'terrain', 'gen', 'realLand.ts')) && fs.existsSync(file)) {
-    const land = await server.ssrLoadModule('/src/terrain/gen/realLand.ts');
+    const land = await server.ssrLoadModule('/src/terrain/generators/earth/engine/realLand.ts');
     const b = fs.readFileSync(file);
     land.setLandLibrary(await land.parseLandLibrary(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)));
   }

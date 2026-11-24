@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generate } from './generator';
+import { generate } from './generators/earth/engine/generator';
 import { generatedRiverParams, riverScene } from './riverFixtures';
 
 describe('shared river scenes', () => {

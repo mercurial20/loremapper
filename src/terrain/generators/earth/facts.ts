@@ -1,5 +1,5 @@
 import { N_ } from '../../../i18n/mark';
-import { earthSized } from '../../earthSize';
+import { earthSized } from './earthSize';
 import type { GeneratorInfo, Realism, WorldRequest } from '../contract';
 import { earthParams } from './request';
 

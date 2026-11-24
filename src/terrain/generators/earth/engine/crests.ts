@@ -1,4 +1,4 @@
-import { blurKm, dyKm, type Grid } from './grid';
+import { blurKm, dyKm, type Grid } from '../../../gen/grid';
 
 /*
  * The crest lines of a world's mountain belts, so the generated ranges are the same line objects

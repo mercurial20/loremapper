@@ -1,7 +1,7 @@
 import { flatMap } from '../core/planet';
 import { nearestOnCurve, riverCurve } from '../model/rivers';
 import type { PathFeature, Vec2 } from '../model/types';
-import type { GenParams } from './generator';
+import type { GenParams } from './generators/earth/engine/generator';
 import { TerrainModel } from './TerrainModel';
 import { collectRunoff, type Catchment } from './catchment';
 import type { SimRiver } from './waterSim';

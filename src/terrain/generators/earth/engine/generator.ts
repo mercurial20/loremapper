@@ -1,23 +1,23 @@
-import { clamp, mulberry32, smoothstep } from '../core/math';
-import { Simplex3, subSeed } from '../core/noise3';
-import { BIOME_CHANNELS } from '../core/planet';
-import { BIOME_DESERT, BIOME_FARM, BIOME_ROCK, BIOME_SNOW, biomeWeights, climate, type Climate, type Wind } from './gen/climate';
-import { sketchClimate, sketchShape, type Shape, type Sketch } from './gen/sketch';
-import { blurKm, cellAreaKm2, components, distanceField, dxKm, dyKm, latOf, lonOf, makeGrid, mercatorPatch, radPerCell, resample, resampleMoved, sampleAt, sphereTables, thresholdForFraction, worldBelts, worldForms, worldZoom, type Grid } from './gen/grid';
-import { HEAD_KM2, accumulate, diffuse, drain, erode, frameOf, hiddenRelief, lakeEnds, openHollows, reliefWithin, steadyState, steepest, traceRivers, valleyFloorKm, type Drainage, type Lakes } from './gen/hydrology';
-import { layoutMismatch, plateBase, tectonics, type Layout, type Tectonics } from './gen/plates';
-import { findWindow, type Piece } from './gen/window';
-import { carve } from './gen/carve';
-import { landLibrary, layLand, type LandLevel } from './gen/realLand';
-import { earth } from './gen/earth';
-import { LAND_LEAST, NoPiece, fineJobs, fineLand, holds, jobsOn, landOn, ownersOn, planOf, quilt, type Laid, type Target } from './gen/pieces';
-import { readJobs, type Job, type TileFetch } from './gen/tiles';
-import { earthSized } from './earthSize';
-import { crestLines } from './gen/crests';
-import { applyBelts } from './gen/realBelts';
-import { regionalRelief, type RegionLayout, type RegionPlan } from './gen/region';
-import { cartographicWidthForFlow } from '../model/rivers';
-import { NO_LAKE, type GenRange, type GenResult, type GenRiver, type GenType, type Progress, type Realism, type Surface, type Template } from './generators/contract';
+import { clamp, mulberry32, smoothstep } from '../../../../core/math';
+import { Simplex3, subSeed } from '../../../../core/noise3';
+import { BIOME_CHANNELS } from '../../../../core/planet';
+import { BIOME_DESERT, BIOME_FARM, BIOME_ROCK, BIOME_SNOW, biomeWeights, climate, type Climate, type Wind } from '../../../gen/climate';
+import { sketchClimate, sketchShape, type Shape, type Sketch } from '../../../gen/sketch';
+import { blurKm, cellAreaKm2, components, distanceField, dxKm, dyKm, latOf, lonOf, makeGrid, mercatorPatch, radPerCell, resample, resampleMoved, sampleAt, sphereTables, thresholdForFraction, worldBelts, worldForms, worldZoom, type Grid } from '../../../gen/grid';
+import { HEAD_KM2, accumulate, diffuse, drain, erode, frameOf, hiddenRelief, lakeEnds, openHollows, reliefWithin, steadyState, steepest, traceRivers, valleyFloorKm, type Drainage, type Lakes } from '../../../gen/hydrology';
+import { layoutMismatch, plateBase, tectonics, type Layout, type Tectonics } from './plates';
+import { findWindow, type Piece } from './window';
+import { carve } from './carve';
+import { landLibrary, layLand, type LandLevel } from './realLand';
+import { earth } from './earth';
+import { LAND_LEAST, NoPiece, fineJobs, fineLand, holds, jobsOn, landOn, ownersOn, planOf, quilt, type Laid, type Target } from './pieces';
+import { readJobs, type Job, type TileFetch } from './tiles';
+import { earthSized } from '../earthSize';
+import { crestLines } from './crests';
+import { applyBelts } from '../../../gen/realBelts';
+import { regionalRelief, type RegionLayout, type RegionPlan } from '../../../gen/region';
+import { cartographicWidthForFlow } from '../../../../model/rivers';
+import { NO_LAKE, type GenRange, type GenResult, type GenRiver, type GenType, type Progress, type Realism, type Surface, type Template } from '../../contract';
 
 /**
  * World generator, version 3: plate tectonics set where land rises and how
@@ -160,7 +160,7 @@ const CREEP_PLAIN_KM = 1.2;
 const CREEP_HILL_KM = 0.25;
 /** Concavity of river profiles (Flint's law); 0.45 is the usual reference value. */
 /**
- * How strong the relief laid from real land is to be (see gen/realLand.ts): its spread about the
+ * How strong the relief laid from real land is to be (see realLand.ts): its spread about the
  * broad land, as a share of the mean height at which land of that steepness stands over the
  * channel that drains the ground the broad land smooths away. (Measured: with it mountains asked
  * for at full strength are as rough as the Earth's young ranges, 350 to 550 m over 8 km.)
@@ -344,7 +344,7 @@ const OLD_STEEP = 0.3;
  */
 const ANEW_FROM = -0.14;
 const ANEW_TO = 0.06;
-/** How old land counts as, for the forms it is given (see gen/realLand.ts): a young belt's, an old belt's, hill country's. */
+/** How old land counts as, for the forms it is given (see realLand.ts): a young belt's, an old belt's, hill country's. */
 const AGE_YOUNG = 0.08;
 const AGE_OLD = 0.9;
 const AGE_HILLS = 0.85;
@@ -956,7 +956,7 @@ export function generate(p: GenParams, progress: Progress = () => {}): EngineRes
   return r.value;
 }
 
-/** What only the judge's rig says of how a map's land is taken from the Earth (see gen/pieces.ts). */
+/** What only the judge's rig says of how a map's land is taken from the Earth (see pieces.ts). */
 export interface EarthOptions {
   /** Pieces only of this part of the Earth, 0..3. */
   fold?: number;
@@ -974,7 +974,7 @@ export const fromEarth = (p: GenParams): boolean => !!earth() && earthSized(p);
 /**
  * A map whose land is the real Earth's: whole pieces of it, found to fit the map's own geography
  * (its plan: where land and sea lie, how high the land stands), sewn, and read at the map's cells
- * from open elevation tiles (`fetchTile`: see gen/tiles.ts). Its climate, lakes, rivers and land
+ * from open elevation tiles (`fetchTile`: see tiles.ts). Its climate, lakes, rivers and land
  * cover are then worked out on that land. Where a map is not of that kind (see `fromEarth`), or
  * the tiles cannot be had, the map is the generator's own, as `generate` makes it.
  */
@@ -1043,7 +1043,7 @@ function* stages(p: GenParams, progress: Progress, on: OnEarth | null): Generato
   // (a map made from a drawn plan is the regional generator's)
   const regional = !!p.flat?.cellKm && whole && !p.sketch && !p.surface && !!p.plan;
   // A piece of a continent, on a map of a region's size: the map is a window on a world made
-  // about it, several times its size, its plates and belts of their true size (see gen/window.ts).
+  // about it, several times its size, its plates and belts of their true size (see window.ts).
   const piece = small && !regional ? (p.template as Piece) : null;
   const layout = layoutFor(p);
   // the world's size in cells (the map's own, but for a piece's world), and where the map lies on it
@@ -1819,7 +1819,7 @@ function* stages(p: GenParams, progress: Progress, on: OnEarth | null): Generato
   const mapMid = apron ? G(midStep) : null;
   let around: ReturnType<typeof shapeStage> | null = null;
   const world = piece && given ? given.coarse : null;
-  // ---- The land itself from the real Earth (see gen/pieces.ts), where the map is of that kind
+  // ---- The land itself from the real Earth (see pieces.ts), where the map is of that kind
   // and its plan has been made (`on.from`: this same map as the generator makes it by its own
   // rules, coarsely). Whole pieces of the Earth are found that fit the plan and sewn; here they
   // are read at the working grid's cells and the map's own, and joined. The land's shape, its
@@ -2194,7 +2194,7 @@ function* stages(p: GenParams, progress: Progress, on: OnEarth | null): Generato
     return { id, closed: lakes.closed, drop: lakes.drop };
   };
   // ---- the land's valleys and ridges on a flat map: carved by rivers and rounded by creeping
-  // soil together (see gen/carve.ts), from the working grid's land, whose great valleys stay where
+  // soil together (see carve.ts), from the working grid's land, whose great valleys stay where
   // they run. Carved on cells of about a quarter of a km (finer, valleys would lie closer than on
   // real land; and no more cells than can be carved in good time), then enlarged smoothly to the
   // map's own cells: the same land whatever the map's detail.
@@ -2352,7 +2352,7 @@ function* stages(p: GenParams, progress: Progress, on: OnEarth | null): Generato
     for (let k = 0; k < HF.length; k++) if (isLandF[k]) hF[k] = Math.max(1, HF[k]);
     return true;
   };
-  // ---- the land's relief from real land (see gen/realLand.ts). The working grid's land gives the
+  // ---- the land's relief from real land (see realLand.ts). The working grid's land gives the
   // broad forms: where the land stands high and low, and how rough it is to be (as much relief
   // as land of its steepness holds, by the laws of rivers). The forms themselves are the Earth's:
   // laid on a canvas of the library's own cells, which depends on the map's place and size and
@@ -2836,7 +2836,7 @@ function* stages(p: GenParams, progress: Progress, on: OnEarth | null): Generato
 }
 
 /**
- * A region at its true size: land, belts and rivers as large as on Earth (see gen/region.ts), then
+ * A region at its true size: land, belts and rivers as large as on Earth (see terrain/gen/region.ts), then
  * the same climate, rivers and biomes as a world.
  */
 function generateRegion(p: GenParams, rg: Grid, mid: Grid, full: Grid, progress: Progress): EngineResult {

@@ -1,6 +1,6 @@
 import type { GeneratorServices } from '../contract';
-import { parseEarth, setEarth } from '../../gen/earth';
-import { parseLandLibrary, setLandLibrary } from '../../gen/realLand';
+import { parseEarth, setEarth } from './engine/earth';
+import { parseLandLibrary, setLandLibrary } from './engine/realLand';
 
 /**
  * The Earth generator's two files, read once and given to its engine: the whole Earth in small

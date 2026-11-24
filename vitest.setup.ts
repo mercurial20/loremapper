@@ -5,8 +5,8 @@
 // try that give the generator tiles of their own: none reads the net).
 import { readFileSync } from 'node:fs'
 import { inflateRawSync } from 'node:zlib'
-import { parseLandLibraryWith, setLandLibrary } from './src/terrain/gen/realLand.ts'
-import { parseEarthWith, setEarth } from './src/terrain/gen/earth.ts'
+import { parseLandLibraryWith, setLandLibrary } from './src/terrain/generators/earth/engine/realLand.ts'
+import { parseEarthWith, setEarth } from './src/terrain/generators/earth/engine/earth.ts'
 
 setLandLibrary(() => {
   const file = readFileSync(new URL('./public/relief/land.bin', import.meta.url))
