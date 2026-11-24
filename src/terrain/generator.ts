@@ -10,7 +10,7 @@ import { findWindow, type Piece } from './gen/window';
 import { carve } from './gen/carve';
 import { landLibrary, layLand, type LandLevel } from './gen/realLand';
 import { earth } from './gen/earth';
-import { NoPiece, fineJobs, fineLand, holds, jobsOn, landOn, ownersOn, planOf, quilt, type Target } from './gen/pieces';
+import { LAND_LEAST, NoPiece, fineJobs, fineLand, holds, jobsOn, landOn, ownersOn, planOf, quilt, type Laid, type Target } from './gen/pieces';
 import { readJobs, type Job, type TileFetch } from './gen/tiles';
 import { earthSized } from './earthSize';
 import { crestLines } from './gen/crests';
@@ -1005,8 +1005,8 @@ export interface EarthOptions {
   fold?: number;
   /** Ground no piece may touch. */
   withheld?: (lat: number, lon: number) => boolean;
-  /** Told where the pieces a map is laid of lie on the Earth (their middles, degrees). */
-  laid?: (pieces: { lat: number; lon: number }[]) => void;
+  /** Told where the pieces a map is laid of lie on the Earth (their middles, degrees); and given the land as laid, with the map's rectangle on its canvas (cells) and the plan it was laid for (heights on cells of the canvas's size, `w` of them a row; NaN where the plan says nothing). */
+  laid?: (pieces: { lat: number; lon: number }[], whole: { laid: Laid; map: { x0: number; y0: number; x1: number; y1: number }; wanted: { h: Float32Array; w: number } }) => void;
   /** The land as it is laid, its hollows neither opened nor filled (to tell what the land's making costs from what its water does). */
   bare?: boolean;
 }
@@ -1905,9 +1905,13 @@ function* stages(p: GenParams, progress: Progress, on: OnEarth | null): Generato
         if (i < 0 || j < 0 || i >= d.w || j >= d.h) continue;
         if ((i < mx0 + 2 || j < my0 + 2 || i >= mx0 + mw - 2 || j >= my0 + mh - 2) && d.land[j * d.w + i] > 0) dry++;
       }
-    const island = dry <= 0.005 * 4 * (mw + mh) ? { x0: mx0 / 2, y0: my0 / 2, x1: (mx0 + mw) / 2, y1: (my0 + mh) / 2 } : undefined;
+    const mapOn = { x0: mx0 / 2, y0: my0 / 2, x1: (mx0 + mw) / 2, y1: (my0 + mh) / 2 };
+    const island = dry <= 0.005 * 4 * (mw + mh) ? mapOn : undefined;
     const laid = quilt(e, planOf(wanted, cw, ch), flatKm / (PLAN_CELLS / 2), { seed: subSeed(p.seed, 300), allLand: p.landFraction >= 0.995, fold: on.options.fold, withheld: on.options.withheld, island });
-    on.options.laid?.(laid.pieces.map((q) => ({ lat: q.lat, lon: q.lon })));
+    on.options.laid?.(
+      laid.pieces.map((q) => ({ lat: q.lat, lon: q.lon })),
+      { laid, map: mapOn, wanted: { h: wanted, w: cw } },
+    );
     const hold = holds(laid);
     // (the map's cells to one of the draft's; a grid's place on the canvas)
     const times = d.cellKm / p.flat!.cellKm!;
@@ -1943,9 +1947,9 @@ function* stages(p: GenParams, progress: Progress, on: OnEarth | null): Generato
       const most = 1 + (EARTH_RAISE - 1) * clamp((p.mountains - 0.4) / 0.6, 0, 1);
       const gain = top > 0 ? Math.min(most, Math.max(0.05, asked / top)) : 1;
       if (gain !== 1) {
-        for (let k = 0; k < landM.h.length; k++) if (landM.h[k] > 0) landM.h[k] = Math.max(0.5, landM.h[k] * gain);
-        if (fine) for (let k = 0; k < fine.h.length; k++) if (fine.h[k] > 0) fine.h[k] = Math.max(0.5, fine.h[k] * gain);
-        for (let l = 0; l < landM.level.length; l++) landM.level[l] = Math.max(0.5, landM.level[l] * gain);
+        for (let k = 0; k < landM.h.length; k++) if (landM.h[k] > 0) landM.h[k] = Math.max(LAND_LEAST, landM.h[k] * gain);
+        if (fine) for (let k = 0; k < fine.h.length; k++) if (fine.h[k] > 0) fine.h[k] = Math.max(LAND_LEAST, fine.h[k] * gain);
+        for (let l = 0; l < landM.level.length; l++) landM.level[l] = Math.max(LAND_LEAST, landM.level[l] * gain);
       }
     }
     const hM = new Float32Array(landM.h);
@@ -2793,7 +2797,9 @@ function* stages(p: GenParams, progress: Progress, on: OnEarth | null): Generato
       // (deepest in the lake's middle, shelving to the shore)
       const depth = Math.min(L - 1.5, deep[l] * Math.pow(Math.min(1, (shore[k] + 0.5 * cellKm) / Math.max(cellKm, far[l])), 0.8));
       lake[k] = p.seaLevel + L;
-      height[k] = L - Math.max(0.4, depth);
+      // (a lake that stands less than its depth above the sea, by a low shore of the real Earth, has its bed halfway down to the sea)
+      const bed = L - Math.max(0.4, depth);
+      height[k] = bed > 0 ? bed : 0.5 * L;
     }
   }
 

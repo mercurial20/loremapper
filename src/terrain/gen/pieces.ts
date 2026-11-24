@@ -22,6 +22,7 @@
 import { DEPTH, PICTURE_SCALE, PIECE_BLOCKS, PIECE_TAPS, PLAN_SCALE, bendOf, candidates, earthAt, placeAt, planHigh, planRough, rootOf, type Bend, type Earth, type Place } from './earth';
 import type { Job } from './tiles';
 
+
 /** A block of the plan is this many cells of the canvas a side. */
 export const BLOCK = 16;
 /** A piece's side, and how far it overlaps its neighbours, cells of the canvas. */
@@ -30,6 +31,15 @@ const OVERLAP = 2 * BLOCK;
 const STRIDE = PIECE - OVERLAP;
 /** Of the pieces that fit best by their coarse pictures, this many are set against the cells themselves. */
 const KEEP = 24;
+/**
+ * Of those a piece is chosen by its seams: what the two lands differ by along them counts this
+ * many times, the rest of the overlap little. What shows of a join is its seam: a piece that fits
+ * the overlap well on the whole but has land where its neighbour has sea all along the seam's way
+ * makes a shore of the seam, a line no shore of the Earth runs along. (Counted 4 times, such
+ * shores made 10 km of a map's shores; counted 16 times, 5 km; more than that, or more pieces
+ * tried, gains little and lets the plan's share of land stray.)
+ */
+const CUT_WEIGHT = 16;
 /** A block of the plan weighs this much, against 1 for a sixteenth of a block of the overlap. */
 const PLAN_WEIGHT = 6;
 /**
@@ -41,8 +51,8 @@ const SURE = 6;
 /** By a sea map's frame (see `QuiltOptions.island`) a point of a piece's picture is to be sea: this weight, against the same; and a cell of land on the frame itself weighs this much when the pieces that fit best are set against the cells. */
 const FRAME_WEIGHT = 24;
 const FRAME_CELL = 2;
-/** (the sea by a frame as a root height: some tens of metres deep) */
-const FRAME_SEA = -0.3;
+/** (the sea by a frame, as pieces are compared: see `rootOf`) */
+const FRAME_SEA = -0.25;
 /** (a point of a piece's coarse picture stands for four such sixteenths) */
 const PICTURE_WEIGHT = (BLOCK * BLOCK) / (PIECE_TAPS / PIECE_BLOCKS) ** 2 / 16;
 
@@ -171,28 +181,136 @@ export function pieceCells(e: Earth, p: Place, bend: Bend | null, km: number, ou
     }
 }
 
-/** The path of least summed cost from the first row of `cost` (h rows of w) to the last, one cell a row, sideways one at the most: its column in each row. */
-function cutPath(cost: Float32Array, w: number, h: number): Int32Array {
-  const sum = cost.slice();
-  for (let y = 1; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      let best = sum[(y - 1) * w + x];
-      if (x > 0 && sum[(y - 1) * w + x - 1] < best) best = sum[(y - 1) * w + x - 1];
-      if (x + 1 < w && sum[(y - 1) * w + x + 1] < best) best = sum[(y - 1) * w + x + 1];
-      sum[y * w + x] += best;
+/** A step of a seam's line costs this much besides what the two pieces differ by there; and up to this much more by a lot that changes over a few cells. */
+const STEP_COST = 0.002;
+const WANDER = 0.02;
+
+/**
+ * A seam: the line of least summed cost from the first row of `cost` (h rows of w) to the last,
+ * free to turn any way (to its eight neighbours, back as well as on), and the cells on the first
+ * column's side of it: 1 for those, 0 for the line and what lies beyond; with what the two pieces
+ * differ by along the line, summed. The line may go round a cape or up a bay to cross a shore
+ * where both pieces have it (a line held to one cell a row and one sideways cannot, and cuts land
+ * off straight). Where the pieces differ alike whichever way it goes, a small lot turns it.
+ */
+export function cutLine(cost: Float32Array, w: number, h: number, seed: number): { side: Uint8Array; cost: number } {
+  const n = w * h;
+  const c = new Float32Array(n);
+  // (the lot: a smooth field, a value at every sixth cell)
+  const G = 6;
+  const lot = (i: number, j: number) => {
+    let x = Math.imul(i * 73856093 + j * 19349663 + seed, 0x9e3779b1);
+    x = Math.imul(x ^ (x >>> 15), 0x85ebca6b);
+    return ((x ^ (x >>> 13)) >>> 0) / 4294967296;
+  };
+  for (let j = 0; j < h; j++)
+    for (let i = 0; i < w; i++) {
+      const u = i / G;
+      const v = j / G;
+      const iu = Math.floor(u);
+      const iv = Math.floor(v);
+      const fu = u - iu;
+      const fv = v - iv;
+      const noise = (lot(iu, iv) * (1 - fu) + lot(iu + 1, iv) * fu) * (1 - fv) + (lot(iu, iv + 1) * (1 - fu) + lot(iu + 1, iv + 1) * fu) * fv;
+      c[j * w + i] = cost[j * w + i] + STEP_COST + WANDER * noise;
     }
-  const path = new Int32Array(h);
-  let at = 0;
-  for (let x = 1; x < w; x++) if (sum[(h - 1) * w + x] < sum[(h - 1) * w + at]) at = x;
-  path[h - 1] = at;
-  for (let y = h - 2; y >= 0; y--) {
-    // (of equals, the leftmost)
-    let best = Math.max(0, at - 1);
-    for (let x = best + 1; x <= Math.min(w - 1, at + 1); x++) if (sum[y * w + x] < sum[y * w + best]) best = x;
-    at = best;
-    path[y] = at;
+  const dist = new Float64Array(n).fill(Infinity);
+  const from = new Int32Array(n).fill(-1);
+  const done = new Uint8Array(n);
+  // (a heap of cells by the distance each was put in with: a cell reached again by a shorter way is put in again, and its older entry passed over when it comes up)
+  const cellOf: number[] = [];
+  const keyOf: number[] = [];
+  const push = (k: number, key: number) => {
+    let a = cellOf.length;
+    cellOf.push(k);
+    keyOf.push(key);
+    while (a > 0) {
+      const b = (a - 1) >> 1;
+      if (keyOf[b] <= key) break;
+      cellOf[a] = cellOf[b];
+      keyOf[a] = keyOf[b];
+      a = b;
+    }
+    cellOf[a] = k;
+    keyOf[a] = key;
+  };
+  const pop = () => {
+    const top = cellOf[0];
+    const k = cellOf.pop()!;
+    const key = keyOf.pop()!;
+    const m = cellOf.length;
+    if (m) {
+      let a = 0;
+      for (;;) {
+        let l = 2 * a + 1;
+        if (l >= m) break;
+        if (l + 1 < m && keyOf[l + 1] < keyOf[l]) l++;
+        if (keyOf[l] >= key) break;
+        cellOf[a] = cellOf[l];
+        keyOf[a] = keyOf[l];
+        a = l;
+      }
+      cellOf[a] = k;
+      keyOf[a] = key;
+    }
+    return top;
+  };
+  for (let i = 0; i < w; i++) {
+    dist[i] = c[i];
+    push(i, c[i]);
   }
-  return path;
+  let end = -1;
+  while (cellOf.length) {
+    const k = pop();
+    if (done[k]) continue;
+    done[k] = 1;
+    const j = (k / w) | 0;
+    const i = k - j * w;
+    if (j === h - 1) {
+      end = k;
+      break;
+    }
+    for (let dj = -1; dj <= 1; dj++)
+      for (let di = -1; di <= 1; di++) {
+        if (!di && !dj) continue;
+        const ii = i + di;
+        const jj = j + dj;
+        if (ii < 0 || jj < 0 || ii >= w || jj >= h) continue;
+        const q = jj * w + ii;
+        if (done[q]) continue;
+        const d = dist[k] + c[q] * (di && dj ? Math.SQRT2 : 1);
+        if (d < dist[q]) {
+          dist[q] = d;
+          from[q] = k;
+          push(q, d);
+        }
+      }
+  }
+  const line = new Uint8Array(n);
+  let summed = 0;
+  for (let k = end; k >= 0; k = from[k]) {
+    line[k] = 1;
+    summed += cost[k];
+  }
+  // the first column's side: what is reached from it without crossing the line (by rows and columns: the line's diagonal steps hold)
+  const side = new Uint8Array(n);
+  const stack: number[] = [];
+  for (let j = 0; j < h; j++)
+    if (!line[j * w]) {
+      side[j * w] = 1;
+      stack.push(j * w);
+    }
+  while (stack.length) {
+    const k = stack.pop()!;
+    const j = (k / w) | 0;
+    const i = k - j * w;
+    for (const q of [i > 0 ? k - 1 : -1, i + 1 < w ? k + 1 : -1, j > 0 ? k - w : -1, j + 1 < h ? k + w : -1]) {
+      if (q < 0 || side[q] || line[q]) continue;
+      side[q] = 1;
+      stack.push(q);
+    }
+  }
+  return { side, cost: summed };
 }
 
 /**
@@ -389,7 +507,32 @@ export function quilt(e: Earth, plan: Plan, km: number, o: QuiltOptions): Laid {
         }
       });
       if (!best.length) throw new NoPiece('no piece of the Earth fits the plan');
-      // ---- of those, the one that fits the cells of the overlap best (of near equals, one by lot)
+      // ---- the seams of a piece with what lies to the left and above, where the two differ least: which of its cells it takes, and what the seams cost
+      const seamsOf = (cells: Float32Array) => {
+        const take = new Uint8Array(PIECE * PIECE).fill(1);
+        let sum = 0;
+        // (what two lands differ by at a cell)
+        const differ = (i: number, j: number) => {
+          const d = rootOf(cells[j * PIECE + i]) - rootOf(canvas[(y0 + j) * cw + x0 + i]);
+          return d * d;
+        };
+        if (px > 0) {
+          const cost = new Float32Array(PIECE * OVERLAP);
+          for (let j = 0; j < PIECE; j++) for (let i = 0; i < OVERLAP; i++) cost[j * OVERLAP + i] = differ(i, j);
+          const cut = cutLine(cost, OVERLAP, PIECE, (o.seed ^ Math.imul(pieces.length + 1, 0x632be5ab)) | 0);
+          sum += cut.cost;
+          for (let j = 0; j < PIECE; j++) for (let i = 0; i < OVERLAP; i++) if (cut.side[j * OVERLAP + i]) take[j * PIECE + i] = 0;
+        }
+        if (py > 0) {
+          const cost = new Float32Array(PIECE * OVERLAP);
+          for (let i = 0; i < PIECE; i++) for (let j = 0; j < OVERLAP; j++) cost[i * OVERLAP + j] = differ(i, j);
+          const cut = cutLine(cost, OVERLAP, PIECE, (o.seed ^ Math.imul(pieces.length + 1, 0x2545f491)) | 0);
+          sum += cut.cost;
+          for (let i = 0; i < PIECE; i++) for (let j = 0; j < OVERLAP; j++) if (cut.side[i * OVERLAP + j]) take[j * PIECE + i] = 0;
+        }
+        return { take, cost: sum };
+      };
+      // ---- of those, the one whose seams with what lies there cost least (of near equals, one by lot)
       const tried: { err: number; cells: Float32Array; place: Place }[] = [];
       for (const b of best) {
         const place: Place = { lat: C.lat[b.k], lon: C.lon[b.k], theta: C.theta[b.k], turn: turns[b.t].turn, mirror: turns[b.t].mirror, bend: (Math.imul(b.k + 1, 0x9e3779b1) ^ o.seed) >>> 0 };
@@ -412,34 +555,15 @@ export function quilt(e: Earth, plan: Plan, km: number, o: QuiltOptions): Laid {
               if (ax < o.island.x0 || ay < o.island.y0 || ax >= o.island.x1 || ay >= o.island.y1) continue;
               if ((ax < o.island.x0 + 2 || ay < o.island.y0 + 2 || ax >= o.island.x1 - 2 || ay >= o.island.y1 - 2) && w[j * PIECE + i] > 0) onFrame++;
             }
-        tried.push({ err: fine / 16 + (b.err - b.seen) + FRAME_CELL * onFrame, cells: w.slice(), place });
+        // (the seams count most; the rest of the overlap a little, the plan and a sea map's frame as before)
+        const fit = any ? CUT_WEIGHT * seamsOf(w).cost + fine / 64 : 0;
+        tried.push({ err: fit + (b.err - b.seen) + FRAME_CELL * onFrame, cells: w.slice(), place });
       }
       tried.sort((a, b) => a.err - b.err);
       const near = tried.filter((c) => c.err <= tried[0].err * 1.05 + 1e-6);
       const taken = near[Math.floor(lot() * near.length)];
       const cells = taken.cells;
-      // ---- the seams with what lies to the left and above: where the two differ least
-      const take = new Uint8Array(PIECE * PIECE).fill(1);
-      if (px > 0) {
-        const cost = new Float32Array(PIECE * OVERLAP);
-        for (let j = 0; j < PIECE; j++)
-          for (let i = 0; i < OVERLAP; i++) {
-            const d = rootOf(cells[j * PIECE + i]) - rootOf(canvas[(y0 + j) * cw + x0 + i]);
-            cost[j * OVERLAP + i] = d * d;
-          }
-        const path = cutPath(cost, OVERLAP, PIECE);
-        for (let j = 0; j < PIECE; j++) for (let i = 0; i < path[j]; i++) take[j * PIECE + i] = 0;
-      }
-      if (py > 0) {
-        const cost = new Float32Array(PIECE * OVERLAP);
-        for (let i = 0; i < PIECE; i++)
-          for (let j = 0; j < OVERLAP; j++) {
-            const d = rootOf(cells[j * PIECE + i]) - rootOf(canvas[(y0 + j) * cw + x0 + i]);
-            cost[i * OVERLAP + j] = d * d;
-          }
-        const path = cutPath(cost, OVERLAP, PIECE);
-        for (let i = 0; i < PIECE; i++) for (let j = 0; j < path[i]; j++) take[j * PIECE + i] = 0;
-      }
+      const take = seamsOf(cells).take;
       const soft = new Float32Array(PIECE * PIECE);
       for (let j = 0; j < PIECE; j++)
         for (let i = 0; i < PIECE; i++) {
@@ -629,14 +753,32 @@ export function jobsOn(laid: Laid, t: Target, wants: (piece: number, k: number) 
 
 /** The pieces are joined so that their heights hold over this many canvas cells and more (47 km on a map of 500). */
 const JOIN_OVER = 12;
+/**
+ * The two cells of a seam are tied this many times as strongly as cells within a piece: the step
+ * wanted across the seam is then had almost in full (all but a twentieth; tied alike, a third of
+ * a step that changes from cell to cell along the seam was left, and on level land the seam
+ * showed as a line twice as steep as the land beside it), and what the two pieces differ by is
+ * taken up within each over the next few cells.
+ */
+export const SEAM_TIE = 16;
+/** A cell that is held (see `joined`) is tied to no correction this strongly, against 1 for its tie to a neighbour. */
+export const HELD = 8;
+/**
+ * Where a seam itself is the shore (a piece's land cut off against another piece's sea), the land
+ * comes down to the water over this many km: by somewhat more than its height at the seam, the
+ * fall dying away as the square of the way.
+ */
+const MADE_OVER_KM = 8;
+const MADE_DROP = 1.25;
 
 /**
  * The pieces joined by their slopes: the correction D for which hard + D has, from cell to cell,
  * each piece's own step (across a seam the mean of the two pieces' steps), and stays near `hard`
  * over `over` cells and more. `step(k, q)`: the step a seam's two pieces would have from cell k
- * to cell q, less the step `hard` has there (0 inside a piece). Solved coarse to fine (multigrid).
+ * to cell q, less the step `hard` has there (0 inside a piece). `held`: cells that take no
+ * correction (and the cells beside them little). Solved coarse to fine (multigrid).
  */
-export function joined(w: number, h: number, over: number, edges: (add: (k: number, q: number, e: number) => void) => void): Float32Array {
+export function joined(w: number, h: number, over: number, edges: (add: (k: number, q: number, e: number) => void) => void, held?: Uint8Array): Float32Array {
   // Levels: each of half as many cells a side as the one before (an odd side's last cell stands
   // alone). On each: the correction, what it is to answer, what is left unanswered; how strongly
   // each cell is tied to the cell on its right and the one below, and how strongly held to zero.
@@ -663,11 +805,19 @@ export function joined(w: number, h: number, over: number, edges: (add: (k: numb
     const m = new Float32Array(n);
     if (l === 0) {
       m.fill(1 / (over * over));
+      if (held) for (let k = 0; k < n; k++) if (held[k]) m[k] = HELD;
       for (let j = 0; j < h; j++)
         for (let i = 0; i < w; i++) {
           if (i + 1 < w) cx[j * w + i] = 1;
           if (j + 1 < h) cy[j * w + i] = 1;
         }
+      const f0 = F[0];
+      edges((k, q, e) => {
+        if (q === k + 1) cx[k] = SEAM_TIE;
+        else cy[k] = SEAM_TIE;
+        f0[k] -= SEAM_TIE * e;
+        f0[q] += SEAM_TIE * e;
+      });
     } else {
       // (a coarse cell is held as its cells together are; two coarse cells are tied half as
       // strongly as the cells along their common side together: their middles lie twice as far apart)
@@ -690,11 +840,6 @@ export function joined(w: number, h: number, over: number, edges: (add: (k: numb
     CY.push(cy);
     M.push(m);
   }
-  const f0 = F[0];
-  edges((k, q, e) => {
-    f0[k] -= e;
-    f0[q] += e;
-  });
   const sweep = (l: number, passes: number) => {
     const ww = ws[l];
     const hh = hs[l];
@@ -889,7 +1034,14 @@ export interface Land {
   /** The joining's correction, and the sea's floor as smoothed (its depth wherever sea is near, NaN elsewhere): for a finer grid over the same land. */
   D: Float32Array;
   floor: Float32Array;
+  /** How much the land is let down by a shore a seam makes, m (0 elsewhere). */
+  drop: Float32Array;
 }
+
+/** Land stands no lower than this, m. */
+export const LAND_LEAST = 0.01;
+/** Level cells lower than this are no lake's: by a shore the data lies level where it is tide flats, and where it is nothing at all. */
+const LAKE_LEAST_M = 1;
 
 /**
  * A cell's height after the joining: the piece's own and the correction; but land stays land (a
@@ -897,7 +1049,7 @@ export interface Land {
  * no lagoon opens inland along a seam) and sea stays sea.
  */
 const settle = (raw: number, d: number, deep: number) => {
-  if (raw > 0) return Math.max(0.5, raw + (d < 0 ? d * Math.min(1, raw / (-2 * d)) : d));
+  if (raw > 0) return Math.max(LAND_LEAST, raw + (d < 0 ? d * Math.min(1, raw / (-2 * d)) : d));
   return Math.min(-0.5, Math.max(-DEPTH, raw) + d + deep);
 };
 
@@ -922,32 +1074,56 @@ export function landOn(laid: Laid, t: Target, owner: Int8Array, jobs: PieceJob[]
       raw[j * t.w + i] = v === v ? v : -1;
     }
   const cut = (v: number) => (v < -DEPTH ? -DEPTH : v);
-  const D = joined(t.w, t.h, JOIN_OVER / t.cell, (add) => {
-    const across = (k: number, q: number, i: number, j: number, i2: number, j2: number) => {
-      const a = owner[k];
-      const b = owner[q];
-      if (a === b) return;
-      let sum = 0;
-      let count = 0;
-      for (const p of [a, b]) {
-        const job = of[p];
-        if (job < 0) continue;
-        const v0 = at(jobs[job], data[job], i, j);
-        const v1 = at(jobs[job], data[job], i2, j2);
-        if (v0 === v0 && v1 === v1) {
-          sum += cut(v1) - cut(v0);
-          count++;
-        }
-      }
-      if (count) add(k, q, sum / count - (cut(raw[q]) - cut(raw[k])));
-    };
-    for (let j = 0; j < t.h; j++)
-      for (let i = 0; i < t.w; i++) {
-        const k = j * t.w + i;
-        if (i + 1 < t.w) across(k, k + 1, i, j, i + 1, j);
-        if (j + 1 < t.h) across(k, k + t.w, i, j, i, j + 1);
-      }
-  });
+  // The land is joined with the sea held as it is, and the sea's floor apart with the land held.
+  // (Joined all together, what two pieces' seas differ by in depth along a seam, hundreds of
+  // metres, lifted or sank the shores beside it: one shore cell in eight stood over 10 m, against
+  // one in forty on the Earth. A shore is the sea's level: nothing moves it.)
+  const join = (land: boolean) => {
+    const mine = (v: number) => v > 0 === land;
+    const held = new Uint8Array(n);
+    for (let k = 0; k < n; k++) if (!mine(raw[k])) held[k] = 1;
+    return joined(
+      t.w,
+      t.h,
+      JOIN_OVER / t.cell,
+      (add) => {
+        const across = (k: number, q: number, i: number, j: number, i2: number, j2: number) => {
+          const a = owner[k];
+          const b = owner[q];
+          if (a === b || !mine(raw[k]) || !mine(raw[q])) return;
+          // (the step wanted: the mean of the steps the two pieces have there themselves, each where it has ground of this sort at both cells)
+          let sum = 0;
+          let count = 0;
+          for (const p of [a, b]) {
+            const job = of[p];
+            if (job < 0) continue;
+            const v0 = at(jobs[job], data[job], i, j);
+            const v1 = at(jobs[job], data[job], i2, j2);
+            if (v0 === v0 && v1 === v1 && mine(v0) && mine(v1)) {
+              sum += cut(v1) - cut(v0);
+              count++;
+            }
+          }
+          add(k, q, (count ? sum / count : 0) - (cut(raw[q]) - cut(raw[k])));
+        };
+        for (let j = 0; j < t.h; j++)
+          for (let i = 0; i < t.w; i++) {
+            const k = j * t.w + i;
+            if (i + 1 < t.w) across(k, k + 1, i, j, i + 1, j);
+            if (j + 1 < t.h) across(k, k + t.w, i, j, i, j + 1);
+          }
+      },
+      held,
+    );
+  };
+  const D = join(true);
+  // (where there is no sea, its floor needs no joining)
+  let DS = D;
+  for (let k = 0; k < n; k++)
+    if (raw[k] <= 0) {
+      DS = join(false);
+      break;
+    }
   // the deep: how far each cell of deep sea lies from land or shelf (counted along the grid's rows, columns and diagonals), and so how much deeper
   let deep = new Float32Array(n);
   {
@@ -991,7 +1167,77 @@ export function landOn(laid: Laid, t: Target, owner: Int8Array, jobs: PieceJob[]
     }
   }
   const h = new Float32Array(n);
-  for (let k = 0; k < n; k++) h[k] = settle(raw[k], D[k], deep[k]);
+  for (let k = 0; k < n; k++) h[k] = settle(raw[k], raw[k] > 0 ? D[k] : DS[k], deep[k]);
+  // ---- a shore the seam itself makes: where a piece's land is cut off against another piece's sea (its own land going on there),
+  // the land comes down to the water over some kilometres, the lower ground first: its shore is then drawn by its own relief
+  const drop = new Float32Array(n);
+  {
+    const reach = Math.max(2, MADE_OVER_KM / (t.cell * laid.km));
+    const far = new Float32Array(n).fill(1e9);
+    const from = new Float32Array(n);
+    let some = false;
+    for (let j = 0; j < t.h; j++)
+      for (let i = 0; i < t.w; i++) {
+        const k = j * t.w + i;
+        if (!(raw[k] > 0)) continue;
+        const job = of[owner[k]];
+        for (let side = 0; side < 4 && far[k] > 0; side++) {
+          const ii = i + (side === 0 ? 1 : side === 1 ? -1 : 0);
+          const jj = j + (side === 2 ? 1 : side === 3 ? -1 : 0);
+          if (ii < 0 || jj < 0 || ii >= t.w || jj >= t.h) continue;
+          const q = jj * t.w + ii;
+          if (owner[q] === owner[k] || raw[q] > 0) continue;
+          if (job >= 0 && at(jobs[job], data[job], ii, jj) > 0) {
+            far[k] = 0;
+            from[k] = h[k];
+            some = true;
+          }
+        }
+      }
+    if (some) {
+      // (how far each cell of land lies from such a shore, counted over the land along rows, columns and diagonals, and how high the land stood there)
+      const step = (k: number, q: number, d: number) => {
+        if (far[q] + d < far[k]) {
+          far[k] = far[q] + d;
+          from[k] = from[q];
+        }
+      };
+      for (let pass = 0; pass < 2; pass++) {
+        for (let j = 0; j < t.h; j++)
+          for (let i = 0; i < t.w; i++) {
+            const k = j * t.w + i;
+            if (!(raw[k] > 0) || !far[k]) continue;
+            if (i > 0) step(k, k - 1, 1);
+            if (j > 0) step(k, k - t.w, 1);
+            if (i > 0 && j > 0) step(k, k - t.w - 1, Math.SQRT2);
+            if (i + 1 < t.w && j > 0) step(k, k - t.w + 1, Math.SQRT2);
+          }
+        for (let j = t.h - 1; j >= 0; j--)
+          for (let i = t.w - 1; i >= 0; i--) {
+            const k = j * t.w + i;
+            if (!(raw[k] > 0) || !far[k]) continue;
+            if (i + 1 < t.w) step(k, k + 1, 1);
+            if (j + 1 < t.h) step(k, k + t.w, 1);
+            if (i + 1 < t.w && j + 1 < t.h) step(k, k + t.w + 1, Math.SQRT2);
+            if (i > 0 && j + 1 < t.h) step(k, k + t.w - 1, Math.SQRT2);
+          }
+      }
+      const fall = new Float32Array(n);
+      for (let k = 0; k < n; k++) {
+        if (far[k] >= reach) continue;
+        const x = 1 - far[k] / reach;
+        fall[k] = MADE_DROP * from[k] * x * x;
+      }
+      // (smoothed a little: the heights counted from change from cell to cell along the shore)
+      const soft = smoothed(fall, t.w, t.h, Math.max(1, Math.round(reach / 8)));
+      for (let k = 0; k < n; k++) {
+        if (!(raw[k] > 0) || !(soft[k] > 0)) continue;
+        drop[k] = soft[k];
+        h[k] -= soft[k];
+        if (h[k] <= 0) h[k] = -0.5;
+      }
+    }
+  }
   // the sea's floor, smoothed over the sea's own cells
   const floor = new Float32Array(n).fill(NaN);
   {
@@ -1024,9 +1270,9 @@ export function landOn(laid: Laid, t: Target, owner: Int8Array, jobs: PieceJob[]
     const least = Math.max(LAKE_CELLS, Math.ceil(LAKE_KM2 / (t.cell * laid.km) ** 2));
     const seen = new Uint8Array(n);
     const stack = new Int32Array(n);
-    const same = (k: number, q: number) => raw[q] > 0 && owner[q] === owner[k] && Math.abs(raw[q] - raw[k]) < LEVEL;
+    const same = (k: number, q: number) => raw[q] > 0 && h[q] > 0 && owner[q] === owner[k] && Math.abs(raw[q] - raw[k]) < LEVEL;
     for (let k0 = 0; k0 < n; k0++) {
-      if (seen[k0] || raw[k0] <= 0) continue;
+      if (seen[k0] || raw[k0] <= LAKE_LEAST_M || h[k0] <= 0) continue;
       const i0 = k0 % t.w;
       // (a quick look: level with the cell to the right or the one below?)
       if (!((i0 + 1 < t.w && same(k0, k0 + 1)) || (k0 + t.w < n && same(k0, k0 + t.w)))) continue;
@@ -1057,7 +1303,7 @@ export function landOn(laid: Laid, t: Target, owner: Int8Array, jobs: PieceJob[]
     }
     closeLakes(lake, h, t.w, t.h, level, lakeRaw, (k, l) => (owner[k] === lakePiece[l] ? raw[k] : NaN));
   }
-  return { h, owner, lake, level, lakePiece, lakeRaw, D, floor };
+  return { h, owner, lake, level, lakePiece, lakeRaw, D, floor, drop };
 }
 
 /** Across a seam the two pieces' land is blended over this many cells of a finer grid each way. */
@@ -1171,6 +1417,14 @@ export function fineLand(laid: Laid, hold: Float32Array[], t: Target, jobs: Piec
           dw += wq;
         }
         let value = settle(raw, dw > 1e-6 ? ds / dw : 0, 0);
+        // (by a shore a seam makes the land is let down as the coarser grid has it, read between its cells)
+        if (raw > 0) {
+          const fall = on.drop[ck] * (1 - fx) * (1 - fy) + on.drop[ck + 1] * fx * (1 - fy) + on.drop[ck + from.w] * (1 - fx) * fy + on.drop[ck + from.w + 1] * fx * fy;
+          if (fall > 0) {
+            value -= fall;
+            if (value <= 0) value = -0.5;
+          }
+        }
         // (a lake's water: level, as the coarser grid has the lake)
         if (share[p] > 0.999 && raw > 0) {
           const near = Math.round(v) * from.w + Math.round(u);

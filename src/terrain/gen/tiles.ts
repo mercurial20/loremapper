@@ -188,8 +188,10 @@ export function jobTiles(e: Earth, job: Job): [number, number, number][] {
 }
 
 /**
- * The cells of a job read from its tiles (`tile`: one of those `jobTiles` names). The cells not
- * asked for: NaN. Throws if a tile is not there.
+ * The cells of a job read from its tiles (`tile`: one of those `jobTiles` names). A cell's height
+ * is the mean height of all its ground, the sea's floor with the land; it is land if that stands
+ * above the sea (so a shore's cells stand low, as low as the share of land in them). The cells
+ * not asked for: NaN. Throws if a tile is not there.
  */
 export function readJob(e: Earth, job: Job, tile: (z: number, x: number, y: number) => Tile | undefined): Float32Array {
   const F = frameOf(e, job);
@@ -211,16 +213,12 @@ export function readJob(e: Earth, job: Job, tile: (z: number, x: number, y: numb
   const ss = F.ss;
   const rowX = new Float64Array(F.ni);
   const rowY = new Float64Array(F.ni);
-  const land = new Float32Array(job.w);
-  const count = new Uint8Array(job.w);
-  const sea = new Float32Array(job.w);
+  const sum = new Float32Array(job.w);
   for (let j = 0; j < job.h; j++) {
     const i0 = job.spans[2 * j];
     const i1 = job.spans[2 * j + 1];
     if (i1 <= i0) continue;
-    land.fill(0, i0, i1);
-    sea.fill(0, i0, i1);
-    count.fill(0, i0, i1);
+    sum.fill(0, i0, i1);
     for (let b = 0; b < ss; b++) {
       const v = (j + (b + 0.5) / ss - 0.5 + 1) / NODE;
       const J = Math.min(F.nj - 2, Math.floor(v));
@@ -240,15 +238,14 @@ export function readJob(e: Earth, job: Job, tile: (z: number, x: number, y: numb
           const yi = Math.floor(y);
           const fx = x - xi;
           const fy = y - yi;
-          const h = (pixel(xi, yi) * (1 - fx) + pixel(xi + 1, yi) * fx) * (1 - fy) + (pixel(xi, yi + 1) * (1 - fx) + pixel(xi + 1, yi + 1) * fx) * fy;
-          if (h > 0) {
-            land[i] += h;
-            count[i]++;
-          } else sea[i] += h;
+          sum[i] += (pixel(xi, yi) * (1 - fx) + pixel(xi + 1, yi) * fx) * (1 - fy) + (pixel(xi, yi + 1) * (1 - fx) + pixel(xi + 1, yi + 1) * fx) * fy;
         }
     }
     const all = ss * ss;
-    for (let i = i0; i < i1; i++) out[j * job.w + i] = 2 * count[i] >= all ? Math.max(0.01, land[i] / count[i]) : Math.min(-0.01, sea[i] / (all - count[i]));
+    for (let i = i0; i < i1; i++) {
+      const v = sum[i] / all;
+      out[j * job.w + i] = v > 0 ? v : Math.min(-0.001, v);
+    }
   }
   return out;
 }

@@ -267,10 +267,17 @@ export function placeAt(e: Earth, p: Place, bend: Bend | null, x: number, y: num
 
 // ---- the Earth in coarser cells: how much of each is land, how high, how rough
 
-/** The sea's depth counts no deeper than this where pieces are set against one another, m. */
+/** A sea's depth is taken no deeper than this where pieces are read and their seas' floors joined, m. */
 export const DEPTH = 300;
-/** A height as pieces are compared by it: the root of it, so that a step of a hundred metres counts on a plain as a step of a thousand does in mountains. */
-export const rootOf = (h: number) => (h >= 0 ? Math.sqrt(h) : -Math.sqrt(Math.min(DEPTH, -h))) / 20;
+/**
+ * A height as pieces are compared by it. Land: the root of its height, so that a step of a hundred
+ * metres counts on a plain as a step of a thousand does in mountains. The sea: one level whatever
+ * its depth, a clear step under the lowest land. A map shows its shores, not its sea's floor: two
+ * pieces that have land against sea at a place differ much there, deep sea against shallow not at
+ * all (compared by depth too, seams ran along low shores to keep off the deeps, and cut land off
+ * by a ruled line).
+ */
+export const rootOf = (h: number) => (h > 0 ? 0.25 + Math.sqrt(h) / 20 : -0.25);
 
 interface EarthLevel {
   rows: number;
