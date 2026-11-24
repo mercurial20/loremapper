@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
-import { GENERATORS, generatorInfo } from '../../terrain/generators/catalog';
-import type { GeneratorId } from '../../terrain/generators/contract';
-import { Segmented } from '../controls/controls';
+import { GENERATORS, generatorInfo } from '../../../terrain/generators/catalog';
+import type { GeneratorId } from '../../../terrain/generators/contract';
+import { Segmented } from '../../controls/controls';
 
 /** Which generator makes the world: the generators there are, one of them chosen; one that is on trial is marked so. */
 export function GeneratorChoice({ value, onChange }: { value: GeneratorId; onChange: (id: GeneratorId) => void }) {

@@ -8,7 +8,7 @@ import { STYLE_PRESETS } from './render/styles';
 import { useDoc } from './store/docStore';
 import { togglePanel, useEditor } from './store/editorStore';
 import { ExportDialog } from './ui/dialogs/ExportDialog';
-import { GenerateDialog } from './ui/dialogs/GenerateDialog';
+import { GenerateDialog } from './ui/dialogs/generate/GenerateDialog';
 import { PlanetDialog } from './ui/dialogs/PlanetDialog';
 import { AreaDialog } from './ui/dialogs/AreaDialog';
 import { ProjectsDialog } from './ui/dialogs/ProjectsDialog';
