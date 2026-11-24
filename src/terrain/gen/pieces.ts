@@ -40,6 +40,26 @@ const KEEP = 24;
  * tried, gains little and lets the plan's share of land stray.)
  */
 const CUT_WEIGHT = 16;
+/**
+ * Along a seam the two lands' grain counts beside their heights: how rough each is in the small
+ * (see `cellGrain`). Two lands of one height and of different grain, a rough one against a
+ * smooth one, show their seam as a line across the land, the more so as a line of least cost
+ * between them, which differ alike all about, is a ruled one. With the grain counted the seam
+ * keeps to ground where the two are alike in it, and a piece is the likelier chosen the more
+ * alike it is there (the seams' cost is what a piece is chosen by): across a seam the land's
+ * grain then changes 1.9 times, where it changed 2.3 times and changes 1.45 times within a
+ * piece; and a tenth of the seams' length across land runs by the ruler, where a quarter did.
+ * The weight is that of the difference of the logarithms, squared, against the same of root heights.
+ */
+const SEAM_GRAIN = 0.2;
+/**
+ * And a cell of a seam that has land in one of the two and sea in the other counts this much
+ * more: with the grain to weigh as well, a seam would sooner make a short shore than cross
+ * unlike land.
+ */
+const SEAM_SHORE = 1;
+/** (a step of this much, m, and less between cells is level land: no grain to tell) */
+const GRAIN_FLOOR = 5;
 /** A block of the plan weighs this much, against 1 for a sixteenth of a block of the overlap. */
 const PLAN_WEIGHT = 6;
 /**
@@ -180,6 +200,43 @@ export function pieceCells(e: Earth, p: Place, bend: Bend | null, km: number, ou
       out[j * PIECE + i] = land >= 2 ? Math.max(1, sumLand / land) : Math.max(-DEPTH, Math.min(-1, sumSea / (4 - land)));
     }
 }
+
+/**
+ * The grain of a land cell by cell over a piece's ground: of each cell of land the logarithm of
+ * its mean step of height to its neighbours of land (twice as rough counts alike on a plain and
+ * in mountains); NaN where there is no land, or none beside it. On the Earth the step between
+ * cells of 4 km tells the spread of height within them, the roughness the eye sees on a map, to
+ * a factor of 1.2. `at(i, j)`: the height at a cell, NaN where there is none.
+ */
+export function cellGrain(at: (i: number, j: number) => number): Float32Array {
+  const out = new Float32Array(PIECE * PIECE).fill(NaN);
+  for (let j = 0; j < PIECE; j++)
+    for (let i = 0; i < PIECE; i++) {
+      const v = at(i, j);
+      if (!(v > 0)) continue;
+      let n = 0;
+      let sum = 0;
+      for (let side = 0; side < 4; side++) {
+        const o = at(i + (side === 0 ? 1 : side === 1 ? -1 : 0), j + (side === 2 ? 1 : side === 3 ? -1 : 0));
+        if (!(o > 0)) continue;
+        n++;
+        sum += Math.abs(v - o);
+      }
+      if (n >= 2) out[j * PIECE + i] = Math.log(GRAIN_FLOOR + sum / n);
+    }
+  return out;
+}
+
+/**
+ * What two lands differ by at a cell of a seam (their heights there, m, and their grain): by
+ * their heights as pieces are compared (`rootOf`), by their grain, and the more where one is
+ * land and the other sea.
+ */
+export const seamCost = (a: number, b: number, grainA: number, grainB: number): number => {
+  const d = rootOf(a) - rootOf(b);
+  const g = grainA - grainB;
+  return d * d + (a > 0 !== b > 0 ? SEAM_SHORE : 0) + (g === g ? SEAM_GRAIN * g * g : 0);
+};
 
 /** A step of a seam's line costs this much besides what the two pieces differ by there; and up to this much more by a lot that changes over a few cells. */
 const STEP_COST = 0.002;
@@ -507,15 +564,14 @@ export function quilt(e: Earth, plan: Plan, km: number, o: QuiltOptions): Laid {
         }
       });
       if (!best.length) throw new NoPiece('no piece of the Earth fits the plan');
-      // ---- the seams of a piece with what lies to the left and above, where the two differ least: which of its cells it takes, and what the seams cost
-      const seamsOf = (cells: Float32Array) => {
+      // (the grain, cell by cell, of what lies under the piece)
+      const lying = any ? cellGrain((i, j) => (x0 + i >= 0 && y0 + j >= 0 && x0 + i < cw && y0 + j < ch && filled[(y0 + j) * cw + x0 + i] ? canvas[(y0 + j) * cw + x0 + i] : NaN)) : null;
+      // ---- the seams of a piece (its cells and their grain) with what lies to the left and above, where the two differ least:
+      // which of its cells it takes, and what the seams cost
+      const seamsOf = (cells: Float32Array, grain: Float32Array) => {
         const take = new Uint8Array(PIECE * PIECE).fill(1);
         let sum = 0;
-        // (what two lands differ by at a cell)
-        const differ = (i: number, j: number) => {
-          const d = rootOf(cells[j * PIECE + i]) - rootOf(canvas[(y0 + j) * cw + x0 + i]);
-          return d * d;
-        };
+        const differ = (i: number, j: number) => seamCost(cells[j * PIECE + i], canvas[(y0 + j) * cw + x0 + i], grain[j * PIECE + i], lying![j * PIECE + i]);
         if (px > 0) {
           const cost = new Float32Array(PIECE * OVERLAP);
           for (let j = 0; j < PIECE; j++) for (let i = 0; i < OVERLAP; i++) cost[j * OVERLAP + i] = differ(i, j);
@@ -533,7 +589,7 @@ export function quilt(e: Earth, plan: Plan, km: number, o: QuiltOptions): Laid {
         return { take, cost: sum };
       };
       // ---- of those, the one whose seams with what lies there cost least (of near equals, one by lot)
-      const tried: { err: number; cells: Float32Array; place: Place }[] = [];
+      const tried: { err: number; cells: Float32Array; place: Place; grain: Float32Array }[] = [];
       for (const b of best) {
         const place: Place = { lat: C.lat[b.k], lon: C.lon[b.k], theta: C.theta[b.k], turn: turns[b.t].turn, mirror: turns[b.t].mirror, bend: (Math.imul(b.k + 1, 0x9e3779b1) ^ o.seed) >>> 0 };
         pieceCells(e, place, bendOf(place.bend, (PIECE * km) / 2), km, w);
@@ -555,15 +611,16 @@ export function quilt(e: Earth, plan: Plan, km: number, o: QuiltOptions): Laid {
               if (ax < o.island.x0 || ay < o.island.y0 || ax >= o.island.x1 || ay >= o.island.y1) continue;
               if ((ax < o.island.x0 + 2 || ay < o.island.y0 + 2 || ax >= o.island.x1 - 2 || ay >= o.island.y1 - 2) && w[j * PIECE + i] > 0) onFrame++;
             }
+        const grain = cellGrain((i, j) => (i >= 0 && j >= 0 && i < PIECE && j < PIECE ? w[j * PIECE + i] : NaN));
         // (the seams count most; the rest of the overlap a little, the plan and a sea map's frame as before)
-        const fit = any ? CUT_WEIGHT * seamsOf(w).cost + fine / 64 : 0;
-        tried.push({ err: fit + (b.err - b.seen) + FRAME_CELL * onFrame, cells: w.slice(), place });
+        const fit = any ? CUT_WEIGHT * seamsOf(w, grain).cost + fine / 64 : 0;
+        tried.push({ err: fit + (b.err - b.seen) + FRAME_CELL * onFrame, cells: w.slice(), place, grain });
       }
       tried.sort((a, b) => a.err - b.err);
       const near = tried.filter((c) => c.err <= tried[0].err * 1.05 + 1e-6);
       const taken = near[Math.floor(lot() * near.length)];
       const cells = taken.cells;
-      const take = seamsOf(cells).take;
+      const take = seamsOf(cells, taken.grain).take;
       const soft = new Float32Array(PIECE * PIECE);
       for (let j = 0; j < PIECE; j++)
         for (let i = 0; i < PIECE; i++) {

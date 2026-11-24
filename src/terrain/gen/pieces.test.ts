@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bendOf, earth, known } from './earth';
-import { BLOCK, HELD, PIECE, SEAM_TIE, cutLine, holds, joined, ownersOn, pieceCells, planOf, quilt, type Laid } from './pieces';
+import { BLOCK, HELD, PIECE, SEAM_TIE, cellGrain, cutLine, holds, joined, ownersOn, pieceCells, planOf, quilt, seamCost, type Laid } from './pieces';
 
 /*
  * A land laid of whole pieces of the Earth: the pieces fit the plan, none is a place people know,
@@ -147,6 +147,30 @@ describe('the seams of a laid land', () => {
     expect(turned.side[45 * w + 20]).toBe(1);
     expect(turned.side[80 * w + 20]).toBe(1);
     expect(turned.side[80 * w + 29]).toBe(0);
+  }, 60000);
+
+  it('count the land\'s grain: a rough land against a smooth one of its height differs, and land against sea more than unlike lands', () => {
+    // two fields of one mean height, 600 m: one level, one of ridges 4 cells apart and 300 m high
+    const level = cellGrain(() => 600);
+    const ridged = cellGrain((i) => 600 + 150 * Math.cos((Math.PI * i) / 2));
+    const mid = 40 * PIECE + 40;
+    expect(level[mid]).toBeCloseTo(Math.log(5), 5);
+    expect(ridged[mid]).toBeGreaterThan(level[mid] + 2);
+    // (no grain where there is no land, nor for a cell of land alone in the sea)
+    expect(cellGrain(() => -10)[mid]).toBeNaN();
+    expect(cellGrain((i, j) => (i === 40 && j === 40 ? 5 : -10))[mid]).toBeNaN();
+    // alike in height and grain: nothing; alike in height, unlike in grain: something; and what is unlike in both: more
+    expect(seamCost(600, 600, level[mid], level[mid])).toBe(0);
+    const byGrain = seamCost(600, 600, ridged[mid], level[mid]);
+    expect(byGrain).toBeGreaterThan(0.5);
+    expect(seamCost(600, 900, ridged[mid], level[mid])).toBeGreaterThan(byGrain);
+    // (where one has no grain to tell, the heights alone count)
+    expect(seamCost(600, 900, NaN, level[mid])).toBeCloseTo(seamCost(600, 900, level[mid], level[mid]), 6);
+    // land against sea, however low the land and shallow the sea: more than a plain against hills 500 m high, and than a land four times as rough
+    expect(seamCost(2, -2, level[mid], NaN)).toBeGreaterThan(seamCost(50, 500, level[mid], level[mid]));
+    expect(seamCost(2, -2, level[mid], NaN)).toBeGreaterThan(seamCost(300, 300, level[mid] + Math.log(4), level[mid]));
+    // (deep sea against shallow: nothing)
+    expect(seamCost(-3000, -5, NaN, NaN)).toBe(0);
   }, 60000);
 
   it('cross a shore where both pieces have it: a seam is seldom itself the shore', () => {
