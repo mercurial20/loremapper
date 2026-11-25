@@ -1,7 +1,8 @@
 import { editor } from '../editor/Editor';
 import type { Vec2 } from '../model/types';
 import { useDoc } from '../store/docStore';
-import { useEditor, type ToolId } from '../store/editorStore';
+import { useEditor } from '../store/editorStore';
+import type { ToolId } from '../store/tools';
 import type { HitContext } from './hitTest';
 
 /*

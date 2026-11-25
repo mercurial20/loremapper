@@ -1,7 +1,7 @@
 /** Toolbar tool definitions (name, shortcut, icon, help text). */
 import { CaseSensitive, CloudSun, Droplets, Eraser, Flag, Frame, Globe, Hand, Mountain, MousePointer2, Ruler, Shapes, SquareDashed, Type, Waves } from 'lucide-react';
 import type { ComponentType, SVGProps } from 'react';
-import type { TaskId, ToolId } from '../store/editorStore';
+import type { TaskId, ToolId } from '../store/tools';
 import {
   BiomeIcon,
   FlattenIcon,

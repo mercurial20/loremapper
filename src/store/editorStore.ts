@@ -7,47 +7,14 @@ import type { BrushParams } from '../terrain/brushes';
 import type { ResolvedPeak } from '../terrain/peaks';
 import type { BorderStyle, RoadStyle, SelectionRef, TerritoryType, Vec2 } from '../model/types';
 import type { BorderFollow } from '../model/borderRoute';
-import { N_, t } from '../i18n';
+import { t } from '../i18n';
+import { TERRAIN_PRESETS, type TerrainPreset } from './terrainPresets';
+import { type BrushGroup, TASK_TOOLS, TERRAIN_TOOLS, type TaskId, type ToolId, UNIVERSAL_TOOLS, taskOf } from './tools';
 
-export type ToolId =
-  | 'select'
-  | 'pan'
-  | 'raise'
-  | 'lower'
-  | 'smooth'
-  | 'flatten'
-  | 'ridge'
-  | 'paint'
-  | 'erase'
-  | 'river'
-  | 'lake'
-  | 'road'
-  | 'border'
-  | 'object'
-  | 'label'
-  | 'territory'
-  | 'fog'
-  | 'measure'
-  | 'peak'
-  | 'area';
-
-export type BrushGroup = 'terrain' | 'paint' | 'fog' | 'erase' | 'water';
-
-export const TERRAIN_TOOLS: ToolId[] = ['raise', 'lower', 'smooth', 'flatten', 'ridge'];
-
-export function brushGroupOf(tool: ToolId): BrushGroup | null {
-  // the mountain range tool draws crest lines instead of brushing, in its lines mode
-  if (tool === 'ridge' && useEditor.getState().rangeMode === 'lines') return null;
-  if (TERRAIN_TOOLS.includes(tool)) return 'terrain';
-  // the river tool paints water with a brush unless it's drawing paths
-  if (tool === 'river' && useEditor.getState().riverMode === 'brush') return 'water';
-  // the lake tool paints a lake's shape with the water brush, or fills a hollow with a click
-  if (tool === 'lake' && useEditor.getState().lakeMode === 'paint') return 'water';
-  if (tool === 'paint') return 'paint';
-  if (tool === 'fog') return 'fog';
-  if (tool === 'erase') return 'erase';
-  return null;
-}
+/*
+ * The editor's state: the tool in hand and every tool's settings, what is selected, which panels
+ * and dialogs are open, and what the bars say. One store: the editor is one.
+ */
 
 export interface StampSettings {
   mode: 'single' | 'stamp';
@@ -70,29 +37,6 @@ export interface CursorInfo {
   fog: number;
   /** The level of the lake under the cursor (metres, datum), or null. */
   lake: number | null;
-}
-
-/** What the user is working on; the left panel holds that task's tools, their settings and its layers. */
-export type TaskId = 'world' | 'relief' | 'water' | 'climate' | 'realms' | 'names' | 'show';
-
-/** The tools of each task, in the order the panel shows them. */
-export const TASK_TOOLS: Record<TaskId, ToolId[]> = {
-  world: ['area'],
-  relief: ['raise', 'lower', 'ridge', 'smooth', 'flatten'],
-  water: ['river', 'lake'],
-  climate: ['paint'],
-  realms: ['territory', 'border', 'road', 'object'],
-  names: ['label', 'peak'],
-  show: ['fog'],
-};
-
-/** Tools at hand in every task (the rail above the tasks). */
-export const UNIVERSAL_TOOLS: ToolId[] = ['select', 'pan', 'erase', 'measure'];
-
-/** The task a tool belongs to; null for the tools at hand everywhere. */
-export function taskOf(tool: ToolId): TaskId | null {
-  for (const id of Object.keys(TASK_TOOLS) as TaskId[]) if (TASK_TOOLS[id].includes(tool)) return id;
-  return null;
 }
 
 /** The tool last used in each task, taken up again when the task is opened. */
@@ -227,20 +171,21 @@ interface EditorState {
   notify(text: string, kind?: 'info' | 'error'): void;
 }
 
+export function brushGroupOf(tool: ToolId): BrushGroup | null {
+  // the mountain range tool draws crest lines instead of brushing, in its lines mode
+  if (tool === 'ridge' && useEditor.getState().rangeMode === 'lines') return null;
+  if (TERRAIN_TOOLS.includes(tool)) return 'terrain';
+  // the river tool paints water with a brush unless it's drawing paths
+  if (tool === 'river' && useEditor.getState().riverMode === 'brush') return 'water';
+  // the lake tool paints a lake's shape with the water brush, or fills a hollow with a click
+  if (tool === 'lake' && useEditor.getState().lakeMode === 'paint') return 'water';
+  if (tool === 'paint') return 'paint';
+  if (tool === 'fog') return 'fog';
+  if (tool === 'erase') return 'erase';
+  return null;
+}
+
 /** Switch display units everywhere (and remember the choice in this browser). */
-export type TerrainPreset = 'plains' | 'hills' | 'plateau' | 'mountains' | 'custom';
-
-/**
- * Raise-brush presets: each builds a kind of land and stops at a sensible
- * height, so a first map looks right without touching a slider.
- */
-export const TERRAIN_PRESETS: Record<Exclude<TerrainPreset, 'custom'>, { label: string; hint: (h: string) => string; params: Omit<BrushParams, 'radiusKm'> }> = {
-  plains: { label: N_('Plains'), hint: (h) => t('Low, flat land that levels off around {h}.', { h }), params: { strength: 0.6, falloff: 0.8, opacity: 1, roughness: 0, ceiling: 180, ceilingVar: 0.25 } },
-  hills: { label: N_('Hills'), hint: (h) => t('Rolling uplands that rise to about {h}.', { h }), params: { strength: 0.5, falloff: 0.75, opacity: 1, roughness: 0, ceiling: 900, ceilingVar: 0.6 } },
-  plateau: { label: N_('Plateau'), hint: (h) => t('A high, level tableland around {h}.', { h }), params: { strength: 0.6, falloff: 0.5, opacity: 1, roughness: 0, ceiling: 1600, ceilingVar: 0.12 } },
-  mountains: { label: N_('Mountains'), hint: () => t('Keeps rising while you paint: build peaks (or use the Mountain range tool).'), params: { strength: 0.75, falloff: 0.85, opacity: 1, roughness: 0 } },
-};
-
 export function setUnits(units: Units) {
   useEditor.getState().set({ units });
   try {
@@ -414,13 +359,3 @@ function keptOnSwitch(s: EditorState, tool: ToolId): Partial<EditorState> {
   if (kind && s.selection.length && s.selection.every((r) => r.kind === kind)) return { inspect: null, selectedLake: null };
   return none;
 }
-
-/** Camera readout for the status bar & scale bar (updated at most once a frame). */
-export interface ViewInfo {
-  zoom: number;
-  centerX: number;
-  centerY: number;
-  viewW: number;
-  viewH: number;
-}
-export const useViewInfo = create<ViewInfo>(() => ({ zoom: 1, centerX: 0, centerY: 0, viewW: 1, viewH: 1 }));

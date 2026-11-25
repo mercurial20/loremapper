@@ -1,7 +1,8 @@
 import { formatLength, kmToDisplay, KM_PER_MI } from '../core/units';
 import { editor } from '../editor/Editor';
 import { useDoc } from '../store/docStore';
-import { useEditor, useViewInfo } from '../store/editorStore';
+import { useEditor } from '../store/editorStore';
+import { useViewInfo } from '../store/viewInfo';
 import { useTranslation } from 'react-i18next';
 
 const NICE = [1, 2, 5];

@@ -6,7 +6,8 @@ import { mapSpan, PATH_SHARE_MAX, PATH_SHARE_MIN, pathNameGroup, pathNameStyle }
 import { ownStylePatch } from '../../../editor/names';
 import { ItemNameStyle } from '../NameStyles';
 import { useDoc } from '../../../store/docStore';
-import { useEditor, useViewInfo } from '../../../store/editorStore';
+import { useEditor } from '../../../store/editorStore';
+import { useViewInfo } from '../../../store/viewInfo';
 import { sampleSpline } from '../../../model/curves';
 import { ColorField, Hint, MeasureField, Select, Slider, TextField, Toggle } from '../../controls/controls';
 import { useTranslation } from 'react-i18next';

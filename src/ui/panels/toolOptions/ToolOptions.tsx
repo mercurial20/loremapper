@@ -3,7 +3,7 @@ import { ALL_TOOLS } from '../../toolDefs';
 import { Hint } from '../../controls/controls';
 import { useTranslation } from 'react-i18next';
 import type { ComponentType } from 'react';
-import type { ToolId } from '../../../store/editorStore';
+import type { ToolId } from '../../../store/tools';
 import { AreaOptions } from './AreaOptions';
 import { EraseOptions } from './EraseOptions';
 import { FogOptions } from './FogOptions';

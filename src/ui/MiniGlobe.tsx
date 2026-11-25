@@ -5,7 +5,8 @@ import { editor } from '../editor/Editor';
 import { renderWorldPixels } from '../editor/export/image';
 import { STYLE_PRESETS } from '../render/styles';
 import { useDoc } from '../store/docStore';
-import { useEditor, useViewInfo } from '../store/editorStore';
+import { useEditor } from '../store/editorStore';
+import { useViewInfo } from '../store/viewInfo';
 import { N_ } from '../i18n';
 import { useTranslation } from 'react-i18next';
 

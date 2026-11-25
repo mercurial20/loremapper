@@ -1,7 +1,8 @@
 import { track } from '../analytics';
 import { editor } from '../editor/Editor';
 import { useDoc } from '../store/docStore';
-import { brushGroupOf, useEditor, type ToolId } from '../store/editorStore';
+import { brushGroupOf, useEditor } from '../store/editorStore';
+import type { ToolId } from '../store/tools';
 import { areaCancel, areaDown, areaMove, areaUp, areaWheel } from './areaTool';
 import { brushTool, layerLocked } from './brushTool';
 import { drawTool } from './drawTool';

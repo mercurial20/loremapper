@@ -4,7 +4,8 @@ import { editor } from '../editor/Editor';
 import { defaultName, kindLabel, regionName } from '../editor/geography/names';
 import { freshGeography, regionAt } from '../editor/geography/current';
 import { useDoc } from '../store/docStore';
-import { useEditor, useViewInfo } from '../store/editorStore';
+import { useEditor } from '../store/editorStore';
+import { useViewInfo } from '../store/viewInfo';
 import { formatNumber } from '../i18n';
 import { useTranslation } from 'react-i18next';
 
