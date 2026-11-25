@@ -2,33 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { fromEarth, generate, generateOnEarth } from './generator';
 import type { GenParams } from './params';
 import { NO_LAKE } from '../../contract';
-import { earth, earthAt, known } from './earth';
-import type { Tile } from './tiles';
+import { known } from './earth';
+import { tileOfLibrary } from './earthTilesFixtures';
 
 /*
  * A map whose land is laid of whole pieces of the real Earth (see pieces.ts). The app reads
  * the land from the Earth's own tiles over the net; here the tiles are made from the library of
- * the Earth itself (the Earth as the library holds it, in cells of 4 km, read at any zoom), so
- * the tests need no net and make the same maps every time.
+ * the Earth itself (see earthTilesFixtures.ts), so the tests need no net and make the same maps
+ * every time.
  */
 
-// (the library as the tests' setup has it at hand: see vitest.setup.ts)
-const e = earth()!;
-const made = new Map<string, Tile>();
-const tile = async (z: number, x: number, y: number): Promise<Tile> => {
-  const key = `${z}/${x}/${y}`;
-  let t = made.get(key);
-  if (!t) {
-    t = new Float32Array(65536);
-    const world = 256 * 2 ** z;
-    for (let j = 0; j < 256; j++) {
-      const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y * 256 + j + 0.5)) / world))) * 180) / Math.PI;
-      for (let i = 0; i < 256; i++) t[j * 256 + i] = earthAt(e, lat, ((x * 256 + i + 0.5) / world) * 360 - 180);
-    }
-    made.set(key, t);
-  }
-  return t;
-};
+const tile = tileOfLibrary;
 
 const base = { type: 'continents', realism: 'medium', seed: 4242, radiusKm: 6371, ranges: 0.5, roughness: 0.35, mountains: 0.4, warmth: 0, wetness: 0, seaLevel: 0, maxElevation: 10000, minElevation: -11000, oceanFloor: -3800, region: null, biomes: true, rivers: 24 } as const;
 const flat = (km: number, cells: number, template: GenParams['template'], landFraction: number, seed = 4242): GenParams => ({ ...base, seed, template, landFraction, W: cells, H: cells, flat: { spanLonDeg: km / ((Math.PI * 6371) / 180), climateLatDeg: 45, climateSpanDeg: Math.min(60, Math.max(2, km / 111.2)), cellKm: km / cells }, wind: { fromDeg: 270, strength: 0.5, humidity: 0, temp: 0 } });
