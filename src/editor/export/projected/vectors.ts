@@ -24,6 +24,7 @@ export interface VectorOptions {
   image: (assetId: string) => HTMLImageElement | null;
 }
 
+/** What lies over the land on a projected picture: realms, rivers and roads, symbols, names and peaks, each drawn through the painter's projection in the map's style. */
 export function drawVectors(p: Painter, style: StylePreset, opts: VectorOptions) {
   const ctx = p.ctx;
   const doc = useDoc.getState().doc;

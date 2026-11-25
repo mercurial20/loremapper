@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { Actions } from './Actions';
 import { longSide } from './shared';
 
+/** A name on the map: its text, its rotation, letter spacing and opacity; a name that follows a land or a water can be unlinked from it. */
 export function LabelInspector({ l }: { l: MapLabel }) {
   const { t } = useTranslation();
   const focus = useEditor((s) => s.focusLabel);

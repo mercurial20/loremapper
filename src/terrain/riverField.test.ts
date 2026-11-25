@@ -274,7 +274,8 @@ describe('river field', () => {
     const widest = Object.values(paths).reduce((a, b) => (b.width > a.width ? b : a));
     expect(at(f, Math.floor(widest.points[15][0]), Math.floor(widest.points[15][1]))).not.toBe(0);
     expect(fieldHash(f)).not.toBe(fieldHash(whole));
-    await new Promise((r) => setTimeout(r, 80));
+    // (the rest are drawn in their turns: waited for, however busy the machine)
+    for (let i = 0; i < 200 && fieldHash(f) !== fieldHash(whole); i++) await new Promise((r) => setTimeout(r, 20));
     expect(shown).toBeGreaterThan(0);
     expect(fieldHash(f)).toBe(fieldHash(whole));
     // all at once, when a picture of the whole map is wanted

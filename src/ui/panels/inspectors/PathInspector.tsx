@@ -20,6 +20,7 @@ import { nameAt } from '../../../editor/geography/names';
 import { Actions } from './Actions';
 import { geo, longSide } from './shared';
 
+/** A river, a road or a border: its name, its kind and look, its width, and for a river where it ends and how its land is cut. */
 export function PathInspector({ p }: { p: PathFeature }) {
   const { t } = useTranslation();
   const units = useEditor((s) => s.units);

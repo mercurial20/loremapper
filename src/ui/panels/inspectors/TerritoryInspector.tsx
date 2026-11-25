@@ -108,6 +108,7 @@ function TerritoryRealm({ t: terr }: { t: Territory }) {
   );
 }
 
+/** A territory: its name and kind, its colour and border, its land, and the realm it is a piece of. */
 export function TerritoryInspector({ t: terr }: { t: Territory }) {
   const { t } = useTranslation();
   const zoom = useViewInfo((s) => s.zoom);

@@ -13,6 +13,7 @@ import { SaveIndicator } from './SaveIndicator';
 import { ViewMenu } from './ViewMenu';
 import { useHeaderFit } from './useHeaderFit';
 
+/** The bar along the top: the map's name and its saving, undo and redo, the view's menus, export and sharing; it folds what does not fit. */
 export function TopBar() {
   const { t } = useTranslation();
   const header = useHeaderFit();

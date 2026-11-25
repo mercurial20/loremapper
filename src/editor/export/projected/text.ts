@@ -2,6 +2,7 @@ import type { LabelFont } from '../../../model/types';
 import { FONT_STACK } from '../../../render/fonts';
 import { PI } from './source';
 
+/** A label's font as a canvas takes it: its weight by its kind, its size in pixels, the map's own font stack. */
 export const fontCss = (font: LabelFont, size: number, italic: boolean) =>
   `${italic ? 'italic ' : ''}${font === 'display' ? 600 : 400} ${size.toFixed(2)}px ${FONT_STACK[font].map((f) => f.replace(/"/g, '')).map((f) => (f.includes(' ') ? `"${f}"` : f)).join(', ')}`;
 

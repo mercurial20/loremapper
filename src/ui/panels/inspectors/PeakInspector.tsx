@@ -12,6 +12,7 @@ import { Hint, TextField } from '../../controls/controls';
 import { useTranslation } from 'react-i18next';
 import { geo, longSide } from './shared';
 
+/** A peak: its name, its elevation and place as the land has them now, and whether it is marked as significant (a peak the terrain no longer has is said to be gone). */
 export function PeakInspector({ id }: { id: string }) {
   const { t } = useTranslation();
   const units = useEditor((s) => s.units);

@@ -6,6 +6,7 @@ import { useEditor } from '../../../store/editorStore';
 import { useTranslation } from 'react-i18next';
 import { AssetTile } from './AssetTile';
 
+/** The library of symbols: by category, with search, the user's own imported here and kept in categories of their naming; a symbol is picked here to be placed. */
 export function AssetPanel() {
   const { t } = useTranslation();
   const { assets, categories } = useAssets();

@@ -1,6 +1,7 @@
 import { assetLibrary } from './library';
 import type { MapObject, Vec2 } from '../model/types';
 
+/** A placed symbol's size in world units: its width by its size and scale, its height by its artwork's proportions and its stretch. */
 export function objectSize(o: MapObject): { w: number; h: number } {
   const aspect = assetLibrary.get(o.assetId)?.aspect ?? 1;
   const w = o.size * o.scale;

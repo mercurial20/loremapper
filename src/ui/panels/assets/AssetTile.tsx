@@ -5,6 +5,7 @@ import { useEditor } from '../../../store/editorStore';
 import { useTranslation } from 'react-i18next';
 import { ASSET_DRAG_TYPE } from './assetDrag';
 
+/** One symbol in the library: picked by a click, dragged onto the map; its menu renames it, sets its category, replaces or restores its image, and removes it. */
 export function AssetTile({ a, selected, categories }: { a: AssetInfo; selected: boolean; categories: string[] }) {
   const { t } = useTranslation();
   // menu anchor in viewport coordinates; the menu is fixed-positioned so the

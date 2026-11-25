@@ -63,6 +63,7 @@ function MetaEditor({ o }: { o: MapObject }) {
   );
 }
 
+/** One placed symbol: its name, description and custom properties, its artwork's proportions, its order among the others, and what can be done to it. */
 export function ObjectInspector({ o }: { o: MapObject }) {
   const { t } = useTranslation();
   const units = useEditor((s) => s.units);
@@ -168,6 +169,7 @@ export function ObjectInspector({ o }: { o: MapObject }) {
   );
 }
 
+/** Several placed symbols picked together: what can be set for all of them at once. */
 export function MultiObjectInspector({ ids }: { ids: string[] }) {
   const { t } = useTranslation();
   // select the stable map, derive the list during render (a fresh array from the selector would loop)
