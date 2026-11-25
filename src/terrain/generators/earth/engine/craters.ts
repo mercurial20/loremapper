@@ -95,3 +95,6 @@ export function stampCraters(g: Grid, craters: Crater[], seed: number, land: Uin
   }
   return { rise, drop, rough };
 }
+
+/** What a meteorite did to a grid's land (see `stampCraters`). */
+export type Struck = ReturnType<typeof stampCraters>;
