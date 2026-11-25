@@ -1,6 +1,6 @@
 /*
  * What lies under a point as the screen shows it. The map's cells say which land or water a cell
- * is (see geography.ts); but the drawn shore runs between the cells and is fretted (drawnShore.ts),
+ * is (see geography.ts); but the drawn shore runs between the cells and is fretted by the shader,
  * so a point of drawn land may lie over a cell of the sea: on a cape of the land beside it, or on
  * an islet that stands off the shore and is no cell's at all. (And a point of drawn water over a
  * cell of land: in a bay, or in a pond.) Here the drawn body under the point is followed, on a
@@ -36,15 +36,18 @@ const MOST = 30000;
 
 /**
  * The body under (x, y): the label of the land or water of the map's cells it is a part of (see
- * Geography.labels), or a small body of its own, or null where it could not be told (too great to
- * follow, and no cell of its kind under it). `over`: how high the drawn ground stands over the sea
- * at a point (see `drawnShore`); `labelAt`: the label of the cell a point lies in; `fine`: the
- * finest grid's step, cells (a pixel or two); `coarse`: the coarsest grid's.
+ * Geography.labels), or a small body of its own, or `open` where it could not be told (too great
+ * to follow on the grids given, with no cell of its kind met; `land`: which kind it is). A cell is
+ * a land's where the drawn ground at its middle is land: so the body is that land's if it reaches
+ * the middle of one of its cells, and a body of its own if it closes without reaching any (an
+ * islet in a cell of the sea; and as well a pond among the islets there, which is not the sea).
+ * `over`: how high the drawn ground stands over the sea at a point, or just whether it does, above
+ * zero (see MapRenderer.drawnLand: the editor asks the shader); `labelAt`: the label of the cell a
+ * point lies in; `fine`: the finest grid's step, cells (a pixel); `coarse`: the coarsest grid's.
  */
-export function bodyAt(over: (x: number, y: number) => number, labelAt: (x: number, y: number) => number, x: number, y: number, fine: number, coarse: number): { label: number } | { small: SmallBody } | null {
+export function bodyAt(over: (x: number, y: number) => number, labelAt: (x: number, y: number) => number, x: number, y: number, fine: number, coarse: number): { label: number } | { small: SmallBody } | { open: true; land: boolean } {
   const land = over(x, y) > 0;
   const same = (label: number) => label >= 0 === land;
-  if (same(labelAt(x, y))) return { label: labelAt(x, y) };
   const n = 2 * R + 1;
   // (of each point: 0 not looked at, 1 the body's kind, 2 the other; and the body's own points)
   const kind = new Uint8Array(n * n);
@@ -73,9 +76,11 @@ export function bodyAt(over: (x: number, y: number) => number, labelAt: (x: numb
       const a = k % n;
       const b = (k / n) | 0;
       const [px, py] = at(a, b);
-      const label = labelAt(px, py);
-      // (it runs on over a cell of its kind: it is that land's, or that water's)
-      if (same(label)) return { label };
+      // (it reaches the middle of a cell of its kind: it is that land's, or that water's)
+      if (Math.abs(px - Math.floor(px) - 0.5) <= step / 2 && Math.abs(py - Math.floor(py) - 0.5) <= step / 2) {
+        const label = labelAt(px, py);
+        if (same(label)) return { label };
+      }
       if (a === 0 || b === 0 || a === n - 1 || b === n - 1 || tail > MOST) {
         closed = false;
         break;
@@ -87,7 +92,7 @@ export function bodyAt(over: (x: number, y: number) => number, labelAt: (x: numb
         }
     }
     if (!closed) {
-      if (step * 2 > coarse) return null;
+      if (step * 2 > coarse) return { open: true, land };
       continue;
     }
     // ---- a body of its own: its measures, and its points with a little round them

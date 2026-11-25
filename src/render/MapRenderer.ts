@@ -1,6 +1,6 @@
 import { ReliefGPU } from './reliefGPU';
 import type { ReliefLibrary } from '../terrain/reliefDetail';
-import { BufferImageSource, Container, Matrix, UniformGroup, autoDetectRenderer, type Renderer, type RenderSurface } from 'pixi.js';
+import { BufferImageSource, Container, Matrix, RenderTexture, UniformGroup, autoDetectRenderer, type Renderer, type RenderSurface } from 'pixi.js';
 import type { TerrainModel } from '../terrain/TerrainModel';
 import type { MapDocument, ProjectMeta } from '../model/types';
 import { Camera } from './Camera';
@@ -126,6 +126,7 @@ export class MapRenderer {
       uPickedRect: { value: new Float32Array([0, 0, 1, 1]), type: 'vec4<f32>' },
       uPickedLocal: { value: 0, type: 'f32' },
       uPickedSpan: { value: 1, type: 'f32' },
+      uProbe: { value: 0, type: 'f32' },
       uDetailOn: { value: 0, type: 'f32' },
       uDetailScale: { value: new Float32Array([250, 2000]), type: 'vec2<f32>' },
       uDetailPatch: { value: 128, type: 'f32' },
@@ -334,6 +335,51 @@ export class MapRenderer {
       if (!this.picked.resize(wide, sel.h)) this.picked.update();
     }
     this.showPicked(this.pickedShown);
+  }
+
+  /**
+   * Where the screen shows land, about a point: a square of `size` pixels at the screen's own zoom
+   * (the shore's fine fretting is the zoom's), its pixel `size / 2` each way lying on (x, y); 1 on
+   * land, 0 on water, row by row from the top. Asked of the shader that draws the map: no sum
+   * worked out apart from it can say to the pixel where a shore of a few centimetres' fall lies.
+   */
+  drawnLand(x: number, y: number, size: number): Uint8Array {
+    const out = new Uint8Array(size * size);
+    if (!this.styleUniforms) return out;
+    const zoom = this.camera.zoom;
+    const u = this.styleUniforms.uniforms as Record<string, unknown>;
+    const rt = RenderTexture.create({ width: size, height: size, resolution: 1 });
+    const { visible, alpha } = this.terrain.container;
+    u.uProbe = 1;
+    u.uZoom = zoom;
+    this.terrain.container.visible = true;
+    this.terrain.container.alpha = 1;
+    this.terrain.sync();
+    try {
+      // (the middle of the square half a pixel on, so that a pixel's middle lies on the point)
+      const cx = x - 0.5 / zoom;
+      const cy = y - 0.5 / zoom;
+      const half = size / 2 / zoom;
+      const W = this.model.W;
+      const k0 = this.camera.wrap ? Math.floor((cx - half) / W) : 0;
+      const k1 = this.camera.wrap ? Math.floor((cx + half) / W) : 0;
+      let first = true;
+      for (let k = k0; k <= k1; k++) {
+        const ox = k * W;
+        this.terrain.cull(cx - half - ox, cy - half, cx + half - ox, cy + half);
+        this.renderer.render({ container: this.terrain.container, transform: new Matrix(zoom, 0, 0, zoom, (ox - cx) * zoom + size / 2, -cy * zoom + size / 2), clear: first, target: rt });
+        first = false;
+      }
+      const { pixels } = this.renderer.extract.pixels(rt);
+      for (let k = 0; k < out.length; k++) out[k] = pixels[k * 4] > 127 ? 1 : 0;
+    } finally {
+      u.uProbe = 0;
+      this.terrain.container.visible = visible;
+      this.terrain.container.alpha = alpha;
+      rt.destroy(true);
+      this.requestRender();
+    }
+    return out;
   }
 
   /** Whether the picked land or water is lit (not on a picture of the map). */

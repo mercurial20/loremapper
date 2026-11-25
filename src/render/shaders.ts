@@ -128,6 +128,8 @@ uniform vec4 uLakeSel;
 // picked (1: a land, 2: a water)
 uniform sampler2D uPicked;
 uniform float uPickedKind;
+// asked only where the land is (MapRenderer.drawnLand): white on land, black on water
+uniform float uProbe;
 uniform vec4 uPickedRect;
 uniform float uPickedLocal;
 // (how broad it is, world cells: a small one's glow is as much narrower)
@@ -489,6 +491,10 @@ void main() {
   float fw = uPixel > 0.0 ? max(gmag * px * uPixel, 1e-3) : max(fwidth(s), 1e-4);
   float distPx = s / fw;
   float landA = uPixel > 0.0 ? step(0.0, s) : smoothstep(-0.5, 0.5, distPx);
+  if (uProbe > 0.5) {
+    finalColor = vec4(vec3(step(0.0, s)), 1.0);
+    return;
+  }
 
   // micro-relief bump: finite differences of a procedural height.
   // TODO: off until real fine detail comes from the heights themselves (a detail pyramid): this

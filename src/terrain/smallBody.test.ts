@@ -26,7 +26,7 @@ describe('what lies under a point as the screen shows it', () => {
 
   it('is an islet of its own, where the drawn land stands off in the sea: measured, and its points marked', () => {
     const found = at(12.33, 5.22);
-    if (!found || !('small' in found)) throw new Error('no islet');
+    if (!('small' in found)) throw new Error('no islet');
     const b = found.small;
     expect(b.land).toBe(true);
     // (a disc of 0.1 of a cell: its area, its shore, its bounds)
@@ -43,9 +43,24 @@ describe('what lies under a point as the screen shows it', () => {
     expect((b.rect.x0 + b.rect.x1) / 2).toBeCloseTo(12.33, 6);
   });
 
+  it('is a pond of its own among islets in a cell of the sea, not the sea', () => {
+    // (a ring of drawn land in the sea at (13.3, 5.3): the water inside it reaches no cell's middle)
+    const ring = (x: number, y: number) => {
+      const d = Math.hypot(x - 13.3, y - 5.3);
+      return d > 0.06 && d < 0.14 ? 4 : -40;
+    };
+    const found = bodyAt(ring, labelAt, 13.31, 5.3, 0.002, 0.125);
+    if (!('small' in found)) throw new Error('no pond');
+    expect(found.small.land).toBe(false);
+    expect(found.small.area).toBeGreaterThan(Math.PI * 0.0036 * 0.85);
+    expect(found.small.area).toBeLessThan(Math.PI * 0.0036 * 1.15);
+    // (and the sea outside the ring is the sea)
+    expect(bodyAt(ring, labelAt, 13.6, 5.3, 0.002, 0.125)).toEqual({ label: -1 });
+  });
+
   it('is a pond of its own, where the drawn water lies in the land', () => {
     const found = at(6.41, 5.5);
-    if (!found || !('small' in found)) throw new Error('no pond');
+    if (!('small' in found)) throw new Error('no pond');
     expect(found.small.land).toBe(false);
     expect(found.small.extreme).toBe(-3);
     expect(found.small.area).toBeGreaterThan(Math.PI * 0.0064 * 0.85);

@@ -1,11 +1,13 @@
 import { type Vec2 } from '../../model/types';
 import { useEditor } from '../../store/editorStore';
-import type { RegionInfo } from '../../terrain/geography';
-import { drawnShore } from '../../terrain/drawnShore';
+import type { Geography, RegionInfo } from '../../terrain/geography';
 import { pickedCells } from '../../terrain/pickedCells';
 import { bodyAt } from '../../terrain/smallBody';
 import { editor } from '../Editor';
 import { current, ensureGeography, freshGeography, regionAt } from './current';
+
+/** The side of the square of the screen, in pixels, looked at about a point to tell what lies there: a body's grid of points at its coarsest spans it (see smallBody.ts). */
+const SEEN_PX = 1284;
 
 /** The tool that answers "what is here?": Info in the editor, a tap (Select) in the viewer. */
 export const asksWhatIsHere = (st: { tool: string; readOnly: boolean }) => st.tool === 'select';
@@ -56,11 +58,17 @@ export async function pickRegionAt(x: number, y: number) {
   const st = useEditor.getState();
   const cur = st.inspect;
   const labelAt = (px: number, py: number) => g.labels[Math.min(g.H - 1, Math.max(0, Math.floor(py))) * g.W + (((Math.floor(px) % g.W) + g.W) % g.W)];
+  // (the land as the screen shows it about the point, asked of the map's own shader; followed
+  // pixel by pixel, then on grids twice and four times as coarse over the same square)
   const zoom = rd.camera.zoom;
-  const over = drawnShore((i, j) => m.height.get(i, j), m.W, m.seaLevel, rd.styleValues.uSeed as number, zoom);
-  // (followed on a grid of a pixel or two, then coarser ones, up to an eighth of a cell)
-  const found = bodyAt(over, labelAt, x, y, 1.5 / zoom, Math.max(1.5 / zoom, 0.125));
-  if (found && 'small' in found) {
+  const drawn = rd.drawnLand(x, y, SEEN_PX);
+  const over = (px: number, py: number) => {
+    const i = Math.round((px - x) * zoom) + SEEN_PX / 2;
+    const j = Math.round((py - y) * zoom) + SEEN_PX / 2;
+    return i >= 0 && j >= 0 && i < SEEN_PX && j < SEEN_PX && drawn[j * SEEN_PX + i] ? 1 : -1;
+  };
+  const found = bodyAt(over, labelAt, x, y, 1 / zoom, 4 / zoom);
+  if ('small' in found) {
     const b = found.small;
     // (a click on the small one already picked lets it go)
     if (cur?.small && cur.land === b.land && x >= cur.small.x0 && x <= cur.small.x1 && y >= cur.small.y0 && y <= cur.small.y1) {
@@ -93,12 +101,32 @@ export async function pickRegionAt(x: number, y: number) {
     rd.setPicked({ own: b.own, w: b.n, h: b.n, land: b.land, span: Math.min(b.x1 - b.x0, b.y1 - b.y0), rect: b.rect });
     return;
   }
-  const r = found ? (found.label >= 0 ? g.land[found.label] : g.water[-found.label - 1]) : regionAt(g, x, y);
+  // (a body too great to follow on the screen's pixels: it is the nearest land's, or water's)
+  const label = 'label' in found ? found.label : nearestLabel(g, x, y, found.land);
+  const r = label === null ? regionAt(g, x, y) : label >= 0 ? g.land[label] : g.water[-label - 1];
   if (!r) return;
   if (cur && !cur.small && cur.land === r.land && cur.id === r.id) st.deselect();
   // (its anchor is a cell of its own: the point itself, unless it lies on a cape past its cells)
   else if (regionAt(g, x, y) === r) select(r, x, y);
   else select(r, r.anchorX, r.anchorY);
+}
+
+/** The label of the cell of a kind (a land's, or a water's) whose middle lies nearest a point, within a few cells; null if there is none. */
+function nearestLabel(g: Geography, x: number, y: number, land: boolean): number | null {
+  let best: number | null = null;
+  let least = Infinity;
+  const ci = Math.floor(x);
+  const cj = Math.floor(y);
+  for (let j = Math.max(0, cj - 3); j <= Math.min(g.H - 1, cj + 3); j++)
+    for (let i = ci - 3; i <= ci + 3; i++) {
+      const label = g.labels[j * g.W + (((i % g.W) + g.W) % g.W)];
+      const far = Math.hypot(i + 0.5 - x, j + 0.5 - y);
+      if (label >= 0 === land && far < least) {
+        least = far;
+        best = label;
+      }
+    }
+  return best;
 }
 
 /** Let go of the inspected landmass or water body (and anything else selected). */
