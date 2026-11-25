@@ -123,10 +123,15 @@ uniform float uRiverVis;
 // the selected lake: its level, and its bounds (world cells)
 uniform float uLakeSelLevel;
 uniform vec4 uLakeSel;
-// the picked land or water: over the whole map, which cells are its own (1), and whether one is
+// the picked land or water: which points are its own (1), on a grid over a part of the map
+// (uPickedRect, world cells; over the whole map where uPickedLocal is 0), and whether one is
 // picked (1: a land, 2: a water)
 uniform sampler2D uPicked;
 uniform float uPickedKind;
+uniform vec4 uPickedRect;
+uniform float uPickedLocal;
+// (how broad it is, world cells: a small one's glow is as much narrower)
+uniform float uPickedSpan;
 uniform sampler2D uRamp;
 uniform vec2 uTexOrigin;
 uniform float uTexSize;
@@ -880,14 +885,19 @@ void main() {
 
   // ---------- the picked land or water: its shore lit where the map draws it ----------
   if (uPickedKind > 0.5) {
-    // (how surely this place is the picked one's: its own cells and those beside them that lie
-    // nearer to it than to a neighbour, through which its drawn shore runs)
-    float mine = smoothstep(0.35, 0.5, texture(uPicked, wp / uWorldSize).r);
+    // (how surely this place is the picked one's: its own points and those beside them that lie
+    // nearer to it than to a neighbour, through which its drawn shore runs; a grid over a part of
+    // the map says nothing of the rest, one over the whole map goes on round a planet)
+    vec2 pu = (wp - uPickedRect.xy) / (uPickedRect.zw - uPickedRect.xy);
+    bool within = uPickedLocal < 0.5 || (pu.x >= 0.0 && pu.y >= 0.0 && pu.x <= 1.0 && pu.y <= 1.0);
+    float mine = within ? smoothstep(0.35, 0.5, texture(uPicked, pu).r) : 0.0;
     if (mine > 0.0) {
       // how far inside it, px: over its land, or over its water
       float inPx = uPickedKind < 1.5 ? distPx : -distPx;
       float line = 1.0 - smoothstep(uCoastWidth * 0.5 + 0.4, uCoastWidth * 0.5 + 1.4, abs(distPx));
-      float glow = inPx > 0.0 ? 0.42 * (1.0 - smoothstep(0.0, 9.0, inPx)) : 0.0;
+      // (its glow reaches a quarter of the way across it at the most: a pond of a dozen pixels stays water)
+      float reach = clamp(0.25 * uPickedSpan * zp, 1.5, 9.0);
+      float glow = inPx > 0.0 ? 0.42 * (1.0 - smoothstep(0.0, reach, inPx)) : 0.0;
       col = mix(col, vec3(0.95, 0.7, 0.15), max(line, glow) * mine * (1.0 - riverA));
     }
   }

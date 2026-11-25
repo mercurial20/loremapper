@@ -10,6 +10,7 @@ export type Units = 'metric' | 'imperial';
 export const KM_PER_MI = 1.609344;
 export const FT_PER_M = 1 / 0.3048;
 const MI2_PER_KM2 = 1 / (KM_PER_MI * KM_PER_MI);
+const FT2_PER_KM2 = 1e6 * FT_PER_M * FT_PER_M;
 
 const num = formatNumber;
 
@@ -36,6 +37,8 @@ export function formatArea(km2: number, u: Units): string {
   if (v >= 1e6) return t('{n}M {unit}', { n: num(v / 1e6, v >= 1e7 ? 1 : 2), unit });
   if (v >= 100) return `${num(v)} ${unit}`;
   if (v >= 1) return `${num(v, 1)} ${unit}`;
+  // (an islet, a pond: in metres or feet)
+  if (km2 < 0.1) return u === 'imperial' ? `${num(km2 * FT2_PER_KM2)} ${t('ft²')}` : `${num(km2 * 1e6)} ${t('m²')}`;
   return `${num(v, 3)} ${unit}`;
 }
 

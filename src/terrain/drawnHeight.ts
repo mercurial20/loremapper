@@ -6,7 +6,7 @@
  * is blunter, a bay shallower, and an islet of one low cell is not there at all. Whatever is to
  * lie on the shore the map shows (a realm's outline, a landmass's when it is picked) is worked out
  * on this surface. (The shader also frets the shore with a fine pattern as one zooms in, a few
- * tenths of a cell: that is the picture's own and is not followed.)
+ * tenths of a cell: see drawnShore.ts for the shore with it.)
  */
 
 /** The cubic B-spline's weights of four cells in a row, `t` of the way from the second's middle to the third's. */
@@ -31,6 +31,36 @@ export function drawnAt(at: (i: number, j: number) => number, x: number, y: numb
     sum += wy[b] * row;
   }
   return sum;
+}
+
+/** The drawn height at a point and its slope there, metres a cell each way (the shader's `hSmoothGrad`). */
+export function drawnWithSlope(at: (i: number, j: number) => number, x: number, y: number): [h: number, gx: number, gy: number] {
+  const u = x - 0.5;
+  const v = y - 0.5;
+  const i = Math.floor(u);
+  const j = Math.floor(v);
+  const fx = u - i;
+  const fy = v - j;
+  const wx = bspline(fx);
+  const wy = bspline(fy);
+  const dx = [-0.5 * (1 - fx) * (1 - fx), 1.5 * fx * fx - 2 * fx, 0.5 + fx - 1.5 * fx * fx, 0.5 * fx * fx];
+  const dy = [-0.5 * (1 - fy) * (1 - fy), 1.5 * fy * fy - 2 * fy, 0.5 + fy - 1.5 * fy * fy, 0.5 * fy * fy];
+  let h = 0;
+  let gx = 0;
+  let gy = 0;
+  for (let b = 0; b < 4; b++) {
+    let row = 0;
+    let drow = 0;
+    for (let a = 0; a < 4; a++) {
+      const val = at(i + a - 1, j + b - 1);
+      row += wx[a] * val;
+      drow += dx[a] * val;
+    }
+    h += wy[b] * row;
+    gx += wy[b] * drow;
+    gy += dy[b] * row;
+  }
+  return [h, gx, gy];
 }
 
 /**

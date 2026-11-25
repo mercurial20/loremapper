@@ -45,20 +45,26 @@ export function RegionInspector({ r }: { r: RegionInfo }) {
   const names = useDoc((s) => s.doc.regionNames);
   useDoc((s) => s.doc.territories);
   const g = freshGeography();
-  const pinned = g ? regionName(g, r, names) : null;
-  const placeholder = defaultName(geography, r);
+  // (an islet or a pond the map draws and none of its cells holds: it is measured, not yet named)
+  const small = r.id < 0;
+  const pinned = g && !small ? regionName(g, r, names) : null;
+  const placeholder = small ? kindLabel(r.kind) : defaultName(geography, r);
   useDoc((s) => s.doc.labels);
-  const onMap = !!regionLabel(r);
+  const onMap = !small && !!regionLabel(r);
   const share = r.land ? r.areaKm2 / Math.max(1, geography.landKm2) : r.areaKm2 / geography.mapKm2;
   const peak = r.land ? peaks.find((p) => p.name && Math.hypot(p.x - r.extremeX, p.y - r.extremeY) < 6) : undefined;
   const W = editor.model?.W ?? 1;
   const flat = !!editor.model?.geo.flat;
   const cellKm = editor.model?.geo.cellKm ?? 1;
+  // (a small body's size on the ground: a cell's height, and its breadth at that latitude)
+  const geo = editor.model?.geo;
+  const downKm = geo?.kmPerCellY ?? 1;
+  const acrossKm = geo ? geo.cellAreaKm2(Math.floor(r.cy)) / downKm : 1;
   const lonSpan = Math.min(360, ((r.x1 - r.x0) / W) * 360);
-  const realms = g && r.land ? realmsOn(g, r) : [];
+  const realms = g && r.land && !small ? realmsOn(g, r) : [];
   return (
     <>
-      {readOnly ? (
+      {readOnly || small ? (
         <h4 className="viewer-title">{pinned?.name || placeholder}</h4>
       ) : (
         <TextField label={t('Name')} value={pinned?.name ?? ''} placeholder={placeholder} onChange={(v) => setRegionName(r, v)} />
@@ -78,22 +84,29 @@ export function RegionInspector({ r }: { r: RegionInfo }) {
         <span>{t('Coastline')}</span>
         <b>≈ {formatDistance(r.coastKm, units)}</b>
       </div>
-      <div className="kv">
-        <span>{r.land ? t('Highest point') : t('Deepest point')}</span>
-        <b>
-          {formatHeight(Math.abs(r.extreme), units)}
-          {peak ? ` · ${peak.name}` : ''}
-        </b>
-      </div>
-      <div className="kv">
-        <span>{r.land ? t('Mean elevation') : t('Mean depth')}</span>
-        <b>{formatHeight(Math.abs(r.mean), units)}</b>
-      </div>
+      {/* (an islet or a pond of the drawn shore has no ground of its own in the map's cells: no heights to tell) */}
+      {!small && (
+        <>
+          <div className="kv">
+            <span>{r.land ? t('Highest point') : t('Deepest point')}</span>
+            <b>
+              {formatHeight(Math.abs(r.extreme), units)}
+              {peak ? ` · ${peak.name}` : ''}
+            </b>
+          </div>
+          <div className="kv">
+            <span>{r.land ? t('Mean elevation') : t('Mean depth')}</span>
+            <b>{formatHeight(Math.abs(r.mean), units)}</b>
+          </div>
+        </>
+      )}
       {r.kind !== 'ocean' && (
         <div className="kv">
-          <span>{flat ? t('Extent') : t('Spans')}</span>
+          <span>{flat || small ? t('Extent') : t('Spans')}</span>
           <b>
-            {flat
+            {small
+              ? `${formatLength((r.x1 - r.x0) * acrossKm, units)} × ${formatLength((r.y1 - r.y0) * downKm, units)}`
+              : flat
               ? `${formatLength((r.x1 - r.x0) * cellKm, units)} × ${formatLength((r.y1 - r.y0) * cellKm, units)}`
               : `${lat(r.y0)} – ${lat(r.y1)} · ${lonSpan.toFixed(0)}° of longitude`}
           </b>
@@ -106,7 +119,7 @@ export function RegionInspector({ r }: { r: RegionInfo }) {
         </div>
       )}
       <div className="btn-row">
-        {!readOnly && (
+        {!readOnly && !small && (
           <button className="btn small" onClick={() => labelRegion(r, pinned?.name || placeholder)} title={onMap ? t('Select the name written on the map') : t('Write the name on the map: it follows the name and goes with the land or water it names')}>
             <Type size={13} /> {onMap ? t('Name on the map') : t('Write name on map')}
           </button>

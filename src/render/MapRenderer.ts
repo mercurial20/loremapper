@@ -123,6 +123,9 @@ export class MapRenderer {
       uPatOrigin: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
       uLakeSelLevel: { value: -30000, type: 'f32' },
       uPickedKind: { value: 0, type: 'f32' },
+      uPickedRect: { value: new Float32Array([0, 0, 1, 1]), type: 'vec4<f32>' },
+      uPickedLocal: { value: 0, type: 'f32' },
+      uPickedSpan: { value: 1, type: 'f32' },
       uDetailOn: { value: 0, type: 'f32' },
       uDetailScale: { value: new Float32Array([250, 2000]), type: 'vec2<f32>' },
       uDetailPatch: { value: 128, type: 'f32' },
@@ -306,15 +309,29 @@ export class MapRenderer {
 
   /**
    * Light the shore of a picked land or water, as the map itself draws that shore, at every zoom:
-   * `own` says, cell by cell of a grid `w` × `h` over the whole map, which cells are the picked
-   * one's (255, else 0); `land`: whether it is a land. Null: nothing is picked.
+   * `own` says, point by point of a grid `w` × `h`, which are the picked one's (255, else 0);
+   * `land`: whether it is a land; `span`: how broad it is at its narrower, world cells; `rect`: the
+   * part of the map the grid lies over, world cells (none: the whole map, a point a cell). Null:
+   * nothing is picked.
    */
-  setPicked(sel: { own: Uint8Array; w: number; h: number; land: boolean } | null) {
+  setPicked(sel: { own: Uint8Array; w: number; h: number; land: boolean; span: number; rect?: { x0: number; y0: number; x1: number; y1: number } } | null) {
     if (!this.styleUniforms) return;
     this.pickedKind = sel ? (sel.land ? 1 : 2) : 0;
     if (sel) {
-      this.picked.resource = sel.own;
-      if (!this.picked.resize(sel.w, sel.h)) this.picked.update();
+      const u = this.styleUniforms.uniforms as Record<string, unknown>;
+      const r = sel.rect ?? { x0: 0, y0: 0, x1: this.model.W, y1: this.model.H };
+      // (a texture of bytes is read in rows of whole fours: a grid of another width is laid in one a little wider)
+      const wide = Math.ceil(sel.w / 4) * 4;
+      let own = sel.own;
+      if (wide !== sel.w) {
+        own = new Uint8Array(wide * sel.h);
+        for (let j = 0; j < sel.h; j++) own.set(sel.own.subarray(j * sel.w, (j + 1) * sel.w), j * wide);
+      }
+      u.uPickedRect = new Float32Array([r.x0, r.y0, r.x0 + ((r.x1 - r.x0) * wide) / sel.w, r.y1]);
+      u.uPickedLocal = sel.rect ? 1 : 0;
+      u.uPickedSpan = sel.span;
+      this.picked.resource = own;
+      if (!this.picked.resize(wide, sel.h)) this.picked.update();
     }
     this.showPicked(this.pickedShown);
   }
