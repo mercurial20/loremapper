@@ -65,12 +65,15 @@ export class RasterTileLayer {
   private kind: Kind;
   private styleUniforms: UniformGroup;
   private ramp: TextureSource | null;
+  /** Which cells are the picked land's or water's own (see MapRenderer.setPicked). */
+  private picked: TextureSource | null;
 
-  constructor(model: TerrainModel, kind: Kind, styleUniforms: UniformGroup, ramp: TextureSource | null) {
+  constructor(model: TerrainModel, kind: Kind, styleUniforms: UniformGroup, ramp: TextureSource | null, picked: TextureSource | null = null) {
     this.model = model;
     this.kind = kind;
     this.styleUniforms = styleUniforms;
     this.ramp = ramp;
+    this.picked = picked;
     this.S = model.TS + APRON * 2;
     this.Sh = model.biome.TS + APRON * 2;
     this.Sw = model.water.TS + APRON * 2;
@@ -186,6 +189,7 @@ export class RasterTileLayer {
           uRiver: (own.river ?? this.defaults.river)!,
           uRiver2: (own.river2 ?? this.defaults.river)!,
           uRamp: this.ramp!,
+          uPicked: this.picked ?? this.standIn(),
           uDetailAtlas: this.detail?.atlas ?? this.standIn(),
           uDetailInfo: this.detail?.info ?? this.standIn(),
           uDetailField: this.detail?.field ?? this.standIn(),

@@ -123,6 +123,10 @@ uniform float uRiverVis;
 // the selected lake: its level, and its bounds (world cells)
 uniform float uLakeSelLevel;
 uniform vec4 uLakeSel;
+// the picked land or water: over the whole map, which cells are its own (1), and whether one is
+// picked (1: a land, 2: a water)
+uniform sampler2D uPicked;
+uniform float uPickedKind;
 uniform sampler2D uRamp;
 uniform vec2 uTexOrigin;
 uniform float uTexSize;
@@ -872,6 +876,20 @@ void main() {
     float landPx0 = (h - uSea) / max(gmag * px * (uPixel > 0.0 ? uPixel : 1.0), 1e-3);
     float onLand = smoothstep(0.0, 1.5, landPx0) * (1.0 - smoothstep(-1.5, 0.0, lakePx0));
     col = mix(col, uCoastInk, rbank * 0.92 * onLand * uRiverVis);
+  }
+
+  // ---------- the picked land or water: its shore lit where the map draws it ----------
+  if (uPickedKind > 0.5) {
+    // (how surely this place is the picked one's: its own cells and those beside them that lie
+    // nearer to it than to a neighbour, through which its drawn shore runs)
+    float mine = smoothstep(0.35, 0.5, texture(uPicked, wp / uWorldSize).r);
+    if (mine > 0.0) {
+      // how far inside it, px: over its land, or over its water
+      float inPx = uPickedKind < 1.5 ? distPx : -distPx;
+      float line = 1.0 - smoothstep(uCoastWidth * 0.5 + 0.4, uCoastWidth * 0.5 + 1.4, abs(distPx));
+      float glow = inPx > 0.0 ? 0.42 * (1.0 - smoothstep(0.0, 9.0, inPx)) : 0.0;
+      col = mix(col, vec3(0.95, 0.7, 0.15), max(line, glow) * mine * (1.0 - riverA));
+    }
   }
 
   // ---------- height overlay ----------

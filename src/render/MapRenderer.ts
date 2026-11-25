@@ -40,6 +40,10 @@ export class MapRenderer {
   private styleUniforms!: UniformGroup;
   private relief: ReliefGPU | null = null;
   private ramp!: BufferImageSource;
+  /** Which cells are the picked land's or water's own, over the whole map (a single cell until one is picked); and which kind is picked, and whether it is shown. */
+  private picked!: BufferImageSource;
+  private pickedKind = 0;
+  private pickedShown = true;
   private dirty = true;
   private raf = 0;
   private lastT = 0;
@@ -118,6 +122,7 @@ export class MapRenderer {
       uPatScale: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },
       uPatOrigin: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
       uLakeSelLevel: { value: -30000, type: 'f32' },
+      uPickedKind: { value: 0, type: 'f32' },
       uDetailOn: { value: 0, type: 'f32' },
       uDetailScale: { value: new Float32Array([250, 2000]), type: 'vec2<f32>' },
       uDetailPatch: { value: 128, type: 'f32' },
@@ -142,7 +147,9 @@ export class MapRenderer {
       alphaMode: 'no-premultiply-alpha',
     });
 
-    this.terrain = new RasterTileLayer(this.model, 'terrain', this.styleUniforms, this.ramp);
+    this.picked = new BufferImageSource({ resource: new Uint8Array(1), width: 1, height: 1, format: 'r8unorm', scaleMode: 'linear', addressMode: 'repeat', autoGenerateMipmaps: false, alphaMode: 'no-premultiply-alpha' });
+
+    this.terrain = new RasterTileLayer(this.model, 'terrain', this.styleUniforms, this.ramp, this.picked);
     this.fog = new RasterTileLayer(this.model, 'fog', this.styleUniforms, null);
     this.roots.push({ container: this.terrain.container, cull: (a, b, c, d) => this.terrain.cull(a, b, c, d) });
     this.unsub = this.model.subscribe((layer, rect) => {
@@ -170,7 +177,7 @@ export class MapRenderer {
       defs[k] = { value: val instanceof Float32Array ? val.slice() : val, type: v.type };
     }
     const uniforms = new UniformGroup(defs as never);
-    return { layer: new RasterTileLayer(model, 'terrain', uniforms, this.ramp), uniforms };
+    return { layer: new RasterTileLayer(model, 'terrain', uniforms, this.ramp, this.picked), uniforms };
   }
 
   /** The map's style uniforms as they are now (read by the areas' copies). */
@@ -297,6 +304,29 @@ export class MapRenderer {
     this.requestRender();
   }
 
+  /**
+   * Light the shore of a picked land or water, as the map itself draws that shore, at every zoom:
+   * `own` says, cell by cell of a grid `w` × `h` over the whole map, which cells are the picked
+   * one's (255, else 0); `land`: whether it is a land. Null: nothing is picked.
+   */
+  setPicked(sel: { own: Uint8Array; w: number; h: number; land: boolean } | null) {
+    if (!this.styleUniforms) return;
+    this.pickedKind = sel ? (sel.land ? 1 : 2) : 0;
+    if (sel) {
+      this.picked.resource = sel.own;
+      if (!this.picked.resize(sel.w, sel.h)) this.picked.update();
+    }
+    this.showPicked(this.pickedShown);
+  }
+
+  /** Whether the picked land or water is lit (not on a picture of the map). */
+  showPicked(on: boolean) {
+    this.pickedShown = on;
+    if (!this.styleUniforms) return;
+    (this.styleUniforms.uniforms as Record<string, unknown>).uPickedKind = on ? this.pickedKind : 0;
+    this.requestRender();
+  }
+
   setFogPreview(preview: boolean) {
     if (!this.styleUniforms) return;
     (this.styleUniforms.uniforms as Record<string, unknown>).uPreview = preview ? 1 : 0;
@@ -385,6 +415,7 @@ export class MapRenderer {
     if (this.renderer) {
       this.terrain?.destroy();
       this.fog?.destroy();
+      this.picked?.destroy();
       for (const r of this.roots) if (!r.container.destroyed) r.container.destroy({ children: true });
       this.renderer.destroy({ removeView: true });
     }

@@ -1,6 +1,7 @@
 import { type Vec2 } from '../../model/types';
 import { useEditor } from '../../store/editorStore';
 import type { RegionInfo } from '../../terrain/geography';
+import { pickedCells } from '../../terrain/pickedCells';
 import { editor } from '../Editor';
 import { current, ensureGeography, freshGeography, regionAt } from './current';
 
@@ -60,12 +61,18 @@ export function clearInspect() {
   setOutline(null);
 }
 
-/** Show a region's shoreline on the map (the world ocean's would trace every coast, so it has none). */
+/**
+ * Show a region's shoreline on the map (the world ocean's would trace every coast, so it has none).
+ * The map lights the shore itself, where it draws it: the region is told to it cell by cell, and
+ * the lit line then lies on the drawn shore at every zoom, round an islet of a cell as round a
+ * continent.
+ */
 export function setOutline(r: RegionInfo | null) {
   const g = current?.geo;
   // a lake glows along its own shore instead (the map draws it)
-  const lines = r && g && !(r.kind === 'ocean' && !r.land) && r.level === undefined ? r.outlines.map((n) => g.outlines[n].pts) : null;
-  editor.layers?.overlay.set({ region: lines });
+  const shown = r && g && !(r.kind === 'ocean' && !r.land) && r.level === undefined ? r : null;
+  if (!shown || !g) editor.renderer?.setPicked(null);
+  else editor.renderer?.setPicked({ own: pickedCells(g, shown.land, shown.id, !!editor.model?.height.wrap), w: g.W, h: g.H, land: shown.land });
   editor.requestRender();
 }
 

@@ -45,6 +45,7 @@ async function renderToPng(x0: number, y0: number, x1: number, y1: number, outW:
   const peaksVisible = L.peaks.container.visible;
   const refVisible = L.reference.container.visible;
   L.overlay.container.visible = false;
+  r.showPicked(false);
   // the tracing picture is drawn only when it's switched on for exports
   if (!useDoc.getState().doc.reference?.inExport) L.reference.container.visible = false;
   if (o.fog === 'none') r.fog.container.visible = false;
@@ -119,6 +120,7 @@ async function renderToPng(x0: number, y0: number, x1: number, y1: number, outW:
     L.names.cameraOverride = null;
     L.labels.cameraOverride = null;
     L.peaks.screenScale = L.names.screenScale = L.labels.screenScale = 1;
+    r.showPicked(true);
     L.overlay.container.visible = overlayVisible;
     r.fog.container.visible = fogVisible;
     L.peaks.container.visible = peaksVisible;
@@ -151,6 +153,7 @@ export async function renderWorldPixels(outW: number, outH: number, what: 'terra
   const fogVisible = r.fog.container.visible;
   const bgAlpha = r.renderer.background.alpha;
   for (const c of vectorRoots) c.visible = false;
+  r.showPicked(false);
   if (what === 'fog') {
     // players' fog (applying the style resets layer visibility, so hide the terrain after it)
     r.fogPreviewOverride = false;
@@ -189,6 +192,7 @@ export async function renderWorldPixels(outW: number, outH: number, what: 'terra
     rt.destroy(true);
     vectorRoots.forEach((c, i) => (c.visible = saved[i]));
     L.territories.setLabelsVisible(true);
+    r.showPicked(true);
     r.terrain.container.visible = terrainVisible;
     r.fog.container.visible = fogVisible;
     r.renderer.background.alpha = bgAlpha;
@@ -242,6 +246,7 @@ export async function renderThumbnail(): Promise<Blob | null> {
   const pk = L.peaks.container.visible;
   L.overlay.container.visible = false;
   L.peaks.container.visible = false;
+  r.showPicked(false);
   try {
     r.drawWorld(w / m.W, m.W / 2, m.H / 2, w, h, rt);
     const canvas = r.renderer.extract.canvas(rt) as HTMLCanvasElement;
@@ -250,6 +255,6 @@ export async function renderThumbnail(): Promise<Blob | null> {
     rt.destroy(true);
     L.overlay.container.visible = ov;
     L.peaks.container.visible = pk;
-    r.requestRender();
+    r.showPicked(true);
   }
 }
