@@ -26,15 +26,16 @@ function withLakes(changes: TileChange[], model: TerrainModel): TileChange[] {
 
 /**
  * Push several raster changes (e.g. water and the valley it cut) as one undo step (`extra`: what
- * else its undo and redo do, after the rasters: the detail areas that followed the land).
+ * else its undo and redo do, after the rasters, and what keeping that weighs, bytes: the detail
+ * areas that followed the land, the mountain ranges whose lines made it).
  */
-export function pushTileChanges(changes: TileChange[], label: string, model = editor.model!, extra: { undo(): void; redo(): void } | null = null) {
+export function pushTileChanges(changes: TileChange[], label: string, model = editor.model!, extra: { undo(): void; redo(): void; cost?: number } | null = null) {
   changes = withLakes(changes, model);
   let bytes = 0;
   for (const c of changes) for (const v of [...c.before.values(), ...c.after.values()]) bytes += v?.byteLength ?? 0;
   pushGroundChange(model, changes, {
     label,
-    cost: bytes,
+    cost: bytes + (extra?.cost ?? 0),
     undo: () => {
       for (const c of changes.slice().reverse()) model.applyTiles(c, 'before');
       extra?.undo();

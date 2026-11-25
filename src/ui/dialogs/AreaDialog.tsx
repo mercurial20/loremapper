@@ -5,7 +5,7 @@ import { editor } from '../../editor/Editor';
 import { AREA_CELLS, AREA_CELLS_FINE, areaWeight, nextAreaName, rectKm } from '../../model/areas';
 import { useDoc } from '../../store/docStore';
 import { useEditor } from '../../store/editorStore';
-import { check, createArea, formatBytes, formatCell, problemText } from '../../tools/areaTool';
+import { check, createArea, formatBytes, formatCell, problemText } from '../../editor/areas';
 import { Segmented, TextField } from '../controls/controls';
 import { Modal } from './Modal';
 

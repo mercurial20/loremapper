@@ -3,7 +3,7 @@ import { editor } from '../editor/Editor';
 import { useDoc } from '../store/docStore';
 import { brushGroupOf, useEditor } from '../store/editorStore';
 import type { ToolId } from '../store/tools';
-import { areaCancel, areaDown, areaMove, areaUp, areaWheel } from './areaTool';
+import { areaTool } from './areaTool';
 import { brushTool, layerLocked } from './brushTool';
 import { drawTool } from './drawTool';
 import { clampRadius, keyboard } from './keyboard';
@@ -29,7 +29,8 @@ import { i18n } from '../i18n';
  */
 function toolController() {
   const s = new Session();
-  const look = pointerLook(s);
+  const area = areaTool(s);
+  const look = pointerLook(s, area);
   const projected = projectedView(s, look);
   const viewer = viewerInput(s, projected);
   const lake = lakeTool();
@@ -42,7 +43,7 @@ function toolController() {
   const peak = peakTool(s);
   const measure = measureTool(s);
   const reference = referenceTool(s);
-  const keys = keyboard(s, look, draw, measure);
+  const keys = keyboard(s, look, draw, measure, area);
 
   /** What a press of the main button does, by the tool in hand (the brushes apart: theirs begins a stroke). */
   const PRESS: Partial<Record<ToolId, (e: PointerEvent, x: number, y: number) => void>> = {
@@ -57,7 +58,7 @@ function toolController() {
     label: (_e, x, y) => label.labelDown(x, y),
     measure: (_e, x, y) => measure.measureClick(x, y),
     peak: (e, x, y) => peak.peakClick(x, y, e.altKey),
-    area: (e, x, y) => areaDown(x, y, e.clientX, e.clientY),
+    area: (e, x, y) => area.down(x, y, e.clientX, e.clientY),
   };
 
   /** Who watches the pointer while nothing is held, in this order. */
@@ -116,7 +117,7 @@ function toolController() {
   function onToolChanged(prev: ToolId) {
     if (draw.draft && draw.draft.tool === prev) draw.finishDraft();
     if (prev === 'measure' && s.tool !== 'measure') measure.clearMeasure();
-    if (prev === 'area' && s.tool !== 'area') areaCancel();
+    if (prev === 'area' && s.tool !== 'area') area.cancel();
     s.overlay().set({ hover: null });
     look.updateCursorStyle();
   }
@@ -196,7 +197,7 @@ function toolController() {
     if (d) d.move?.(e, x, y);
     else for (const watch of HOVER) watch(x, y);
     if (s.tool === 'area' && d?.kind !== 'pan') {
-      areaMove(x, y, e.clientX, e.clientY);
+      area.move(x, y, e.clientX, e.clientY);
       look.updateCursorStyle();
     }
     look.updateBrushCursor();
@@ -216,7 +217,7 @@ function toolController() {
     s.drag = null;
     if (!d && s.tool === 'area' && editor.model) {
       const [x, y] = s.world(e);
-      areaUp(x, y);
+      area.up(x, y);
     }
     if (!d || !editor.model) {
       look.updateCursorStyle();
@@ -238,8 +239,8 @@ function toolController() {
     }
     const dy = e.deltaY * unit;
     if (e.altKey && s.tool === 'area') {
-      areaWheel(dy);
-      areaMove(s.pointer.x, s.pointer.y, s.pointer.sx, s.pointer.sy);
+      area.wheel(dy);
+      area.move(s.pointer.x, s.pointer.y, s.pointer.sx, s.pointer.sy);
       return;
     }
     if (e.altKey && brushGroupOf(s.tool)) {

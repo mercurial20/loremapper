@@ -9,7 +9,7 @@ import type { DetailArea } from '../../model/types';
 import { estimateStorage } from '../../persistence/projects';
 import { useDoc } from '../../store/docStore';
 import { useEditor } from '../../store/editorStore';
-import { deleteArea, flyTo, formatBytes, formatCell, renameArea } from '../../tools/areaTool';
+import { deleteArea, flyTo, formatBytes, formatCell, renameArea } from '../../editor/areas';
 
 /** What the open map takes on disk: its raster tiles (stored as they are) and its document. */
 function mapBytes(): number {

@@ -10,7 +10,7 @@ import { useDoc } from '../store/docStore';
 import { brushGroupOf, togglePanel, useEditor } from '../store/editorStore';
 import type { ToolId } from '../store/tools';
 import { brushRange } from '../terrain/brushes';
-import { areaCancel } from './areaTool';
+import type { AreaTool } from './areaTool';
 import type { DrawTool } from './drawTool';
 import type { MeasureTool } from './measureTool';
 import type { PointerLook } from './pointerLook';
@@ -56,7 +56,7 @@ const TOOL_KEYS: Record<string, ToolId> = {
 };
 
 /** The keys: shortcuts of the editor, of the draft being drawn and of the brushes, and the tools' letters. */
-export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure: MeasureTool) {
+export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure: MeasureTool, area: AreaTool) {
   /** Space held: the pointer pans. */
   function holdSpace(e: KeyboardEvent) {
     if (!s.spaceDown) {
@@ -108,7 +108,7 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
       st.set({ referenceEdit: false });
       return;
     }
-    if (st.tool === 'area') areaCancel();
+    if (st.tool === 'area') area.cancel();
     if (draw.draft) draw.cancelDraft();
     else if (s.tool === 'measure') measure.clearMeasure();
     // (working inside a detail area: Esc leaves it, once nothing is selected)

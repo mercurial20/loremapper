@@ -1,4 +1,3 @@
-import { track } from '../analytics';
 import { clamp, uid } from '../core/math';
 import { t } from '../i18n';
 import type { MountainRange, Vec2 } from '../model/types';
@@ -6,9 +5,8 @@ import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import type { TileChange } from '../terrain/TerrainModel';
 import { bakeRanges, crestCurve, nearestOnCurve, rebuildRanges } from '../terrain/ranges';
-import { lakesFollowGround } from '../terrain/lakes';
 import { editor } from './Editor';
-import { pushGroundChange } from './sources';
+import { pushTileChanges } from './rasterHistory';
 
 /*
  * Editing mountain ranges drawn as crest lines (the Mountain range tool's lines
@@ -22,28 +20,9 @@ let carving = false;
 /** Whether ranges are being carved (new changes wait until it is done). */
 export const isCarving = () => carving;
 
+/** The ranges changed and their land carved again, as one undo step: lakes follow the new mountains in it. */
 function pushChange(label: string, before: Record<string, MountainRange>, after: Record<string, MountainRange>, changes: TileChange[]) {
-  const model = editor.model!;
-  // lakes follow the new mountains, in the same undo step
-  for (const c of [...changes]) {
-    const lc = c.layer === 'height' ? lakesFollowGround(model, c) : null;
-    if (lc) changes.push(lc);
-  }
-  let bytes = 4096;
-  for (const c of changes) for (const v of [...c.before.values(), ...c.after.values()]) bytes += v?.byteLength ?? 0;
-  pushGroundChange(model, changes, {
-    label,
-    cost: bytes,
-    undo: () => {
-      for (const c of changes.slice().reverse()) model.applyTiles(c, 'before');
-      setRanges(before);
-    },
-    redo: () => {
-      for (const c of changes) model.applyTiles(c, 'after');
-      setRanges(after);
-    },
-  });
-  track('first_edit');
+  pushTileChanges(changes, label, editor.model!, { cost: 4096, undo: () => setRanges(before), redo: () => setRanges(after) });
 }
 
 /** Change the ranges and carve the ones affected, as one undo step. */

@@ -6,7 +6,7 @@ import { brushGroupOf, useEditor } from '../store/editorStore';
 import type { ToolId } from '../store/tools';
 import { lakeDepthAt } from '../terrain/lakes';
 import type { TerrainModel } from '../terrain/TerrainModel';
-import { areaCursor } from './areaTool';
+import type { AreaTool } from './areaTool';
 import { fogOp } from './brushTool';
 import type { Session } from './session';
 
@@ -28,7 +28,7 @@ function lakeLevelAt(m: TerrainModel, x: number, y: number): number | null {
 }
 
 /** How the pointer looks over the map: its cursor, the brush's ring, a symbol about to be placed, and what the status bar says is under it. */
-export function pointerLook(s: Session) {
+export function pointerLook(s: Session, area: AreaTool) {
   let cursorRaf = 0;
 
   function updateCursorStyle() {
@@ -40,7 +40,7 @@ export function pointerLook(s: Session) {
     else if (tool === 'select') c = s.handleCursor ?? 'default';
     else if (brushGroupOf(tool)) c = 'none';
     else if (tool === 'label') c = 'text';
-    else if (tool === 'area') c = areaCursor(s.pointer.x, s.pointer.y);
+    else if (tool === 'area') c = area.cursor(s.pointer.x, s.pointer.y);
     s.canvas.style.cursor = c;
   }
 
