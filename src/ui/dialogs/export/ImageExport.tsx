@@ -4,7 +4,7 @@ import { exportImage, exportSize, type FogExport } from '../../../editor/export/
 import { useEditor } from '../../../store/editorStore';
 import { useDoc } from '../../../store/docStore';
 import { PROJECTIONS, type ProjectionId, type ProjectionParams } from '../../../core/projections';
-import { exportProjectedImage } from '../../../editor/export/projected/projectedImage';
+import { exportProjectedImage, nameScale } from '../../../editor/export/projected/projectedImage';
 import { projectedSize } from '../../../editor/export/projected/source';
 import { Segmented, Select, Slider, Toggle } from '../../controls/controls';
 import { ProjectionPreview } from '../ProjectionPreview';
@@ -25,6 +25,7 @@ export function ImageExport({ shown, run }: { shown: boolean; run: RunExport }) 
   const [width, setWidth] = useState(4096);
   const [fog, setFog] = useState<FogExport>('none');
   const [peaks, setPeaks] = useState(true);
+  const [shrinkNames, setShrinkNames] = useState(false);
   const flat = meta?.planet.mapType === 'flat';
   // the tracing picture: shown in images per its own setting
   const reference = useDoc((s) => s.doc.reference);
@@ -52,7 +53,7 @@ export function ImageExport({ shown, run }: { shown: boolean; run: RunExport }) 
       )}
       {projected ? (
         <div className="projection-setup">
-          <ProjectionPreview params={projection} fog={fog} peaks={peaks} onChange={(p) => setProjection((q) => ({ ...q, ...p }))} />
+          <ProjectionPreview params={projection} fog={fog} peaks={peaks} exportWidth={Math.min(width, 8192)} shrinkNames={shrinkNames} onChange={(p) => setProjection((q) => ({ ...q, ...p }))} />
           <div className="projection-controls">
             <Slider
               label={projection.id === 'orthographic' || projection.id === 'azimuthal' ? t('Centre longitude') : t('Central meridian')}
@@ -124,6 +125,7 @@ export function ImageExport({ shown, run }: { shown: boolean; run: RunExport }) 
         ]}
       />
       <Toggle label={t('Include peak markers')} checked={peaks} onChange={setPeaks} />
+      <Toggle label={t('Shrink names')} checked={shrinkNames} onChange={setShrinkNames} hint={t('Off: names look as on screen. On: they keep their size in pixels and come out smaller on a large image.')} />
       {reference && (
         <Toggle
           label={t('Include reference image')}
@@ -141,7 +143,10 @@ export function ImageExport({ shown, run }: { shown: boolean; run: RunExport }) 
           disabled={mp > (projected ? 70 : 160)}
           onClick={() =>
             run(
-              () => (projected ? exportProjectedImage({ projection, width: Math.min(width, 8192), fog, includePeaks: peaks }) : exportImage({ region, width, fog, includePeaks: peaks })),
+              () =>
+                projected
+                  ? exportProjectedImage({ projection, width: Math.min(width, 8192), fog, includePeaks: peaks, screenScale: nameScale(Math.min(width, 8192), Math.min(width, 8192), shrinkNames) })
+                  : exportImage({ region, width, fog, includePeaks: peaks, shrinkNames }),
               { format: 'image', projection: flat ? 'flat' : projection.id },
               true,
             )

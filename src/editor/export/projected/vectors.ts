@@ -22,6 +22,8 @@ export interface VectorOptions {
   /** Territories, rivers and roads (the live view gets them from the terrain render instead). */
   shapes: boolean;
   image: (assetId: string) => HTMLImageElement | null;
+  /** How many of the picture's pixels one pixel of the screen is (the live view: 1): names are drawn as the screen shows them, their letters as many times larger. */
+  screenScale?: number;
 }
 
 /** What lies over the land on a projected picture: realms, rivers and roads, symbols, names and peaks, each drawn through the painter's projection in the map's style. */
@@ -144,8 +146,9 @@ export function drawVectors(p: Painter, style: StylePreset, opts: VectorOptions)
   const L = mapLong(model.W, model.H);
   // a name too small to read on the picture is left out, as on screen; an adaptive one keeps its
   // group's size on the picture, and is left out when what it names is smaller than it there
-  const fsOf = (st: NameStyle, g: NameGroup) => screenPx(st, g, p.cell);
-  const readable = (st: NameStyle, g: NameGroup) => readableAt(st, g, p.cell);
+  const scale = opts.screenScale ?? 1;
+  const fsOf = (st: NameStyle, g: NameGroup) => scale * screenPx(st, g, p.cell / scale);
+  const readable = (st: NameStyle, g: NameGroup) => readableAt(st, g, p.cell / scale);
   const textW = (text: string, fs: number, spacing: number) => text.length * fs * (0.62 + spacing);
   const meets = (a: number[], b: number[]) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
   // where names are drawn (names and peak markers keep clear of what is drawn first)
@@ -248,7 +251,7 @@ export function drawVectors(p: Painter, style: StylePreset, opts: VectorOptions)
       const ps = peakNameStyle(doc, ann, L);
       if (!pg.visible || (!k.designated && !readable(ps, pg))) continue;
       // the marker's own scale: its letter size on the picture, against the editor's 12 px font
-      const fs = Math.max(fsOf(ps, pg), MIN_NAME_PX * 0.7);
+      const fs = Math.max(fsOf(ps, pg), scale * MIN_NAME_PX * 0.7);
       const ku = fs / 12;
       const q = p.at(k.x, k.y);
       if (!q) continue;

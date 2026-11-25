@@ -13,6 +13,8 @@ export interface ImageExportOptions {
   width: number;
   fog: FogExport;
   includePeaks: boolean;
+  /** Names keep their size in pixels, so on a picture larger than the screen they come out smaller beside the land (else: as the screen shows them). */
+  shrinkNames: boolean;
 }
 
 const MAX_TILE = 4096;
@@ -61,6 +63,8 @@ async function renderToPng(x0: number, y0: number, x1: number, y1: number, outW:
   L.peaks.cameraOverride = cam;
   L.names.cameraOverride = cam;
   L.labels.cameraOverride = cam;
+  // names as the screen shows them: the picture is as many times wider than the screen's view
+  L.peaks.screenScale = L.names.screenScale = L.labels.screenScale = o.shrinkNames ? 1 : outW / r.camera.viewW;
 
   const band = new Uint8Array(outW * BAND * 4);
   let bandY = -1;
@@ -114,6 +118,7 @@ async function renderToPng(x0: number, y0: number, x1: number, y1: number, outW:
     L.peaks.cameraOverride = null;
     L.names.cameraOverride = null;
     L.labels.cameraOverride = null;
+    L.peaks.screenScale = L.names.screenScale = L.labels.screenScale = 1;
     L.overlay.container.visible = overlayVisible;
     r.fog.container.visible = fogVisible;
     L.peaks.container.visible = peaksVisible;

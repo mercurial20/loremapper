@@ -47,6 +47,12 @@ export class NameLayer implements WorldLayer {
   private longSide: () => number;
   /** Temporary camera used while exporting images. */
   cameraOverride: Camera | null = null;
+  /**
+   * How many of the picture's pixels one pixel of the screen is (1 on screen). A picture drawn
+   * larger than the screen keeps its names as the screen shows them: which show, and how large
+   * beside the land, by the screen's zoom; their letters as many times larger in pixels.
+   */
+  screenScale = 1;
   private lastKey = '';
   /** Whether objects, and rivers and roads, are shown at all (their names go with them). */
   private objectsShown = true;
@@ -183,7 +189,10 @@ export class NameLayer implements WorldLayer {
     // labels first: names keep clear of them
     this.labels?.prepare(zoom, zoomChanged);
     const cam = this.cameraOverride ?? this.camera;
-    const key = `${zoom.toFixed(5)},${cam.x.toFixed(1)},${cam.y.toFixed(1)},${cam.viewW},${cam.viewH},${MIN_NAME_PX},${this.labels?.version ?? 0}`;
+    const k = this.screenScale;
+    // (the zoom the screen would show this at)
+    const seen = zoom / k;
+    const key = `${zoom.toFixed(5)},${cam.x.toFixed(1)},${cam.y.toFixed(1)},${cam.viewW},${cam.viewH},${MIN_NAME_PX},${this.labels?.version ?? 0},${k}`;
     if (key === this.lastKey) return;
     this.lastKey = key;
     const doc = this.doc;
@@ -192,7 +201,7 @@ export class NameLayer implements WorldLayer {
     const layerShown = new Map(doc.objectLayers.map((l) => [l.id, l.visible]));
     const cand: Entry[] = [];
     for (const e of this.entries.values()) {
-      const px = screenPx(e.style, e.group, zoom);
+      const px = k * screenPx(e.style, e.group, seen);
       if (e.style.adaptive) {
         e.node.setSize(px / zoom, zoom);
         const at = e.place(px / zoom);
@@ -202,7 +211,7 @@ export class NameLayer implements WorldLayer {
       }
       if (zoomChanged) e.node.setZoom(zoom);
       const sure = e.group.always || this.selected.has(e.id);
-      let ok = e.group.visible && (sure || readableAt(e.style, e.group, zoom));
+      let ok = e.group.visible && (sure || readableAt(e.style, e.group, seen));
       if (ok && e.kind === 'object') {
         const o = e.src as MapObject;
         ok = this.objectsShown && !o.hidden && (layerShown.get(o.layerId) ?? true) && e.iconW * zoom >= MIN_ICON_PX;
@@ -226,15 +235,15 @@ export class NameLayer implements WorldLayer {
       const r = (e.rotation * Math.PI) / 180;
       const hw0 = (e.node.worldWidth * zoom) / 2;
       const hh0 = (e.node.worldHeight * zoom) / 2;
-      const hw = Math.abs(hw0 * Math.cos(r)) + Math.abs(hh0 * Math.sin(r)) + 3;
-      const hh = Math.abs(hw0 * Math.sin(r)) + Math.abs(hh0 * Math.cos(r)) + 1;
-      if (sx + hw < -40 || sy + hh < -40 || sx - hw > W.viewW + 40 || sy - hh > W.viewH + 40) continue;
+      const hw = Math.abs(hw0 * Math.cos(r)) + Math.abs(hh0 * Math.sin(r)) + 3 * k;
+      const hh = Math.abs(hw0 * Math.sin(r)) + Math.abs(hh0 * Math.cos(r)) + 1 * k;
+      if (sx + hw < -40 * k || sy + hh < -40 * k || sx - hw > W.viewW + 40 * k || sy - hh > W.viewH + 40 * k) continue;
       const box: [number, number, number, number] = [sx - hw, sy - hh, sx + hw, sy + hh];
       if (!sure(e) && placed.some((b) => b[0] < box[2] && b[2] > box[0] && b[1] < box[3] && b[3] > box[1])) continue;
       placed.push(box);
       e.node.renderable = true;
       // fade in as it grows readable
-      const px = e.style.size * zoom;
+      const px = e.style.size * seen;
       e.node.alpha = sure(e) || e.style.adaptive ? 1 : Math.min(1, (px - MIN_NAME_PX) / 2 + 0.35);
     }
   }

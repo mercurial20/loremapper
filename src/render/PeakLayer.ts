@@ -41,6 +41,12 @@ export class PeakLayer implements WorldLayer {
   private camera: Camera;
   /** Temporary camera used while exporting images. */
   cameraOverride: Camera | null = null;
+  /**
+   * How many of the picture's pixels one pixel of the screen is (1 on screen). A picture drawn
+   * larger than the screen keeps its names as the screen shows them: which show, and how large
+   * beside the land, by the screen's zoom; their letters as many times larger in pixels.
+   */
+  screenScale = 1;
   private worldW: number;
   private longSide: () => number;
   /** Names drawn on screen, which markers keep clear of (redrawn when their version changes). */
@@ -118,7 +124,10 @@ export class PeakLayer implements WorldLayer {
 
   prepare(zoom: number) {
     const cam = this.cameraOverride ?? this.camera;
-    const camKey = `${cam.x.toFixed(1)},${cam.y.toFixed(1)},${cam.viewW},${cam.viewH}`;
+    const scale = this.screenScale;
+    // (the zoom the screen would show this at)
+    const seen = zoom / scale;
+    const camKey = `${cam.x.toFixed(1)},${cam.y.toFixed(1)},${cam.viewW},${cam.viewH},${scale}`;
     const av = this.avoid?.version ?? -1;
     if (!this.dirty && zoom === this.lastZoom && camKey === this.lastCam && av === this.avoidVersion) return;
     this.dirty = false;
@@ -137,10 +146,10 @@ export class PeakLayer implements WorldLayer {
       const sel = p.id === this.selected;
       // the letter size on screen (an adaptive name's kept within its group's): too small to read,
       // the peak is left out (unless it must show)
-      const px = group ? screenPx(style, group, zoom) : style.size * zoom;
-      const readable = group ? readableAt(style, group, zoom) : px >= MIN_NAME_PX;
+      const px = group ? scale * screenPx(style, group, seen) : style.size * zoom;
+      const readable = group ? readableAt(style, group, seen) : px >= scale * MIN_NAME_PX;
       if (!readable && !p.designated && !sel) continue;
-      const f = Math.max(px, MIN_NAME_PX * 0.7) / BASE;
+      const f = Math.max(px, scale * MIN_NAME_PX * 0.7) / BASE;
       const [sx, sy] = cam.worldToScreen(p.x, p.y);
       if (sx < -60 * f || sy < -40 * f || sx > cam.viewW + 60 * f || sy > cam.viewH + 40 * f) continue;
       const name = p.name ? (style.uppercase ? p.name.toUpperCase() : p.name) : '';

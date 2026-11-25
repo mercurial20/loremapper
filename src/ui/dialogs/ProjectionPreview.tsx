@@ -2,7 +2,7 @@ import { LoaderCircle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { makeProjection, type ProjectionParams } from '../../core/projections';
 import type { FogExport } from '../../editor/export/image';
-import { drawProjected } from '../../editor/export/projected/projectedImage';
+import { drawProjected, nameScale } from '../../editor/export/projected/projectedImage';
 import { projectedSize, renderProjectionSource, type ProjectionSource } from '../../editor/export/projected/source';
 import { useTranslation } from 'react-i18next';
 
@@ -12,7 +12,7 @@ const PREVIEW_W = 480;
  * A small live picture of the export in its projection. Dragging it turns the
  * globe (or moves the centre of the map).
  */
-export function ProjectionPreview({ params, fog, peaks, onChange }: { params: ProjectionParams; fog: FogExport; peaks: boolean; onChange: (p: Partial<ProjectionParams>) => void }) {
+export function ProjectionPreview({ params, fog, peaks, exportWidth, shrinkNames, onChange }: { params: ProjectionParams; fog: FogExport; peaks: boolean; exportWidth: number; shrinkNames: boolean; onChange: (p: Partial<ProjectionParams>) => void }) {
   const { t } = useTranslation();
   const ref = useRef<HTMLCanvasElement>(null);
   // the source belongs to one fog setting; a stale one is simply not shown
@@ -39,13 +39,13 @@ export function ProjectionPreview({ params, fog, peaks, onChange }: { params: Pr
     const off = document.createElement('canvas');
     off.width = width;
     off.height = height;
-    void drawProjected(off, { projection: params, width, fog, includePeaks: peaks }, src).then(() => {
+    void drawProjected(off, { projection: params, width, fog, includePeaks: peaks, screenScale: nameScale(width, exportWidth, shrinkNames) }, src).then(() => {
       if (t !== token.current) return;
       canvas.width = width;
       canvas.height = height;
       canvas.getContext('2d')!.drawImage(off, 0, 0);
     });
-  }, [src, params, fog, peaks]);
+  }, [src, params, fog, peaks, exportWidth, shrinkNames]);
 
   const movable = params.id !== 'equirectangular';
   const onDown = (e: React.PointerEvent) => {

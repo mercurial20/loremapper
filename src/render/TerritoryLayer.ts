@@ -222,6 +222,12 @@ export class LabelLayer implements WorldLayer {
   private extentOf: (a: LabelAnchor) => [number, number] | null;
   /** Temporary camera used while exporting images. */
   cameraOverride: Camera | null = null;
+  /**
+   * How many of the picture's pixels one pixel of the screen is (1 on screen). A picture drawn
+   * larger than the screen keeps its names as the screen shows them: which show, and how large
+   * beside the land, by the screen's zoom; their letters as many times larger in pixels.
+   */
+  screenScale = 1;
   /** Where labels are drawn now, on screen (names and peak markers keep clear of them), and a count of redraws. */
   boxes: ScreenBox[] = [];
   version = 0;
@@ -313,19 +319,22 @@ export class LabelLayer implements WorldLayer {
   prepare(zoom: number, zoomChanged: boolean) {
     this.zoom = zoom;
     const cam = this.cameraOverride ?? this.camera;
-    const key = `${zoom.toFixed(5)},${cam.x.toFixed(1)},${cam.y.toFixed(1)},${cam.viewW},${cam.viewH},${MIN_NAME_PX}`;
+    const k = this.screenScale;
+    // (the zoom the screen would show this at)
+    const seen = zoom / k;
+    const key = `${zoom.toFixed(5)},${cam.x.toFixed(1)},${cam.y.toFixed(1)},${cam.viewW},${cam.viewH},${MIN_NAME_PX},${k}`;
     if (key === this.lastKey) return;
     this.lastKey = key;
     // sizes on screen, and what may show
     const fixed: LabelEntry[] = [];
     const adaptive: { e: LabelEntry; prio: number }[] = [];
     for (const e of this.entries.values()) {
-      const px = screenPx(e.style, e.group, zoom);
+      const px = k * screenPx(e.style, e.group, seen);
       e.node.setSize(px / zoom, zoom);
       if (zoomChanged) e.node.setZoom(zoom);
       e.node.renderable = false;
       const sure = e.group.always || this.selected.has(e.l.id);
-      if (e.l.hidden || !e.group.visible || !(sure || readableAt(e.style, e.group, zoom))) continue;
+      if (e.l.hidden || !e.group.visible || !(sure || readableAt(e.style, e.group, seen))) continue;
       if (e.l.anchor && !this.anchorAlive(e.l.anchor)) continue;
       if (!e.style.adaptive || sure) {
         fixed.push(e);
@@ -345,16 +354,16 @@ export class LabelLayer implements WorldLayer {
       const hw = (e.node.worldWidth * zoom) / 2;
       const hh = (e.node.worldHeight * zoom) / 2;
       const r = (e.l.rotation * Math.PI) / 180;
-      const ex = Math.abs(hw * Math.cos(r)) + Math.abs(hh * Math.sin(r)) + 2;
-      const ey = Math.abs(hw * Math.sin(r)) + Math.abs(hh * Math.cos(r)) + 1;
+      const ex = Math.abs(hw * Math.cos(r)) + Math.abs(hh * Math.sin(r)) + 2 * k;
+      const ey = Math.abs(hw * Math.sin(r)) + Math.abs(hh * Math.cos(r)) + 1 * k;
       return [sx - ex, sy - ey, sx + ex, sy + ey];
     };
-    const onScreen = (b: ScreenBox) => b[2] > -40 && b[3] > -40 && b[0] < cam.viewW + 40 && b[1] < cam.viewH + 40;
+    const onScreen = (b: ScreenBox) => b[2] > -40 * k && b[3] > -40 * k && b[0] < cam.viewW + 40 * k && b[1] < cam.viewH + 40 * k;
     for (const e of fixed) {
       const b = boxOf(e);
       e.node.renderable = true;
       // fade in as it grows readable
-      const px = e.style.size * zoom;
+      const px = e.style.size * seen;
       e.node.alpha = e.l.opacity * (e.group.always || this.selected.has(e.l.id) || e.style.adaptive ? 1 : Math.min(1, (px - MIN_NAME_PX) / 2 + 0.35));
       if (onScreen(b)) placed.push(b);
     }
