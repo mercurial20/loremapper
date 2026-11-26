@@ -34,6 +34,9 @@ export interface RegionInfo {
   outlines: number[];
 }
 
+/** What a land of this area is on a map of `mapKm2` whose cells are `cellKm2`: continents are Australia-sized and up (beside the map), islets tiny. */
+export const landKind = (areaKm2: number, mapKm2: number, cellKm2: number): RegionKind => (areaKm2 >= mapKm2 * 0.008 ? 'continent' : areaKm2 < Math.max(mapKm2 * 1.5e-5, cellKm2 * 6) ? 'islet' : 'island');
+
 /** A shoreline as a polyline [x0, y0, x1, y1, …] in world cells, between one landmass and one water body. */
 export interface Outline {
   pts: Float32Array;
@@ -265,7 +268,7 @@ export function analyzeGeography(height: Int16Array | Float32Array, W: number, H
 
   // ---- kinds: continents are Australia-sized and up (relative to the map), islets tiny
   const cellKm2 = rowArea[H >> 1];
-  for (const r of land) r.kind = r.areaKm2 >= mapKm2 * 0.008 ? 'continent' : r.areaKm2 < Math.max(mapKm2 * 1.5e-5, cellKm2 * 6) ? 'islet' : 'island';
+  for (const r of land) r.kind = landKind(r.areaKm2, mapKm2, cellKm2);
   water.forEach((r, i) => (r.kind = r.level !== undefined ? 'lake' : i === 0 ? (wrap ? 'ocean' : 'sea') : r.areaKm2 >= mapKm2 * 5e-4 ? 'sea' : 'lake'));
 
   const outlines = traceOutlines(labels, W, H, wrap, height, seaLevel, lake, drawn, (id) => water[id].level !== undefined);

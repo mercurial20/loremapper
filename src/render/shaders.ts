@@ -900,10 +900,13 @@ void main() {
     if (mine > 0.0) {
       // how far inside it, px: over its land, or over its water
       float inPx = uPickedKind < 1.5 ? distPx : -distPx;
-      float line = 1.0 - smoothstep(uCoastWidth * 0.5 + 0.4, uCoastWidth * 0.5 + 1.4, abs(distPx));
-      // (its glow reaches a quarter of the way across it at the most: a pond of a dozen pixels stays water)
+      // (the line where the map's own shore ink is, no wider: where the ground only comes near the
+      // water's level and does not cross it, a low neck, the map draws no shore and nothing is lit)
+      float line = 1.0 - smoothstep(uCoastWidth * 0.5 - 0.35, uCoastWidth * 0.5 + 0.9, abs(distPx));
+      // (and a glow outside the shore, over what is not it: never inside, where a neck that comes
+      // near the water would light up as a shore; a small one's as much narrower)
       float reach = clamp(0.25 * uPickedSpan * zp, 1.5, 9.0);
-      float glow = inPx > 0.0 ? 0.42 * (1.0 - smoothstep(0.0, reach, inPx)) : 0.0;
+      float glow = inPx < 0.0 ? 0.42 * (1.0 - smoothstep(0.0, reach, -inPx)) : 0.0;
       col = mix(col, vec3(0.95, 0.7, 0.15), max(line, glow) * mine * (1.0 - riverA));
     }
   }

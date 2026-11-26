@@ -1,6 +1,6 @@
 import { type Vec2 } from '../../model/types';
 import { useEditor } from '../../store/editorStore';
-import type { Geography, RegionInfo } from '../../terrain/geography';
+import { landKind, type Geography, type RegionInfo } from '../../terrain/geography';
 import { pickedCells } from '../../terrain/pickedCells';
 import { bodyAt } from '../../terrain/smallBody';
 import { editor } from '../Editor';
@@ -37,11 +37,51 @@ export function showRegion(r: RegionInfo) {
   rd.viewChanged();
 }
 
-function select(r: RegionInfo, ax: number, ay: number) {
+/** Select a region (with the others the map draws as one with it: `joined`, a cell of each), found again by a cell of its own (ax, ay). */
+function select(r: RegionInfo, ax: number, ay: number, joined: RegionInfo[] = []) {
   // a lake with its own level is selected as a lake: its level and depth can be changed
   const lake: Vec2 | null = r.level !== undefined ? [Math.floor(ax), Math.floor(ay)] : null;
-  useEditor.getState().set({ selection: [], inspect: { land: r.land, id: r.id, anchorX: ax, anchorY: ay }, selectedLake: lake, inspectorOpen: true });
-  setOutline(r);
+  const anchors = joined.map((j): [number, number] => [j.anchorX, j.anchorY]);
+  useEditor.getState().set({ selection: [], inspect: { land: r.land, id: r.id, anchorX: ax, anchorY: ay, ...(anchors.length ? { joined: anchors } : {}) }, selectedLake: lake, inspectorOpen: true });
+  setOutline(r, joined);
+}
+
+/** The other lands (or waters) the inspected one is drawn as one with, as the geography now has them. */
+export function joinedOf(g: Geography, inspect: { land: boolean; id: number; joined?: [number, number][] }): RegionInfo[] {
+  const out: RegionInfo[] = [];
+  for (const [x, y] of inspect.joined ?? []) {
+    const r = regionAt(g, x, y);
+    if (r && r.land === inspect.land && r.id !== inspect.id && !out.includes(r)) out.push(r);
+  }
+  return out;
+}
+
+/**
+ * Lands (or waters) the map draws as one, as one: the greatest's name and place, the area, the
+ * shores and the bounds of all (the neck between them adds a little shore that is not counted).
+ */
+function asOne(g: Geography, main: RegionInfo, others: RegionInfo[]): RegionInfo {
+  if (!others.length) return main;
+  const all = [main, ...others];
+  const area = all.reduce((s, r) => s + r.areaKm2, 0);
+  const top = all.reduce((best, r) => (main.land ? r.extreme > best.extreme : r.extreme < best.extreme) ? r : best);
+  return {
+    ...main,
+    kind: main.land ? landKind(area, g.mapKm2, g.mapKm2 / (g.W * g.H)) : main.kind,
+    areaKm2: area,
+    coastKm: all.reduce((s, r) => s + r.coastKm, 0),
+    cx: all.reduce((s, r) => s + r.cx * r.areaKm2, 0) / area,
+    cy: all.reduce((s, r) => s + r.cy * r.areaKm2, 0) / area,
+    x0: Math.min(...all.map((r) => r.x0)),
+    x1: Math.max(...all.map((r) => r.x1)),
+    y0: Math.min(...all.map((r) => r.y0)),
+    y1: Math.max(...all.map((r) => r.y1)),
+    extreme: top.extreme,
+    extremeX: top.extremeX,
+    extremeY: top.extremeY,
+    mean: all.reduce((s, r) => s + r.mean * r.areaKm2, 0) / area,
+    outlines: all.flatMap((r) => r.outlines),
+  };
 }
 
 /**
@@ -101,14 +141,22 @@ export async function pickRegionAt(x: number, y: number) {
     rd.setPicked({ own: b.own, w: b.n, h: b.n, land: b.land, span: Math.min(b.x1 - b.x0, b.y1 - b.y0), rect: b.rect });
     return;
   }
-  // (a body too great to follow on the screen's pixels: it is the nearest land's, or water's)
-  const label = 'label' in found ? found.label : nearestLabel(g, x, y, found.land);
-  const r = label === null ? regionAt(g, x, y) : label >= 0 ? g.land[label] : g.water[-label - 1];
-  if (!r) return;
-  if (cur && !cur.small && cur.land === r.land && cur.id === r.id) st.deselect();
-  // (its anchor is a cell of its own: the point itself, unless it lies on a cape past its cells)
-  else if (regionAt(g, x, y) === r) select(r, x, y);
-  else select(r, r.anchorX, r.anchorY);
+  // (the lands, or waters, of the cells the body joins; one too great to follow on the screen's
+  // pixels is the nearest land's, or water's)
+  const near = 'labels' in found ? found.labels : [nearestLabel(g, x, y, found.land)].filter((l): l is number => l !== null);
+  const parts = near.map((l) => (l >= 0 ? g.land[l] : g.water[-l - 1])).filter((r): r is RegionInfo => !!r);
+  if (!parts.length) {
+    const r = regionAt(g, x, y);
+    if (r) parts.push(r);
+  }
+  if (!parts.length) return;
+  // (named and found again by the greatest of them: the first in the geography's order, which is by size)
+  const r = parts.reduce((a, b) => (b.id < a.id ? b : a));
+  const joined = parts.filter((p) => p !== r);
+  if (cur && !cur.small && cur.land === r.land && (cur.id === r.id || joined.some((j) => j.id === cur.id))) st.deselect();
+  // (its anchor is a cell of its own: the point itself, unless it lies on a cape past its cells, or on another of the parts)
+  else if (regionAt(g, x, y) === r) select(r, x, y, joined);
+  else select(r, r.anchorX, r.anchorY, joined);
 }
 
 /** The label of the cell of a kind (a land's, or a water's) whose middle lies nearest a point, within a few cells; null if there is none. */
@@ -141,12 +189,15 @@ export function clearInspect() {
  * the lit line then lies on the drawn shore at every zoom, round an islet of a cell as round a
  * continent.
  */
-export function setOutline(r: RegionInfo | null) {
+export function setOutline(r: RegionInfo | null, joined: RegionInfo[] = []) {
   const g = current?.geo;
   // a lake glows along its own shore instead (the map draws it)
-  const shown = r && g && !(r.kind === 'ocean' && !r.land) && r.level === undefined ? r : null;
+  const shown = r && g && !(r.kind === 'ocean' && !r.land) && r.level === undefined ? asOne(g, r, joined) : null;
   if (!shown || !g) editor.renderer?.setPicked(null);
-  else editor.renderer?.setPicked({ own: pickedCells(g, shown.land, shown.id, !!editor.model?.height.wrap), w: g.W, h: g.H, land: shown.land, span: Math.min(shown.x1 - shown.x0, shown.y1 - shown.y0) + 1 });
+  else {
+    const ids = [shown.id, ...joined.map((j) => j.id)];
+    editor.renderer?.setPicked({ own: pickedCells(g, shown.land, ids, !!editor.model?.height.wrap), w: g.W, h: g.H, land: shown.land, span: Math.min(shown.x1 - shown.x0, shown.y1 - shown.y0) + 1 });
+  }
   editor.requestRender();
 }
 
@@ -156,7 +207,9 @@ export function useInspectedRegion(): RegionInfo | null {
   const geography = useEditor((s) => s.geography);
   if (!inspect || !geography) return null;
   if (inspect.small) return inspect.small;
-  return (inspect.land ? geography.land[inspect.id] : geography.water[inspect.id]) ?? null;
+  const r = (inspect.land ? geography.land[inspect.id] : geography.water[inspect.id]) ?? null;
+  const g = freshGeography();
+  return r && g && inspect.joined ? asOne(g, r, joinedOf(g, inspect)) : r;
 }
 
 // selecting something else (or anything that clears `inspect`) removes the outline

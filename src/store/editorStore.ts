@@ -119,8 +119,8 @@ interface EditorState {
   terrainPreset: TerrainPreset;
   /** Read-only viewer (phones and tablets): look around, no editing. */
   readOnly: boolean;
-  /** Landmass or water body shown in the inspector (found again by its anchor after edits); `small`: an islet or a pond the map draws and none of its cells holds, with what is known of it (its id is -1). */
-  inspect: { land: boolean; id: number; anchorX: number; anchorY: number; small?: RegionInfo } | null;
+  /** Landmass or water body shown in the inspector (found again by its anchor after edits); `small`: an islet or a pond the map draws and none of its cells holds, with what is known of it (its id is -1); `joined`: a cell of each other land (or water) the map draws as one with it, joined by a neck that passes no cell's middle. */
+  inspect: { land: boolean; id: number; anchorX: number; anchorY: number; small?: RegionInfo; joined?: [number, number][] } | null;
   /** Landmasses and water bodies of the current terrain (null until first measured). */
   geography: { land: RegionInfo[]; water: RegionInfo[]; landKm2: number; mapKm2: number } | null;
   geoBusy: boolean;

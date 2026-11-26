@@ -31,21 +31,21 @@ export interface SmallBody {
 
 /** Half the grid's side, in points. */
 const R = 160;
-/** A body of more points than this is looked at again on a coarser grid. */
-const MOST = 30000;
 
 /**
- * The body under (x, y): the label of the land or water of the map's cells it is a part of (see
- * Geography.labels), or a small body of its own, or `open` where it could not be told (too great
- * to follow on the grids given, with no cell of its kind met; `land`: which kind it is). A cell is
- * a land's where the drawn ground at its middle is land: so the body is that land's if it reaches
- * the middle of one of its cells, and a body of its own if it closes without reaching any (an
- * islet in a cell of the sea; and as well a pond among the islets there, which is not the sea).
+ * The body under (x, y): the labels of the lands (or waters) of the map's cells it joins (see
+ * Geography.labels; the one under the point first), or a small body of its own, or `open` where
+ * it could not be told (too great to follow on the grids given, with no cell of its kind met;
+ * `land`: which kind it is). A cell is a land's where the drawn ground at its middle is land: so
+ * the body is a land's if it reaches the middle of one of its cells; and of several, where a neck
+ * the map draws between two lands passes no cell's middle (one island on the screen, two lands of
+ * cells). It is a body of its own if it closes without reaching any (an islet in a cell of the
+ * sea; and as well a pond among the islets there, which is not the sea).
  * `over`: how high the drawn ground stands over the sea at a point, or just whether it does, above
  * zero (see MapRenderer.drawnLand: the editor asks the shader); `labelAt`: the label of the cell a
  * point lies in; `fine`: the finest grid's step, cells (a pixel); `coarse`: the coarsest grid's.
  */
-export function bodyAt(over: (x: number, y: number) => number, labelAt: (x: number, y: number) => number, x: number, y: number, fine: number, coarse: number): { label: number } | { small: SmallBody } | { open: true; land: boolean } {
+export function bodyAt(over: (x: number, y: number) => number, labelAt: (x: number, y: number) => number, x: number, y: number, fine: number, coarse: number): { labels: number[] } | { small: SmallBody } | { open: true; land: boolean } {
   const land = over(x, y) > 0;
   const same = (label: number) => label >= 0 === land;
   const n = 2 * R + 1;
@@ -67,6 +67,8 @@ export function bodyAt(over: (x: number, y: number) => number, labelAt: (x: numb
     let head = 0;
     let tail = 0;
     let closed = true;
+    // (the lands or waters of the cells whose middles it reaches, in the order it reaches them)
+    const labels: number[] = [];
     const start = R * n + R;
     kind[start] = 1;
     own[start] = 255;
@@ -79,9 +81,9 @@ export function bodyAt(over: (x: number, y: number) => number, labelAt: (x: numb
       // (it reaches the middle of a cell of its kind: it is that land's, or that water's)
       if (Math.abs(px - Math.floor(px) - 0.5) <= step / 2 && Math.abs(py - Math.floor(py) - 0.5) <= step / 2) {
         const label = labelAt(px, py);
-        if (same(label)) return { label };
+        if (same(label) && !labels.includes(label)) labels.push(label);
       }
-      if (a === 0 || b === 0 || a === n - 1 || b === n - 1 || tail > MOST) {
+      if (a === 0 || b === 0 || a === n - 1 || b === n - 1) {
         closed = false;
         break;
       }
@@ -90,6 +92,11 @@ export function bodyAt(over: (x: number, y: number) => number, labelAt: (x: numb
           own[q] = 255;
           queue[tail++] = q;
         }
+    }
+    // (closed round: the lands it joins are all known; not, on the coarsest grid: those it met)
+    if (labels.length && (closed || step * 2 > coarse)) {
+      const under = labelAt(x, y);
+      return { labels: same(under) && labels.includes(under) ? [under, ...labels.filter((l) => l !== under)] : labels };
     }
     if (!closed) {
       if (step * 2 > coarse) return { open: true, land };

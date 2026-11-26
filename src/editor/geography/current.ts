@@ -2,7 +2,7 @@ import { useEditor } from '../../store/editorStore';
 import type { Geography, RegionInfo } from '../../terrain/geography';
 import type { GeographyRequest } from '../../terrain/geography.worker';
 import { editor } from '../Editor';
-import { asksWhatIsHere, setOutline } from './inspect';
+import { asksWhatIsHere, joinedOf, setOutline } from './inspect';
 
 /**
  * Landmasses and water bodies of the current map, measured in a worker and
@@ -101,7 +101,8 @@ function publish(g: Geography) {
     inspect = r && r.land === inspect.land ? { ...inspect, id: r.id } : null;
   }
   st.set({ geography: { land: g.land, water: g.water, landKm2: g.landKm2, mapKm2: g.mapKm2 }, inspect });
-  setOutline(inspect ? regionOf(g, inspect.land, inspect.id) : null);
+  const r = inspect ? regionOf(g, inspect.land, inspect.id) : null;
+  setOutline(r, r && inspect ? joinedOf(g, inspect) : []);
 }
 
 function regionOf(g: Geography, land: boolean, id: number): RegionInfo | null {
