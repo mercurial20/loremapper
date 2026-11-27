@@ -108,10 +108,22 @@ export function analyzeGeography(height: Int16Array | Float32Array, W: number, H
     mapKm2 = N * surface.cellKm * surface.cellKm;
   }
 
-  // ---- connected regions: 8-connected land and water, scanline flood fill
+  // ---- connected regions: land and water joined by their sides, and across a corner as the map draws it there
   const isLand = drawn ? (k: number) => drawn.land[k] === 1 && (!lake || lake[k] === NO_LAKE) : (k: number) => height[k] > seaLevel && (!lake || lake[k] === NO_LAKE);
   /** Cells that join into one region: land with land, sea with sea, a lake with the same lake. */
   const sameBody = (a: number, b: number) => (isLand(a) ? isLand(b) : !isLand(b) && (!lake || lake[a] === lake[b]));
+  /**
+   * Cells k and n that touch only at a corner (cx, cy), with a and b the two cells beside both: of
+   * one body when one of those is too, else where the map draws their kind at the corner. So across
+   * a corner land joins land or the sea joins the sea, never both: two islets that touch there on
+   * the cells, and the screen shows apart, are two. (At a lake's corner, as before: joined.)
+   */
+  const acrossCorner = (k: number, n: number, a: number, b: number, cx: number, cy: number) => {
+    if (sameBody(k, a) || sameBody(k, b)) return true;
+    if (lake && (lake[k] !== NO_LAKE || lake[n] !== NO_LAKE || lake[a] !== NO_LAKE || lake[b] !== NO_LAKE)) return true;
+    const ground = drawn ? drawn.height(cx, cy) : (height[k] + height[n] + height[a] + height[b]) / 4;
+    return ground > seaLevel === isLand(k);
+  };
   const labels = new Int32Array(N).fill(-2147483648);
   const UNSET = -2147483648;
   const areas: number[][] = [[], []]; // [water, land]
@@ -142,7 +154,7 @@ export function analyzeGeography(height: Int16Array | Float32Array, W: number, H
             ii = (ii + W) % W;
           }
           const n = jj * W + ii;
-          if (labels[n] === UNSET && sameBody(k, n)) {
+          if (labels[n] === UNSET && sameBody(k, n) && (!di || !dj || acrossCorner(k, n, j * W + ii, jj * W + i, i + (di > 0 ? 1 : 0), j + (dj > 0 ? 1 : 0)))) {
             labels[n] = value;
             stack.push(n);
           }
@@ -330,11 +342,21 @@ function traceOutlines(labels: Int32Array, W: number, H: number, wrap: boolean, 
       const Rt = key(2 * i + 3, 2 * j + 2);
       const B = key(2 * i + 2, 2 * j + 3);
       const Lf = key(2 * i + 1, 2 * j + 2);
-      const add = (p: number, q: number) => {
+      const add = (p: number, q: number, land = landId, water = waterId) => {
         segA.push(p);
         segB.push(q);
-        segLand.push(landId);
-        segWater.push(waterId);
+        segLand.push(land);
+        segWater.push(water);
+      };
+      // (two cells of land touching at the corner, two of water: the lands are joined there, or
+      // the waters, as the map draws it, which the labels follow; see acrossCorner)
+      const lid = (v: number | null) => v!;
+      const wid = (v: number | null) => -v! - 1;
+      const landAcross = () => {
+        const ks = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]].map(([ci, cj]) => cj * W + ((ci + W) % W));
+        if (lake && ks.some((k) => lake[k] !== NO_LAKE)) return code === 5 ? a === c : b === d;
+        const ground = drawn ? drawn.height(i + 1, j + 1) : ks.reduce((s, k) => s + height[k], 0) / 4;
+        return ground > seaLevel;
       };
       switch (code) {
         case 1:
@@ -362,12 +384,22 @@ function traceOutlines(labels: Int32Array, W: number, H: number, wrap: boolean, 
           add(Lf, B);
           break;
         case 5:
-          add(Lf, T);
-          add(Rt, B);
+          if (landAcross()) {
+            add(T, Rt, lid(a), wid(b));
+            add(Lf, B, lid(a), wid(d));
+          } else {
+            add(Lf, T, lid(a), wid(b));
+            add(Rt, B, lid(c), wid(b));
+          }
           break;
         case 10:
-          add(T, Rt);
-          add(Lf, B);
+          if (landAcross()) {
+            add(Lf, T, lid(b), wid(a));
+            add(Rt, B, lid(b), wid(c));
+          } else {
+            add(T, Rt, lid(b), wid(a));
+            add(Lf, B, lid(d), wid(a));
+          }
           break;
       }
     }

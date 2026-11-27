@@ -138,4 +138,26 @@ describe('geography', () => {
     // (its shore: four fifths of the way from the land's last middle, x = 2.5, to the sea's first)
     expect(Math.max(...xs)).toBeCloseTo(3.3, 5);
   });
+
+  it('joins two islets that touch at a corner of the cells only where the ground there stands over the sea, as the map draws it', () => {
+    // two islets of 2 × 2 cells, one's lower right corner on the other's upper left, in a sea 10 m deep
+    const W2 = 12;
+    const H2 = 12;
+    const islets = (high: number) => {
+      const ground = new Float32Array(W2 * H2).fill(-10);
+      for (const [x, y] of [[3, 3], [4, 3], [3, 4], [4, 4], [5, 5], [6, 5], [5, 6], [6, 6]]) ground[y * W2 + x] = high;
+      return analyzeGeography(ground, W2, H2, { kind: 'flat', cellKm: 1 }, 0);
+    };
+    // (5 m high: the corner between them, a mean of two islets' and two seas' cells, lies under the sea: two)
+    const low = islets(5);
+    expect(low.land.map((r) => r.areaKm2)).toEqual([4, 4]);
+    expect(low.labels[3 * W2 + 3]).not.toBe(low.labels[6 * W2 + 6]);
+    expect(low.water.length).toBe(1);
+    // (each with a shore of its own, closed round it)
+    for (const r of low.land) expect(r.outlines.length).toBe(1);
+    // (30 m high: the ground at the corner stands over the sea, a neck between them: one)
+    const high = islets(30);
+    expect(high.land.map((r) => r.areaKm2)).toEqual([8]);
+    expect(high.land[0].outlines.length).toBe(1);
+  });
 });
