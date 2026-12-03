@@ -4,6 +4,7 @@ import { useFineInfo } from '../store/viewInfo';
 import { Pyramid } from '../terrain/pyramid/pyramid';
 import { FINE_TS, levelFor } from '../terrain/pyramid/shore';
 import type { TerrainModel } from '../terrain/TerrainModel';
+import { areaLands } from './areaLands';
 
 /*
  * The fine land in view (an experiment: see terrain/pyramid). Closer than the map's own cells
@@ -128,10 +129,12 @@ class FineLand {
   /**
    * How high the land stands over the sea at a place (m; under it: below zero), read from the
    * fine tiles in view: what the map draws there. Null where there are none (from afar, or the
-   * place is out of view).
+   * place is out of view), and where a detail area is shown: the land drawn there is the area's
+   * own, sculpted on its own grid, which the world's fine tiles know nothing of.
    */
   overSea(x: number, y: number): number | null {
     if (!this.level || !this.pyramid || !this.model) return null;
+    if (areaLands.shownAt(x, y)) return null;
     const h = this.pyramid.heightAt(this.level, x, y);
     return h === null ? null : h - this.model.seaLevel;
   }

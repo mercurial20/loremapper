@@ -54,9 +54,16 @@ export class CoverLayer implements WorldLayer {
     return this.tiles.size;
   }
 
-  /** Lay a tile's things: `cellM` is a cell of the map's breadth, m (the things' sizes are in metres). */
+  /** The tiles laid. */
+  keys(): string[] {
+    return [...this.tiles.keys()];
+  }
+
+  /** Lay a tile's things (in place of those it had, if it was laid before): `cellM` is a cell of the map's breadth, m (the things' sizes are in metres). */
   add(key: string, things: CoverObject[], cellM: number) {
-    if (!this.textures || this.tiles.has(key)) return;
+    if (!this.textures) return;
+    const had = this.tiles.get(key);
+    if (had) for (const p of had) p.destroy({ children: true });
     const parts = this.tiers.map(() => new Container());
     // (bushes over the things of the ground)
     for (const o of [...things].sort((a, b) => FOREST_KINDS[a.kind].tier - FOREST_KINDS[b.kind].tier)) {

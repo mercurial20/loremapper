@@ -35,6 +35,18 @@ class AreaLands {
   private insideId: string | null = null;
   /** Called when an area's land changes (to keep the project). */
   onChange: (() => void) | null = null;
+  /** Those told when the land the map shows in an area changes: it is sculpted, or the area is shown or shown no more. */
+  private watchers = new Set<() => void>();
+
+  /** Be told when the land shown in an area changes (see `watchers`). Returns how to stop. */
+  onShown(fn: () => void): () => void {
+    this.watchers.add(fn);
+    return () => this.watchers.delete(fn);
+  }
+
+  private tellShown() {
+    for (const fn of this.watchers) fn();
+  }
   /** Areas whose world changed under them, waiting to have their base made again. */
   private stale = new Set<string>();
   private rebaseTimer = 0;
@@ -181,6 +193,7 @@ class AreaLands {
 
   private close(id: string) {
     this.layer?.remove(id);
+    this.tellShown();
     this.lands.get(id)?.dispose();
     this.lands.delete(id);
     this.seen = this.seen.filter((x) => x !== id);
@@ -209,9 +222,13 @@ class AreaLands {
       // (rivers first: the wide ones' water stands in the lakes' layer, which deriving lays out)
       land.syncRivers(paths, false);
       land.derive();
-      land.model.subscribe(() => this.onChange?.());
+      land.model.subscribe(() => {
+        this.onChange?.();
+        this.tellShown();
+      });
       this.lands.set(id, land);
       if (useDoc.getState().doc.areas[id]) this.layer?.add(land);
+      this.tellShown();
       return land;
     })().finally(() => this.loading.delete(id));
     this.loading.set(id, p);

@@ -23,6 +23,8 @@ const SHOW_FULL = 0.4;
 const TILES_MOST = 500;
 /** Laying tiles takes no more of a frame than this, ms: the rest are laid on the frames that follow, the nearest to the view's middle first. */
 const FRAME_MS = 9;
+/** After a detail area's land changes the things are laid again once it has been still this long, ms (a brush stroke changes it many times a second). */
+const AREA_REST_MS = 200;
 /** Rivers and roads are kept clear: their lines are sorted into squares of this many cells. */
 const BUCKET = 4;
 
@@ -33,6 +35,9 @@ class CoverObjects {
   private unsubs: (() => void)[] = [];
   private ways = new Map<number, number[]>();
   private frame = 0;
+  private areaTimer = 0;
+  /** Tiles laid before the land under them changed: to be laid again. */
+  private stale = new Set<string>();
   /** The ground's drawing close up (see MapRenderer.setGround), once loaded; and whether the map now draws it. */
   private ground: { pixels: Uint8Array; size: number } | null = null;
   private groundOn = false;
@@ -62,6 +67,16 @@ class CoverObjects {
         if (s.coverSet !== was.coverSet) this.loadSet();
         else if (s.coverDetail !== was.coverDetail) this.update();
       }),
+      // (a detail area's land was sculpted, or an area is shown or shown no more: where its land now
+      // lies under water nothing stands; worked out again once the brush rests)
+      areaLands.onShown(() => {
+        clearTimeout(this.areaTimer);
+        this.areaTimer = window.setTimeout(() => {
+          // (each tile is laid again in its place, the old one standing until then: nothing blinks)
+          for (const key of this.layer?.keys() ?? []) this.stale.add(key);
+          this.update();
+        }, AREA_REST_MS);
+      }),
     );
   }
 
@@ -70,11 +85,13 @@ class CoverObjects {
     this.unsubs = [];
     cancelAnimationFrame(this.frame);
     this.frame = 0;
+    clearTimeout(this.areaTimer);
     this.layer?.destroy();
     this.layer = null;
     this.renderer = null;
     this.model = null;
     this.ways.clear();
+    this.stale.clear();
     this.ground = null;
     this.groundOn = false;
   }
@@ -112,6 +129,7 @@ class CoverObjects {
   /** Lay every tile again, on the next frame. */
   private again() {
     this.layer?.clear();
+    this.stale.clear();
     if (this.frame) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
@@ -189,8 +207,7 @@ class CoverObjects {
         // (where a detail area is shown, the land is the area's own)
         const area = areaLands.shownAt(x, y);
         if (area) {
-          const ax = (x - area.rect.x) * area.sx;
-          const ay = (y - area.rect.y) * area.sy;
+          const [ax, ay] = area.toArea(x, y);
           return area.model.drawnHeightAt(ax, ay) - area.model.seaLevel > 0.05 && !isOpenWater(area.model, ax, ay) && !this.onWay(x, y);
         }
         return (fineLand.overSea(x, y) ?? model.drawnHeightAt(x, y) - model.seaLevel) > 0.05 && !isOpenWater(model, x, y) && !this.onWay(x, y);
@@ -201,9 +218,10 @@ class CoverObjects {
     for (let ty = ty0; ty <= ty1; ty++)
       for (let tx = tx0; tx <= tx1; tx++) {
         wanted.add(`${tx}/${ty}`);
-        if (!layer.has(`${tx}/${ty}`)) missing.push([tx, ty]);
+        if (!layer.has(`${tx}/${ty}`) || this.stale.has(`${tx}/${ty}`)) missing.push([tx, ty]);
       }
     layer.keep(wanted);
+    for (const key of this.stale) if (!wanted.has(key)) this.stale.delete(key);
     // (the nearest to the middle of the view first; what does not fit in this frame waits for the next)
     const mx = (tx0 + tx1) / 2;
     const my = (ty0 + ty1) / 2;
@@ -213,6 +231,7 @@ class CoverObjects {
     for (const [tx, ty] of missing) {
       if (laid && performance.now() - t0 > FRAME_MS) break;
       layer.add(`${tx}/${ty}`, forestTile(world, tx, ty), cellM);
+      this.stale.delete(`${tx}/${ty}`);
       laid++;
     }
     if (laid < missing.length && !this.frame)
