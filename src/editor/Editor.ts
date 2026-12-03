@@ -15,7 +15,7 @@ import { RiverField } from '../terrain/riverField';
 import { STYLE_PRESETS } from '../render/styles';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
-import { useViewInfo } from '../store/viewInfo';
+import { useDrawProbes, useViewInfo } from '../store/viewInfo';
 import type { ProjectionParams } from '../core/projections';
 import { ProjectedView } from './projectedView';
 import { track } from '../analytics';
@@ -196,6 +196,8 @@ class Editor {
     areaLands.onChange = () => this.scheduleSave();
     // the land's fine tiles about the view (an experiment)
     fineLand.mount(renderer, model);
+    renderer.setCoverRelief(useDrawProbes.getState().coverRelief);
+    this.unsubs.push(useDrawProbes.subscribe((s) => renderer.setCoverRelief(s.coverRelief)));
     // the fine relief of real land, drawn when zoomed in: off (patches laid over the land read as
     // noise and ignore its rivers; see generator-rethink)
     if (RELIEF_DETAIL)

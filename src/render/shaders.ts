@@ -191,6 +191,9 @@ uniform float uHatch;
 uniform float uWaterVis;
 // biome edges: 0 crisp … 1 soft, wide fringes
 uniform float uBiomeSoft;
+// relief first (an experiment): under forest and snow the slope's light and shade are given as
+// much weight as the cover's own pattern, so the land's form shows through it
+uniform float uCoverRelief;
 // the fine relief of real land (see reliefGPU.ts)
 uniform sampler2D uDetailAtlas;
 uniform sampler2D uDetailInfo;
@@ -651,12 +654,20 @@ void main() {
     vec3 floorCol = mix(land, fbase * (0.74 - 0.16 * tsh), floorAmt);
     vec3 withTrees = mix(floorCol, tr.rgb, tr.a);
     vec3 forestFlat = mix(land, fbase * (0.84 + 0.22 * fbmW(wp, 2.0, 0.0, 3)), smoothstep(0.05, fringe, fd));
-    vec3 fcol = mix(forestFlat, withTrees, lod);
+    // (relief first: the crowns stay, but their own lights and darks are drawn nearer the forest's
+    // even colour, the more so the steeper the land: on a slope it is the slope's shade that shows)
+    float crowns = lod * (1.0 - uCoverRelief * (0.2 + 0.3 * smoothstep(0.05, 0.6, abs(shade))));
+    vec3 fcol = mix(forestFlat, withTrees, crowns);
     land = mix(land, fcol, smoothstep(0.0, mix(0.35, 0.6, uBiomeSoft), fd));
   }
 
   // shading
   float sh = shade * uHillshade;
+  // (relief first: forest and snow hide a faint shade, the one under its pattern, the other in its
+  // brightness, so under them the shade is given more weight)
+  float forestAmt = smoothstep(0.0, mix(0.35, 0.6, uBiomeSoft), bA.g);
+  float snowAmt = bB.g;
+  sh *= 1.0 + uCoverRelief * (1.7 * forestAmt + 0.8 * snowAmt);
   sh = sh / (1.0 + abs(sh) * 0.9);
   if (uHatch > 0.0) {
     // engraving: shadows drawn as diagonal hatching, crossed where darkest; lines are tied to the map
@@ -672,8 +683,11 @@ void main() {
     land = mix(land, uShadowTint, ink * 0.8 * uHatch);
     sh *= 1.0 - uHatch;
   }
+  // (snow's shade is cool, not the paper's brown: a shaded snowfield is blue-grey)
+  float snowShade = uCoverRelief * snowAmt;
+  land = mix(land, land * vec3(0.8, 0.88, 1.0), snowShade * clamp(-sh * 2.2, 0.0, 1.0));
   land *= 1.0 + sh * (sh < 0.0 ? 0.62 : 0.38);
-  land = mix(land, uShadowTint, clamp(-sh, 0.0, 1.0) * 0.22);
+  land = mix(land, uShadowTint, clamp(-sh, 0.0, 1.0) * 0.22 * (1.0 - 0.85 * snowShade));
 
   // ---------- rivers: the same water as the sea and lakes ----------
   float riverA = 0.0;

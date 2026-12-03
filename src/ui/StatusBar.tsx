@@ -5,7 +5,7 @@ import { defaultName, kindLabel, regionName } from '../editor/geography/names';
 import { freshGeography, regionAt } from '../editor/geography/current';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
-import { useFineInfo, useViewInfo } from '../store/viewInfo';
+import { useDrawProbes, useFineInfo, useViewInfo } from '../store/viewInfo';
 import { formatNumber } from '../i18n';
 import { useTranslation } from 'react-i18next';
 
@@ -55,6 +55,21 @@ function FineLandSwitch() {
   );
 }
 
+/** The switch of "relief first" (an experiment): under forest and snow the land's form is shaded more strongly. */
+function CoverReliefSwitch() {
+  const { t } = useTranslation();
+  const on = useDrawProbes((s) => s.coverRelief);
+  return (
+    <button
+      className={'sb-item sb-fine' + (on ? ' on' : '')}
+      onClick={() => useDrawProbes.setState({ coverRelief: !on })}
+      title={t('An experiment. On: under forest and snow the slope\'s light and shade are stronger, and tree crowns give way to them on slopes. Off: as before.')}
+    >
+      {on ? t('Relief under cover: on') : t('Relief under cover: off')}
+    </button>
+  );
+}
+
 export function StatusBar() {
   const { t } = useTranslation();
   const cursor = useEditor((s) => s.cursor);
@@ -90,6 +105,7 @@ export function StatusBar() {
         <span className="sb-item muted">{readOnly ? t('Tap the map to see what is there') : t('Move over the map to inspect elevation and coordinates')}</span>
       )}
       <span className="spacer" />
+      {!readOnly && <CoverReliefSwitch />}
       {!readOnly && <FineLandSwitch />}
       {stats && meta && (
         <span className="sb-item" title={geo?.flat ? t('Land share of the whole map') : t('Measured on the sphere: each cell is weighted by its true surface area')}>

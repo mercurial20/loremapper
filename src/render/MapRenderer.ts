@@ -130,6 +130,7 @@ export class MapRenderer {
       uPickedSpan: { value: 1, type: 'f32' },
       uProbe: { value: 0, type: 'f32' },
       uFineOn: { value: 0, type: 'f32' },
+      uCoverRelief: { value: 0, type: 'f32' },
       uFineOrigin: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
       uFineScale: { value: 1, type: 'f32' },
       uFineSize: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },
@@ -313,6 +314,13 @@ export class MapRenderer {
     const u = this.styleUniforms.uniforms as Record<string, unknown>;
     u.uLakeSelLevel = sel ? sel.level : -30000;
     if (sel) u.uLakeSel = new Float32Array([sel.x0, sel.y0, sel.x1 + 1, sel.y1 + 1]);
+    this.requestRender();
+  }
+
+  /** Relief first (an experiment): under forest and snow the slope's light and shade are given more weight. */
+  setCoverRelief(on: boolean) {
+    if (!this.styleUniforms) return;
+    (this.styleUniforms.uniforms as Record<string, unknown>).uCoverRelief = on ? 1 : 0;
     this.requestRender();
   }
 

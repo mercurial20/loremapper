@@ -25,3 +25,10 @@ export interface FineInfo {
   megabytes: number;
 }
 export const useFineInfo = create<FineInfo>(() => ({ on: true, level: 0, cellM: 0, tiles: 0, tileMs: 0, megabytes: 0 }));
+
+/** Experiments that change how the map is drawn, switched from the status bar. */
+export interface DrawProbes {
+  /** Relief first: under forest and snow the slope's light and shade are given more weight (see the terrain shader, `uCoverRelief`). */
+  coverRelief: boolean;
+}
+export const useDrawProbes = create<DrawProbes>(() => ({ coverRelief: true }));
