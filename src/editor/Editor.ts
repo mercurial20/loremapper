@@ -23,6 +23,7 @@ import { TerrainModel } from '../terrain/TerrainModel';
 import { i18n, t } from '../i18n';
 import { selectedLake } from './lakes';
 import { areaLands } from './areaLands';
+import { coverObjects } from './coverObjects';
 import { fineLand } from './fineLand';
 import { watchBorders } from './regions';
 import { cancelSources } from './sourceWorker';
@@ -155,6 +156,7 @@ class Editor {
     this.layers?.objects.dispose();
     areaLands.unmount();
     fineLand.unmount();
+    coverObjects.unmount();
     this.rivers?.dispose();
     this.rivers = null;
     this.renderer?.destroy();
@@ -196,6 +198,7 @@ class Editor {
     areaLands.onChange = () => this.scheduleSave();
     // the land's fine tiles about the view (an experiment)
     fineLand.mount(renderer, model);
+    coverObjects.mount(renderer, model);
     const probes = (s: { coverRelief: boolean; coverDetail: boolean }) => {
       renderer.setCoverRelief(s.coverRelief);
       renderer.setCoverDetail(s.coverDetail);

@@ -197,6 +197,10 @@ uniform float uCoverRelief;
 // cover by zoom (an experiment): a forest shows its glades once a pixel is some tens of metres of
 // ground, and close up its symbols give way to trees of their true size, each at a place of its own
 uniform float uCoverDetail;
+// how much the forest's trees are drawn as objects over the map (0 … 1): by so much its crowns are left out here
+uniform float uCoverObjects;
+// whether the map has such objects at all (1): then the shader draws no trees of true size itself, the symbols give way straight to the objects
+uniform float uCoverTakes;
 // the fine relief of real land (see reliefGPU.ts)
 uniform sampler2D uDetailAtlas;
 uniform sampler2D uDetailInfo;
@@ -710,7 +714,7 @@ void main() {
     if (uCoverDetail > 0.5) {
       float Pr = floor(W * cellM / 11.0 + 0.5);
       float sr = Pr / W;
-      float real = smoothstep(7.0, 12.0, zp / sr) * step(Pr, 400000.0);
+      float real = smoothstep(7.0, 12.0, zp / sr) * step(Pr, 400000.0) * (1.0 - uCoverTakes);
       if (real > 0.0) {
         float shr;
         vec4 own = ownTrees(wp * sr, Pr, sr, whole, fbase, shr);
@@ -720,15 +724,18 @@ void main() {
     }
     // the forest floor darkens gently and only where the forest is dense; at the edge the trees stand on the open land
     float floorAmt = smoothstep(0.1, mix(0.5, 0.95, uBiomeSoft), fd) * (1.0 - glade);
+    // (where the trees are objects of their own, they cast their own shadows)
+    tsh *= 1.0 - uCoverObjects;
     vec3 floorCol = mix(land, fbase * (0.74 - 0.16 * tsh), floorAmt);
-    vec3 withTrees = mix(floorCol, tr.rgb, tr.a);
+    // (where the trees are objects of their own, drawn over the map, only the forest's floor is drawn here)
+    vec3 withTrees = mix(floorCol, tr.rgb, tr.a * (1.0 - uCoverObjects));
     vec3 forestFlat = mix(land, fbase * (0.84 + 0.22 * fbmW(wp, 2.0, 0.0, 3)), smoothstep(0.05, fringe, fd));
     // (relief first: the crowns stay, but their own lights and darks are drawn nearer the forest's
     // even colour, the more so the steeper the land: on a slope it is the slope's shade that shows)
     float crowns = lod * (1.0 - uCoverRelief * (0.2 + 0.3 * smoothstep(0.05, 0.6, abs(shade))));
     vec3 fcol = mix(forestFlat, withTrees, crowns);
     // (a glade is open land: the forest's colour is not laid over it, but a tree that stands in it is drawn whole)
-    land = mix(land, fcol, smoothstep(0.0, mix(0.35, 0.6, uBiomeSoft), fd) * (1.0 - 0.85 * glade * (1.0 - tr.a)));
+    land = mix(land, fcol, smoothstep(0.0, mix(0.35, 0.6, uBiomeSoft), fd) * (1.0 - 0.85 * glade * (1.0 - tr.a * (1.0 - uCoverObjects))));
   }
 
   // shading

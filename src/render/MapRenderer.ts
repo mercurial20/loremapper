@@ -132,6 +132,8 @@ export class MapRenderer {
       uFineOn: { value: 0, type: 'f32' },
       uCoverRelief: { value: 0, type: 'f32' },
       uCoverDetail: { value: 0, type: 'f32' },
+      uCoverObjects: { value: 0, type: 'f32' },
+      uCoverTakes: { value: 0, type: 'f32' },
       uFineOrigin: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
       uFineScale: { value: 1, type: 'f32' },
       uFineSize: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },
@@ -322,6 +324,17 @@ export class MapRenderer {
   setCoverRelief(on: boolean) {
     if (!this.styleUniforms) return;
     (this.styleUniforms.uniforms as Record<string, unknown>).uCoverRelief = on ? 1 : 0;
+    this.requestRender();
+  }
+
+  /** How much the land's things are drawn as objects of their own (0 … 1): by so much the shader leaves the forest's crowns to them. */
+  setCoverObjects(shown: number, takes: boolean) {
+    if (!this.styleUniforms) return;
+    const u = this.styleUniforms.uniforms as Record<string, unknown>;
+    if (u.uCoverObjects === shown && u.uCoverTakes === (takes ? 1 : 0)) return;
+    u.uCoverObjects = shown;
+    // (the map has objects to show close up: the shader then draws no trees of true size of its own)
+    u.uCoverTakes = takes ? 1 : 0;
     this.requestRender();
   }
 

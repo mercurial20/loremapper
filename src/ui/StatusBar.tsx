@@ -55,6 +55,21 @@ function FineLandSwitch() {
   );
 }
 
+/** Which drawings the land's things are drawn with close up (an experiment): gouache, or the simple pen and wash. */
+function CoverSetSwitch() {
+  const { t } = useTranslation();
+  const set = useDrawProbes((s) => s.coverSet);
+  return (
+    <button
+      className="sb-item sb-fine on"
+      onClick={() => useDrawProbes.setState({ coverSet: set === 'gouache' ? 'ink' : 'gouache' })}
+      title={t('An experiment. The look of trees and other things close up: gouache (leaves in dabs of paint), or the simple one (washes under a pen line).')}
+    >
+      {set === 'gouache' ? t('Close-up look: gouache') : t('Close-up look: simple')}
+    </button>
+  );
+}
+
 /** The switch of "cover by zoom" (an experiment): a forest's glades from the middle distance, trees of their true size close up. */
 function CoverDetailSwitch() {
   const { t } = useTranslation();
@@ -120,6 +135,7 @@ export function StatusBar() {
         <span className="sb-item muted">{readOnly ? t('Tap the map to see what is there') : t('Move over the map to inspect elevation and coordinates')}</span>
       )}
       <span className="spacer" />
+      {!readOnly && <CoverSetSwitch />}
       {!readOnly && <CoverDetailSwitch />}
       {!readOnly && <CoverReliefSwitch />}
       {!readOnly && <FineLandSwitch />}

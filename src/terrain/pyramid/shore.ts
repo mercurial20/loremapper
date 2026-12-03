@@ -1,4 +1,5 @@
 import { smoothstep } from '../../core/math';
+import { f32, hash12 } from './noise';
 
 /*
  * The land's fine heights: the pyramid's ground.
@@ -45,22 +46,6 @@ export interface FineWorld {
   sea: number;
   /** The pattern's seed (the shader's `uSeed`). */
   seed: number;
-}
-
-const f32 = Math.fround;
-const fract = (v: number) => f32(v - Math.floor(v));
-
-/** The shader's `hash12`, in its 32-bit sums. */
-function hash12(px: number, py: number): number {
-  let x = fract(f32(f32(px) * f32(0.1031)));
-  let y = fract(f32(f32(py) * f32(0.1031)));
-  let z = x;
-  const k = f32(33.33);
-  const d = f32(f32(f32(x * f32(y + k)) + f32(y * f32(z + k))) + f32(z * f32(x + k)));
-  x = f32(x + d);
-  y = f32(y + d);
-  z = f32(z + d);
-  return fract(f32(f32(x + y) * z));
 }
 
 /** The screen's pixels to a cell of the map at which a level's land is the land the shader would draw: a fine cell two pixels broad. */

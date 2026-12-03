@@ -32,5 +32,7 @@ export interface DrawProbes {
   coverRelief: boolean;
   /** Cover by zoom: a forest's glades from the middle distance, trees of their true size close up (`uCoverDetail`). */
   coverDetail: boolean;
+  /** The drawings the things of the land are drawn with close up: gouache (leaf dabs, no outline) or ink (washes under a pen line: the simple one). */
+  coverSet: 'gouache' | 'ink';
 }
-export const useDrawProbes = create<DrawProbes>(() => ({ coverRelief: true, coverDetail: true }));
+export const useDrawProbes = create<DrawProbes>(() => ({ coverRelief: true, coverDetail: true, coverSet: 'gouache' }));
