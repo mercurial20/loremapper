@@ -6,6 +6,7 @@ import { ErrorBoundary } from './ui/ErrorBoundary';
 import { CompassRose } from './ui/icons';
 import { MapView } from './ui/MapView';
 import { MiniGlobe } from './ui/MiniGlobe';
+import { OnlineCount } from './ui/OnlineCount';
 import { WelcomeScreen } from './ui/newMap/WelcomeScreen';
 import { AssetPanel } from './ui/panels/assets/AssetPanel';
 import { RightPanel } from './ui/RightPanel';
@@ -67,6 +68,7 @@ export default function App() {
           <ProjectionBanner />
           <MiniGlobe />
           <Toast />
+          <OnlineCount />
           {readOnly ? <ViewerNotice /> : <Welcome />}
           <Busy />
           {!readOnly && (

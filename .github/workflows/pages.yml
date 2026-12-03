@@ -42,6 +42,9 @@ jobs:
           # elsewhere stay silent.
           VITE_POSTHOG_TOKEN: phc_oTg9SvzEvmQ65JmCpfRpXwA7fBxZdsg9MeTFkyBPeakK
           VITE_POSTHOG_HOST: https://us.i.posthog.com
+          # The counter of people using the app now (src/online.ts, workers/online): its address, from
+          # Settings → Secrets and variables → Actions → Variables. Unset, the app counts nobody.
+          VITE_ONLINE_URL: ${{ vars.ONLINE_URL }}
       - name: Check SEO files and analytics beacon
         run: |
           for f in robots.txt sitemap.xml social-preview.jpg apple-touch-icon.png; do test -s "dist/$f"; done

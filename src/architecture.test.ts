@@ -35,12 +35,14 @@ const ROOT: Record<string, Layer> = {
   'analytics.ts': 'shared',
   'announcement.ts': 'shared',
   'community.ts': 'shared',
+  'online.ts': 'shared',
   'version.ts': 'shared',
   'App.tsx': 'app',
   'main.tsx': 'app',
   'env.d.ts': 'app',
   'architecture.test.ts': 'app',
   'analytics.test.ts': 'shared',
+  'online.test.ts': 'shared',
 };
 
 /** Every source file's text, by its path under src/. */

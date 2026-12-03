@@ -28,3 +28,6 @@ launch/
 
 # the generator stand's reports (npm run stand)
 .stand/
+
+# the counter's local runs (workers/online, npx wrangler dev)
+.wrangler/

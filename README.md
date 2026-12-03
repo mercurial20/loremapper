@@ -411,7 +411,7 @@ server and not inside the Docker container.
 
 The official online version at
 [mercurial20.github.io/loremapper](https://mercurial20.github.io/loremapper/)
-uses two small analytics services, only so we can see whether the project is useful:
+uses two small analytics services and a counter, only so we can see whether the project is useful:
 
 - [Cloudflare Web Analytics](https://www.cloudflare.com/web-analytics/) counts
   visits, where visitors come from (referrers, countries) and page load speed.
@@ -428,6 +428,14 @@ uses two small analytics services, only so we can see whether the project is use
   | a tool, map style or projection was used (once per visit for each) | the tool's, style's or projection's name |
   | generating, exporting or importing failed | which of the three (never the error message) |
 
+- A small counter of our own (a [Cloudflare Worker](https://workers.cloudflare.com/),
+  its code is in [`workers/online`](workers/online)) knows how many people are using
+  the app right now. While you are doing something, the app tells it "here" at most
+  once in 20 seconds, with a random ID made anew on every page load; an open tab left
+  alone says nothing. The counter remembers an ID for half a minute, in memory only,
+  and stores and logs nothing. The number is not a secret: press the <kbd>`</kbd> key
+  in the app to see it.
+
 What this means for you:
 
 - Your maps never leave your browser. Map names, terrain, drawings, labels, seeds,
@@ -440,7 +448,7 @@ What this means for you:
   (user agent) when the page talks to them; PostHog's IP storage is turned off for
   this project. So this is minimal, not perfect, anonymity.
 - If your browser sends **Global Privacy Control** or **Do Not Track**, the product
-  events are not loaded at all.
+  events are not loaded at all, and the app does not tell the counter you are here.
 - If either service is blocked (for example by an ad blocker), Loremapper works
   exactly the same.
 - Docker, Node.js and self-hosted copies, and forks, include **no analytics** at all.

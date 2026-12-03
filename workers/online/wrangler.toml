@@ -1,0 +1,15 @@
+# The counter of people using Loremapper now (see index.js).
+# Deploy from this folder: npx wrangler deploy
+name = "loremapper-online"
+main = "index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "ONLINE"
+class_name = "Online"
+
+# (the free plan takes Durable Objects of this kind only; the counter keeps nothing in storage)
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Online"]

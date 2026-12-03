@@ -1618,6 +1618,50 @@ input[type='range']::-moz-range-thumb {
     transform: translate(-50%, 8px);
   }
 }
+.online-count {
+  position: absolute;
+  left: 50%;
+  top: 16px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 16px;
+  background: rgba(14, 16, 20, 0.92);
+  border: 1px solid var(--border-2);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+  animation: online-in 0.2s ease-out;
+  z-index: 30;
+}
+.online-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+  background: #58d38a;
+  box-shadow: 0 0 0 0 rgba(88, 211, 138, 0.6);
+  animation: online-pulse 1.8s ease-out infinite;
+}
+.online-dot.off {
+  background: var(--muted);
+  animation: none;
+}
+@keyframes online-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
+}
+@keyframes online-pulse {
+  to {
+    box-shadow: 0 0 0 9px rgba(88, 211, 138, 0);
+  }
+}
 .busy {
   position: absolute;
   inset: 0;
