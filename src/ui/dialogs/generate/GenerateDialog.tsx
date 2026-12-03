@@ -56,7 +56,7 @@ export function GenerateDialog() {
     <Modal title={t('Generate world')} wide onClose={close} footer={<GenerateFooter time={footHint} onCancel={close} onGenerate={generate} />}>
       <div className="gen-layout">
         <div className="gen-left">
-          <GeneratorChoice value={settings.generator} onChange={(id) => set('generator', id)} />
+          <GeneratorChoice value={settings.generator} onChange={(id) => set('generator', id)} offers={says.offers} />
           <PresetPicker map={map} chosen={preset} onChoose={choosePreset} />
           {map.flat && <ClimateZoneChoice value={settings.climateLat} onChange={(lat) => set('climateLat', lat)} />}
           <RealismChoice value={settings.realism} onChange={(r) => set('realism', r)} says={says} />

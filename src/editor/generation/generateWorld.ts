@@ -75,7 +75,7 @@ export async function generateWorld(o: GenerateOptions, opts: { sample?: boolean
       },
     });
     useEditor.getState().notify(whole ? t('World generated') : t('Land generated in view'));
-    track('world_generated', { preset: presetOf(o), realism: o.realism });
+    track('world_generated', { preset: presetOf(o), realism: o.realism, generator: o.generator ?? DEFAULT_GENERATOR });
   } catch (e) {
     if (e instanceof Cancelled) useEditor.getState().notify(t('Generation cancelled — the map is unchanged'));
     else {

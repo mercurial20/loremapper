@@ -21,6 +21,8 @@ export const earthInfo: GeneratorInfo = {
     laidOfEarth(request)
       ? { applies: false, title: N_('Real land'), note: N_('The land is laid of real places of the Earth, found to fit this map and sewn together; its relief is read over the net while the map is made. Without the net the land is drawn by rules instead.') }
       : { applies: true },
+  // (offered where the land would be laid of the Earth: elsewhere it has only rules of its own to give)
+  offer: (request) => (laidOfEarth(request) ? N_('New: this map can be laid of pieces of the real Earth: real coasts, ranges and valleys, found to fit it and sewn together. Needs the net.') : null),
   seconds: (request) => {
     const { map, choices } = request;
     const cells = map.W * map.H;

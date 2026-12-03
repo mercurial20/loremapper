@@ -27,7 +27,7 @@ import type { Sketch } from '../gen/sketch';
  */
 
 /** The generators there are, the default first. */
-export const GENERATOR_IDS = ['earth', 'procedural'] as const;
+export const GENERATOR_IDS = ['procedural', 'earth'] as const;
 export type GeneratorId = (typeof GENERATOR_IDS)[number];
 
 // ---- what is asked ---------------------------------------------------------------------------
@@ -182,6 +182,12 @@ export interface GeneratorInfo {
   realism(request: WorldRequest): { applies: true } | { applies: false; title: string; note: string };
   /** About how long the map asked for takes, seconds. */
   seconds(request: WorldRequest): number;
+  /**
+   * What it offers a map that another generator is chosen for, where it has something of its own
+   * to give that map: a line to say so (in English); null where it has not. The dialog shows the
+   * offer by the choice of generator, with a way to take it.
+   */
+  offer?(request: WorldRequest): string | null;
 }
 
 // ---- what a generator is, and what it is given -------------------------------------------------

@@ -421,7 +421,7 @@ uses two small analytics services, only so we can see whether the project is use
   | Event | Labels (always from a fixed list) |
   |---|---|
   | a map was created | planet or flat; generated, built-in world or empty |
-  | a world was generated | the kind of world (e.g. continents, sand planet, built-in world) and the realism level |
+  | a world was generated | the kind of world (e.g. continents, sand planet, built-in world), the realism level and which generator made it (procedural or real land) |
   | a map was edited, a saved map reopened (once per visit each) | — |
   | a map was exported | image, heightmap or project; the image's projection |
   | a project was imported, a reference image added, *Share on r/LoreMapper* clicked | — |

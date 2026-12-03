@@ -31,6 +31,7 @@ const SCHEMA = {
   world_generated: {
     preset: ['continents', 'pangaea', 'twoWorlds', 'innerSea', 'polar', 'shattered', 'mainland', 'oceanWorld', 'part', 'coast', 'peninsula', 'inland', 'isle', 'crater', 'island', 'archipelago', 'sand', 'snow', 'builtin'],
     realism: ['easy', 'medium', 'high', 'ultra'],
+    generator: ['procedural', 'earth'],
   },
   project_reopened: {},
   first_edit: {},
