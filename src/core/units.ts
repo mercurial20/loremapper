@@ -43,8 +43,8 @@ export function formatArea(km2: number, u: Units): string {
 }
 
 /** A height or depth: metres or feet. */
-export function formatHeight(m: number, u: Units): string {
-  return u === 'imperial' ? `${num(m * FT_PER_M)} ${t('ft')}` : `${num(m)} ${t('m')}`;
+export function formatHeight(m: number, u: Units, digits = 0): string {
+  return u === 'imperial' ? `${num(m * FT_PER_M, digits)} ${t('ft')}` : `${num(m, digits)} ${t('m')}`;
 }
 
 /** A discharge (water flowing by): m³/s, or ft³/s. */

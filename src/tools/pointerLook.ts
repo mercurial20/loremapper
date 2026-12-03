@@ -1,4 +1,5 @@
 import { assetLibrary } from '../assets/library';
+import { formatLength } from '../core/units';
 import { editor } from '../editor/Editor';
 import { mapSpan } from '../model/names';
 import { hexToNumber, STYLE_PRESETS } from '../render/styles';
@@ -57,7 +58,7 @@ export function pointerLook(s: Session, area: AreaTool) {
       if (tool === 'fog') color = fogOp(s) === 'fogHide' ? 0xd8ccff : 0xfff2a8;
       if ((tool === 'raise' || tool === 'lower') && (s.shift || s.alt)) color = tool === 'raise' ? 0x8fd6ff : 0xffffff;
       const b = st.brushes[g];
-      s.overlay().set({ brush: { x: s.pointer.x, y: s.pointer.y, radiusKm: b.radiusKm, falloff: b.falloff, color } });
+      s.overlay().set({ brush: { x: s.pointer.x, y: s.pointer.y, radiusKm: b.radiusKm, falloff: b.falloff, color, label: formatLength(b.radiusKm, st.units) } });
     }
     updateStampPreview();
     editor.requestRender();
@@ -94,7 +95,8 @@ export function pointerLook(s: Session, area: AreaTool) {
           y,
           lat: m.geo.lat(y),
           lon: m.geo.lon(x),
-          elevation: m.heightAt(x, y) - m.seaLevel,
+          // (what the map draws there: land where it shows land, with the shore's fretting; the cells' own height where it cannot be asked)
+          elevation: (editor.projView ? null : editor.renderer?.drawnHeightAt(x, y)) ?? m.heightAt(x, y) - m.seaLevel,
           biome: m.biomeAt(x, y),
           fog: m.fogAt(x, y),
           lake: lakeLevelAt(m, x, y),

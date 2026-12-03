@@ -345,12 +345,42 @@ export class MapRenderer {
    */
   drawnLand(x: number, y: number, size: number): Uint8Array {
     const out = new Uint8Array(size * size);
-    if (!this.styleUniforms) return out;
+    const pixels = this.probe(x, y, size, 1);
+    if (pixels) for (let k = 0; k < out.length; k++) out[k] = pixels[k * 4] > 127 ? 1 : 0;
+    this.requestRender();
+    return out;
+  }
+
+  /**
+   * How high the drawn ground stands over the sea at a point, metres (under it: below zero), as
+   * the screen shows it there at its own zoom: the height the shore is drawn from, the fretting
+   * of the shore in it. Never under the sea where the map draws land, nor over it where it draws
+   * water. Null where it cannot be asked.
+   */
+  drawnHeightAt(x: number, y: number): number | null {
+    const pixels = this.probe(x, y, 2, 2);
+    if (!pixels) return null;
+    // (the pixel whose middle lies on the point: the second of the second row)
+    const [r, g, b] = pixels.subarray(12, 15);
+    const land = r >= 128;
+    const over = (((r & 127) << 16) | (g << 8) | b) / 100 - 32768;
+    return land ? Math.max(0, over) : Math.min(-0.005, over);
+  }
+
+  private probeTarget: RenderTexture | null = null;
+
+  /** The terrain drawn as an answer (see `uProbe` in the shader) into a square of `size` pixels about a point, at the screen's zoom: its pixels, RGBA. */
+  private probe(x: number, y: number, size: number, ask: number): Uint8ClampedArray | Uint8Array | null {
+    if (!this.styleUniforms || this.destroyed) return null;
     const zoom = this.camera.zoom;
     const u = this.styleUniforms.uniforms as Record<string, unknown>;
-    const rt = RenderTexture.create({ width: size, height: size, resolution: 1 });
+    if (this.probeTarget && this.probeTarget.width !== size) {
+      this.probeTarget.destroy(true);
+      this.probeTarget = null;
+    }
+    const rt = (this.probeTarget ??= RenderTexture.create({ width: size, height: size, resolution: 1 }));
     const { visible, alpha } = this.terrain.container;
-    u.uProbe = 1;
+    u.uProbe = ask;
     u.uZoom = zoom;
     this.terrain.container.visible = true;
     this.terrain.container.alpha = 1;
@@ -370,16 +400,12 @@ export class MapRenderer {
         this.renderer.render({ container: this.terrain.container, transform: new Matrix(zoom, 0, 0, zoom, (ox - cx) * zoom + size / 2, -cy * zoom + size / 2), clear: first, target: rt });
         first = false;
       }
-      const { pixels } = this.renderer.extract.pixels(rt);
-      for (let k = 0; k < out.length; k++) out[k] = pixels[k * 4] > 127 ? 1 : 0;
+      return this.renderer.extract.pixels(rt).pixels;
     } finally {
       u.uProbe = 0;
       this.terrain.container.visible = visible;
       this.terrain.container.alpha = alpha;
-      rt.destroy(true);
-      this.requestRender();
     }
-    return out;
   }
 
   /** Whether the picked land or water is lit (not on a picture of the map). */
@@ -479,6 +505,7 @@ export class MapRenderer {
       this.terrain?.destroy();
       this.fog?.destroy();
       this.picked?.destroy();
+      this.probeTarget?.destroy(true);
       for (const r of this.roots) if (!r.container.destroyed) r.container.destroy({ children: true });
       this.renderer.destroy({ removeView: true });
     }

@@ -10,7 +10,8 @@ import { formatNumber } from '../i18n';
 import { useTranslation } from 'react-i18next';
 
 /** Info tool: name, kind and size of the landmass or water body under the cursor. */
-function RegionUnderCursor({ x, y }: { x: number; y: number }) {
+/** The land or water of the cell under the pointer, where the map draws the same there (on a cape past the land's cells, or an islet no cell holds, nothing is said). */
+function RegionUnderCursor({ x, y, land }: { x: number; y: number; land: boolean }) {
   const { t } = useTranslation();
   const tool = useEditor((s) => s.tool);
   const geography = useEditor((s) => s.geography);
@@ -21,7 +22,7 @@ function RegionUnderCursor({ x, y }: { x: number; y: number }) {
   const g = freshGeography();
   if (!g || !geography) return <span className="sb-item muted">{busy ? t('Measuring lands and seas…') : ''}</span>;
   const r = regionAt(g, x, y);
-  if (!r) return null;
+  if (!r || r.land !== land) return null;
   const name = regionName(g, r, names)?.name || defaultName(geography, r);
   return (
     <span className={'sb-item region ' + (r.land ? 'land' : 'sea')}>
@@ -42,13 +43,15 @@ export function StatusBar() {
   const model = editor.model;
   const geo = model?.geo;
   const kmPerPx = geo ? geo.kmPerCellY / zoom : 0;
+  // (by the shore, within a metre of the sea's level, heights are told to a tenth)
+  const fine = cursor && Math.abs(cursor.elevation) < 1 ? 1 : 0;
   return (
     <footer className="statusbar">
       {cursor ? (
         <>
           <span className="sb-item mono">{geo?.flat ? formatPosition(...geo.posKm(cursor.x, cursor.y), units) : formatLatLon(cursor.lat, cursor.lon)}</span>
           <span className={'sb-item ' + (cursor.elevation >= 0 ? 'land' : 'sea')}>
-            {cursor.elevation >= 0 ? '▲ ' + t('{h} a.s.l.', { h: formatHeight(cursor.elevation, units) }) : '▼ ' + t('{h} deep', { h: formatHeight(-cursor.elevation, units) })}
+            {cursor.elevation >= 0 ? '▲ ' + t('{h} a.s.l.', { h: formatHeight(cursor.elevation, units, fine) }) : '▼ ' + t('{h} deep', { h: formatHeight(-cursor.elevation, units, fine) })}
           </span>
           {cursor.lake !== null && model ? (
             <span className="sb-item sea">
@@ -58,7 +61,7 @@ export function StatusBar() {
             <span className="sb-item">{cursor.elevation >= 0 ? (cursor.biome >= 0 ? t(BIOMES[cursor.biome].name) : t('Unpainted land')) : t('Water')}</span>
           )}
           {cursor.fog > 0.02 && <span className="sb-item">{t('Fog {n}%', { n: Math.round(cursor.fog * 100) })}</span>}
-          <RegionUnderCursor x={cursor.x} y={cursor.y} />
+          <RegionUnderCursor x={cursor.x} y={cursor.y} land={cursor.lake === null && cursor.elevation >= 0} />
         </>
       ) : (
         <span className="sb-item muted">{readOnly ? t('Tap the map to see what is there') : t('Move over the map to inspect elevation and coordinates')}</span>

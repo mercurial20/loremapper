@@ -491,6 +491,16 @@ void main() {
   float fw = uPixel > 0.0 ? max(gmag * px * uPixel, 1e-3) : max(fwidth(s), 1e-4);
   float distPx = s / fw;
   float landA = uPixel > 0.0 ? step(0.0, s) : smoothstep(-0.5, 0.5, distPx);
+  if (uProbe > 1.5) {
+    // (asked how high the drawn ground stands here: whole centimetres over a level 32768 m under
+    // the sea, in three bytes; the first's top bit says land, as the shore is drawn)
+    float cm = floor(clamp(s + 32768.0, 0.0, 65535.0) * 100.0 + 0.5);
+    float hi = floor(cm / 65536.0);
+    float mid = floor((cm - hi * 65536.0) / 256.0);
+    float lo = cm - hi * 65536.0 - mid * 256.0;
+    finalColor = vec4((hi + 128.0 * step(0.0, s)) / 255.0, mid / 255.0, lo / 255.0, 1.0);
+    return;
+  }
   if (uProbe > 0.5) {
     finalColor = vec4(vec3(step(0.0, s)), 1.0);
     return;
