@@ -2,6 +2,7 @@ import type { Vec2 } from '../model/types';
 import { useEditor } from '../store/editorStore';
 import { clearLake, lakeInfo, relevelLake, type LakeInfo } from '../terrain/lakes';
 import { t } from '../i18n';
+import { areaLakeAt, areaLakeInfo, deleteAreaLake, setAreaLakeLevel, type AreaLake } from './areaLakes';
 import { editor } from './Editor';
 import { ensureGeography, freshGeography, regionAt } from './geography/current';
 import { pushTileChange } from './rasterHistory';
@@ -11,15 +12,23 @@ import { pushTileChange } from './rasterHistory';
  * joined to a cell, so the selection is that cell.
  */
 
-let cache: { key: string; info: LakeInfo | null } | null = null;
+/** The selected lake's figures; `area`: it is a lake made in a detail area (its cells and bounds are then on the area's grid). */
+export type SelectedLake = LakeInfo & { area?: AreaLake };
+
+let cache: { key: string; info: SelectedLake | null } | null = null;
 
 /** The selected lake and its figures, or null (worked out once per change of lakes). */
-export function selectedLake(): LakeInfo | null {
+export function selectedLake(): SelectedLake | null {
   const { selectedLake: at, lakeRev } = useEditor.getState();
   const model = editor.model;
   if (!at || !model) return null;
   const key = `${at[0]},${at[1]},${lakeRev}`;
-  if (cache?.key !== key) cache = { key, info: lakeInfo(model, at[0], at[1]) };
+  if (cache?.key !== key) {
+    // (a lake made in a detail area is selected by a place of the world on it)
+    const area = areaLakeAt(at[0], at[1]);
+    const own = area ? areaLakeInfo(area) : null;
+    cache = { key, info: area && own ? { ...own, area } : lakeInfo(model, at[0], at[1]) };
+  }
   return cache.info;
 }
 
@@ -54,6 +63,10 @@ export function setLakeLevel(level: number) {
   const model = editor.model;
   const info = selectedLake();
   if (!model || !info) return;
+  if (info.area) {
+    setAreaLakeLevel(info.area, info, level);
+    return;
+  }
   const v = Math.max(info.floor + 0.1, Math.min(info.spill, level));
   if (v === info.level) return;
   const { change, cells } = relevelLake(model, info.cells, v);
@@ -71,6 +84,10 @@ export function deleteSelectedLake() {
   const model = editor.model;
   const info = selectedLake();
   if (!model || !info) return;
+  if (info.area) {
+    deleteAreaLake(info.area, info);
+    return;
+  }
   const change = clearLake(model, info.cells);
   if (change) pushTileChange(change, t('Remove a lake'), model);
   selectLake(null);

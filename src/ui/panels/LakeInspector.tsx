@@ -23,7 +23,8 @@ export function LakeControls({ measured }: { measured: boolean }) {
   const paths = useDoc((s) => s.doc.paths);
   const info = at ? selectedLake() : null;
   if (!info || readOnly) return null;
-  const links = editor.model ? lakeLinks(editor.model, paths, info.cells) : null;
+  // (a lake made in a detail area lies on the area's grid: the rivers' ends are told on the world's)
+  const links = editor.model && !info.area ? lakeLinks(editor.model, paths, info.cells) : null;
   const sea = editor.model?.seaLevel ?? 0;
   const level = draft?.of === info ? draft.v : info.level;
   const change = (v: number) => {

@@ -1,3 +1,5 @@
+import { lakeClickInArea } from '../editor/areaLakes';
+import { areaLands } from '../editor/areaLands';
 import { editor } from '../editor/Editor';
 import { selectLake } from '../editor/lakes';
 import { pushTileChange, pushTileChanges } from '../editor/rasterHistory';
@@ -16,6 +18,9 @@ export function lakeTool() {
   function lakeClick(x: number, y: number, remove: boolean) {
     const model = editor.model!;
     const st = useEditor.getState();
+    // (inside a detail area the water fills hollows of the area's own ground, and the lake is the area's)
+    const land = areaLands.inside;
+    if (land && land.holds(x, y) && lakeClickInArea(land, x, y, remove)) return;
     const wx = model.geo.wrapX(x);
     const at: Vec2 = [Math.floor(wx), Math.floor(y)];
     const here = lakeAt(model, wx, y);

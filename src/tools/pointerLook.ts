@@ -1,6 +1,7 @@
 import { assetLibrary } from '../assets/library';
 import { formatLength } from '../core/units';
 import { editor } from '../editor/Editor';
+import { areaLands } from '../editor/areaLands';
 import { drawnOverSea } from '../editor/drawnGround';
 import { mapSpan } from '../model/names';
 import { hexToNumber, STYLE_PRESETS } from '../render/styles';
@@ -22,9 +23,15 @@ const BRUSH_COLORS: Partial<Record<ToolId, number>> = {
   river: 0x7fd3ff,
 };
 
-/** The level of the lake at a point, where the map shows its water. */
+/** The level of the lake at a point, where the map shows its water (inside a detail area that is shown: as the area's own grid has it). */
 function lakeLevelAt(m: TerrainModel, x: number, y: number): number | null {
   if (y < 0 || y >= m.H) return null;
+  const area = areaLands.shownAt(x, y);
+  if (area) {
+    const [ax, ay] = area.toArea(x, y);
+    const { depth, level } = lakeDepthAt(area.model, ax, ay);
+    return depth > 0 ? level : null;
+  }
   const { depth, level } = lakeDepthAt(m, m.geo.wrapX(x), y);
   return depth > 0 ? level : null;
 }

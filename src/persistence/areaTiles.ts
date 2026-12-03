@@ -4,12 +4,16 @@ import { decodeTile, encodeTile } from './tileCodec';
 
 /**
  * A detail area's heights live in the project's tile store beside the world's layers, under a
- * layer of their own (`area:<id>`), packed to the centimetre. Deleting or copying a project takes
+ * layer of their own (`area:<id>`), packed to the centimetre; the lakes made in the area itself
+ * under another (`arealake:<id>`), their levels as they are. Deleting or copying a project takes
  * them along as it takes every tile of the project.
  */
 
 export const areaLayer = (id: string): `area:${string}` => `area:${id}`;
-export const isAreaLayer = (layer: string) => layer.startsWith('area:');
+export const areaLakeLayer = (id: string): `arealake:${string}` => `arealake:${id}`;
+/** The area a tile layer is of, if it is an area's (its heights, or its lakes). */
+export const areaOfLayer = (layer: string): string | null => (layer.startsWith('area:') ? layer.slice(5) : layer.startsWith('arealake:') ? layer.slice(9) : null);
+export const isAreaLayer = (layer: string) => areaOfLayer(layer) !== null;
 
 const range = (projectId: string, id: string) => IDBKeyRange.bound([projectId, areaLayer(id), -Infinity], [projectId, areaLayer(id), Infinity]);
 
@@ -44,6 +48,29 @@ export async function loadAreaTiles(projectId: string, id: string): Promise<Map<
   return out;
 }
 
+/** Keep tiles of the area's own lakes (levels by cell; null: the tile holds none any more, and goes). */
+export async function saveAreaLakeTiles(projectId: string, id: string, tiles: Map<number, Float32Array | null>): Promise<void> {
+  if (!tiles.size) return;
+  const layer = areaLakeLayer(id);
+  const recs: (TileRecord | number)[] = [...tiles].map(([k, t]) => {
+    if (!t) return k;
+    const { enc, data } = encodeTile(t);
+    return { projectId, layer, index: k, data, enc };
+  });
+  const tx = (await db()).transaction('tiles', 'readwrite');
+  await Promise.all(recs.map((r) => (typeof r === 'number' ? tx.store.delete([projectId, layer, r]) : tx.store.put(r))));
+  await tx.done;
+}
+
+/** The area's own lakes as kept, by tile key (none: no lake was made in it). */
+export async function loadAreaLakeTiles(projectId: string, id: string): Promise<Map<number, Float32Array>> {
+  const layer = areaLakeLayer(id);
+  const rows = await (await db()).getAll('tiles', IDBKeyRange.bound([projectId, layer, -Infinity], [projectId, layer, Infinity]));
+  const out = new Map<number, Float32Array>();
+  for (const r of rows) out.set(r.index, new Float32Array(decodeTile(r.enc, r.data)));
+  return out;
+}
+
 /** The bytes the area's tiles take in the store, as kept. */
 export async function areaTileBytes(projectId: string, id: string): Promise<number> {
   let n = 0;
@@ -63,7 +90,8 @@ export async function dropOrphanAreaTiles(projectId: string, keep: Set<string>):
   const dels: Promise<unknown>[] = [];
   while (c) {
     const [, layer] = c.primaryKey as [string, string, number];
-    if (isAreaLayer(layer) && !keep.has(layer.slice(5))) dels.push(tx.store.delete(c.primaryKey));
+    const area = areaOfLayer(layer);
+    if (area !== null && !keep.has(area)) dels.push(tx.store.delete(c.primaryKey));
     c = await c.continue();
   }
   await Promise.all(dels);

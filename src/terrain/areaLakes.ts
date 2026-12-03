@@ -92,13 +92,18 @@ export function lakesOverArea(
       } else state[k] = 1;
     }
   }
+  const reach = (k: number) => {
+    if (state[k] !== 1) return;
+    state[k] = 2;
+    stack.push(k);
+  };
   while (stack.length) {
     const k = stack.pop()!;
     const i = k % W;
-    if (i > 0 && state[k - 1] === 1) stack.push(k - 1), (state[k - 1] = 2);
-    if (i < W - 1 && state[k + 1] === 1) stack.push(k + 1), (state[k + 1] = 2);
-    if (k >= W && state[k - W] === 1) stack.push(k - W), (state[k - W] = 2);
-    if (k < W * (H - 1) && state[k + W] === 1) stack.push(k + W), (state[k + W] = 2);
+    if (i > 0) reach(k - 1);
+    if (i < W - 1) reach(k + 1);
+    if (k >= W) reach(k - W);
+    if (k < W * (H - 1)) reach(k + W);
   }
   let n = 0;
   for (let j = 0; j < H; j++) {

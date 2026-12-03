@@ -2,13 +2,13 @@ import { t } from '../i18n';
 import { brushRange } from '../terrain/brushes';
 import { history } from '../model/history';
 import type { DetailArea } from '../model/types';
-import { areaTileBytes, dropOrphanAreaTiles, loadAreaTiles, saveAreaTiles } from '../persistence/areaTiles';
+import { areaTileBytes, dropOrphanAreaTiles, loadAreaLakeTiles, loadAreaTiles, saveAreaLakeTiles, saveAreaTiles } from '../persistence/areaTiles';
 import { AreaTerrainLayer } from '../render/AreaTerrainLayer';
 import type { MapRenderer } from '../render/MapRenderer';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import type { CellRect, TerrainModel, TileChange } from '../terrain/TerrainModel';
-import { AreaLand, KERNEL_VERSION } from '../terrain/areaLand';
+import { AreaLand, KERNEL_VERSION, type OwnLakes } from '../terrain/areaLand';
 
 /** An area is shown with its relief once it is this wide on screen (px); narrower, the world's cells under it show what it holds. */
 const SHOW_PX = 48;
@@ -46,6 +46,7 @@ class AreaLands {
     return () => this.watchers.delete(fn);
   }
 
+  private lakeBump = false;
   /** The areas whose ground changed, waiting to have their lakes made again. */
   private lakeTimers = new Map<string, number>();
 
@@ -237,6 +238,12 @@ class AreaLands {
         land.load(kept, paths, whole);
         if (whole && area.baked) useDoc.getState().amend((doc) => (doc.areas[id] ? { areas: { ...doc.areas, [id]: { ...doc.areas[id], baked: { ...area.baked!, detail: true } } } } : {}));
       } else land.bake(paths);
+      // (the lakes made in it, kept with it)
+      if (area.baked) {
+        const lakes = await loadAreaLakeTiles(this.projectId, id);
+        if (this.world !== world) return null;
+        land.loadLakes(lakes);
+      }
       // (rivers first: the wide ones' water stands in the lakes' layer, which deriving lays out)
       land.syncRivers(paths, false);
       land.derive();
@@ -245,6 +252,14 @@ class AreaLands {
         this.tellShown();
         // (its ground changed: its lakes' shores go by it, made again once the brush rests)
         if (layer === 'height') this.lakesSoon(land);
+        // (its lakes, or the ground under them, changed: what shows a selected lake's figures is worked out again, once)
+        if ((layer === 'lake' || layer === 'height') && !this.lakeBump) {
+          this.lakeBump = true;
+          queueMicrotask(() => {
+            this.lakeBump = false;
+            useEditor.getState().set({ lakeRev: useEditor.getState().lakeRev + 1 });
+          });
+        }
       });
       this.lands.set(id, land);
       if (useDoc.getState().doc.areas[id]) this.layer?.add(land);
@@ -311,18 +326,7 @@ class AreaLands {
    * now on (as the detail over the world's relief). One step in the history.
    */
   strokeEnded(land: AreaLand, change: TileChange, label: string) {
-    const first = land.fresh;
-    const areasBefore = useDoc.getState().doc.areas;
-    let areasAfter = areasBefore;
-    if (first) {
-      land.fresh = false;
-      for (const k of land.model.height.tiles.keys()) land.model.persistDirty.height.add(k);
-      const seed = (useDoc.getState().meta?.seed ?? 1) >>> 0;
-      const a = areasBefore[land.id];
-      if (a) areasAfter = { ...areasBefore, [land.id]: { ...a, baked: { seed, kernel: KERNEL_VERSION, detail: true } } };
-      setAreas(areasAfter);
-    }
-    land.edited = true;
+    const kept = this.keptFromNow(land);
     let bytes = 0;
     for (const v of [...change.before.values(), ...change.after.values()]) bytes += v?.byteLength ?? 0;
     history.push({
@@ -330,17 +334,62 @@ class AreaLands {
       cost: bytes,
       undo: () => {
         land.model.applyTiles(change, 'before');
-        if (first) {
-          land.fresh = true;
-          setAreas(areasBefore);
-        }
+        kept.undo();
       },
       redo: () => {
         land.model.applyTiles(change, 'after');
-        if (first) {
-          land.fresh = false;
-          setAreas(areasAfter);
-        }
+        kept.redo();
+      },
+    });
+    this.onChange?.();
+  }
+
+  /**
+   * An area is edited: if it is its first edit, its land is its own from now on, kept with the
+   * map. Returns how that is taken back and done again, with the edit's own step of the history.
+   */
+  private keptFromNow(land: AreaLand): { undo(): void; redo(): void } {
+    const first = land.fresh;
+    land.edited = true;
+    if (!first) return { undo: () => {}, redo: () => {} };
+    const areasBefore = useDoc.getState().doc.areas;
+    let areasAfter = areasBefore;
+    land.fresh = false;
+    for (const k of land.model.height.tiles.keys()) land.model.persistDirty.height.add(k);
+    const seed = (useDoc.getState().meta?.seed ?? 1) >>> 0;
+    const a = areasBefore[land.id];
+    if (a) areasAfter = { ...areasBefore, [land.id]: { ...a, baked: { seed, kernel: KERNEL_VERSION, detail: true } } };
+    setAreas(areasAfter);
+    return {
+      undo: () => {
+        land.fresh = true;
+        setAreas(areasBefore);
+      },
+      redo: () => {
+        land.fresh = false;
+        setAreas(areasAfter);
+      },
+    };
+  }
+
+  /**
+   * A lake was made, drained or set to another level inside an area (`own`: its own lakes' tiles
+   * before and after, already in place): one step in the history, and the area is kept from now on.
+   */
+  lakesChanged(land: AreaLand, own: OwnLakes, label: string) {
+    const kept = this.keptFromNow(land);
+    let bytes = 0;
+    for (const v of [...own.before.values(), ...own.after.values()]) bytes += v?.byteLength ?? 0;
+    history.push({
+      label,
+      cost: bytes,
+      undo: () => {
+        land.setOwnLakes(own.before);
+        kept.undo();
+      },
+      redo: () => {
+        land.setOwnLakes(own.after);
+        kept.redo();
       },
     });
     this.onChange?.();
@@ -390,13 +439,21 @@ class AreaLands {
 
   /** Whether an area's land has changes not kept yet. */
   dirty(): boolean {
-    for (const land of this.lands.values()) if (!land.fresh && land.model.persistDirty.height.size) return true;
+    for (const land of this.lands.values()) if (!land.fresh && (land.model.persistDirty.height.size || land.lakesDirty.size)) return true;
     return false;
   }
 
   /** Keep the areas' changed tiles. */
   async save(projectId: string) {
-    for (const land of this.lands.values()) if (!land.fresh && land.model.persistDirty.height.size) await saveAreaTiles(projectId, land.id, land.model, (k) => land.detailTile(k));
+    for (const land of this.lands.values()) {
+      if (land.fresh) continue;
+      if (land.model.persistDirty.height.size) await saveAreaTiles(projectId, land.id, land.model, (k) => land.detailTile(k));
+      if (land.lakesDirty.size) {
+        const tiles = new Map([...land.lakesDirty].map((k) => [k, land.ownLakeTile(k)] as const));
+        land.lakesDirty.clear();
+        await saveAreaLakeTiles(projectId, land.id, tiles);
+      }
+    }
   }
 
   /** What an area's relief takes on disk, as kept. */

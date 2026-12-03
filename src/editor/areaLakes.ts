@@ -1,0 +1,113 @@
+import { t } from '../i18n';
+import type { Vec2 } from '../model/types';
+import { useEditor } from '../store/editorStore';
+import type { AreaLand } from '../terrain/areaLand';
+import { clearLake, fillBasin, lakeAt, lakeInfo, relevelLake, setLake, touchingLakes, type LakeInfo } from '../terrain/lakes';
+import type { TileChange } from '../terrain/TerrainModel';
+import { areaLands } from './areaLands';
+
+/*
+ * Lakes made inside a detail area. The world's lakes are told on the world's cells, hundreds of
+ * metres each; a hollow sculpted in an area, on its grid of metres, is no hollow of the world's.
+ * So inside an area the Lake tool works on the area's own grid: the water fills the hollow as the
+ * area's ground has it, and the lake is the area's own, kept with it (see AreaLand.adoptLakes).
+ * A lake of the world that reaches into the area stays the world's, and is changed as one.
+ */
+
+/** A lake made in an area, as selected: the area's land, and a cell of the lake on its grid. */
+export interface AreaLake {
+  land: AreaLand;
+  cell: Vec2;
+}
+
+/** The lake made in an area at a place of the world, if there is one (the area must be shown). */
+export function areaLakeAt(x: number, y: number): AreaLake | null {
+  const land = areaLands.shownAt(x, y);
+  if (!land) return null;
+  const [ax, ay] = land.toArea(x, y);
+  const cells = lakeAt(land.model, ax, ay);
+  if (!cells.length) return null;
+  const W = land.model.W;
+  const cell: Vec2 = [cells[0] % W, (cells[0] / W) | 0];
+  return land.ownLakeAt(cell[0], cell[1]) ? { land, cell } : null;
+}
+
+/** The figures of a lake made in an area. */
+export function areaLakeInfo(lake: AreaLake): LakeInfo | null {
+  return lakeInfo(lake.land.model, lake.cell[0], lake.cell[1]);
+}
+
+/** Select a lake made in an area: the selection is a place of the world on it (the middle of a cell of its own). */
+export function selectAreaLake(lake: AreaLake) {
+  const at = lake.land.toWorld(lake.cell[0] + 0.5, lake.cell[1] + 0.5);
+  useEditor.getState().set({ selection: [], selectedLake: at, inspect: null, inspectorOpen: true });
+}
+
+/** An edit of the lakes on an area's grid, made the area's own, as one step of the history. */
+function commit(land: AreaLand, change: TileChange | null, label: string) {
+  const own = change ? land.adoptLakes(change) : null;
+  if (own) areaLands.lakesChanged(land, own, label);
+  // (what shows the lakes is worked out again at once: the selection that follows reads the lake's new figures)
+  useEditor.getState().set({ lakeRev: useEditor.getState().lakeRev + 1 });
+}
+
+/**
+ * The Lake tool's click inside the area being worked in. On a lake made in the area: it is
+ * selected (or, inverted, drained). On open ground, filling: water fills the hollow there as the
+ * area's own ground has it. Returns false where the click is the world's to answer: on a lake of
+ * the world, or painting.
+ */
+export function lakeClickInArea(land: AreaLand, x: number, y: number, remove: boolean): boolean {
+  const st = useEditor.getState();
+  const model = land.model;
+  const [ax, ay] = land.toArea(x, y);
+  const here = lakeAt(model, ax, ay);
+  if (here.length) {
+    const cell: Vec2 = [here[0] % model.W, (here[0] / model.W) | 0];
+    if (!land.ownLakeAt(cell[0], cell[1])) return false;
+    if (remove) {
+      commit(land, clearLake(model, here), t('Remove a lake'));
+      st.set({ selectedLake: null, inspect: null });
+    } else selectAreaLake({ land, cell });
+    return true;
+  }
+  if (remove) return false;
+  if (st.lakeMode === 'paint') return false;
+  const basin = fillBasin(model, ax, ay);
+  if ('reason' in basin) {
+    st.notify(basin.reason === 'too-big' ? t('This hollow is too large to fill.') : t('No hollow here: water would run off downhill. Click lower, in a dip, or paint a lake.'));
+    return true;
+  }
+  // (a lake of the area's own already in the hollow, or touching it, joins the new one)
+  const joined = touchingLakes(model, basin.cells);
+  const mine = [...joined.cells].filter((k) => land.ownLakeAt(k % model.W, (k / model.W) | 0));
+  const level = mine.length ? Math.max(basin.level, joined.level) : basin.level;
+  commit(land, setLake(model, [...basin.cells, ...mine], level), t('Fill a lake'));
+  const k = basin.cells[0];
+  selectAreaLake({ land, cell: [k % model.W, (k / model.W) | 0] });
+  return true;
+}
+
+/** Set a lake made in an area to another level (no higher than where it would spill). Returns a cell still under its water, or null if none is. */
+export function setAreaLakeLevel(lake: AreaLake, info: LakeInfo, level: number) {
+  const model = lake.land.model;
+  const v = Math.max(info.floor + 0.1, Math.min(info.spill, level));
+  if (v === info.level) return;
+  const { change, cells } = relevelLake(model, info.cells, v);
+  commit(lake.land, change, t('Change a lake’s level'));
+  // (the selection stays on the water: the cell it was on may have dried out)
+  if (!cells.length) {
+    useEditor.getState().set({ selectedLake: null, inspect: null });
+    return;
+  }
+  let deepest = cells[0];
+  const h = (k: number) => model.height.get(k % model.W, (k / model.W) | 0);
+  for (const k of cells) if (h(k) < h(deepest)) deepest = k;
+  selectAreaLake({ land: lake.land, cell: [deepest % model.W, (deepest / model.W) | 0] });
+}
+
+/** Drain a lake made in an area (its ground stays as it is). */
+export function deleteAreaLake(lake: AreaLake, info: LakeInfo) {
+  commit(lake.land, clearLake(lake.land.model, info.cells), t('Remove a lake'));
+  useEditor.getState().set({ selectedLake: null, inspect: null });
+}

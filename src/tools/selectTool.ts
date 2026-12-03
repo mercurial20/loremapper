@@ -3,6 +3,7 @@ import { uid } from '../core/math';
 import { moveRefs, updateFeature, updateObjects } from '../editor/commands';
 import { editor } from '../editor/Editor';
 import { pickRegionAt } from '../editor/geography/inspect';
+import { areaLakeAt, selectAreaLake } from '../editor/areaLakes';
 import { pickLake } from '../editor/lakes';
 import { fixedOutline } from '../model/curves';
 import { pathLayerOf, pathShown } from '../model/layers';
@@ -286,6 +287,17 @@ export function selectTool(s: Session, look: PointerLook) {
     const st = useEditor.getState();
     if (st.panelHidden) togglePanel(true);
     const wx = model.geo.wrapX(x);
+    // (a lake made in a detail area: on the area's grid, where the world has no water)
+    const own = areaLakeAt(wx, y);
+    if (own) {
+      const [ax, ay] = own.land.toArea(wx, y);
+      if (lakeDepthAt(own.land.model, ax, ay).depth > 0) {
+        const cur = st.selectedLake ? areaLakeAt(st.selectedLake[0], st.selectedLake[1]) : null;
+        if (cur && cur.land === own.land && cur.cell[0] === own.cell[0] && cur.cell[1] === own.cell[1]) st.deselect();
+        else selectAreaLake(own);
+        return;
+      }
+    }
     if (lakeDepthAt(model, wx, y).depth > 0) {
       const cells = lakeAt(model, wx, y);
       if (cells.length) {

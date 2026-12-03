@@ -8,6 +8,12 @@ import type { RasterArray } from './TileGrid';
 import { lakesOverArea } from './areaLakes';
 import { isOpenWater } from './lakes';
 
+/** Tiles of an area's own lakes before and after an edit, by tile key (null: none in that tile). */
+export interface OwnLakes {
+  before: Map<number, Float32Array | null>;
+  after: Map<number, Float32Array | null>;
+}
+
 /** The version of the detail kernel new areas are made with (see terrain/detail). */
 export const KERNEL_VERSION = KERNEL_V1;
 
@@ -48,6 +54,14 @@ export class AreaLand {
   readonly cellKm: number;
   /** Its rivers as the terrain shader draws them, on its grid. */
   readonly rivers: RiverField;
+  /**
+   * The lakes made in the area itself: their levels cell by cell of its grid, in tiles as the
+   * model's lake layer has them (NO_WATER where there is none). Kept with the area. The model's
+   * lake layer, which is what the map draws, is the world's lakes with these laid over them.
+   */
+  private own = new Map<number, Float32Array>();
+  /** Tiles of its own lakes changed and not kept yet. */
+  readonly lakesDirty = new Set<number>();
   /** Made by the kernel this session and not kept yet: it weighs nothing until the first edit. */
   fresh = true;
   /** Edited this session: kept in memory, as the history may still need it. */
@@ -473,9 +487,84 @@ export class AreaLand {
         g.ensureTile(tx, ty)[(j - ty * TS) * TS + (i - tx * TS)] = level;
       },
     );
-    if (had || n) m.changed('lake', null);
+    // (its own lakes over them)
+    for (const [k, t] of this.own) {
+      const [tx, ty] = g.tileXY(k);
+      const dst = g.ensureTile(tx, ty);
+      for (let i = 0; i < t.length; i++) if (t[i] !== NO_WATER) dst[i] = t[i];
+    }
+    if (had || n || this.own.size) m.changed('lake', null);
     m.persistReset.delete('lake');
     m.persistDirty.lake.clear();
+  }
+
+  /** Whether a lake made in the area itself has water on a cell of its grid. */
+  ownLakeAt(ax: number, ay: number): boolean {
+    const g = this.model.lake;
+    const i = Math.floor(ax);
+    const j = Math.floor(ay);
+    if (i < 0 || j < 0 || i >= g.W || j >= g.H) return false;
+    const tx = (i / g.TS) | 0;
+    const ty = (j / g.TS) | 0;
+    const t = this.own.get(g.key(tx, ty));
+    return !!t && t[(j - ty * g.TS) * g.TS + (i - tx * g.TS)] !== NO_WATER;
+  }
+
+  /** Its own lakes as they were kept (see areaTiles). */
+  loadLakes(tiles: Map<number, Float32Array>) {
+    const n = this.model.lake.TS ** 2;
+    this.own.clear();
+    for (const [k, t] of tiles) if (t.length === n) this.own.set(k, t);
+    this.lakesDirty.clear();
+  }
+
+  /** A tile of its own lakes, to be kept (null: it holds none). */
+  ownLakeTile(k: number): Float32Array | null {
+    return this.own.get(k) ?? null;
+  }
+
+  /**
+   * An edit of the lakes made on the area's model (a hollow filled, a lake drained or set to
+   * another level: `change`, already applied) becomes the area's own: what the edit changed, cell
+   * by cell, is taken into its own lakes. Returns the own lakes' tiles before and after, for the
+   * history; null if the edit changed nothing.
+   */
+  adoptLakes(change: TileChange): OwnLakes | null {
+    if (change.layer !== 'lake') return null;
+    const n = this.model.lake.TS ** 2;
+    const before = new Map<number, Float32Array | null>();
+    const after = new Map<number, Float32Array | null>();
+    for (const [k, a] of change.after) {
+      const b = change.before.get(k) ?? null;
+      const was = this.own.get(k) ?? null;
+      const now = was ? was.slice() : new Float32Array(n).fill(NO_WATER);
+      let differs = false;
+      let any = false;
+      for (let i = 0; i < n; i++) {
+        const av = a ? a[i] : NO_WATER;
+        if (av !== (b ? b[i] : NO_WATER)) {
+          now[i] = isLake(av) ? av : NO_WATER;
+          differs = true;
+        }
+        if (now[i] !== NO_WATER) any = true;
+      }
+      if (!differs) continue;
+      before.set(k, was);
+      after.set(k, any ? now : null);
+    }
+    if (!after.size) return null;
+    this.setOwnLakes(after);
+    return { before, after };
+  }
+
+  /** Put tiles of its own lakes (null: none in that tile), and draw the lakes again. */
+  setOwnLakes(tiles: Map<number, Float32Array | null>) {
+    for (const [k, t] of tiles) {
+      if (t) this.own.set(k, t);
+      else this.own.delete(k);
+      this.lakesDirty.add(k);
+    }
+    this.deriveLayer('lake', null);
   }
 
   /** The lakes made again after the area's own ground changed (their shores go by it). */
