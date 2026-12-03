@@ -1,12 +1,12 @@
 import { formatHeight, formatLength } from '../../../core/units';
-import { editor } from '../../../editor/Editor';
-import { areaLands } from '../../../editor/areaLands';
+import { brushLimits } from '../../../editor/brushSize';
 import { areaRate } from '../../../terrain/areaLand';
 import { useDoc } from '../../../store/docStore';
 import { TERRAIN_PRESETS, type TerrainPreset } from '../../../store/terrainPresets';
 import { useEditor } from '../../../store/editorStore';
 import type { BrushGroup } from '../../../store/tools';
-import { brushRange, raiseRate, type BrushParams } from '../../../terrain/brushes';
+import { useViewInfo } from '../../../store/viewInfo';
+import { raiseRate, type BrushParams } from '../../../terrain/brushes';
 import { AlphaBadge, Hint, Segmented, Slider } from '../../controls/controls';
 import { useTranslation } from 'react-i18next';
 
@@ -100,8 +100,11 @@ export function BrushControls({ group, showOpacity = true }: { group: BrushGroup
   useDoc((s) => s.meta);
   // (inside a detail area the relief brushes are of its scale)
   const insideArea = useEditor((s) => s.insideArea);
-  const geo = (group === 'terrain' && insideArea && areaLands.inside?.model.geo) || editor.model?.geo;
-  const range = geo ? brushRange(geo, group) : { min: 5, max: 6000 };
+  // (and of the view's scale: the brush's ring is kept on the screen, see editor/brushSize.ts)
+  useViewInfo((s) => s.zoom);
+  useViewInfo((s) => s.viewW);
+  useViewInfo((s) => s.viewH);
+  const range = brushLimits(group);
   const inArea = group === 'terrain' && !!insideArea;
   return (
     <>

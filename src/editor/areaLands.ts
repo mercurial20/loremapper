@@ -248,7 +248,11 @@ class AreaLands {
     this.insideId = null;
     this.renderer?.camera.setBounds(null);
     this.renderer?.viewChanged();
-    if (this.worldBrushes) useEditor.getState().set({ brushes: this.worldBrushes });
+    if (this.worldBrushes) {
+      useEditor.getState().set({ brushes: this.worldBrushes });
+      // (and the size asked for is the world's again, not the area's)
+      useEditor.getState().setBrush('terrain', { radiusKm: this.worldBrushes.terrain.radiusKm });
+    }
     this.worldBrushes = null;
     const land = this.lands.get(id);
     // (entered and left without an edit: it was never kept, and goes)

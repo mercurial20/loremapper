@@ -1,0 +1,48 @@
+import { clamp } from '../core/math';
+import { type BrushGroup } from '../store/tools';
+import { brushGroupOf, brushWanted, useEditor } from '../store/editorStore';
+import { brushRange } from '../terrain/brushes';
+import { areaLands } from './areaLands';
+import { editor } from './Editor';
+
+/*
+ * A brush's size, as the view allows it. A brush is sized in kilometres of the ground, and the
+ * map is looked at from a thousand scales: a brush of 9 km over a view of 2 km has its ring far
+ * off the screen and changes all that is seen at a touch, and one of 200 m over a continent is a
+ * dot. So the ring is kept on the screen: no larger than a fifth of the view's shorter side,
+ * no smaller than a few pixels. The size asked for by hand is kept (see brushWanted), and the
+ * brush comes back to it when the view has room for it again.
+ */
+
+/** The ring's radius on the screen: the greatest, as a share of the view's shorter side; the least, pixels. */
+const RING_MOST = 0.2;
+const RING_LEAST_PX = 5;
+
+/** The sizes a brush may have now, km: what suits the open map, and of those what the view shows whole. */
+export function brushLimits(group: BrushGroup): { min: number; max: number } {
+  const world = editor.model?.geo;
+  const geo = (group === 'terrain' && areaLands.inside?.model.geo) || world;
+  const r = geo ? brushRange(geo, group) : { min: 5, max: 6000 };
+  const cam = editor.renderer?.camera;
+  if (!world || !cam || cam.viewW <= 1) return r;
+  const kmPerPx = world.kmPerCellY / cam.zoom;
+  const max = Math.max(r.min, Math.min(r.max, RING_MOST * Math.min(cam.viewW, cam.viewH) * kmPerPx));
+  // (the water brush draws rivers: thin on purpose, from however far)
+  const min = group === 'water' ? r.min : Math.min(max, Math.max(r.min, RING_LEAST_PX * kmPerPx));
+  return { min, max };
+}
+
+/** A brush size kept within what may be had now. */
+export const clampRadius = (km: number, group: BrushGroup): number => {
+  const r = brushLimits(group);
+  return clamp(km, r.min, r.max);
+};
+
+/** The brush in the hand sized to the view: the size asked for, or the nearest to it the view shows whole. */
+export function fitBrushToView() {
+  const st = useEditor.getState();
+  const g = brushGroupOf(st.tool);
+  if (!g || !editor.model) return;
+  const fit = clampRadius(brushWanted(g), g);
+  if (Math.abs(fit - st.brushes[g].radiusKm) > 1e-9 * fit) st.fitBrush(g, fit);
+}

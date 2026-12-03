@@ -1,12 +1,14 @@
 import { track } from '../analytics';
+import { clampRadius, fitBrushToView } from '../editor/brushSize';
 import { editor } from '../editor/Editor';
 import { useDoc } from '../store/docStore';
 import { brushGroupOf, useEditor } from '../store/editorStore';
 import type { ToolId } from '../store/tools';
+import { useViewInfo } from '../store/viewInfo';
 import { areaTool } from './areaTool';
 import { brushTool, layerLocked } from './brushTool';
 import { drawTool } from './drawTool';
-import { clampRadius, keyboard } from './keyboard';
+import { keyboard } from './keyboard';
 import { labelTool } from './labelTool';
 import { lakeTool } from './lakeTool';
 import { measureTool } from './measureTool';
@@ -110,7 +112,12 @@ function toolController() {
     });
     useEditor.subscribe((now, was) => {
       if (now.tool !== was.tool) onToolChanged(was.tool);
+      // (a brush taken up is sized to the view: its ring is on the screen, see brushSize.ts)
+      if (now.tool !== was.tool || now.riverMode !== was.riverMode || now.lakeMode !== was.lakeMode || now.rangeMode !== was.rangeMode || now.insideArea !== was.insideArea) fitBrushToView();
       if (now.brushes !== was.brushes || now.tool !== was.tool || now.biome !== was.biome || now.fogMode !== was.fogMode) look.updateBrushCursor();
+    });
+    useViewInfo.subscribe((now, was) => {
+      if (now.zoom !== was.zoom || now.viewW !== was.viewW || now.viewH !== was.viewH) fitBrushToView();
     });
   }
 

@@ -17,6 +17,8 @@ export interface BrushCursor {
   radiusKm: number;
   falloff: number;
   color: number;
+  /** Its size in words, written over the ring. */
+  label?: string;
 }
 
 export interface MeasureState {
@@ -420,6 +422,7 @@ export class OverlayLayer implements WorldLayer {
         g.poly(ring(inner)).stroke({ width: 1 * px, color: b.color, alpha: 0.45 });
       }
       g.circle(b.x, b.y, 1.5 * px).fill({ color: b.color });
+      if (b.label) this.text(ti++, b.label, b.x, Math.max(0, b.y - b.radiusKm / this.geo.kmPerCellY) - 3 * px);
     }
   }
 }

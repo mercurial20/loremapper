@@ -1,6 +1,6 @@
 import { clamp } from '../core/math';
 import { BIOMES } from '../core/planet';
-import { areaLands } from '../editor/areaLands';
+import { clampRadius } from '../editor/brushSize';
 import { deleteRefs, duplicateRefs, moveRefs, reorderObjects } from '../editor/commands';
 import { editor } from '../editor/Editor';
 import { deleteSource } from '../editor/sources';
@@ -9,7 +9,6 @@ import { ICON_SHARE_MAX, ICON_SHARE_MIN } from '../model/names';
 import { useDoc } from '../store/docStore';
 import { brushGroupOf, togglePanel, useEditor } from '../store/editorStore';
 import type { ToolId } from '../store/tools';
-import { brushRange } from '../terrain/brushes';
 import type { AreaTool } from './areaTool';
 import type { DrawTool } from './drawTool';
 import type { MeasureTool } from './measureTool';
@@ -21,13 +20,6 @@ function isTyping(e: KeyboardEvent) {
   const t = e.target as HTMLElement | null;
   if (!t) return false;
   return t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT';
-}
-
-/** Keep a brush radius within what makes sense for the open map. */
-export function clampRadius(km: number, group: string): number {
-  const geo = (group === 'terrain' && areaLands.inside?.model.geo) || editor.model?.geo;
-  const r = geo ? brushRange(geo, group) : { min: 5, max: 6000 };
-  return clamp(km, r.min, r.max);
 }
 
 /** The letter of each tool. */

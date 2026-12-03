@@ -41,6 +41,9 @@ export interface CursorInfo {
 
 /** The tool last used in each task, taken up again when the task is opened. */
 const lastTool: Partial<Record<TaskId, ToolId>> = {};
+/** The size each brush was last given by hand, km: what it comes back to when the view has room for it again (see editor/brushSize.ts). */
+const wanted: Partial<Record<BrushGroup, number>> = {};
+export const brushWanted = (g: BrushGroup): number => wanted[g] ?? useEditor.getState().brushes[g].radiusKm;
 
 export type DialogId = null | 'projects' | 'export' | 'generate' | 'planet' | 'shortcuts' | 'newProject' | 'share' | 'whatsNew' | 'area';
 
@@ -166,6 +169,8 @@ interface EditorState {
   /** Let go of whatever is selected: objects, a landmass or water body, a lake. */
   deselect(): void;
   setBrush(g: BrushGroup, p: Partial<BrushParams>): void;
+  /** Size a brush to what the screen shows of the map, the size asked for kept (see brushWanted). */
+  fitBrush(g: BrushGroup, radiusKm: number): void;
   set(p: Partial<EditorState>): void;
   select(sel: SelectionRef[]): void;
   notify(text: string, kind?: 'info' | 'error'): void;
@@ -227,7 +232,8 @@ function storedUnits(): Units {
 }
 
 export const useEditor = create<EditorState>((set, get) => ({
-  tool: detectViewer() ? 'select' : 'raise',
+  // (the map opens to be looked at: a brush is taken up when wanted, not found in the hand)
+  tool: 'select',
   task: 'relief',
   taskPanelOpen: true,
   prevTool: null,
@@ -332,7 +338,11 @@ export const useEditor = create<EditorState>((set, get) => ({
     set({ selection: [], inspect: null, selectedLake: null });
   },
   setBrush(g, p) {
+    if (p.radiusKm !== undefined) wanted[g] = p.radiusKm;
     set({ brushes: { ...get().brushes, [g]: { ...get().brushes[g], ...p } } });
+  },
+  fitBrush(g, radiusKm) {
+    set({ brushes: { ...get().brushes, [g]: { ...get().brushes[g], radiusKm } } });
   },
   set(p) {
     set(p);
