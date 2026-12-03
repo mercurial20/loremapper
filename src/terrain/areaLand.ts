@@ -3,8 +3,9 @@ import { riverNet, riverShape } from '../model/rivers';
 import type { DetailArea, PathFeature, Vec2 } from '../model/types';
 import { RiverField } from './riverField';
 import { bedDepthM, cutBeds, enlarge, KERNEL_V1, type KernelRiver } from './detail/v1';
-import { NO_WATER, TerrainModel, type CellRect, type RasterLayer, type TileChange } from './TerrainModel';
+import { isLake, NO_WATER, TerrainModel, type CellRect, type RasterLayer, type TileChange } from './TerrainModel';
 import type { RasterArray } from './TileGrid';
+import { lakesOverArea } from './areaLakes';
 import { isOpenWater } from './lakes';
 
 /** The version of the detail kernel new areas are made with (see terrain/detail). */
@@ -435,14 +436,59 @@ export class AreaLand {
 
   /**
    * Its biomes, lakes and painted water taken from the world again (in a rect of world cells, or
-   * all): it has none of its own, as they are not painted finer than the world's grid.
+   * all): its biomes and painted water are the world's, as they are not painted finer than the
+   * world's grid; its lakes are the world's with shores along its own ground.
    */
   derive(rect: CellRect | null = null) {
     const ar = rect ? this.areaRect(rect) : null;
     for (const layer of ['biome', 'lake', 'water'] as const) this.deriveLayer(layer, ar);
   }
 
+  /**
+   * The world's lakes on the area's grid: their water stands where the area's own ground lies
+   * under their level (see areaLakes.ts), so a lake's shore in the area follows the area's relief.
+   * The whole layer is made again each time: it goes by the ground, which is the area's own.
+   */
+  private deriveLakes() {
+    const m = this.model;
+    const g = m.lake;
+    const h = m.height;
+    const wl = this.world.lake;
+    const TS = g.TS;
+    const had = g.tiles.size > 0;
+    g.tiles.clear();
+    const n = lakesOverArea(
+      { x: this.rect.x, y: this.rect.y, sx: this.sx, sy: this.sy },
+      m.W,
+      m.H,
+      (i, j) => h.get(i, j),
+      (cx, cy) => {
+        if (cy < 0 || cy >= wl.H || (!wl.wrap && (cx < 0 || cx >= wl.W))) return NO_WATER;
+        const v = wl.get(cx, cy);
+        return isLake(v) ? v : NO_WATER;
+      },
+      (i, j, level) => {
+        const tx = (i / TS) | 0;
+        const ty = (j / TS) | 0;
+        g.ensureTile(tx, ty)[(j - ty * TS) * TS + (i - tx * TS)] = level;
+      },
+    );
+    if (had || n) m.changed('lake', null);
+    m.persistReset.delete('lake');
+    m.persistDirty.lake.clear();
+  }
+
+  /** The lakes made again after the area's own ground changed (their shores go by it). */
+  lakesFollowGround() {
+    this.deriveLayer('lake', null);
+  }
+
   private deriveLayer(layer: Extract<RasterLayer, 'biome' | 'lake' | 'water'>, ar: CellRect | null) {
+    if (layer === 'lake') {
+      this.deriveLakes();
+      this.standWideRivers();
+      return;
+    }
     const src = this.world.grid(layer);
     const dst = this.model.grid(layer);
     const ws = src.scale;
@@ -450,7 +496,6 @@ export class AreaLand {
     const C = dst.channels;
     const TS = dst.TS;
     const span = TS * ds;
-    const smooth = layer !== 'lake';
     // whether the world has anything of this layer around a rect of world cells
     const has = (x0: number, y0: number, x1: number, y1: number) => {
       const st = src.TS * ws;
@@ -481,8 +526,8 @@ export class AreaLand {
           for (let i = 0; i < TS; i++) {
             const [wx] = this.toWorld(ax0 + (i + 0.5) * ds, 0);
             const li = (j * TS + i) * C;
-            // biomes and water blend between the world's cells; a lake's level is the nearest cell's
-            for (let c = 0; c < C; c++) t[li + c] = smooth ? src.sample(wx / ws, wy / ws, c) : src.get(Math.floor(wx / ws), Math.floor(wy / ws), c);
+            // (biomes and water blend between the world's cells)
+            for (let c = 0; c < C; c++) t[li + c] = src.sample(wx / ws, wy / ws, c);
           }
         }
         changed = true;
@@ -490,7 +535,6 @@ export class AreaLand {
     if (changed) this.model.changed(layer, null);
     this.model.persistReset.delete(layer);
     this.model.persistDirty[layer].clear();
-    if (layer === 'lake') this.standWideRivers();
   }
 
   dispose() {

@@ -12,6 +12,8 @@ import { AreaLand, KERNEL_VERSION } from '../terrain/areaLand';
 
 /** An area is shown with its relief once it is this wide on screen (px); narrower, the world's cells under it show what it holds. */
 const SHOW_PX = 48;
+/** After an area's ground changes its lakes are made again once it has been still this long, ms. */
+const LAKES_REST_MS = 150;
 /** How many areas with relief are kept open besides the one being worked in and those edited this session. */
 const KEEP_OPEN = 3;
 
@@ -42,6 +44,20 @@ class AreaLands {
   onShown(fn: () => void): () => void {
     this.watchers.add(fn);
     return () => this.watchers.delete(fn);
+  }
+
+  /** The areas whose ground changed, waiting to have their lakes made again. */
+  private lakeTimers = new Map<string, number>();
+
+  private lakesSoon(land: AreaLand) {
+    clearTimeout(this.lakeTimers.get(land.id));
+    this.lakeTimers.set(
+      land.id,
+      window.setTimeout(() => {
+        this.lakeTimers.delete(land.id);
+        if (this.lands.get(land.id) === land) land.lakesFollowGround();
+      }, LAKES_REST_MS),
+    );
   }
 
   private tellShown() {
@@ -116,6 +132,8 @@ class AreaLands {
 
   unmount() {
     clearTimeout(this.timer);
+    for (const timer of this.lakeTimers.values()) clearTimeout(timer);
+    this.lakeTimers.clear();
     for (const u of this.unsubs) u();
     this.unsubs = [];
     for (const land of this.lands.values()) land.dispose();
@@ -222,9 +240,11 @@ class AreaLands {
       // (rivers first: the wide ones' water stands in the lakes' layer, which deriving lays out)
       land.syncRivers(paths, false);
       land.derive();
-      land.model.subscribe(() => {
+      land.model.subscribe((layer) => {
         this.onChange?.();
         this.tellShown();
+        // (its ground changed: its lakes' shores go by it, made again once the brush rests)
+        if (layer === 'height') this.lakesSoon(land);
       });
       this.lands.set(id, land);
       if (useDoc.getState().doc.areas[id]) this.layer?.add(land);
