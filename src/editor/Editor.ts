@@ -196,8 +196,12 @@ class Editor {
     areaLands.onChange = () => this.scheduleSave();
     // the land's fine tiles about the view (an experiment)
     fineLand.mount(renderer, model);
-    renderer.setCoverRelief(useDrawProbes.getState().coverRelief);
-    this.unsubs.push(useDrawProbes.subscribe((s) => renderer.setCoverRelief(s.coverRelief)));
+    const probes = (s: { coverRelief: boolean; coverDetail: boolean }) => {
+      renderer.setCoverRelief(s.coverRelief);
+      renderer.setCoverDetail(s.coverDetail);
+    };
+    probes(useDrawProbes.getState());
+    this.unsubs.push(useDrawProbes.subscribe(probes));
     // the fine relief of real land, drawn when zoomed in: off (patches laid over the land read as
     // noise and ignore its rivers; see generator-rethink)
     if (RELIEF_DETAIL)

@@ -55,6 +55,21 @@ function FineLandSwitch() {
   );
 }
 
+/** The switch of "cover by zoom" (an experiment): a forest's glades from the middle distance, trees of their true size close up. */
+function CoverDetailSwitch() {
+  const { t } = useTranslation();
+  const on = useDrawProbes((s) => s.coverDetail);
+  return (
+    <button
+      className={'sb-item sb-fine' + (on ? ' on' : '')}
+      onClick={() => useDrawProbes.setState({ coverDetail: !on })}
+      title={t('An experiment. On: a forest shows its glades as you come closer, and close up its tree symbols give way to trees of their true size, each at its own place. Off: as before.')}
+    >
+      {on ? t('Trees by zoom: on') : t('Trees by zoom: off')}
+    </button>
+  );
+}
+
 /** The switch of "relief first" (an experiment): under forest and snow the land's form is shaded more strongly. */
 function CoverReliefSwitch() {
   const { t } = useTranslation();
@@ -105,6 +120,7 @@ export function StatusBar() {
         <span className="sb-item muted">{readOnly ? t('Tap the map to see what is there') : t('Move over the map to inspect elevation and coordinates')}</span>
       )}
       <span className="spacer" />
+      {!readOnly && <CoverDetailSwitch />}
       {!readOnly && <CoverReliefSwitch />}
       {!readOnly && <FineLandSwitch />}
       {stats && meta && (

@@ -194,6 +194,9 @@ uniform float uBiomeSoft;
 // relief first (an experiment): under forest and snow the slope's light and shade are given as
 // much weight as the cover's own pattern, so the land's form shows through it
 uniform float uCoverRelief;
+// cover by zoom (an experiment): a forest shows its glades once a pixel is some tens of metres of
+// ground, and close up its symbols give way to trees of their true size, each at a place of its own
+uniform float uCoverDetail;
 // the fine relief of real land (see reliefGPU.ts)
 uniform sampler2D uDetailAtlas;
 uniform sampler2D uDetailInfo;
@@ -302,6 +305,45 @@ vec4 trees(vec2 p, float P, float density, vec3 base, out float groundShadow) {
       float r = 0.46 + 0.14 * h.x;
       vec2 d = p - ctr;
       // cast shadow (down-right)
+      float sd = length(d - vec2(0.16, 0.2) * r) / r;
+      shadow = max(shadow, 1.0 - smoothstep(0.75, 1.05, sd));
+      float dist = length(d * vec2(1.0, 1.08)) / r;
+      if (dist < 1.0 && ctr.y > bestY) {
+        bestY = ctr.y;
+        float lit = 1.0 - length(d + vec2(0.28, 0.34) * r) / (r * 1.5);
+        vec3 col = base * (0.72 + 0.55 * clamp(lit, 0.0, 1.0)) * (0.92 + 0.16 * h.y);
+        float rim = smoothstep(0.78, 0.98, dist);
+        col = mix(col, base * 0.38, rim * 0.85);
+        best = vec4(col, 1.0 - smoothstep(0.96, 1.0, dist));
+      }
+    }
+  }
+  groundShadow = shadow;
+  return best;
+}
+
+// how open a forest is at a place (cells of the map's patterns): 1 in a glade, 0 among the trees.
+// Glades are some hundreds of metres across and fixed in the world
+float gladeAt(vec2 wp) {
+  return smoothstep(0.63, 0.74, fbmW(wp, uCellKm * 1000.0 / 320.0, 77.0, 3));
+}
+
+// trees of their true size on a lattice of P cells round the world (scale of them to a cell of
+// the map): as trees(), but each tree stands or not by the glade at its own middle, so no crown is
+// cut where a glade begins
+vec4 ownTrees(vec2 p, float P, float scale, float density, vec3 base, out float groundShadow) {
+  vec2 cell = floor(p);
+  vec4 best = vec4(0.0);
+  float bestY = -1e9;
+  float shadow = 0.0;
+  for (int j = -1; j <= 1; j++) {
+    for (int i = -1; i <= 1; i++) {
+      vec2 c = cell + vec2(float(i), float(j));
+      vec2 h = hash2P(c + vec2(0.0, uSeed), P);
+      vec2 ctr = c + 0.5 + (h - 0.5) * 0.75;
+      if (hashP(c + vec2(0.0, 3.1), P) > density * (1.0 - 0.94 * gladeAt(ctr / scale))) continue;
+      float r = 0.46 + 0.14 * h.x;
+      vec2 d = p - ctr;
       float sd = length(d - vec2(0.16, 0.2) * r) / r;
       shadow = max(shadow, 1.0 - smoothstep(0.75, 1.05, sd));
       float dist = length(d * vec2(1.0, 1.08)) / r;
@@ -639,6 +681,19 @@ void main() {
     // trees thin out towards the edge; how far the fringe reaches depends on the edge softness
     float fringe = mix(0.35, 0.85, uBiomeSoft);
     float dens = smoothstep(0.03, fringe, fd + (fbmW(wp, 0.9, 0.0, 3) - 0.5) * 0.3);
+    // ---- cover by zoom: what a pixel shows of the forest goes by the ground it covers, metres
+    float cellM = uCellKm * 1000.0;
+    float mpp = cellM / zp;
+    // glades: openings some hundreds of metres across, fixed in the world; from afar the forest is whole
+    float glade = 0.0;
+    // (the forest's own density, before its glades are cut in it)
+    float whole = dens;
+    if (uCoverDetail > 0.5) {
+      glade = gladeAt(wp) * (1.0 - smoothstep(8.0, 30.0, mpp));
+      // (the trees thin out into it, a few stand in it; its ground is a meadow's)
+      dens *= 1.0 - 0.94 * glade;
+      land = mix(land, biomeColor(0.0) * (0.92 + 0.14 * fbmW(wp, 2.3, 0.0, 3)), 0.8 * glade * smoothstep(0.05, fringe, fd));
+    }
     float tl = lodLevel(9.0);
     float t0 = floor(tl);
     float sa = exp2(t0);
@@ -649,8 +704,22 @@ void main() {
     float tm = smoothstep(0.3, 0.7, tl - t0);
     vec4 tr = mix(ta, tb, tm);
     float tsh = mix(sha, shb, tm);
+    // trees of their true size, 11 m apart, each at its own place in the world: the symbols give
+    // way to them once such a tree is as large on the screen as a symbol is (where the map's
+    // cells are fine enough for a lattice of trees to be laid on them)
+    if (uCoverDetail > 0.5) {
+      float Pr = floor(W * cellM / 11.0 + 0.5);
+      float sr = Pr / W;
+      float real = smoothstep(7.0, 12.0, zp / sr) * step(Pr, 400000.0);
+      if (real > 0.0) {
+        float shr;
+        vec4 own = ownTrees(wp * sr, Pr, sr, whole, fbase, shr);
+        tr = mix(tr, own, real);
+        tsh = mix(tsh, shr, real);
+      }
+    }
     // the forest floor darkens gently and only where the forest is dense; at the edge the trees stand on the open land
-    float floorAmt = smoothstep(0.1, mix(0.5, 0.95, uBiomeSoft), fd);
+    float floorAmt = smoothstep(0.1, mix(0.5, 0.95, uBiomeSoft), fd) * (1.0 - glade);
     vec3 floorCol = mix(land, fbase * (0.74 - 0.16 * tsh), floorAmt);
     vec3 withTrees = mix(floorCol, tr.rgb, tr.a);
     vec3 forestFlat = mix(land, fbase * (0.84 + 0.22 * fbmW(wp, 2.0, 0.0, 3)), smoothstep(0.05, fringe, fd));
@@ -658,7 +727,8 @@ void main() {
     // even colour, the more so the steeper the land: on a slope it is the slope's shade that shows)
     float crowns = lod * (1.0 - uCoverRelief * (0.2 + 0.3 * smoothstep(0.05, 0.6, abs(shade))));
     vec3 fcol = mix(forestFlat, withTrees, crowns);
-    land = mix(land, fcol, smoothstep(0.0, mix(0.35, 0.6, uBiomeSoft), fd));
+    // (a glade is open land: the forest's colour is not laid over it, but a tree that stands in it is drawn whole)
+    land = mix(land, fcol, smoothstep(0.0, mix(0.35, 0.6, uBiomeSoft), fd) * (1.0 - 0.85 * glade * (1.0 - tr.a)));
   }
 
   // shading

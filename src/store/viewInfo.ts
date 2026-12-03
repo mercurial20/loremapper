@@ -30,5 +30,7 @@ export const useFineInfo = create<FineInfo>(() => ({ on: true, level: 0, cellM: 
 export interface DrawProbes {
   /** Relief first: under forest and snow the slope's light and shade are given more weight (see the terrain shader, `uCoverRelief`). */
   coverRelief: boolean;
+  /** Cover by zoom: a forest's glades from the middle distance, trees of their true size close up (`uCoverDetail`). */
+  coverDetail: boolean;
 }
-export const useDrawProbes = create<DrawProbes>(() => ({ coverRelief: true }));
+export const useDrawProbes = create<DrawProbes>(() => ({ coverRelief: true, coverDetail: true }));

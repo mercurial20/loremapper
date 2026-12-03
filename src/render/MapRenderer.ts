@@ -131,6 +131,7 @@ export class MapRenderer {
       uProbe: { value: 0, type: 'f32' },
       uFineOn: { value: 0, type: 'f32' },
       uCoverRelief: { value: 0, type: 'f32' },
+      uCoverDetail: { value: 0, type: 'f32' },
       uFineOrigin: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
       uFineScale: { value: 1, type: 'f32' },
       uFineSize: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },
@@ -321,6 +322,13 @@ export class MapRenderer {
   setCoverRelief(on: boolean) {
     if (!this.styleUniforms) return;
     (this.styleUniforms.uniforms as Record<string, unknown>).uCoverRelief = on ? 1 : 0;
+    this.requestRender();
+  }
+
+  /** Cover by zoom (an experiment): a forest's glades from the middle distance, and trees of their true size close up. */
+  setCoverDetail(on: boolean) {
+    if (!this.styleUniforms) return;
+    (this.styleUniforms.uniforms as Record<string, unknown>).uCoverDetail = on ? 1 : 0;
     this.requestRender();
   }
 
