@@ -200,6 +200,11 @@ uniform float uCoverRelief;
 // cover by zoom (an experiment): a forest shows its glades once a pixel is some tens of metres of
 // ground, and close up its symbols give way to trees of their true size, each at a place of its own
 uniform float uCoverDetail;
+// the ground close up (an experiment): one seamless drawing of 16 m of ground, a kind of ground to
+// a channel (r grass, g a forest's floor, b specks: flowers, fallen leaves), each about a half;
+// and how much of it is drawn (0: none)
+uniform sampler2D uGround;
+uniform float uGroundOn;
 // how much the forest's trees are drawn as objects over the map (0 … 1): by so much its crowns are left out here
 uniform float uCoverObjects;
 // whether the map has such objects at all (1): then the shader draws no trees of true size itself, the symbols give way straight to the objects
@@ -641,15 +646,41 @@ void main() {
   float lod = uBiomePattern;
   float lodFine = smoothstep(7.0, 22.0, zp) * uBiomePattern;
 
+  // (the marks of tufts and reeds are symbols for the middle distance: close up, where each would
+  // be a square of tens of pixels, they go)
+  float lodTuft = lodFine * (1.0 - smoothstep(40.0, 110.0, zp));
+
+  // ---------- the ground close up ----------
+  // how much of it shows, by the ground a pixel covers; and the drawing here: two layings of it,
+  // turned and of unlike sizes, each the stronger in patches of its own, so no grid of repeats shows
+  float patM = uCellKm * 1000.0 / uPatScale.y;
+  float gk = uGroundOn * (1.0 - smoothstep(0.5, 1.5, patM / zp));
+  vec3 gd = vec3(0.5, 0.5, 0.0);
+  if (gk > 0.0) {
+    vec2 gm = wp * (patM / 16.0);
+    // (which of its smaller copies: a pixel's breadth in the drawing's own points, 64 to a metre)
+    float gl = log2(max(patM / zp * 64.0, 1.0));
+    vec3 ga = textureLod(uGround, gm, gl).rgb;
+    vec3 gb = textureLod(uGround, vec2(gm.y, -gm.x) * 0.63 + vec2(0.37, 0.11), max(gl - 0.67, 0.0)).rgb;
+    gd = mix(ga, gb, smoothstep(0.4, 0.6, fbmW(wp, patM / 29.0, 31.0, 2)));
+  }
+  // (grass: its clumps and blades lighten and darken the ground's own colour)
+  float grassDetail = mix(1.0, 0.62 + 0.76 * gd.r, gk);
+  // (flowers, in the meadows' own patches of some tens of metres)
+  float flowers = gd.b * gk * 0.8 * smoothstep(0.5, 0.68, fbmW(wp, patM / 85.0, 47.0, 2));
+
   // grassland
   vec3 grass = biomeColor(0.0) * (0.9 + 0.2 * fbmW(wp, 2.3, 0.0, 3));
-  grass *= 1.0 - 0.12 * lodFine * step(0.82, hashP(floor(wp * 6.0), W * 6.0));
+  grass *= 1.0 - 0.12 * lodTuft * step(0.82, hashP(floor(wp * 6.0), W * 6.0));
+  grass = mix(grass * grassDetail, vec3(0.97, 0.92, 0.66), flowers);
   land = mix(land, grass, bA.r);
   // steppe: dry, pale grass with wind-combed streaks and sparse tufts
   if (bB.a > 0.003) {
     vec3 steppe = biomeColor(7.0) * (0.92 + 0.14 * fbmW(wp * vec2(0.35, 1.6), 1.4, 23.0, 3));
-    float tuft = step(0.9, hashP(floor(wp * 5.0), W * 5.0)) * lodFine;
+    float tuft = step(0.9, hashP(floor(wp * 5.0), W * 5.0)) * lodTuft;
     steppe = mix(steppe, steppe * 0.78, tuft);
+    // (dry grass close up: the grass's own drawing, fainter)
+    steppe *= mix(1.0, grassDetail, 0.7);
     land = mix(land, steppe, bB.a);
   }
   // farmland
@@ -671,7 +702,7 @@ void main() {
   vec3 swamp = biomeColor(4.0) * (0.85 + 0.25 * fbmW(wp, 3.0, 0.0, 3));
   float pool = smoothstep(0.62, 0.66, fbmW(wp, 2.2, 9.0, 3));
   swamp = mix(swamp, ramp(1.0, 0.08) * 0.85, pool * (0.4 + 0.5 * lod));
-  float reed = step(0.86, hashP(floor(wp * 7.0), W * 7.0)) * lodFine;
+  float reed = step(0.86, hashP(floor(wp * 7.0), W * 7.0)) * lodTuft;
   swamp = mix(swamp, swamp * 0.55, reed);
   land = mix(land, swamp, bB.r);
   // rock
@@ -701,7 +732,7 @@ void main() {
       glade = gladeAt(wp) * (1.0 - smoothstep(8.0, 30.0, mpp));
       // (the trees thin out into it, a few stand in it; its ground is a meadow's)
       dens *= 1.0 - 0.94 * glade;
-      land = mix(land, biomeColor(0.0) * (0.92 + 0.14 * fbmW(wp, 2.3, 0.0, 3)), 0.8 * glade * smoothstep(0.05, fringe, fd));
+      land = mix(land, mix(biomeColor(0.0) * (0.92 + 0.14 * fbmW(wp, 2.3, 0.0, 3)) * grassDetail, vec3(0.97, 0.92, 0.66), flowers), 0.8 * glade * smoothstep(0.05, fringe, fd));
     }
     float tl = lodLevel(9.0);
     float t0 = floor(tl);
@@ -731,7 +762,11 @@ void main() {
     float floorAmt = smoothstep(0.1, mix(0.5, 0.95, uBiomeSoft), fd) * (1.0 - glade);
     // (where the trees are objects of their own, they cast their own shadows)
     tsh *= 1.0 - uCoverObjects;
-    vec3 floorCol = mix(land, fbase * (0.74 - 0.16 * tsh), floorAmt);
+    // (the forest's floor close up: moss and bare soil, ferns and tufts, twigs, and fallen leaves over them)
+    // (and under a closed canopy it lies in shade, the darker the denser the forest)
+    vec3 under = fbase * (0.74 - 0.16 * tsh) * mix(1.0, (0.4 + 1.2 * gd.g) * (1.0 - 0.2 * smoothstep(0.35, 0.9, whole)), gk);
+    under = mix(under, vec3(0.66, 0.43, 0.2), gd.b * gk * 0.55);
+    vec3 floorCol = mix(land, under, floorAmt);
     // (where the trees are objects of their own, drawn over the map, only the forest's floor is drawn here)
     vec3 withTrees = mix(floorCol, tr.rgb, tr.a * (1.0 - uCoverObjects));
     vec3 forestFlat = mix(land, fbase * (0.84 + 0.22 * fbmW(wp, 2.0, 0.0, 3)), smoothstep(0.05, fringe, fd));

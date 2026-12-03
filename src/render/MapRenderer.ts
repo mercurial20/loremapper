@@ -46,6 +46,8 @@ export class MapRenderer {
   private picked!: BufferImageSource;
   /** The land's fine heights about the view (a single cell until some are given): see setFine. */
   private fine!: BufferImageSource;
+  /** The ground's drawing close up (a single point until one is given): see setGround. */
+  private ground!: BufferImageSource;
   private pickedKind = 0;
   private pickedShown = true;
   private dirty = true;
@@ -137,6 +139,7 @@ export class MapRenderer {
       uCoverDetail: { value: 0, type: 'f32' },
       uCoverObjects: { value: 0, type: 'f32' },
       uCoverTakes: { value: 0, type: 'f32' },
+      uGroundOn: { value: 0, type: 'f32' },
       uFineOrigin: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
       uFineScale: { value: 1, type: 'f32' },
       uFineSize: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },
@@ -168,7 +171,9 @@ export class MapRenderer {
 
     this.fine = new BufferImageSource({ resource: new Float32Array(1), width: 1, height: 1, format: 'r32float', scaleMode: 'nearest', addressMode: 'clamp-to-edge', autoGenerateMipmaps: false, alphaMode: 'no-premultiply-alpha' });
 
-    this.terrain = new RasterTileLayer(this.model, 'terrain', this.styleUniforms, this.ramp, this.picked, this.fine);
+    this.ground = new BufferImageSource({ resource: new Uint8Array([128, 128, 0, 255]), width: 1, height: 1, format: 'rgba8unorm', scaleMode: 'linear', mipmapFilter: 'linear', addressMode: 'repeat', autoGenerateMipmaps: true, alphaMode: 'no-premultiply-alpha' });
+
+    this.terrain = new RasterTileLayer(this.model, 'terrain', this.styleUniforms, this.ramp, this.picked, this.fine, this.ground);
     this.fog = new RasterTileLayer(this.model, 'fog', this.styleUniforms, null);
     this.roots.push({ container: this.terrain.container, cull: (a, b, c, d) => this.terrain.cull(a, b, c, d) });
     this.unsub = this.model.subscribe((layer, rect) => {
@@ -196,7 +201,7 @@ export class MapRenderer {
       defs[k] = { value: val instanceof Float32Array ? val.slice() : val, type: v.type };
     }
     const uniforms = new UniformGroup(defs as never);
-    return { layer: new RasterTileLayer(model, 'terrain', uniforms, this.ramp, this.picked), uniforms };
+    return { layer: new RasterTileLayer(model, 'terrain', uniforms, this.ramp, this.picked, null, this.ground), uniforms };
   }
 
   /** The map's style uniforms as they are now (read by the areas' copies). */
@@ -343,6 +348,21 @@ export class MapRenderer {
     u.uCoverObjects = shown;
     // (the map has objects to show close up: the shader then draws no trees of true size of its own)
     u.uCoverTakes = takes ? 1 : 0;
+    this.requestRender();
+  }
+
+  /**
+   * The ground close up (an experiment): `pixels`, a seamless square drawing of 16 m of ground,
+   * `size` points a side, four bytes a point (a kind of ground to a channel: grass, a forest's
+   * floor, specks). Null: the ground is drawn plain, as it was.
+   */
+  setGround(pixels: Uint8Array | null, size = 1) {
+    if (!this.styleUniforms) return;
+    (this.styleUniforms.uniforms as Record<string, unknown>).uGroundOn = pixels ? 1 : 0;
+    if (pixels) {
+      this.ground.resource = pixels;
+      if (!this.ground.resize(size, size)) this.ground.update();
+    }
     this.requestRender();
   }
 

@@ -33,6 +33,9 @@ class CoverObjects {
   private unsubs: (() => void)[] = [];
   private ways = new Map<number, number[]>();
   private frame = 0;
+  /** The ground's drawing close up (see MapRenderer.setGround), once loaded; and whether the map now draws it. */
+  private ground: { pixels: Uint8Array; size: number } | null = null;
+  private groundOn = false;
 
   mount(renderer: MapRenderer, model: TerrainModel) {
     this.unmount();
@@ -72,11 +75,38 @@ class CoverObjects {
     this.renderer = null;
     this.model = null;
     this.ways.clear();
+    this.ground = null;
+    this.groundOn = false;
   }
 
   private loadSet() {
     const set = useDrawProbes.getState().coverSet;
     void this.layer?.load(set, (name) => `${import.meta.env.BASE_URL}cover/${set}/${name}.png`).then(() => this.update());
+    void this.loadGround(set);
+  }
+
+  /** Read the ground's drawing of a set: its points as they are in the file (a channel a kind of ground). */
+  private async loadGround(set: string) {
+    try {
+      const file = await fetch(`${import.meta.env.BASE_URL}cover/${set}/ground.png`);
+      const picture = await createImageBitmap(await file.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+      const canvas = new OffscreenCanvas(picture.width, picture.height);
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(picture, 0, 0);
+      if (!this.renderer || useDrawProbes.getState().coverSet !== set) return;
+      this.ground = { pixels: new Uint8Array(ctx.getImageData(0, 0, picture.width, picture.height).data.buffer), size: picture.width };
+      this.groundOn = false;
+      this.update();
+    } catch (e) {
+      console.warn('Could not load the ground’s drawing', e);
+    }
+  }
+
+  /** Have the map draw the ground's drawing close up, or leave the ground plain. */
+  private showGround(on: boolean) {
+    if (on === this.groundOn || !this.renderer) return;
+    this.groundOn = on;
+    this.renderer.setGround(on && this.ground ? this.ground.pixels : null, this.ground?.size);
   }
 
   /** Lay every tile again, on the next frame. */
@@ -139,6 +169,7 @@ class CoverObjects {
     const shown = takes ? 1 - smoothstep(SHOW_FULL, SHOW_FROM, cellM / cam.zoom) : 0;
     layer.show(shown);
     renderer.setCoverObjects(shown, takes);
+    this.showGround(useDrawProbes.getState().coverDetail && model.geo.flat && !!this.ground);
     if (shown <= 0) return;
     const v = cam.visible;
     const tile = (cells: number) => Math.floor((cells * cellM) / COVER_TILE_M);
