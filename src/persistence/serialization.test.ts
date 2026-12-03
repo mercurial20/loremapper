@@ -29,6 +29,19 @@ describe('project serialisation', () => {
     expect(d.objectLayers.length).toBe(e.objectLayers.length);
     expect(d.view.style).toBe('parchment');
     expect(d.systemLayers.fog.visible).toBe(true);
+    expect(d.systemLayers.roads).toEqual({ visible: true, opacity: 1, locked: false });
+  });
+
+  it('gives the roads of an older map their own layer, as the layer they shared with the rivers was left', () => {
+    const e = emptyDocument();
+    const { roads: _roads, ...old } = e.systemLayers;
+    const d = normalizeDoc({ systemLayers: { ...old, paths: { visible: false, opacity: 0.4, locked: false } } } as never);
+    expect(d.systemLayers.roads).toEqual({ visible: false, opacity: 0.4, locked: false });
+    expect(d.systemLayers.paths).toEqual({ visible: false, opacity: 0.4, locked: false });
+    // (and one kept since keeps each as it is)
+    const now = normalizeDoc({ systemLayers: { ...e.systemLayers, roads: { visible: false, opacity: 1, locked: true } } });
+    expect(now.systemLayers.roads.locked).toBe(true);
+    expect(now.systemLayers.paths.visible).toBe(true);
   });
 
   it('accepts the current format and rejects newer ones', () => {

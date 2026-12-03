@@ -1,3 +1,4 @@
+import { pathLayerOf, pathShown } from '../model/layers';
 import { roadLook } from '../model/roads';
 import type { Geo } from '../core/geo';
 import { distToSegment, pointInPolygon } from '../core/math';
@@ -19,7 +20,7 @@ export interface HitContext {
   peaks: ResolvedPeak[];
   labelBounds: (id: string) => { w: number; h: number } | null;
   peakMin: number;
-  layersVisible: { objects: boolean; paths: boolean; territories: boolean; labels: boolean; peaks: boolean };
+  layersVisible: { objects: boolean; territories: boolean; labels: boolean; peaks: boolean };
 }
 
 export function hitObject(ctx: HitContext, x: number, y: number): string | null {
@@ -57,11 +58,11 @@ export function hitLabel(ctx: HitContext, x: number, y: number): string | null {
 }
 
 export function hitPath(ctx: HitContext, x: number, y: number): string | null {
-  if (!ctx.layersVisible.paths) return null;
   let best: string | null = null;
   let bestD = Infinity;
   for (const p of Object.values(ctx.doc.paths)) {
-    if (p.hidden || p.points.length < 2) continue;
+    // (a line on a hidden or locked layer can't be picked: the rivers' layer, the roads', the territories' for a border)
+    if (p.points.length < 2 || !pathShown(ctx.doc, p) || ctx.doc.systemLayers[pathLayerOf(p.kind)].locked) continue;
     const px = nearX(ctx.geo, p.points[0][0], x);
     const pts = sampleSpline(p.points, ctx.zoom, false, 8);
     // (a road is as wide as it is drawn: its line, no thicker than its class allows, or itself close up)

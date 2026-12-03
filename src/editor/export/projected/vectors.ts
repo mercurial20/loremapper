@@ -78,7 +78,7 @@ export function drawVectors(p: Painter, style: StylePreset, opts: VectorOptions)
 
   // borders, with the territories they divide, then roads
   for (const kind of ['border', 'road'] as const) {
-    const layer = kind === 'border' ? sys.territories : sys.paths;
+    const layer = kind === 'border' ? sys.territories : sys.roads;
     if (!opts.shapes || !layer.visible) continue;
     ctx.save();
     ctx.globalAlpha = layer.opacity;
@@ -210,8 +210,8 @@ export function drawVectors(p: Painter, style: StylePreset, opts: VectorOptions)
         const [ox, oy] = o.nameOffset ?? [0, h / 2 + (fs / p.cell) * 0.95];
         names.push({ x: o.x + ox, y: o.y + oy, rotation: 0, text: o.name, s, fs, prio: w, always: g.always });
       }
-    if (sys.paths.visible)
-      for (const path of Object.values(doc.paths)) {
+    for (const path of Object.values(doc.paths)) {
+        if (!(path.kind === 'road' ? sys.roads : sys.paths).visible) continue;
         if (path.hidden || path.oxbow || !pathShowsName(path) || path.points.length < 2) continue;
         const g = pathNameGroup(doc, path);
         const s = pathNameStyle(doc, path, L);

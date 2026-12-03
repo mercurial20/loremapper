@@ -3,6 +3,7 @@ import { areaLands } from '../editor/areaLands';
 import { editor } from '../editor/Editor';
 import { pushTileChange, pushTileChanges } from '../editor/rasterHistory';
 import { history } from '../model/history';
+import { pathOpen } from '../model/layers';
 import type { MapDocument, Vec2 } from '../model/types';
 import { useDoc } from '../store/docStore';
 import { brushGroupOf, useEditor } from '../store/editorStore';
@@ -49,7 +50,9 @@ const STROKE_NAMES = (): Record<TerrainOp, string> => ({
 /** Whether the layer a brush paints is locked (and says so). */
 export function layerLocked(tool: ToolId): boolean {
   const sl = useDoc.getState().doc.systemLayers;
-  const lockedLayer = tool === 'paint' ? sl.biomes : tool === 'fog' ? sl.fog : tool === 'erase' ? null : sl.terrain;
+  // (water is drawn on the rivers' layer, and may carve the land; a road on the roads')
+  const water = tool === 'river' || tool === 'lake';
+  const lockedLayer = tool === 'paint' ? sl.biomes : tool === 'fog' ? sl.fog : tool === 'erase' ? null : tool === 'road' ? sl.roads : water && sl.paths.locked ? sl.paths : sl.terrain;
   if (lockedLayer?.locked) {
     useEditor.getState().notify(t('That layer is locked — unlock it in the Layers panel'));
     return true;
@@ -271,7 +274,7 @@ export function brushTool(s: Session, lake: LakeTool) {
   function eraseFeaturesAt(x: number, y: number, state: EraseState) {
     const st = useEditor.getState();
     const t = st.eraseTargets;
-    if (!t.objects && !t.paths && !t.labels) return;
+    if (!t.objects && !t.paths && !t.roads && !t.labels) return;
     const model = editor.model!;
     const geo = model.geo;
     const doc = useDoc.getState().doc;
@@ -280,7 +283,8 @@ export function brushTool(s: Session, lake: LakeTool) {
     const objs = t.objects
       ? Object.values(doc.objects).filter((o) => !o.locked && !o.hidden && !doc.objectLayers.find((l) => l.id === o.layerId)?.locked && within(o.x, o.y))
       : [];
-    const paths = t.paths ? Object.values(doc.paths).filter((p) => !p.locked && p.points.some(([px, py]) => within(px, py))) : [];
+    // (rivers by one switch, roads and borders by another; a line hidden or locked, or on such a layer, is left)
+    const paths = t.paths || t.roads ? Object.values(doc.paths).filter((p) => (p.kind === 'river' ? t.paths : t.roads) && pathOpen(doc, p) && p.points.some(([px, py]) => within(px, py))) : [];
     const labels = t.labels ? Object.values(doc.labels).filter((l) => !l.locked && within(l.x, l.y)) : [];
     if (!objs.length && !paths.length && !labels.length) return;
     if (!state.before) state.before = { objects: doc.objects, paths: doc.paths, labels: doc.labels };

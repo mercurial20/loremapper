@@ -79,7 +79,6 @@ export class Session {
       peakMin: doc.view.peakMinElevation,
       layersVisible: {
         objects: sl.objects.visible,
-        paths: sl.paths.visible,
         territories: sl.territories.visible,
         labels: sl.labels.visible,
         peaks: sl.peaks.visible && doc.view.showPeaks,

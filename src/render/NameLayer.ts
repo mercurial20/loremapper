@@ -57,6 +57,7 @@ export class NameLayer implements WorldLayer {
   /** Whether objects, and rivers and roads, are shown at all (their names go with them). */
   private objectsShown = true;
   private pathsShown = true;
+  private roadsShown = true;
   /** Where names are drawn now, on screen (peak markers keep clear of them), and a count of redraws. */
   boxes: [number, number, number, number][] = [];
   version = 0;
@@ -80,10 +81,11 @@ export class NameLayer implements WorldLayer {
     this.lastKey = '';
   }
 
-  setShown(objects: boolean, paths: boolean) {
-    if (objects === this.objectsShown && paths === this.pathsShown) return;
+  setShown(objects: boolean, paths: boolean, roads: boolean) {
+    if (objects === this.objectsShown && paths === this.pathsShown && roads === this.roadsShown) return;
     this.objectsShown = objects;
     this.pathsShown = paths;
+    this.roadsShown = roads;
     this.lastKey = '';
   }
 
@@ -216,7 +218,7 @@ export class NameLayer implements WorldLayer {
         const o = e.src as MapObject;
         ok = this.objectsShown && !o.hidden && (layerShown.get(o.layerId) ?? true) && e.iconW * zoom >= MIN_ICON_PX;
       }
-      if (ok && e.kind === 'path') ok = this.pathsShown && !(e.src as PathFeature).hidden;
+      if (ok && e.kind === 'path') ok = ((e.src as PathFeature).kind === 'road' ? this.roadsShown : this.pathsShown) && !(e.src as PathFeature).hidden;
       // an adaptive name hides when what it names is shorter on screen than it
       if (ok && !sure && e.style.adaptive && e.kind === 'path' && e.length * zoom < 1.2 * e.node.worldWidth * zoom) ok = false;
       e.node.renderable = false;

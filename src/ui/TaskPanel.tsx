@@ -25,7 +25,7 @@ const TASK_LAYERS: Record<TaskId, SystemLayerId[] | null> = {
   relief: ['terrain', 'peaks'],
   water: ['paths'],
   climate: ['biomes'],
-  realms: ['territories', 'paths', 'objects'],
+  realms: ['territories', 'roads', 'objects'],
   names: ['labels', 'peaks'],
   show: null,
 };

@@ -5,6 +5,7 @@ import { editor } from '../editor/Editor';
 import { pickRegionAt } from '../editor/geography/inspect';
 import { pickLake } from '../editor/lakes';
 import { fixedOutline } from '../model/curves';
+import { pathLayerOf, pathShown } from '../model/layers';
 import type { MapDocument, MapObject, PathOutlet, SelectionRef, Territory, Vec2 } from '../model/types';
 import { pathFraction } from '../render/NameLayer';
 import { territoryLabelPos } from '../render/TerritoryLayer';
@@ -319,7 +320,7 @@ export function selectTool(s: Session, look: PointerLook) {
     const lockedLayers = new Set(doc.objectLayers.filter((l) => l.locked || !l.visible).map((l) => l.id));
     for (const o of Object.values(doc.objects)) if (!o.hidden && !lockedLayers.has(o.layerId) && inside(o.x, o.y)) refs.push({ kind: 'object', id: o.id });
     for (const l of Object.values(doc.labels)) if (!l.hidden && inside(l.x, l.y)) refs.push({ kind: 'label', id: l.id });
-    for (const p of Object.values(doc.paths)) if (!p.hidden && p.points.every(([x, y]) => inside(x, y))) refs.push({ kind: 'path', id: p.id });
+    for (const p of Object.values(doc.paths)) if (pathShown(doc, p) && !doc.systemLayers[pathLayerOf(p.kind)].locked && p.points.every(([x, y]) => inside(x, y))) refs.push({ kind: 'path', id: p.id });
     const st = useEditor.getState();
     const base = d.additive ? st.selection : [];
     const ids = new Set(base.map((r) => r.id));

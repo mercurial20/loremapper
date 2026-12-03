@@ -175,7 +175,8 @@ export function normalizeDoc(d: Partial<MapDocument> | undefined): MapDocument {
     ],
     reference: d.reference ?? null,
     objectLayers: d.objectLayers?.length ? d.objectLayers : e.objectLayers,
-    systemLayers: { ...e.systemLayers, ...(d.systemLayers ?? {}) },
+    // (maps kept before roads had a layer of their own: roads were shown, hidden and locked with the rivers)
+    systemLayers: { ...e.systemLayers, ...(d.systemLayers?.paths && !d.systemLayers.roads ? { roads: { ...d.systemLayers.paths } } : {}), ...(d.systemLayers ?? {}) },
     view: { ...defaultView(), ...(d.view ?? {}) },
   };
 }

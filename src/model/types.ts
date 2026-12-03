@@ -323,7 +323,8 @@ export interface ObjectLayer {
   opacity: number;
 }
 
-export type SystemLayerId = 'terrain' | 'biomes' | 'paths' | 'territories' | 'objects' | 'labels' | 'peaks' | 'fog';
+/** The map's own layers. `paths` is the rivers' (and all water painted or drawn); roads have `roads`. */
+export type SystemLayerId = 'terrain' | 'biomes' | 'paths' | 'roads' | 'territories' | 'objects' | 'labels' | 'peaks' | 'fog';
 
 export interface SystemLayerState {
   visible: boolean;
@@ -489,6 +490,7 @@ export function emptyDocument(): MapDocument {
       terrain: { visible: true, opacity: 1, locked: false },
       biomes: { visible: true, opacity: 1, locked: false },
       paths: { visible: true, opacity: 1, locked: false },
+      roads: { visible: true, opacity: 1, locked: false },
       territories: { visible: true, opacity: 1, locked: false },
       objects: { visible: true, opacity: 1, locked: false },
       labels: { visible: true, opacity: 1, locked: false },

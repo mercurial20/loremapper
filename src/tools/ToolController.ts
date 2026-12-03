@@ -181,6 +181,8 @@ function toolController() {
       brush.beginStroke(tool, x, y);
       return;
     }
+    // (a river or a road is not drawn on a locked layer)
+    if ((tool === 'river' || tool === 'lake' || tool === 'road') && layerLocked(tool)) return;
     PRESS[tool]?.(e, x, y);
   };
 

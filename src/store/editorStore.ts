@@ -59,7 +59,8 @@ interface EditorState {
   flattenMode: 'sample' | 'fixed';
   flattenHeight: number;
   biome: number;
-  eraseTargets: { biomes: boolean; objects: boolean; paths: boolean; labels: boolean };
+  /** What the eraser takes: `paths` the rivers' points, `roads` the roads' and borders'. */
+  eraseTargets: { biomes: boolean; objects: boolean; paths: boolean; roads: boolean; labels: boolean };
   fogMode: 'hide' | 'reveal';
   /** Show what fog hides (editor preview). */
   fogPreview: boolean;
@@ -247,7 +248,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   flattenMode: 'sample',
   flattenHeight: 200,
   biome: 1,
-  eraseTargets: { biomes: true, objects: true, paths: false, labels: false },
+  eraseTargets: { biomes: true, objects: true, paths: false, roads: false, labels: false },
   fogMode: 'hide',
   fogPreview: true,
   assetId: null,

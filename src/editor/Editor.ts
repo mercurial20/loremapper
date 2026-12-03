@@ -272,8 +272,8 @@ class Editor {
     L.labels.setStyle(style);
     L.names.setStyle(style);
     L.peaks.setStyle(style);
-    // names of objects and rivers are map text: shown with the labels, and with what they name
-    L.names.setShown(doc.systemLayers.objects.visible, doc.systemLayers.paths.visible);
+    // names of objects, rivers and roads are map text: shown with the labels, and with what they name
+    L.names.setShown(doc.systemLayers.objects.visible, doc.systemLayers.paths.visible, doc.systemLayers.roads.visible);
     L.names.container.visible = doc.systemLayers.labels.visible;
     L.names.container.alpha = doc.systemLayers.labels.opacity;
     const sl = doc.systemLayers;
@@ -281,7 +281,8 @@ class Editor {
       c.visible = s.visible;
       c.alpha = s.opacity;
     };
-    vis(L.paths.container, sl.paths);
+    // (rivers are water: the terrain draws them, by the rivers' layer; the line layer here is the roads')
+    vis(L.paths.container, sl.roads);
     vis(L.territories.container, sl.territories);
     vis(L.borders.container, sl.territories);
     vis(L.objects.container, sl.objects);
