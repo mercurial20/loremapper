@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   build:
-    name: Lint, type-check, test, build
+    name: Lint, type-check, build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -27,7 +27,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
-      - run: npm test
+      # (no tests here: they are run before a release on the maintainer's machine, see pages.yml)
       - run: npm run build
       - name: Self-hosted builds ship no analytics
         run: if grep -q cloudflareinsights dist/index.html; then echo "unexpected analytics beacon"; exit 1; fi

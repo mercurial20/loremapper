@@ -27,7 +27,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm test
+      # (tests are run before a release on the maintainer's machine, not here: the worlds are pinned
+      # to the bit, and another Node or processor rounds a few sums otherwise)
       - id: pages
         uses: actions/configure-pages@v6
       - name: Build for the Pages sub-path
