@@ -130,6 +130,14 @@ uniform sampler2D uPicked;
 uniform float uPickedKind;
 // asked only where the land is (MapRenderer.drawnLand): white on land, black on water
 uniform float uProbe;
+// the land's fine heights about the view (terrain/pyramid): fine cells, uFineScale of them to a
+// cell of the map, the first one's corner at uFineOrigin (cells of the map), uFineSize of them in
+// all; far under any land (-1e9) where there are none. On: the shore is drawn from them
+uniform sampler2D uFine;
+uniform float uFineOn;
+uniform vec2 uFineOrigin;
+uniform float uFineScale;
+uniform vec2 uFineSize;
 uniform vec4 uPickedRect;
 uniform float uPickedLocal;
 // (how broad it is, world cells: a small one's glow is as much narrower)
@@ -241,6 +249,29 @@ vec3 hSmoothGrad(vec2 w) {
       drow += dx[x] * v;
     }
     s += vec3(wy[y] * row, wy[y] * drow, dy[y] * row);
+  }
+  return s;
+}
+
+// the land's height from the fine cells about the view: a cubic B-spline through them, as the
+// ground is drawn through the map's own cells; far under any land where there are none
+float fineHeight(vec2 wp) {
+  // (a map that joins left to right: the fine cells may lie a turn of the world on)
+  float span = uFineSize.x / uFineScale;
+  if (wp.x < uFineOrigin.x) wp.x += uWorldSize.x;
+  else if (wp.x >= uFineOrigin.x + span) wp.x -= uWorldSize.x;
+  vec2 t = (wp - uFineOrigin) * uFineScale - 0.5;
+  vec2 i = floor(t);
+  if (i.x < 1.0 || i.y < 1.0 || i.x > uFineSize.x - 3.0 || i.y > uFineSize.y - 3.0) return -1e9;
+  vec2 f = t - i;
+  vec4 wx = bspline(f.x);
+  vec4 wy = bspline(f.y);
+  ivec2 p = ivec2(i);
+  float s = 0.0;
+  for (int y = 0; y < 4; y++) {
+    float row = 0.0;
+    for (int x = 0; x < 4; x++) row += wx[x] * texelFetch(uFine, p + ivec2(x - 1, y - 1), 0).r;
+    s += wy[y] * row;
   }
   return s;
 }
@@ -484,7 +515,11 @@ void main() {
   // fractal detail so coastlines and contours stay crisp & organic when zoomed in;
   // it fades out in deeper water so steep undersea slopes never sprout phantom coasts
   float nearSurface = h < uSea ? 1.0 - smoothstep(15.0, 150.0, uSea - h) : 1.0;
-  float hD = h + coastDetail(wp) * min(gmag / uPatScale.y, 3000.0) * 1.3 * nearSurface;
+  // (close up the shore is the fine tiles' land, which holds that detail as data; where there are
+  // none, and from afar, it is worked out here)
+  float hD = -1e9;
+  if (uFineOn > 0.5 && uPatScale.y == 1.0 && px <= 0.7) hD = fineHeight(wp);
+  if (hD < -1e7) hD = h + coastDetail(wp) * min(gmag / uPatScale.y, 3000.0) * 1.3 * nearSurface;
 
   float s = hD - uSea;
   // in pixel art the height is constant inside a block, so measure the coast in blocks from the gradient

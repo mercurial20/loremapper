@@ -1,6 +1,7 @@
 import { assetLibrary } from '../assets/library';
 import { formatLength } from '../core/units';
 import { editor } from '../editor/Editor';
+import { fineLand } from '../editor/fineLand';
 import { mapSpan } from '../model/names';
 import { hexToNumber, STYLE_PRESETS } from '../render/styles';
 import { brushGroupOf, useEditor } from '../store/editorStore';
@@ -95,8 +96,8 @@ export function pointerLook(s: Session, area: AreaTool) {
           y,
           lat: m.geo.lat(y),
           lon: m.geo.lon(x),
-          // (what the map draws there: land where it shows land, with the shore's fretting; the cells' own height where it cannot be asked)
-          elevation: (editor.projView ? null : editor.renderer?.drawnHeightAt(x, y)) ?? m.heightAt(x, y) - m.seaLevel,
+          // (what the map draws there: the fine tiles' land where there are any, else asked of the shader; the cells' own height where it cannot be asked)
+          elevation: (editor.projView ? null : (fineLand.overSea(x, y) ?? editor.renderer?.drawnHeightAt(x, y))) ?? m.heightAt(x, y) - m.seaLevel,
           biome: m.biomeAt(x, y),
           fog: m.fogAt(x, y),
           lake: lakeLevelAt(m, x, y),

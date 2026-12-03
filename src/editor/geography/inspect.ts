@@ -4,6 +4,7 @@ import { landKind, type Geography, type RegionInfo } from '../../terrain/geograp
 import { pickedCells } from '../../terrain/pickedCells';
 import { bodyAt } from '../../terrain/smallBody';
 import { editor } from '../Editor';
+import { fineLand } from '../fineLand';
 import { current, ensureGeography, freshGeography, regionAt } from './current';
 
 /** The side of the square of the screen, in pixels, looked at about a point to tell what lies there: a body's grid of points at its coarsest spans it (see smallBody.ts). */
@@ -101,8 +102,13 @@ export async function pickRegionAt(x: number, y: number) {
   // (the land as the screen shows it about the point, asked of the map's own shader; followed
   // pixel by pixel, then on grids twice and four times as coarse over the same square)
   const zoom = rd.camera.zoom;
-  const drawn = rd.drawnLand(x, y, SEEN_PX);
+  // (close up the land is the fine tiles': data; the shader is asked only of places they do not hold)
+  let drawn: Uint8Array | null = null;
   const over = (px: number, py: number) => {
+    const fine = fineLand.overSea(px, py);
+    // (its height itself: so a small body's highest point and mean are told as they are)
+    if (fine !== null) return fine >= 0 ? Math.max(fine, 1e-6) : fine;
+    drawn ??= rd.drawnLand(x, y, SEEN_PX);
     const i = Math.round((px - x) * zoom) + SEEN_PX / 2;
     const j = Math.round((py - y) * zoom) + SEEN_PX / 2;
     return i >= 0 && j >= 0 && i < SEEN_PX && j < SEEN_PX && drawn[j * SEEN_PX + i] ? 1 : -1;

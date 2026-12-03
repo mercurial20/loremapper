@@ -67,13 +67,16 @@ export class RasterTileLayer {
   private ramp: TextureSource | null;
   /** Which cells are the picked land's or water's own (see MapRenderer.setPicked). */
   private picked: TextureSource | null;
+  /** The land's fine heights about the view (see MapRenderer.setFine); none for a layer that is not the world's own. */
+  private fine: TextureSource | null;
 
-  constructor(model: TerrainModel, kind: Kind, styleUniforms: UniformGroup, ramp: TextureSource | null, picked: TextureSource | null = null) {
+  constructor(model: TerrainModel, kind: Kind, styleUniforms: UniformGroup, ramp: TextureSource | null, picked: TextureSource | null = null, fine: TextureSource | null = null) {
     this.model = model;
     this.kind = kind;
     this.styleUniforms = styleUniforms;
     this.ramp = ramp;
     this.picked = picked;
+    this.fine = fine;
     this.S = model.TS + APRON * 2;
     this.Sh = model.biome.TS + APRON * 2;
     this.Sw = model.water.TS + APRON * 2;
@@ -190,6 +193,7 @@ export class RasterTileLayer {
           uRiver2: (own.river2 ?? this.defaults.river)!,
           uRamp: this.ramp!,
           uPicked: this.picked ?? this.standIn(),
+          uFine: this.fine ?? this.standIn(),
           uDetailAtlas: this.detail?.atlas ?? this.standIn(),
           uDetailInfo: this.detail?.info ?? this.standIn(),
           uDetailField: this.detail?.field ?? this.standIn(),

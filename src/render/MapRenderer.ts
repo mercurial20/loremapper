@@ -42,6 +42,8 @@ export class MapRenderer {
   private ramp!: BufferImageSource;
   /** Which cells are the picked land's or water's own, over the whole map (a single cell until one is picked); and which kind is picked, and whether it is shown. */
   private picked!: BufferImageSource;
+  /** The land's fine heights about the view (a single cell until some are given): see setFine. */
+  private fine!: BufferImageSource;
   private pickedKind = 0;
   private pickedShown = true;
   private dirty = true;
@@ -127,6 +129,10 @@ export class MapRenderer {
       uPickedLocal: { value: 0, type: 'f32' },
       uPickedSpan: { value: 1, type: 'f32' },
       uProbe: { value: 0, type: 'f32' },
+      uFineOn: { value: 0, type: 'f32' },
+      uFineOrigin: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
+      uFineScale: { value: 1, type: 'f32' },
+      uFineSize: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },
       uDetailOn: { value: 0, type: 'f32' },
       uDetailScale: { value: new Float32Array([250, 2000]), type: 'vec2<f32>' },
       uDetailPatch: { value: 128, type: 'f32' },
@@ -153,7 +159,9 @@ export class MapRenderer {
 
     this.picked = new BufferImageSource({ resource: new Uint8Array(1), width: 1, height: 1, format: 'r8unorm', scaleMode: 'linear', addressMode: 'repeat', autoGenerateMipmaps: false, alphaMode: 'no-premultiply-alpha' });
 
-    this.terrain = new RasterTileLayer(this.model, 'terrain', this.styleUniforms, this.ramp, this.picked);
+    this.fine = new BufferImageSource({ resource: new Float32Array(1), width: 1, height: 1, format: 'r32float', scaleMode: 'nearest', addressMode: 'clamp-to-edge', autoGenerateMipmaps: false, alphaMode: 'no-premultiply-alpha' });
+
+    this.terrain = new RasterTileLayer(this.model, 'terrain', this.styleUniforms, this.ramp, this.picked, this.fine);
     this.fog = new RasterTileLayer(this.model, 'fog', this.styleUniforms, null);
     this.roots.push({ container: this.terrain.container, cull: (a, b, c, d) => this.terrain.cull(a, b, c, d) });
     this.unsub = this.model.subscribe((layer, rect) => {
@@ -309,6 +317,26 @@ export class MapRenderer {
   }
 
   /**
+   * The land's fine heights about the view, to draw the shore from (see terrain/pyramid): `data`,
+   * `w` × `h` fine cells row by row (m; -1e9 where there are none), `scale` of them to a cell of
+   * the map, the first one's corner at (`x0`, `y0`), cells of the map. Null: the map draws the
+   * shore's fretting itself, as it did.
+   */
+  setFine(win: { data: Float32Array; w: number; h: number; x0: number; y0: number; scale: number } | null) {
+    if (!this.styleUniforms) return;
+    const u = this.styleUniforms.uniforms as Record<string, unknown>;
+    u.uFineOn = win ? 1 : 0;
+    if (win) {
+      u.uFineOrigin = new Float32Array([win.x0, win.y0]);
+      u.uFineScale = win.scale;
+      u.uFineSize = new Float32Array([win.w, win.h]);
+      this.fine.resource = win.data;
+      if (!this.fine.resize(win.w, win.h)) this.fine.update();
+    }
+    this.requestRender();
+  }
+
+  /**
    * Light the shore of a picked land or water, as the map itself draws that shore, at every zoom:
    * `own` says, point by point of a grid `w` × `h`, which are the picked one's (255, else 0);
    * `land`: whether it is a land; `span`: how broad it is at its narrower, world cells; `rect`: the
@@ -458,7 +486,11 @@ export class MapRenderer {
   drawWorld(zoom: number, cx: number, cy: number, vw: number, vh: number, target?: RenderSurface) {
     const zoomChanged = zoom !== this.lastZoom;
     this.lastZoom = zoom;
-    (this.styleUniforms.uniforms as Record<string, unknown>).uZoom = zoom;
+    const u = this.styleUniforms.uniforms as Record<string, unknown>;
+    u.uZoom = zoom;
+    // (the fine tiles lie about the screen's view: a picture of another part, at another zoom, has its shore drawn the old way)
+    const fineOn = u.uFineOn;
+    if (target) u.uFineOn = 0;
     this.terrain.sync();
     this.fog.sync();
     const W = this.model.W;
@@ -486,6 +518,7 @@ export class MapRenderer {
       }
     }
     if (first) this.renderer.render({ container: new Container(), clear: true, target });
+    u.uFineOn = fineOn;
   }
 
   /** Draw the fine relief of real land from this library (when zoomed in past the map's cells). */
@@ -505,6 +538,7 @@ export class MapRenderer {
       this.terrain?.destroy();
       this.fog?.destroy();
       this.picked?.destroy();
+      this.fine?.destroy();
       this.probeTarget?.destroy(true);
       for (const r of this.roots) if (!r.container.destroyed) r.container.destroy({ children: true });
       this.renderer.destroy({ removeView: true });

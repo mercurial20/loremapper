@@ -1618,6 +1618,16 @@ input[type='range']::-moz-range-thumb {
     transform: translate(-50%, 8px);
   }
 }
+.sb-fine {
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--muted);
+  cursor: pointer;
+}
+.sb-fine.on {
+  color: var(--accent-2);
+}
 .online-count {
   position: absolute;
   left: 50%;

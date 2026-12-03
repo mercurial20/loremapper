@@ -5,7 +5,7 @@ import { defaultName, kindLabel, regionName } from '../editor/geography/names';
 import { freshGeography, regionAt } from '../editor/geography/current';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
-import { useViewInfo } from '../store/viewInfo';
+import { useFineInfo, useViewInfo } from '../store/viewInfo';
 import { formatNumber } from '../i18n';
 import { useTranslation } from 'react-i18next';
 
@@ -29,6 +29,29 @@ function RegionUnderCursor({ x, y, land }: { x: number; y: number; land: boolean
       <b>{name}</b>
       {name.startsWith(kindLabel(r.kind)) || r.kind === 'ocean' ? '' : ` · ${kindLabel(r.kind)}`} · {formatArea(r.areaKm2, units)}
     </span>
+  );
+}
+
+/**
+ * The fine land's switch (an experiment): on, the shore close up is drawn from fine tiles of data;
+ * beside it the level in view, a fine cell's breadth, and what the tiles cost.
+ */
+function FineLandSwitch() {
+  const { t } = useTranslation();
+  const fine = useFineInfo();
+  const units = useEditor((s) => s.units);
+  return (
+    <button
+      className={'sb-item sb-fine' + (fine.on ? ' on' : '')}
+      onClick={() => useFineInfo.setState({ on: !fine.on })}
+      title={t('An experiment. On: close up, the shore is drawn from fine tiles of data, and what is picked and the height under the pointer are read from the same tiles. Off: the map draws the shore\'s detail itself, as before.')}
+    >
+      {fine.on
+        ? fine.level
+          ? t('Fine land: level {level} · cell {cell} · {tiles} tiles · {ms} ms a tile · {mb} MB', { level: fine.level, cell: formatLength(fine.cellM / 1000, units), tiles: fine.tiles, ms: fine.tileMs.toFixed(1), mb: fine.megabytes.toFixed(0) })
+          : t('Fine land: on (zoom in)')
+        : t('Fine land: off')}
+    </button>
   );
 }
 
@@ -67,6 +90,7 @@ export function StatusBar() {
         <span className="sb-item muted">{readOnly ? t('Tap the map to see what is there') : t('Move over the map to inspect elevation and coordinates')}</span>
       )}
       <span className="spacer" />
+      {!readOnly && <FineLandSwitch />}
       {stats && meta && (
         <span className="sb-item" title={geo?.flat ? t('Land share of the whole map') : t('Measured on the sphere: each cell is weighted by its true surface area')}>
           {stats.areaKm2 > 0

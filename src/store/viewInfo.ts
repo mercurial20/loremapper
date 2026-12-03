@@ -9,3 +9,19 @@ export interface ViewInfo {
   viewH: number;
 }
 export const useViewInfo = create<ViewInfo>(() => ({ zoom: 1, centerX: 0, centerY: 0, viewW: 1, viewH: 1 }));
+
+/**
+ * The fine land in view (an experiment, see editor/fineLand.ts): whether the map's shore is drawn
+ * from fine tiles of data, and what they cost.
+ */
+export interface FineInfo {
+  on: boolean;
+  /** The level in view (0: none; level L has 2^L fine cells to a cell of the map), and a fine cell's breadth, m. */
+  level: number;
+  cellM: number;
+  /** Tiles kept, the mean time one took to make (ms), and the memory they take (MB). */
+  tiles: number;
+  tileMs: number;
+  megabytes: number;
+}
+export const useFineInfo = create<FineInfo>(() => ({ on: true, level: 0, cellM: 0, tiles: 0, tileMs: 0, megabytes: 0 }));

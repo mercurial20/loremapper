@@ -23,6 +23,7 @@ import { TerrainModel } from '../terrain/TerrainModel';
 import { i18n, t } from '../i18n';
 import { selectedLake } from './lakes';
 import { areaLands } from './areaLands';
+import { fineLand } from './fineLand';
 import { watchBorders } from './regions';
 import { cancelSources } from './sourceWorker';
 import { Autosave } from './autosave';
@@ -153,6 +154,7 @@ class Editor {
     this.projView = null;
     this.layers?.objects.dispose();
     areaLands.unmount();
+    fineLand.unmount();
     this.rivers?.dispose();
     this.rivers = null;
     this.renderer?.destroy();
@@ -192,6 +194,8 @@ class Editor {
     // the detail areas' relief, laid over the terrain
     areaLands.mount(renderer, model, meta.id);
     areaLands.onChange = () => this.scheduleSave();
+    // the land's fine tiles about the view (an experiment)
+    fineLand.mount(renderer, model);
     // the fine relief of real land, drawn when zoomed in: off (patches laid over the land read as
     // noise and ignore its rivers; see generator-rethink)
     if (RELIEF_DETAIL)
@@ -208,6 +212,7 @@ class Editor {
     const cam = await getSetting<{ x: number; y: number; zoom: number } | null>('camera:' + meta.id, null);
     if (seq !== this.mountSeq) return;
     if (cam && Number.isFinite(cam.zoom)) renderer.camera.centerOn(cam.x, cam.y, cam.zoom);
+    fineLand.update();
     this.unsubs.push(watchBorders(), this.watchDocument(model, overlay, paths), this.watchEditorState(renderer, overlay), this.watchLanguage(renderer), this.watchTerrain(model), this.watchView(renderer, meta.id));
     const c = renderer.camera;
     useViewInfo.setState({ zoom: c.zoom, centerX: c.x, centerY: c.y, viewW: c.viewW, viewH: c.viewH });
