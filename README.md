@@ -10,7 +10,7 @@ A free fantasy map editor that runs in your browser.<br/>
 Sculpt real terrain, paint forests and deserts, draw rivers, roads and borders,<br/>
 drop in castles and dragons, and hide the unexplored under fog of war.
 
-[![Version](https://img.shields.io/badge/version-1.3.1--alpha.4-e6a94f)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.4.0--alpha.1-e6a94f)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-3f8f5a)](LICENSE)
 [![Try it online](https://img.shields.io/badge/try%20it-online-e6a94f?logo=github)](https://mercurial20.github.io/loremapper/)
 [![Self-hosted](https://img.shields.io/badge/self--hosted-docker%20compose%20up-2f5d9a)](#b-docker)
@@ -428,6 +428,11 @@ uses two small analytics services and a counter, only so we can see whether the 
   | a tool, map style or projection was used (once per visit for each) | the tool's, style's or projection's name |
   | generating, exporting or importing failed | which of the three (never the error message) |
 
+- The **Real land** generator (alpha), when you choose it, reads the relief of real
+  places from the open [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)
+  dataset on Amazon's servers while a map is made. Those requests name places of the
+  Earth, never anything of your map; like any request, they show Amazon your IP
+  address and browser. The procedural generator asks nothing of the net.
 - A small counter of our own (a [Cloudflare Worker](https://workers.cloudflare.com/),
   its code is in [`workers/online`](workers/online)) knows how many people are using
   the app right now. While you are doing something, the app tells it "here" at most
@@ -504,6 +509,7 @@ So far testing has been on macOS. Windows and Linux reports are very welcome.
 - The whole interface in Russian, in Chrome: every dialog, tool, panel and selection was opened with a scan for leftover English, and switching the language while drawing keeps the map and the open panels.
 - Painted rivers in Chrome: a river painted across a mountain massif falls steadily from source to mouth through a V-shaped gorge, and one undo restores the ground.
 - Names on the map (1.3.1-alpha.2), in Chrome: symbols placed at different zooms come out the same size; the eight resize handles; group styles, groups of one's own (create, assign, delete, undo); names hiding and showing with zoom; dragging names of objects and rivers; names on a planet across the seam; image exports of the whole map and in the globe projection. Maps from earlier versions open with their labels kept; this release moves the project format to version 6, so maps saved by it need 1.3.1-alpha.2 or later.
+- 1.4.0-alpha.1, in Chrome: a map made by each generator (Real land on a 120 km map, with the net), a detail area placed, entered and painted in, a realm of two pieces, a road, the separate Roads and Rivers layers, the brush on the screen at two zooms, heights by the shore, the count of people here. 459 unit tests, lint, type-check and the production build pass. This release moves the project format to version 11, so maps saved by it need 1.4.0 or later.
 - Projects and browser-saved maps from v1.0.0-beta.2 open unchanged. This release moves the project format to version 3 (painted water), so maps saved by it need 1.2.3 or later.
 
 ## 🐞 Reporting bugs and contributing

@@ -48,7 +48,7 @@ const SCHEMA = {
     tool: ['select', 'info', 'pan', 'raise', 'lower', 'ridge', 'smooth', 'flatten', 'paint', 'erase', 'river', 'lake', 'road', 'border', 'object', 'label', 'territory', 'fog', 'peak', 'measure', 'area'],
   },
   operation_failed: { op: ['generate', 'export', 'import'] },
-  whats_new: { action: ['shown', 'close', 'generate', 'wind', 'sources', 'ranges'] },
+  whats_new: { action: ['shown', 'close', 'land', 'workspace', 'realms', 'areas', 'roads'] },
 } as const;
 
 type Schema = typeof SCHEMA;

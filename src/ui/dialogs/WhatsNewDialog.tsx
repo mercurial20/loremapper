@@ -14,55 +14,51 @@ import { Modal } from './Modal';
  * Rewrite NEWS, and bump ANNOUNCEMENT, for the next one.
  */
 
-type Action = 'generate' | 'sources' | 'ranges';
-
 interface News {
-  id: Action | 'wind';
+  /** What the card is about; "Try it" takes its user there (see `tryIt`). */
+  id: 'land' | 'workspace' | 'realms' | 'areas' | 'roads';
   title: string;
   text: string;
   image: string;
   alpha?: boolean;
-  /** What "Try it" does. */
-  action: Action;
 }
 
 const NEWS: News[] = [
   {
-    id: 'generate',
-    title: N_('A new world generator'),
+    id: 'land',
+    title: N_('Real land'),
     text: N_(
-      'Worlds are made at their true size: a mountain range is 100–200 km wide on a map of any size. Valleys cut into the land, ranges with valleys along them, rivers that start in the hills. Small maps have presets of their own (part of a continent, coast, peninsula, island, meteorite crater…); big maps have continents of real size with seas between them.',
+      'A flat map of 80 to 1000 km can be laid of pieces of the real Earth: real coasts, ranges and valleys, found to fit your map and sewn together. Choose Real land when you generate; it needs the net. The procedural generator is still the one chosen at first.',
     ),
-    image: 'whats-new/generator.webp',
-    action: 'generate',
-  },
-  {
-    id: 'wind',
-    title: N_('Wind and climate'),
-    text: N_(
-      'Flat maps have a prevailing wind: where it blows from, how strong, how moist and how warm. Slopes facing it are wet and wooded, the land behind a range lies in its rain shadow. Find it under Advanced settings when you generate.',
-    ),
-    image: 'whats-new/wind.webp',
-    action: 'generate',
-  },
-  {
-    id: 'sources',
-    title: N_('Water from a source'),
-    text: N_(
-      'Place a source and its water finds its own way: a river follows the slope, meanders and leaves oxbow lakes, fills hollows into lakes and runs on through them, losing water on the way in dry land. River tool → From a source.',
-    ),
-    image: 'whats-new/sources.webp',
+    image: 'whats-new/land.jpg',
     alpha: true,
-    action: 'sources',
   },
   {
-    id: 'ranges',
-    title: N_('Mountain ranges you can edit'),
+    id: 'workspace',
+    title: N_('A tidier workspace'),
     text: N_(
-      "A generated world's mountains are ranges you can select and change: height, width, how the width varies along them, another variant. New settings decide how much of the land they cover.",
+      'Tasks on the left: world, relief, water, climate, countries, names, display, each with its own tools and layers. What you select opens on the right. The map opens with Select in hand, and a brush shows its size and always fits the screen.',
     ),
-    image: 'whats-new/ranges.webp',
-    action: 'ranges',
+    image: 'whats-new/workspace.jpg',
+  },
+  {
+    id: 'realms',
+    title: N_('Countries of several pieces'),
+    text: N_('A realm can be a mainland and its islands: one name, one colour, one border. Turn on “Add to the selected realm” and draw the next piece.'),
+    image: 'whats-new/realms.jpg',
+  },
+  {
+    id: 'areas',
+    title: N_('Places in fine detail'),
+    text: N_('Mark a place, from a few hundred metres to tens of kilometres across, and it gets a much finer grid of its own, down to about a metre a cell: a city, a battle site, close-up relief. World → Place an area.'),
+    image: 'whats-new/areas.jpg',
+    alpha: true,
+  },
+  {
+    id: 'roads',
+    title: N_('Roads as wide as they are'),
+    text: N_('A road has a class, a true width in metres and a surface: a line from afar, the road itself close up. Roads and rivers are separate layers now: hide or lock one without touching the other.'),
+    image: 'whats-new/roads.jpg',
   },
 ];
 
@@ -77,14 +73,13 @@ export function WhatsNewDialog() {
   const tryIt = (n: News) => {
     void setSetting(ANNOUNCEMENT_KEY, ANNOUNCEMENT);
     track('whats_new', { action: n.id });
-    if (n.action === 'generate') set({ dialog: 'generate' });
-    else if (n.action === 'sources') {
-      set({ dialog: null, riverMode: 'source' });
-      useEditor.getState().setTool('river');
-    } else {
-      set({ dialog: null, rangeMode: 'lines' });
-      useEditor.getState().setTool('ridge');
-    }
+    const st = useEditor.getState();
+    // (the real land is offered in the Generate dialog; the rest are a task's tools)
+    set({ dialog: n.id === 'land' ? 'generate' : null });
+    if (n.id === 'workspace') st.set({ task: 'world', taskPanelOpen: true });
+    else if (n.id === 'realms') st.setTool('territory');
+    else if (n.id === 'areas') st.setTool('area');
+    else if (n.id === 'roads') st.setTool('road');
   };
   return (
     <Modal
@@ -94,7 +89,7 @@ export function WhatsNewDialog() {
       footer={
         <div className="whats-new-foot">
           <small className="muted">
-            {t('Your maps stay as they are. To get the new terrain, generate a world again.')}{' '}
+            {t('Your maps stay as they are.')}{' '}
             <a href={`${COMMUNITY_LINKS.github.href}/blob/main/CHANGELOG.md`} target="_blank" rel="noopener noreferrer">
               {t('All changes')}
             </a>{' '}

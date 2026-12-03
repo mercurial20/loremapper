@@ -6,6 +6,41 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.0-alpha.1] — 2026-12-03
+
+### Added
+
+- **Real land** (alpha), a second world generator: a flat map of 80 to 1000 km is laid of whole pieces of the real Earth, found to fit the map's own geography, turned, mirrored and sewn together; places people know at sight are not taken. The relief is read over the net while the map is made (the open Terrain Tiles dataset); without the net, and for other maps, it makes the land by rules of its own. Choose it in *Generate*; where a map is of its size, it is offered there with a click. The procedural generator of the last release is unchanged and is the one chosen at first. *Mountains' age* (Advanced settings) tells on Real land's worlds: young ranges high and sharp, ancient ones worn low.
+- **A workspace by tasks.** Tasks on the left (World, Relief, Water, Climate, Countries, Names, Display), each with its own tools and layers; what is selected opens in a panel on the right, over the map.
+- **Realms of several pieces.** A realm can be a mainland and its islands: one name, one colour, one border. *Add to the selected realm* makes what you draw one more piece of it. Neighbours share their borders, and a territory can be filled between borders already drawn.
+- **Detail areas** (alpha, World → *Place an area*): a place from a few hundred metres to tens of kilometres across with a much finer grid of its own, down to about a metre a cell, and a deeper zoom. Its relief is made on the first edit inside it.
+- **Roads**: a class, a true width in metres and a surface. From afar a road is a line; close up it is drawn as itself, as wide as it truly is.
+- **Roads and rivers are separate layers**, each shown, hidden and locked by itself; a line on a hidden or locked layer is not picked, swept up by a selection frame or erased. The eraser takes river points and road points by separate switches. ([#2](https://github.com/mercurial20/loremapper/issues/2))
+- **Any land or water can be picked** with Select, down to an islet or a pond a few metres across, and is lit along the shore the map draws; an island the map draws as one is one.
+- Great maps: settlements by the land's area, names for the greatest rivers, as many rivers as the land holds (the least are left out from afar).
+- Image export: *Shrink names* (off by default) writes names at the picture's own scale, as before.
+- A count of the people using the app right now, kept by a small counter of our own; see *Privacy and analytics* in the README.
+
+### Changed
+
+- The editor opens with *Select & edit* in hand, not with the Raise brush.
+- A brush's ring always fits the screen (the size you set comes back when the view has room for it), and its size is written over it.
+- The height under the pointer is that of the land as drawn: land where the map shows land, water where it shows water; within a metre of sea level it is told to a tenth.
+- Exported pictures write names as the screen shows them.
+- Rivers have their true widths on maps made at their true size.
+- A realm's edge, and a picked landmass's, run along the shore the map draws.
+- The anonymous count of generated worlds says which generator made them.
+
+### Fixed
+
+- Two islands that touch only at a corner of the map's cells, with the sea drawn between them, are two.
+- Wide river arcs and other river drawing faults close up.
+
+### For older maps
+
+- Maps and projects of earlier versions open as they were. Roads get a layer of their own, left as the layer they shared with the rivers was.
+- The project format is now version 11: maps saved by this release need 1.4.0 or later.
+
 ## [1.3.1-alpha.4] — 2026-11-05
 
 ### Added
