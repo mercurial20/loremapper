@@ -32,6 +32,8 @@ export class MapRenderer {
    * its z-order (a later copy's terrain never paints over earlier vectors).
    */
   private roots: { container: Container; cull?: (x0: number, y0: number, x1: number, y1: number) => void }[] = [];
+  /** How many layers were inserted right over the terrain (see insertAfterTerrain). */
+  private overTerrain = 0;
   camera: Camera;
   terrain!: RasterTileLayer;
   fog!: RasterTileLayer;
@@ -123,6 +125,7 @@ export class MapRenderer {
       uSeed: { value: 0, type: 'f32' },
       uPatScale: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },
       uPatOrigin: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
+      uFrame: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
       uLakeSelLevel: { value: -30000, type: 'f32' },
       uPickedKind: { value: 0, type: 'f32' },
       uPickedRect: { value: new Float32Array([0, 0, 1, 1]), type: 'vec4<f32>' },
@@ -201,11 +204,16 @@ export class MapRenderer {
     return this.styleUniforms.uniforms as Record<string, unknown>;
   }
 
-  /** A world layer drawn right over the terrain, under everything else (the detail areas' relief). */
-  insertAfterTerrain(layer: WorldLayer) {
+  /**
+   * A world layer drawn right over the terrain, under everything else: the land itself (the detail
+   * areas' relief), or with `over` what stands on the land (the forest's things), which is drawn
+   * over every layer of the land whichever was inserted first.
+   */
+  insertAfterTerrain(layer: WorldLayer, over = false) {
     this.layers.push(layer);
     const i = this.roots.findIndex((r) => r.container === this.terrain.container);
-    this.roots.splice(i + 1, 0, { container: layer.container, cull: layer.cull?.bind(layer) });
+    this.roots.splice(i + 1 + (over ? this.overTerrain : 0), 0, { container: layer.container, cull: layer.cull?.bind(layer) });
+    this.overTerrain++;
   }
 
   /** Insert world layers (in draw order) between terrain and fog. */

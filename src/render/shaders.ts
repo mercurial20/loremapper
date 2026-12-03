@@ -182,6 +182,9 @@ uniform float uSeed;
 // but lays its patterns in the world's cells, so they run on across its edge (the world: 1, 0)
 uniform vec2 uPatScale;
 uniform vec2 uPatOrigin;
+// a detail area's own grid, in its cells: it fades out over the outer part of its frame, so its fine
+// relief meets the world's smooth relief without a hard edge (the world: 0, no fade)
+uniform vec2 uFrame;
 // stylisation: cel-shaded light bands, colour levels, screen-pixel blocks, engraved hatching
 uniform float uCel;
 uniform float uPosterize;
@@ -329,7 +332,8 @@ vec4 trees(vec2 p, float P, float density, vec3 base, out float groundShadow) {
 // how open a forest is at a place (cells of the map's patterns): 1 in a glade, 0 among the trees.
 // Glades are some hundreds of metres across and fixed in the world
 float gladeAt(vec2 wp) {
-  return smoothstep(0.63, 0.74, fbmW(wp, uCellKm * 1000.0 / 320.0, 77.0, 3));
+  // (a cell of the patterns is the world's: a detail area's own cell is uPatScale of it)
+  return smoothstep(0.63, 0.74, fbmW(wp, uCellKm * 1000.0 / uPatScale.y / 320.0, 77.0, 3));
 }
 
 // trees of their true size on a lattice of P cells round the world (scale of them to a cell of
@@ -686,7 +690,8 @@ void main() {
     float fringe = mix(0.35, 0.85, uBiomeSoft);
     float dens = smoothstep(0.03, fringe, fd + (fbmW(wp, 0.9, 0.0, 3) - 0.5) * 0.3);
     // ---- cover by zoom: what a pixel shows of the forest goes by the ground it covers, metres
-    float cellM = uCellKm * 1000.0;
+    // (a cell of the patterns, metres: the world's, in a detail area too)
+    float cellM = uCellKm * 1000.0 / uPatScale.y;
     float mpp = cellM / zp;
     // glades: openings some hundreds of metres across, fixed in the world; from afar the forest is whole
     float glade = 0.0;
@@ -1075,7 +1080,14 @@ void main() {
   float grain = hash12(floor(mod(wp, 256.0) * max(zp, 1.0)) + 0.5) - 0.5;
   col *= 1.0 + grain * uGrain;
 
-  finalColor = vec4(col, 1.0);
+  // ---------- a detail area's edge ----------
+  float shown = 1.0;
+  if (uFrame.x > 0.0) {
+    vec2 e = clamp(min(vWorld, uFrame - vWorld) / (uFrame / 32.0), 0.0, 1.0);
+    e = e * e * (3.0 - 2.0 * e);
+    shown = e.x * e.y;
+  }
+  finalColor = vec4(col * shown, shown);
 }
 `;
 

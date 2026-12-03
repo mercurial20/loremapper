@@ -7,6 +7,7 @@ import { useDrawProbes } from '../store/viewInfo';
 import { COVER_TILE_M, forestTile, type CoverWorld } from '../terrain/cover/forest';
 import { isOpenWater } from '../terrain/lakes';
 import type { TerrainModel } from '../terrain/TerrainModel';
+import { areaLands } from './areaLands';
 import { fineLand } from './fineLand';
 
 /*
@@ -38,7 +39,8 @@ class CoverObjects {
     this.renderer = renderer;
     this.model = model;
     this.layer = new CoverLayer();
-    renderer.insertAfterTerrain(this.layer);
+    // (over the detail areas' relief too: an area is land, and the things stand on it)
+    renderer.insertAfterTerrain(this.layer, true);
     this.sortWays();
     this.loadSet();
     this.unsubs.push(
@@ -152,7 +154,16 @@ class CoverObjects {
       cellM,
       seed: ((useDoc.getState().meta?.seed ?? 0) % 1000) + 0.5,
       forestAt: (x, y) => model.biome.sample(x / scale, y / scale, 1) / 255,
-      landAt: (x, y) => ((fineLand.overSea(x, y) ?? model.drawnHeightAt(x, y) - model.seaLevel) > 0.05 && !isOpenWater(model, x, y) && !this.onWay(x, y)),
+      landAt: (x, y) => {
+        // (where a detail area is shown, the land is the area's own)
+        const area = areaLands.shownAt(x, y);
+        if (area) {
+          const ax = (x - area.rect.x) * area.sx;
+          const ay = (y - area.rect.y) * area.sy;
+          return area.model.drawnHeightAt(ax, ay) - area.model.seaLevel > 0.05 && !isOpenWater(area.model, ax, ay) && !this.onWay(x, y);
+        }
+        return (fineLand.overSea(x, y) ?? model.drawnHeightAt(x, y) - model.seaLevel) > 0.05 && !isOpenWater(model, x, y) && !this.onWay(x, y);
+      },
     };
     const wanted = new Set<string>();
     const missing: [number, number][] = [];

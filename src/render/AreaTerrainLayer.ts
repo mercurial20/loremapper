@@ -1,4 +1,4 @@
-import { Container, Sprite, Texture, type UniformGroup } from 'pixi.js';
+import { Container, type UniformGroup } from 'pixi.js';
 import type { AreaLand } from '../terrain/areaLand';
 import type { MapRenderer, WorldLayer } from './MapRenderer';
 import type { RasterTileLayer } from './RasterTileLayer';
@@ -12,38 +12,12 @@ interface Entry {
   unsub: () => void;
 }
 
-let edgeTexture: Texture | null = null;
-/**
- * A mask that fades an area out over the outer part of its frame, so its fine relief meets the
- * world's smooth relief without a hard edge (on display only: the area's data runs to its edge).
- */
-function edge(): Texture {
-  if (edgeTexture) return edgeTexture;
-  const n = 128;
-  const band = 4;
-  const c = document.createElement('canvas');
-  c.width = c.height = n;
-  const ctx = c.getContext('2d')!;
-  const img = ctx.createImageData(n, n);
-  const s = (d: number) => {
-    const t = Math.min(1, Math.max(0, d / band));
-    return t * t * (3 - 2 * t);
-  };
-  for (let y = 0; y < n; y++)
-    for (let x = 0; x < n; x++) {
-      const a = s(Math.min(x + 0.5, n - x - 0.5)) * s(Math.min(y + 0.5, n - y - 0.5));
-      const i = (y * n + x) * 4;
-      img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
-      img.data[i + 3] = Math.round(a * 255);
-    }
-  ctx.putImageData(img, 0, 0);
-  return (edgeTexture = Texture.from(c));
-}
-
 /**
  * The relief of the detail areas that are open, each drawn by the terrain shader on its own grid,
  * laid over the world's terrain in its frame. Each has its own copy of the style's uniforms: its
- * cells, its zoom and its hillshade are its own scale's.
+ * cells, its zoom and its hillshade are its own scale's. An area fades out over the outer part of its
+ * frame, so its fine relief meets the world's smooth relief without a hard edge (on display only:
+ * its data runs to its edge).
  */
 export class AreaTerrainLayer implements WorldLayer {
   readonly container = new Container();
@@ -63,11 +37,6 @@ export class AreaTerrainLayer implements WorldLayer {
     const { layer, uniforms } = this.renderer.createAreaTerrain(land.model);
     const holder = new Container();
     holder.addChild(layer.container);
-    const mask = new Sprite(edge());
-    mask.width = land.nx;
-    mask.height = land.ny;
-    holder.addChild(mask);
-    holder.mask = mask;
     holder.position.set(land.rect.x, land.rect.y);
     holder.scale.set(1 / land.sx, 1 / land.sy);
     layer.setRivers(land.rivers.grid);
@@ -112,6 +81,9 @@ export class AreaTerrainLayer implements WorldLayer {
       // the area's edge as they are outside it
       u.uPatScale = new Float32Array([1 / land.sx, 1 / land.sy]);
       u.uPatOrigin = new Float32Array([land.rect.x, land.rect.y]);
+      // its frame: the shader fades it out over the frame's outer part (a mask laid over it would be
+      // a surface as great as the area on the screen, which close up no graphics card holds)
+      u.uFrame = new Float32Array([land.nx, land.ny]);
       u.uLakeSelLevel = -30000;
       u.uDetailOn = 0;
       e.layer.sync();

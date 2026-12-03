@@ -127,6 +127,15 @@ class AreaLands {
     return this.lands.get(id);
   }
 
+  /** The area shown with its own relief at a place of the world, if any: the land drawn there is its own. */
+  shownAt(x: number, y: number): AreaLand | null {
+    for (const land of this.lands.values()) {
+      const r = land.rect;
+      if (x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h && this.layer?.has(land.id)) return land;
+    }
+    return null;
+  }
+
   /** Whether a rect of world cells meets an area's frame. */
   private meets(land: AreaLand, r: CellRect): boolean {
     const geo = this.world!.geo;
