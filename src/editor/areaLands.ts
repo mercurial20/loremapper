@@ -326,8 +326,12 @@ class AreaLands {
    * now on (as the detail over the world's relief). One step in the history.
    */
   strokeEnded(land: AreaLand, change: TileChange, label: string) {
-    // (the lakes made in the area follow its new ground, in the stroke's own step)
-    this.edited(land, [change], land.ownLakesFollow(change), label);
+    // (the lakes made in the area follow its new ground, in the stroke's own step; and all its
+    // lakes are made again by that ground here, so not once more when the brush has rested)
+    const own = land.ownLakesFollow(change);
+    clearTimeout(this.lakeTimers.get(land.id));
+    this.lakeTimers.delete(land.id);
+    this.edited(land, [change], own, label);
   }
 
   /**

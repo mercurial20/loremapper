@@ -6,7 +6,7 @@ import { bedDepthM, cutBeds, enlarge, KERNEL_V1, type KernelRiver } from './deta
 import { isLake, NO_WATER, TerrainModel, type CellRect, type RasterLayer, type TileChange } from './TerrainModel';
 import type { RasterArray } from './TileGrid';
 import { lakesOverArea } from './areaLakes';
-import { isOpenWater, lakesFollowGround } from './lakes';
+import { changeBounds, isOpenWater, lakesFollowGround } from './lakes';
 
 /** Tiles of an area's own lakes before and after an edit, by tile key (null: none in that tile). */
 export interface OwnLakes {
@@ -400,7 +400,6 @@ export class AreaLand {
     if (!wide?.length) return;
     const g = this.model.lake;
     const h = this.model.height;
-    let any = false;
     for (const r of wide) {
       const pts = r.points;
       for (let s = 1; s < pts.length; s++) {
@@ -436,13 +435,9 @@ export class AreaLand {
             const li = (y - ty * g.TS) * g.TS + (x - tx * g.TS);
             const cur = tile[li];
             if (cur === NO_WATER || level > cur) tile[li] = level;
-            any = true;
           }
       }
     }
-    if (any) this.model.changed('lake', null);
-    this.model.persistReset.delete('lake');
-    this.model.persistDirty.lake.clear();
   }
 
   /** The pieces of rivers the field holds now. */
@@ -469,9 +464,8 @@ export class AreaLand {
     const h = m.height;
     const wl = this.world.lake;
     const TS = g.TS;
-    const had = g.tiles.size > 0;
     g.tiles.clear();
-    const n = lakesOverArea(
+    lakesOverArea(
       { x: this.rect.x, y: this.rect.y, sx: this.sx, sy: this.sy },
       m.W,
       m.H,
@@ -493,9 +487,6 @@ export class AreaLand {
       const dst = g.ensureTile(tx, ty);
       for (let i = 0; i < t.length; i++) if (t[i] !== NO_WATER) dst[i] = t[i];
     }
-    if (had || n || this.own.size) m.changed('lake', null);
-    m.persistReset.delete('lake');
-    m.persistDirty.lake.clear();
   }
 
   /** Whether a lake made in the area itself has water on a cell of its grid. */
@@ -562,10 +553,18 @@ export class AreaLand {
    * world's lakes follow the world's ground (see lakesFollowGround), water keeps its level, fills
    * ground lowered beside it, leaves ground raised above it, and drops where a way out was opened.
    * Returns its own lakes' tiles before and after, for the edit's step of the history; null if
-   * they did not change.
+   * they did not change. Either way the area's lakes are left made again by its new ground.
    */
   ownLakesFollow(change: TileChange): OwnLakes | null {
-    if (!this.own.size || change.layer !== 'height') return null;
+    if (change.layer !== 'height') return null;
+    // (ground changed far from every lake changes none of them: most strokes of a brush)
+    const where = changeBounds(this.model, change);
+    if (!where || !this.nearLakes(where)) return null;
+    if (!this.own.size) {
+      // (none of its own: the world's lakes over it, by its new ground)
+      this.deriveLayer('lake', null);
+      return null;
+    }
     // (worked out on its own lakes alone: the world's lakes over the area go by its ground as it is)
     const g = this.model.lake;
     g.tiles.clear();
@@ -577,6 +576,37 @@ export class AreaLand {
     const out = followed ? this.adoptLakes(followed) : null;
     if (!out) this.deriveLayer('lake', null);
     return out;
+  }
+
+  /**
+   * Where lakes are or may come to be, in the area's cells: about the world's lakes over the area
+   * (as far as their water may stand: see areaLakes.ts), and about its own. Null: nowhere.
+   */
+  private lakeReach: CellRect[] | null = null;
+
+  /** Whether a rect of the area's cells comes near a lake, or near where one may come to be. */
+  private nearLakes(r: CellRect): boolean {
+    if (!this.lakeReach) {
+      const out: CellRect[] = [];
+      const g = this.model.lake;
+      // the world's lakes: their cells under the area, and a cell of the world more on every side
+      const wl = this.world.lake;
+      let box: CellRect | null = null;
+      for (let cy = Math.floor(this.rect.y) - 1; cy <= Math.floor(this.rect.y + this.rect.h) + 1; cy++)
+        for (let cx = Math.floor(this.rect.x) - 1; cx <= Math.floor(this.rect.x + this.rect.w) + 1; cx++) {
+          if (cy < 0 || cy >= wl.H || (!wl.wrap && (cx < 0 || cx >= wl.W)) || !isLake(wl.get(cx, cy))) continue;
+          box = box ? { x0: Math.min(box.x0, cx), y0: Math.min(box.y0, cy), x1: Math.max(box.x1, cx), y1: Math.max(box.y1, cy) } : { x0: cx, y0: cy, x1: cx, y1: cy };
+        }
+      if (box) out.push(this.areaRect({ x0: box.x0 - 1, y0: box.y0 - 1, x1: box.x1 + 1, y1: box.y1 + 1 }));
+      // its own: the tiles that hold them, and a few cells more
+      const TS = g.TS;
+      for (const k of this.own.keys()) {
+        const [tx, ty] = g.tileXY(k);
+        out.push({ x0: tx * TS - 4, y0: ty * TS - 4, x1: tx * TS + TS + 3, y1: ty * TS + TS + 3 });
+      }
+      this.lakeReach = out;
+    }
+    return this.lakeReach.some((b) => r.x1 >= b.x0 && r.x0 <= b.x1 && r.y1 >= b.y0 && r.y0 <= b.y1);
   }
 
   /** Put tiles of its own lakes (null: none in that tile), and draw the lakes again. */
@@ -596,8 +626,30 @@ export class AreaLand {
 
   private deriveLayer(layer: Extract<RasterLayer, 'biome' | 'lake' | 'water'>, ar: CellRect | null) {
     if (layer === 'lake') {
+      // (the world's lakes or its own may have changed: where lakes may be is found again when asked)
+      this.lakeReach = null;
+      // (made again whole, and told of only where it came out otherwise than it was: the lakes are
+      // made again after every stroke of a brush in the area, and mostly come out the same)
+      const g = this.model.lake;
+      const was = new Map(g.tiles);
       this.deriveLakes();
       this.standWideRivers();
+      const TS = g.TS;
+      let rect: CellRect | null = null;
+      for (const k of new Set([...was.keys(), ...g.tiles.keys()])) {
+        const a = was.get(k);
+        const b = g.tiles.get(k);
+        let same = true;
+        for (let i = 0; i < TS * TS && same; i++) same = (a ? a[i] : NO_WATER) === (b ? b[i] : NO_WATER);
+        if (same) continue;
+        const [tx, ty] = g.tileXY(k);
+        const x0 = tx * TS;
+        const y0 = ty * TS;
+        rect = rect ? { x0: Math.min(rect.x0, x0), y0: Math.min(rect.y0, y0), x1: Math.max(rect.x1, x0 + TS - 1), y1: Math.max(rect.y1, y0 + TS - 1) } : { x0, y0, x1: x0 + TS - 1, y1: y0 + TS - 1 };
+      }
+      if (rect) this.model.changed('lake', rect);
+      this.model.persistReset.delete('lake');
+      this.model.persistDirty.lake.clear();
       return;
     }
     const src = this.world.grid(layer);
