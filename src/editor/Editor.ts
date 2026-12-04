@@ -29,6 +29,7 @@ import { watchBorders } from './regions';
 import { cancelSources } from './sourceWorker';
 import { Autosave } from './autosave';
 import { buildLayers, type Layers } from './mapLayers';
+import { seaIntoDryLand } from '../terrain/dryLand';
 import { PeakWatch } from './peakWatch';
 import { parseReliefLibrary, type ReliefLibrary } from '../terrain/reliefDetail';
 
@@ -170,6 +171,8 @@ class Editor {
     const seq = ++this.mountSeq;
     this.teardown();
     this.model = model;
+    // (dry lowland left beside the sea by an older build: the sea comes into it, see dryLand.ts)
+    seaIntoDryLand(model);
     resetGeography();
     fitBrushesToMap(model);
     useEditor.getState().set({ selection: [], peaks: [], activeArea: null, areaPending: null, insideArea: null, saveStatus: 'saved', lastSavedAt: Date.now() });

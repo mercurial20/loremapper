@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { flatMap } from '../core/planet';
 import { Stroke } from './brushes';
 import { dryAfterEdit, joinTileChanges } from './dryLand';
-import { clearLake, fillBasin, isOpenWater, Recorder, setLake } from './lakes';
+import { clearLake, fillBasin, isOpenWater, lakesFollowGround, Recorder, setLake } from './lakes';
 import { DRY_LAND, NO_WATER, TerrainModel, type TileChange } from './TerrainModel';
 
 /** Land at 100 m in the middle of the map (cells 200 … 799 each way), the sea 50 m deep round it. */
@@ -124,6 +124,34 @@ describe('dry land under the sea’s level', () => {
     // (undone, the lowland is dry again)
     model.applyTiles(marks, 'before');
     expect(model.dryAt(450, 500)).toBe(true);
+  });
+
+  it('makes a lake that runs off into the water a part of that water: its bed is not left dry beside it', () => {
+    const model = island();
+    // a pit with a lake in it (its bed under the sea's level), and a pit of water beside it
+    dryAfterEdit(model, dig(model, 450, 500, 30, 20), true);
+    const basin = fillBasin(model, 450, 500);
+    if ('reason' in basin) throw new Error(basin.reason);
+    setLake(model, basin.cells.filter((k) => model.height.get(k % model.W, (k / model.W) | 0) < 30), 30);
+    dryAfterEdit(model, dig(model, 550, 500, 30, 20), false);
+    expect(isOpenWater(model, 450.5, 500.5)).toBe(true);
+    expect(model.seaAt(450, 500)).toBe(false);
+    // a trench from the lake to the water, as a brush stroke ends: the marks, then the lakes
+    const rec = new Recorder(model, 'height');
+    for (let y = 497; y <= 503; y++)
+      for (let x = 455; x <= 545; x++) {
+        const { t, i } = rec.tile(y * model.W + x);
+        t[i] = Math.min(t[i], -5);
+      }
+    const trench = rec.finish()!;
+    dryAfterEdit(model, trench, true);
+    lakesFollowGround(model, trench);
+    // the lake is gone into the water: its bed under the sea's level is that water's, and nothing dry lies beside the water
+    expect(model.seaAt(450, 500)).toBe(true);
+    expect(model.seaAt(500, 500)).toBe(true);
+    for (let y = 460; y <= 540; y++)
+      for (let x = 410; x <= 590; x++)
+        if (model.dryAt(x, y)) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) expect(model.seaAt(x + dx, y + dy)).toBe(false);
   });
 
   it('holds a lake as any land does: filled to its rim, set under the sea’s level, and dry again when the lake is drained', () => {

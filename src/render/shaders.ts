@@ -1037,12 +1037,12 @@ void main() {
         ph += vec3(wy[y] * row, wy[y] * drow, dy[y] * row);
       }
       float pg = length(ph.yz);
-      // the same fractal detail as the sea's coasts, a little calmer on a lake's gentle shelf. (It
-      // moves the shore by a part of a cell of the grid drawn: in a detail area by a part of the
-      // area's own cell, metres, so a lake keeps the shore its ground gives it there. Moved by a
-      // part of the world's cell, hundreds of metres, a lake made in an area would be drawn far
-      // out of its hollow in one place and not at all in another.)
-      float phiD = ph.x - coastDetail(wp) * min(pg, 3000.0) * 0.9;
+      // A lake's shore is where its ground meets its level, and nowhere else. (It used to be
+      // fretted as the sea's coasts are, the shore moved by a drawn detail: on a steep bed that
+      // drew land, an island with its fields, over water metres deep, which the lake's own
+      // figures and a click on it knew nothing of. Unevenness of a shore is to come from the
+      // ground itself.)
+      float phiD = ph.x;
       // measured from phi's own slope: fwidth is not defined inside a branch only some pixels take
       float lfw = max(pg * px * (uPixel > 0.0 ? uPixel : 1.0), 1e-3);
       float lpx = phiD / lfw;

@@ -1,4 +1,4 @@
-import { Recorder } from './lakes';
+import { Recorder, seaIntoDry } from './lakes';
 import { DRY_LAND, isLake, NO_WATER, type TerrainModel, type TileChange } from './TerrainModel';
 
 /*
@@ -17,6 +17,25 @@ export function joinTileChanges(a: TileChange | null, b: TileChange | null): Til
   const after = new Map(a.after);
   for (const [k, t] of b.after) after.set(k, t);
   return { layer: a.layer, before, after };
+}
+
+/**
+ * A map as it is opened: wherever dry land under the sea's level lies beside the sea (left so by
+ * an older build, which did not let the sea in), the sea comes into it. Returns whether it did.
+ */
+export function seaIntoDryLand(model: TerrainModel): boolean {
+  const g = model.lake;
+  const TS = g.TS;
+  const W = model.W;
+  const dry: number[] = [];
+  for (const [tk, marks] of g.tiles) {
+    const [tx, ty] = g.tileXY(tk);
+    for (let o = 0; o < TS * TS; o++) if (marks[o] === DRY_LAND) dry.push((ty * TS + ((o / TS) | 0)) * W + tx * TS + (o % TS));
+  }
+  if (!dry.length) return false;
+  const rec = new Recorder(model, 'lake');
+  seaIntoDry(model, rec, dry);
+  return !!rec.finish();
 }
 
 /**
@@ -75,7 +94,18 @@ export function dryAfterEdit(model: TerrainModel, change: TileChange, keepDry: b
       }
     }
   }
-  if (!fresh.size) return rec.finish();
+  // (dry land in the tiles the edit touched: looked at once more when the marks are laid, see below)
+  const dryHere: number[] = [];
+  for (const tk of change.before.keys()) {
+    const marks = lg.tiles.get(tk);
+    if (!marks) continue;
+    const [tx, ty] = hg.tileXY(tk);
+    for (let o = 0; o < TS * TS; o++) if (marks[o] === DRY_LAND) dryHere.push((ty * TS + ((o / TS) | 0)) * W + tx * TS + (o % TS));
+  }
+  if (!fresh.size) {
+    seaIntoDry(model, rec, dryHere);
+    return rec.finish();
+  }
   const around = (k: number, out: number[]) => {
     const x = k % W;
     const y = (k / W) | 0;
@@ -123,25 +153,17 @@ export function dryAfterEdit(model: TerrainModel, change: TileChange, keepDry: b
     }
     if (touchesSea) {
       // the sea is let into the dry land this piece joins it to
-      const reached = new Set(dryBeside);
-      for (let n = 0; n < dryBeside.length; n++) {
-        const k = dryBeside[n];
-        const { t, i } = rec.tile(k);
-        t[i] = NO_WATER;
-        around(k, nb);
-        for (const q of nb)
-          if (!reached.has(q) && raw(q) === DRY_LAND && h(q) < sea) {
-            reached.add(q);
-            dryBeside.push(q);
-          }
-      }
+      seaIntoDry(model, rec, dryBeside);
       continue;
     }
     if (!(keepDry || touchesDry)) continue;
     for (const k of piece) {
       const { t, i } = rec.tile(k);
       t[i] = DRY_LAND;
+      dryHere.push(k);
     }
   }
+  // (and wherever dry land here lies beside the sea, however it came to: the sea comes into it)
+  seaIntoDry(model, rec, dryHere);
   return rec.finish();
 }

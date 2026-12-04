@@ -1,3 +1,4 @@
+import { sampleSpline } from '../model/curves';
 import type { PathFeature, Vec2 } from '../model/types';
 import { isOpenWater, lakeAt } from './lakes';
 import { isLake, type TerrainModel } from './TerrainModel';
@@ -61,12 +62,22 @@ export function lakeLinks(model: TerrainModel, paths: Record<string, PathFeature
       }
     return false;
   };
+  /** Whether a river's line, as it is drawn, runs over the lake's own cells somewhere between its ends. */
+  const crosses = (p: PathFeature) => {
+    for (const [x, y] of sampleSpline(p.points, 8, false, 6)) if (set.has(Math.floor(y) * W + ((((Math.floor(model.geo.wrapX(x)) % W) + W) % W)))) return true;
+    return false;
+  };
   const inflows: PathFeature[] = [];
   const outflows: PathFeature[] = [];
   for (const p of Object.values(paths)) {
     if (p.kind !== 'river' || p.oxbow || p.points.length < 2) continue;
     if (p.outlet?.kind !== 'path' && touches(p.points[p.points.length - 1])) inflows.push(p);
     else if (touches(p.points[0])) outflows.push(p);
+    // (a river drawn as one line through the lake, in at one shore and out at another, brings water and takes it on)
+    else if (crosses(p)) {
+      inflows.push(p);
+      outflows.push(p);
+    }
   }
   return { inflows, outflows, kind: outflows.length ? 'open' : inflows.length ? 'closed' : 'still' };
 }

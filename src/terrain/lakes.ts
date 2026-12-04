@@ -93,6 +93,40 @@ const seaCell = (model: TerrainModel, key: number) => model.seaAt(key % model.W,
  */
 const leftDry = (model: TerrainModel, key: number) => (model.height.get(key % model.W, (key / model.W) | 0) < model.seaLevel ? DRY_LAND : NO_WATER);
 
+/**
+ * The sea comes into dry land it touches. Dry land under the sea's level (see DRY_LAND) is dry
+ * because no sea reaches it; where a cell of it lies beside a cell of the sea, the sea does reach
+ * it, and it would be drawn as a wall of water beside lower ground. So from each of `cells` that
+ * is marked dry and touches the sea, the mark is taken off it and off all the dry land joined to
+ * it. Written through `rec`; returns whether any mark went.
+ */
+export function seaIntoDry(model: TerrainModel, rec: Recorder, cells: Iterable<number>): boolean {
+  const W = model.W;
+  const dry = (k: number) => model.dryAt(k % W, (k / W) | 0);
+  const nb: number[] = [];
+  let any = false;
+  for (const start of cells) {
+    if (!dry(start)) continue;
+    neighbours(model, start, nb);
+    if (!nb.some((n) => seaCell(model, n))) continue;
+    const queue = [start];
+    const reached = new Set(queue);
+    for (let n = 0; n < queue.length; n++) {
+      const k = queue[n];
+      const { t, i } = rec.tile(k);
+      t[i] = NO_WATER;
+      any = true;
+      neighbours(model, k, nb);
+      for (const q of nb)
+        if (!reached.has(q) && dry(q)) {
+          reached.add(q);
+          queue.push(q);
+        }
+    }
+  }
+  return any;
+}
+
 const isEdge = (model: TerrainModel, key: number) => {
   const x = key % model.W;
   const y = (key / model.W) | 0;
@@ -295,10 +329,14 @@ export function setLake(model: TerrainModel, cells: Iterable<number>, level: num
  */
 export function clearLake(model: TerrainModel, cells: Iterable<number>, toSea = false): TileChange | null {
   const rec = new Recorder(model, 'lake');
+  const left: number[] = [];
   for (const k of cells) {
     const { t, i } = rec.tile(k);
     t[i] = toSea ? NO_WATER : leftDry(model, k);
+    left.push(k);
   }
+  // (a bed left dry beside the sea: the sea comes into it)
+  if (!toSea) seaIntoDry(model, rec, left);
   return rec.finish();
 }
 
@@ -516,15 +554,18 @@ export function relevelLake(model: TerrainModel, cells: number[], level: number)
   const now = floodUnder(model, cells, level) ?? [];
   const keep = new Set(now);
   const rec = new Recorder(model, 'lake');
+  const left: number[] = [];
   for (const k of cells)
     if (!keep.has(k)) {
       const { t, i } = rec.tile(k);
       t[i] = leftDry(model, k);
+      left.push(k);
     }
   for (const k of now) {
     const { t, i } = rec.tile(k);
     t[i] = level;
   }
+  seaIntoDry(model, rec, left);
   return { change: rec.finish(), cells: now };
 }
 
@@ -879,6 +920,8 @@ export function lakesFollowGround(model: TerrainModel, change: TileChange): Tile
     const stack = lake.cells.filter((k) => h(k) < level);
     const reached = new Set(stack);
     let escapes = false;
+    // (its water found the sea: what it leaves under the sea's level is the sea's)
+    let toSea = false;
     while (stack.length) {
       const k = stack.pop()!;
       const fresh = add.has(k) || changed(k);
@@ -888,6 +931,7 @@ export function lakesFollowGround(model: TerrainModel, change: TileChange): Tile
         const other = lakeValue(model, n);
         if (other !== NO_WATER && other !== level) continue;
         if (changed(n)) {
+          if (seaCell(model, n)) toSea = true;
           if (seaCell(model, n) || isEdge(model, n)) escapes = true;
           else {
             reached.add(n);
@@ -916,11 +960,16 @@ export function lakesFollowGround(model: TerrainModel, change: TileChange): Tile
       wet = [...lake.cells.filter((k) => !changed(k) || h(k) < level), ...add];
     }
     const keep = new Set(wet);
+    const left: number[] = [];
     for (const k of lake.cells)
       if (!keep.has(k)) {
         const { t, i } = rec.tile(k);
-        t[i] = leftDry(model, k);
+        // (a lake that ran off into the sea joins it: its bed under the sea's level is the sea's,
+        // not dry land; a lake that only fell to a lower rim leaves its bed dry)
+        t[i] = toSea ? NO_WATER : leftDry(model, k);
+        if (!toSea) left.push(k);
       }
+    seaIntoDry(model, rec, left);
     for (const k of wet)
       if (!own.has(k) || level !== lake.level) {
         const { t, i } = rec.tile(k);
