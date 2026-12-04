@@ -114,7 +114,16 @@ function AreaRow({ a }: { a: DetailArea }) {
       >
         <Pencil size={13} />
       </button>
-      <button className="icon-btn danger" onClick={() => deleteArea(a.id)} aria-label={t('Delete')} title={t('Delete')}>
+      <button
+        className="icon-btn danger"
+        onClick={() => {
+          // (a place may hold hours of work, and the button is small: it is asked first)
+          const what = a.baked ? t('Delete “{name}”? Everything made in it goes with it: its relief, lakes and painted biomes. Undo brings it back until the map is closed.', { name: a.name }) : t('Delete “{name}”? Nothing was made in it yet.', { name: a.name });
+          if (confirm(what)) deleteArea(a.id);
+        }}
+        aria-label={t('Delete')}
+        title={t('Delete')}
+      >
         <Trash2 size={13} />
       </button>
     </li>

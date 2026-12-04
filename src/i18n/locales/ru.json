@@ -287,6 +287,8 @@
   "Delete": "Удалить",
   "Delete “{name}” from your library? Objects already placed keep a placeholder until you swap their artwork.": "Удалить «{name}» из библиотеки? Уже размещённые объекты останутся заглушками, пока вы не замените им изображение.",
   "Delete “{name}” permanently? Export it first if you want a backup.": "Удалить «{name}» навсегда? Если нужна резервная копия, сначала экспортируйте карту.",
+  "Delete “{name}”? Everything made in it goes with it: its relief, lakes and painted biomes. Undo brings it back until the map is closed.": "Удалить «{name}»? Вместе с ним пропадёт всё, что в нём сделано: рельеф, озёра и нарисованные биомы. Вернуть можно отменой, пока карта не закрыта.",
+  "Delete “{name}”? Nothing was made in it yet.": "Удалить «{name}»? В нём пока ничего не сделано.",
   "Delete (Del)": "Удалить (Del)",
   "Delete {n} items": "Удалить элементы: {n}",
   "Delete / Backspace": "Delete / Backspace",

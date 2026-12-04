@@ -287,6 +287,8 @@
   "Delete": "Delete",
   "Delete “{name}” from your library? Objects already placed keep a placeholder until you swap their artwork.": "Delete “{name}” from your library? Objects already placed keep a placeholder until you swap their artwork.",
   "Delete “{name}” permanently? Export it first if you want a backup.": "Delete “{name}” permanently? Export it first if you want a backup.",
+  "Delete “{name}”? Everything made in it goes with it: its relief, lakes and painted biomes. Undo brings it back until the map is closed.": "Delete “{name}”? Everything made in it goes with it: its relief, lakes and painted biomes. Undo brings it back until the map is closed.",
+  "Delete “{name}”? Nothing was made in it yet.": "Delete “{name}”? Nothing was made in it yet.",
   "Delete (Del)": "Delete (Del)",
   "Delete {n} items": "Delete {n} items",
   "Delete / Backspace": "Delete / Backspace",
