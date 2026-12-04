@@ -5,7 +5,7 @@ import type { PathFeature, Vec2, WaterSource } from '../model/types';
 import { meander, oxbowsFrom } from './meander';
 import { clearLake, isOpenWater, lakeAt, lakesFollowGround, setLake } from './lakes';
 import { cellsAlong, erodeRiver } from './riverErosion';
-import { isLake, type TerrainModel, type TileChange } from './TerrainModel';
+import { DRY_LAND, isLake, type TerrainModel, type TileChange } from './TerrainModel';
 import { aridityAt, climateLatAt, simulateSource, type SimRiver } from './waterSim';
 import { buildCatchment, collectRunoff, type Catchment } from './catchment';
 import { RiverSegments, selfCrossing } from './riverSegments';
@@ -232,7 +232,8 @@ function winding(model: TerrainModel, r: SimRiver, x0: number, options: {
     if (g === undefined) {
       g = model.height.get(cx, Math.floor(y));
       const lv = model.lake.get(cx, Math.floor(y));
-      if (g < model.seaLevel || (isLake(lv) && lv > g)) g = NaN;
+      // (the sea, or a lake's water; dry lowland under the sea's level is ground the water runs over)
+      if ((g < model.seaLevel && lv !== DRY_LAND) || (isLake(lv) && lv > g)) g = NaN;
       cellGround.set(k, g);
     }
     return g;

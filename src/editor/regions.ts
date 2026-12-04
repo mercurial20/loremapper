@@ -32,9 +32,12 @@ function landGrid(model: TerrainModel): TraceGrid {
   // not the cells' own heights, whose shore lies up to half a cell off the one on the screen.
   if (step === 1)
     drawnRows(w, h, model.height.wrap, (y, into) => model.height.row(y, into), (y, row) => {
-      for (let x = 0; x < w; x++) if (row[x] >= sea) land[y * w + x] = 1;
+      // (dry lowland is land, though it lies under the sea's level)
+      for (let x = 0; x < w; x++) if (row[x] >= sea || model.dryAt(x, y)) land[y * w + x] = 1;
     });
-  else for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (model.drawnHeightAt((x + 0.5) * step, (y + 0.5) * step) >= sea) land[y * w + x] = 1;
+  else
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) if (model.drawnHeightAt((x + 0.5) * step, (y + 0.5) * step) >= sea || model.dryAt(Math.floor((x + 0.5) * step), Math.floor((y + 0.5) * step))) land[y * w + x] = 1;
   // (an outline's shore: where that ground comes down to the sea)
   const grid: TraceGrid = { w, h, step, land, level: (x, y) => model.drawnHeightAt(x, y) - sea };
   landOf = { model, rev, sea, grid };

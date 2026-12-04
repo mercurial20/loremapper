@@ -145,6 +145,16 @@ export class TerrainModel {
     return this.lake.get(x, y) === DRY_LAND && this.height.get(x, y) < this.seaLevel;
   }
 
+  /**
+   * The height at a point, for what takes ground under the sea's level for water (a road's or a
+   * border's way, a settlement's place, a realm's land): dry lowland, which lies under the sea's
+   * level and is land, is told as standing just over it.
+   */
+  landHeightAt(x: number, y: number): number {
+    const h = this.heightAt(x, y);
+    return h < this.seaLevel && this.dryAt(Math.floor(x), Math.floor(y)) ? this.seaLevel + 0.5 : h;
+  }
+
   /** Whether a cell is the sea's: its ground under the sea's level, no lake's water on it, and not marked dry. */
   seaAt(x: number, y: number): boolean {
     if (this.height.get(x, y) >= this.seaLevel) return false;

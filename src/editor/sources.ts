@@ -146,7 +146,8 @@ export function canPlaceSource(at: Vec2): boolean {
   const model = editor.model;
   if (!model) return false;
   const x = model.geo.wrapX(at[0]);
-  return x >= 0 && x < model.W && at[1] >= 0 && at[1] < model.H && model.heightAt(x, at[1]) >= model.seaLevel && !isOpenWater(model, x, at[1]);
+  // (on land: dry lowland under the sea's level too)
+  return x >= 0 && x < model.W && at[1] >= 0 && at[1] < model.H && model.landHeightAt(x, at[1]) >= model.seaLevel && !isOpenWater(model, x, at[1]);
 }
 
 /** Place a new source; returns its id (null where no water can come out). */

@@ -76,7 +76,8 @@ export function erodeRiver(model: TerrainModel, input: RiverInput): TileChange |
   const cells: [number, number][] = [];
   const queue: [number, number][] = [];
   for (const [x, y] of input.fresh) {
-    if (!inMap(x, y) || g.get(x, y) < sea) continue;
+    // (no bed is cut in the sea; in dry lowland, under the sea's level, one is)
+    if (!inMap(x, y) || (g.get(x, y) < sea && !model.dryAt(x, y))) continue;
     const k = y * W + wx(x);
     if (seen.has(k)) continue;
     seen.add(k);
@@ -93,7 +94,7 @@ export function erodeRiver(model: TerrainModel, input: RiverInput): TileChange |
         if ((!dx && !dy) || !inMap(nx, ny)) continue;
         const k = ny * W + wx(nx);
         if (seen.has(k)) continue;
-        if (!input.wet(wx(nx), ny) || g.get(nx, ny) < sea) continue;
+        if (!input.wet(wx(nx), ny) || (g.get(nx, ny) < sea && !model.dryAt(nx, ny))) continue;
         seen.add(k);
         queue.push([nx, ny]);
       }

@@ -291,7 +291,8 @@ export class Stroke {
             }
             // deep ocean floor is raised faster so continents emerge quickly;
             // the boost is continuous in depth so no terraces form
-            if (delta > 0 && h < sea) {
+            // (not dry lowland, which is land under the sea's level: it is raised as any land)
+            if (delta > 0 && h < sea && !model.dryAt(x, y)) {
               const t = Math.min(1, (sea - h) / 2500);
               delta *= 1 + 2 * t * t * (3 - 2 * t);
             }

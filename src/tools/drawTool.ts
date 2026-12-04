@@ -223,7 +223,8 @@ export function drawTool(s: Session, source: SourceTool) {
       const def = st.pathDefaults.border;
       const model = editor.model!;
       const rivers = def.follow === 'river' ? Object.values(useDoc.getState().doc.paths).filter((p) => p.kind === 'river' && !p.hidden && p.points.length >= 2).map((p) => riverCurve(p.points)) : [];
-      const land = { w: model.W, h: model.H, seaLevel: model.seaLevel, heightAt: (x: number, y: number) => model.heightAt(x, y) };
+      // (dry lowland is land to a border's way, though it lies under the sea's level)
+      const land = { w: model.W, h: model.H, seaLevel: model.seaLevel, heightAt: (x: number, y: number) => model.landHeightAt(x, y) };
       const border: PathFeature = {
         id: uid('path-'),
         kind: 'border',

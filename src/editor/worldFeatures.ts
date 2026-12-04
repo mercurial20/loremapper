@@ -122,7 +122,7 @@ export function addWorldFeatures(f: WorldFeatures) {
   const territories: Record<string, Territory> = { ...before.territories };
   const objects: Record<string, MapObject> = { ...before.objects };
   const labels: Record<string, MapLabel> = { ...before.labels };
-  const isLand = (x: number, y: number) => model.heightAt(x, y) > sea;
+  const isLand = (x: number, y: number) => model.landHeightAt(x, y) > sea;
   const addLabel = (l: MapLabel) => (labels[l.id] = l);
 
   // realms: the land inside each outline, traced on a coarse grid

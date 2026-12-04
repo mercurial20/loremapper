@@ -49,7 +49,7 @@ export function scatterSettlements(model: TerrainModel, count: number, region: G
   };
   const coastDist = (x: number, y: number) => {
     for (const r of [2, 4, 8, 14])
-      for (let a = 0; a < 12; a++) if (model.heightAt(x + Math.cos((a * Math.PI) / 6) * r, y + Math.sin((a * Math.PI) / 6) * r) <= sea) return r;
+      for (let a = 0; a < 12; a++) if (model.landHeightAt(x + Math.cos((a * Math.PI) / 6) * r, y + Math.sin((a * Math.PI) / 6) * r) <= sea) return r;
     return 99;
   };
 

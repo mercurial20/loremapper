@@ -154,6 +154,29 @@ describe('dry land under the sea’s level', () => {
         if (model.dryAt(x, y)) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) expect(model.seaAt(x + dx, y + dy)).toBe(false);
   });
 
+  it('is land to what takes ground under the sea’s level for water, and is raised as land, not as the sea’s floor', () => {
+    const model = island();
+    // two pits a kilometre deep, one kept dry, one left to the water
+    dryAfterEdit(model, dig(model, 400, 500, 30, 1000), true);
+    dryAfterEdit(model, dig(model, 600, 500, 30, 1000), false);
+    expect(model.heightAt(400.5, 500.5)).toBeLessThan(-900);
+    // (a road's way, a settlement's place: the dry pit is told as standing just over the sea's level)
+    expect(model.landHeightAt(400.5, 500.5)).toBeGreaterThan(model.seaLevel);
+    expect(model.landHeightAt(600.5, 500.5)).toBeLessThan(-900);
+    // (the Raise brush lifts the sea's floor faster, so land comes up out of the deep: not dry lowland)
+    const raise = (x: number) => {
+      const before = model.height.get(x, 500);
+      const stroke = new Stroke(model, 'raise', { radiusKm: 0.5, strength: 0.5, falloff: 0.5, opacity: 1, roughness: 0 });
+      stroke.dab(x + 0.5, 500.5);
+      stroke.finish();
+      return model.height.get(x, 500) - before;
+    };
+    const dry = raise(400);
+    const wet = raise(600);
+    expect(dry).toBeGreaterThan(0);
+    expect(wet).toBeGreaterThan(dry * 1.2);
+  });
+
   it('holds a lake as any land does: filled to its rim, set under the sea’s level, and dry again when the lake is drained', () => {
     const model = island();
     dryAfterEdit(model, dig(model, 500, 500, 30, 20), true);

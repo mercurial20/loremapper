@@ -16,7 +16,10 @@ export const isWater = isOpenWater;
 function surface(model: TerrainModel, p: Vec2): number {
   const x = model.geo.wrapX(p[0]);
   const lake = lakeDepthAt(model, x, p[1]);
-  return lake.depth > 0 ? lake.level : Math.max(model.seaLevel, model.heightAt(x, p[1]));
+  // (in dry lowland, under the sea's level, the surface is the ground)
+  if (lake.depth > 0) return lake.level;
+  const ground = model.heightAt(x, p[1]);
+  return model.dryAt(Math.floor(x), Math.floor(p[1])) ? ground : Math.max(model.seaLevel, ground);
 }
 
 /** Where a straight line from land `a` to water `b` reaches the shore. */
