@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.1-alpha.1] — 2026-12-04
+
+### Fixed
+
+- **A detail area went blank close up.** Once a pixel was about half a metre of ground, the whole area was drawn as one dark surface until the view was drawn back. Its edge was faded by a mask as large as the area on the screen, which a graphics card stops holding past a certain size; the fade is now worked out with the map itself.
+- **The height under the pointer inside a detail area** was the world's, as it stood before the area was sculpted. It is now the area's own.
+- **A pit dug under sea level in the middle of the land could not be made a lake**: a click of the Lake tool answered that the water would run off. A click on the pit's water now fills the hollow it lies in.
+- **A lake whose bed lies under sea level lost all its water** when its level was changed.
+- The sea's shore line was drawn across a lake standing over ground under sea level.
+- **A lake's shore is drawn where its ground meets its level**, and nowhere else. On a steep bed the map could draw an island over water metres deep, which the lake's depth under the pointer and a click knew nothing of.
+- The glow of a selected lake ended in a straight edge inside the lake, close up.
+- A river drawn as one line through a lake left the lake "still, no river in or out": such a lake is now an open one, with the river flowing in and out.
+
+### Changed
+
+- A brush's ring may be as small as two pixels on the screen (it was five): from the whole of a detail area a brush can be made small enough for its fine grid.
+
 ## [1.4.0-alpha.1] — 2026-12-03
 
 ### Added
