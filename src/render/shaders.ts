@@ -1392,11 +1392,12 @@ void main() {
     bool within = uPickedLocal < 0.5 || (pu.x >= 0.0 && pu.y >= 0.0 && pu.x <= 1.0 && pu.y <= 1.0);
     float mine = within ? smoothstep(0.35, 0.5, texture(uPicked, pu).r) : 0.0;
     if (mine > 0.0) {
-      // how far inside it, px: over its land, or over its water
-      float inPx = uPickedKind < 1.5 ? distPx : -distPx;
+      // how far inside it, px: over its land, or over its water. (A land's shore is the sea's or a
+      // lake's: an island in a lake has no other, and a land by a lake ends at its water.)
+      float inPx = uPickedKind < 1.5 ? min(distPx, -lakePx0) : -distPx;
       // (the line where the map's own shore ink is, no wider: where the ground only comes near the
       // water's level and does not cross it, a low neck, the map draws no shore and nothing is lit)
-      float line = 1.0 - smoothstep(uCoastWidth * 0.5 - 0.35, uCoastWidth * 0.5 + 0.9, abs(distPx));
+      float line = 1.0 - smoothstep(uCoastWidth * 0.5 - 0.35, uCoastWidth * 0.5 + 0.9, uPickedKind < 1.5 ? abs(inPx) : abs(distPx));
       // (and a glow outside the shore, over what is not it: never inside, where a neck that comes
       // near the water would light up as a shore; a small one's as much narrower)
       float reach = clamp(0.25 * uPickedSpan * zp, 1.5, 9.0);

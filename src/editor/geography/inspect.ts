@@ -2,6 +2,7 @@ import { type Vec2 } from '../../model/types';
 import { useEditor } from '../../store/editorStore';
 import { landKind, type Geography, type RegionInfo } from '../../terrain/geography';
 import { pickedCells } from '../../terrain/pickedCells';
+import { lakeDepthAt } from '../../terrain/lakes';
 import { bodyAt } from '../../terrain/smallBody';
 import { areaLands } from '../areaLands';
 import { editor } from '../Editor';
@@ -109,6 +110,13 @@ export async function pickRegionAt(x: number, y: number) {
     // (where a detail area is shown the land is the area's own, on its fine grid: its capes,
     // islets and ponds are there and nowhere in the world's cells)
     const area = areaLands.shownAt(px, py);
+    // (a lake's water is water, though its bed stands over the sea: an island in a lake is an
+    // island, and the land is not followed across the lake to the shore beyond; told as deep as it is)
+    const lakes = area?.model ?? m;
+    if (lakes.lake.tiles.size) {
+      const wet = area ? lakeDepthAt(area.model, ...area.toArea(px, py)).depth : lakeDepthAt(m, m.geo.wrapX(px), py).depth;
+      if (wet > 0) return -wet;
+    }
     if (area) {
       const [ax, ay] = area.toArea(px, py);
       const h = area.model.drawnHeightAt(ax, ay) - area.model.seaLevel;
