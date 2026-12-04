@@ -1054,8 +1054,9 @@ void main() {
   }
 
   // ---------- coast ink ----------
-  // (none across a river's mouth: the river and the sea are one water)
-  float coast = (1.0 - smoothstep(uCoastWidth * 0.5 - 0.35, uCoastWidth * 0.5 + 0.6, abs(distPx))) * (1.0 - riverA);
+  // (none across a river's mouth: the river and the sea are one water; and none under a lake's
+  // water: where a lake stands over ground that lies under the sea's level, the sea has no shore)
+  float coast = (1.0 - smoothstep(uCoastWidth * 0.5 - 0.35, uCoastWidth * 0.5 + 0.6, abs(distPx))) * (1.0 - riverA) * (1.0 - smoothstep(0.0, 2.0, lakePx0));
   col = mix(col, uCoastInk, coast * 0.92);
   // a river's banks, where it runs over land (its mouth opens into the sea or a lake without one)
   if (riverPx < 1e5) {
