@@ -21,6 +21,12 @@ export interface HitContext {
   labelBounds: (id: string) => { w: number; h: number } | null;
   peakMin: number;
   layersVisible: { objects: boolean; territories: boolean; labels: boolean; peaks: boolean };
+  /**
+   * How far the nearest river's bank is from a place, cells (below nothing: on its water), as
+   * the map draws its rivers. Without it a river is hit within half its greatest breadth of its
+   * line all along, which upstream, where it is narrow, is the land beside it.
+   */
+  riverBank?: (x: number, y: number) => number;
 }
 
 export function hitObject(ctx: HitContext, x: number, y: number): string | null {
@@ -72,6 +78,9 @@ export function hitPath(ctx: HitContext, x: number, y: number): string | null {
       w = look.surface > 0.5 ? look.real : look.line;
     }
     const tol = Math.max(w / 2, 6 / ctx.zoom);
+    // (a river is hit on its water as it is drawn there, and a few pixels beside it: it narrows
+    // upstream, and a click on the land by a narrow reach is a click on the land)
+    if (p.kind === 'river' && ctx.riverBank && ctx.riverBank(px, y) > 6 / ctx.zoom) continue;
     for (let i = 1; i < pts.length; i++) {
       const d = distToSegment(px, y, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]);
       if (d < tol && d < bestD) {

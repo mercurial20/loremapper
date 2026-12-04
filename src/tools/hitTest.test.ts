@@ -46,3 +46,24 @@ describe('picking a line by its layer', () => {
     }
   });
 });
+
+describe('picking a river that narrows upstream', () => {
+  // a river along y = 100, 40 cells wide at its mouth (its `width`), drawn 4 cells wide here: its banks at y = 98 and y = 102
+  const river: PathFeature = { id: 'r', kind: 'river', points: [[100, 100], [200, 100]], width: 40, physicalWidth: true, color: '#4f86ad', style: 'solid', taper: true, name: '', hidden: false, locked: false };
+  const ctx = (riverBank?: HitContext['riverBank']): HitContext => ({ geo: new Geo(flatMap(6000, 6000)), zoom: 20, doc: { ...emptyDocument(), paths: { r: river } }, peaks: [], labelBounds: () => null, peakMin: 0, layersVisible: { objects: true, territories: true, labels: true, peaks: true }, riverBank });
+  const bank = (_x: number, y: number) => Math.abs(y - 100) - 2;
+
+  it('is picked on its water as it is drawn there and a few pixels beside it, not on the land within its greatest breadth', () => {
+    const c = ctx(bank);
+    expect(hitPath(c, 150, 100)).toBe('r');
+    expect(hitPath(c, 150, 101.9)).toBe('r');
+    // (six pixels are 0.3 of a cell here: just past the bank still the river, a cell past it the land)
+    expect(hitPath(c, 150, 102.25)).toBe('r');
+    expect(hitPath(c, 150, 103)).toBeNull();
+    expect(hitPath(c, 150, 115)).toBeNull();
+  });
+
+  it('without the drawn banks it is picked within half its greatest breadth, as before', () => {
+    expect(hitPath(ctx(), 150, 115)).toBe('r');
+  });
+});

@@ -3,6 +3,7 @@ import type { Vec2 } from '../model/types';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import type { ToolId } from '../store/tools';
+import { riverDistance } from '../terrain/riverField';
 import type { HitContext } from './hitTest';
 
 /*
@@ -77,6 +78,7 @@ export class Session {
       // (a label hidden as too small to read is not under the pointer)
       labelBounds: (id) => (editor.layers!.labels.shown(id) || useEditor.getState().selection.some((r) => r.id === id) ? editor.layers!.labels.bounds(id) : null),
       peakMin: doc.view.peakMinElevation,
+      riverBank: editor.rivers ? (x, y) => riverDistance(editor.rivers!.grid, x, y) : undefined,
       layersVisible: {
         objects: sl.objects.visible,
         territories: sl.territories.visible,
