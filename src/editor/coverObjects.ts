@@ -4,9 +4,13 @@ import { CoverLayer } from '../render/CoverLayer';
 import type { MapRenderer } from '../render/MapRenderer';
 import { useDoc } from '../store/docStore';
 import { useDrawProbes } from '../store/viewInfo';
-import { COVER_TILE_M, forestTile, type CoverWorld } from '../terrain/cover/forest';
+import { coverTile } from '../terrain/cover/biomes';
+import { COVER_TILE_M, type CoverWorld } from '../terrain/cover/forest';
 import { isOpenWater } from '../terrain/lakes';
+import { valueNoise } from '../terrain/pyramid/noise';
+import { riverDistance } from '../terrain/riverField';
 import type { TerrainModel } from '../terrain/TerrainModel';
+import type { TileGrid } from '../terrain/TileGrid';
 import { areaLands } from './areaLands';
 import { fineLand } from './fineLand';
 
@@ -25,6 +29,8 @@ const TILES_MOST = 500;
 const FRAME_MS = 9;
 /** After a detail area's land changes the things are laid again once it has been still this long, ms (a brush stroke changes it many times a second). */
 const AREA_REST_MS = 200;
+/** How far from a river's line, past its own half breadth, the river is asked how near its bank is, m. */
+const RIVER_REACH_M = 30;
 /** Rivers and roads are kept clear: their lines are sorted into squares of this many cells. */
 const BUCKET = 4;
 
@@ -34,6 +40,7 @@ class CoverObjects {
   private layer: CoverLayer | null = null;
   private unsubs: (() => void)[] = [];
   private ways = new Map<number, number[]>();
+  private rivers: TileGrid<Float32Array> | null = null;
   private frame = 0;
   private areaTimer = 0;
   /** Tiles laid before the land under them changed: to be laid again. */
@@ -42,10 +49,12 @@ class CoverObjects {
   private ground: { pixels: Uint8Array; more: Uint8Array | null; size: number } | null = null;
   private groundOn = false;
 
-  mount(renderer: MapRenderer, model: TerrainModel) {
+  /** `rivers`: the rivers as the map draws them (their field), to keep the things off the water as it is drawn. */
+  mount(renderer: MapRenderer, model: TerrainModel, rivers: TileGrid<Float32Array> | null = null) {
     this.unmount();
     this.renderer = renderer;
     this.model = model;
+    this.rivers = rivers;
     this.layer = new CoverLayer();
     // (over the detail areas' relief too: an area is land, and the things stand on it)
     renderer.insertAfterTerrain(this.layer, true);
@@ -90,6 +99,7 @@ class CoverObjects {
     this.layer = null;
     this.renderer = null;
     this.model = null;
+    this.rivers = null;
     this.ways.clear();
     this.stale.clear();
     this.ground = null;
@@ -131,6 +141,16 @@ class CoverObjects {
     this.renderer.setGround(on && this.ground ? this.ground.pixels : null, this.ground?.size, this.ground?.more ?? null);
   }
 
+  /** The rivers were drawn anew (their field changed): the things by them are laid again, once the drawing rests. */
+  riversDrawn() {
+    if (!this.layer) return;
+    clearTimeout(this.areaTimer);
+    this.areaTimer = window.setTimeout(() => {
+      for (const key of this.layer?.keys() ?? []) this.stale.add(key);
+      this.update();
+    }, AREA_REST_MS);
+  }
+
   /** Lay every tile again, on the next frame. */
   private again() {
     this.layer?.clear();
@@ -150,14 +170,16 @@ class CoverObjects {
     const cellM = model.geo.kmPerCellY * 1000;
     for (const p of Object.values(useDoc.getState().doc.paths)) {
       if (p.hidden || p.points.length < 2 || (p.kind !== 'river' && p.kind !== 'road')) continue;
-      // (a river's or a road's own breadth, and a couple of metres of bank or verge)
-      const half = p.width / 2 + 2.5 / cellM;
+      // (a road's own breadth and a couple of metres of verge; a river's line with room to spare:
+      // how near its water the things stand is told by the river as it is drawn, see onWay)
+      const half = p.kind === 'river' ? -(p.width / 2 + RIVER_REACH_M / cellM) : p.width / 2 + 2.5 / cellM;
       const pts = sampleSpline(p.points, 8, false, 6);
       for (let i = 1; i < pts.length; i++) {
         const [ax, ay] = pts[i - 1];
         const [bx, by] = pts[i];
-        for (let gy = Math.floor((Math.min(ay, by) - half) / BUCKET); gy <= Math.floor((Math.max(ay, by) + half) / BUCKET); gy++)
-          for (let gx = Math.floor((Math.min(ax, bx) - half) / BUCKET); gx <= Math.floor((Math.max(ax, bx) + half) / BUCKET); gx++) {
+        const reach = Math.abs(half);
+        for (let gy = Math.floor((Math.min(ay, by) - reach) / BUCKET); gy <= Math.floor((Math.max(ay, by) + reach) / BUCKET); gy++)
+          for (let gx = Math.floor((Math.min(ax, bx) - reach) / BUCKET); gx <= Math.floor((Math.max(ax, bx) + reach) / BUCKET); gx++) {
             const key = gy * 100003 + gx;
             let list = this.ways.get(key);
             if (!list) this.ways.set(key, (list = []));
@@ -171,15 +193,30 @@ class CoverObjects {
   private onWay(x: number, y: number): boolean {
     const list = this.ways.get(Math.floor(y / BUCKET) * 100003 + Math.floor(x / BUCKET));
     if (!list) return false;
+    let river = false;
     for (let i = 0; i < list.length; i += 5) {
       const ax = list[i];
       const ay = list[i + 1];
       const dx = list[i + 2] - ax;
       const dy = list[i + 3] - ay;
       const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
-      if (Math.hypot(x - ax - dx * t, y - ay - dy * t) < list[i + 4]) return true;
+      const far = Math.hypot(x - ax - dx * t, y - ay - dy * t);
+      // (a road: within its breadth; a river, told by a breadth below zero: near enough to ask the river itself)
+      if (list[i + 4] >= 0 ? far < list[i + 4] : far < -list[i + 4]) {
+        if (list[i + 4] >= 0) return true;
+        river = true;
+      }
     }
-    return false;
+    if (!river) return false;
+    const model = this.model;
+    if (!model || !this.rivers) return true;
+    // The river as it is drawn: how far its bank is from here. The things come down to the water
+    // unevenly, here to a couple of metres of it, there keeping a dozen off, by a noise fixed in
+    // the world: a forest does not end along a line ruled beside the river.
+    const cellM = model.geo.kmPerCellY * 1000;
+    const bankM = riverDistance(this.rivers, x, y) * cellM;
+    const keep = 2 + 11 * valueNoise(x, y, model.W, cellM / 17, 91) + 4 * valueNoise(x, y, model.W, cellM / 5, 131);
+    return bankM < keep;
   }
 
   /** Lay the tiles the view reaches, and show the things as much as the view's scale asks. */
@@ -208,6 +245,7 @@ class CoverObjects {
       cellM,
       seed: ((useDoc.getState().meta?.seed ?? 0) % 1000) + 0.5,
       forestAt: (x, y) => model.biome.sample(x / scale, y / scale, 1) / 255,
+      biomeAt: (x, y, biome) => model.biome.sample(x / scale, y / scale, biome) / 255,
       landAt: (x, y) => {
         // (where a detail area is shown, the land is the area's own)
         const area = areaLands.shownAt(x, y);
@@ -236,7 +274,7 @@ class CoverObjects {
     let laid = 0;
     for (const [tx, ty] of missing) {
       if (laid && performance.now() - t0 > FRAME_MS) break;
-      layer.add(`${tx}/${ty}`, forestTile(world, tx, ty), cellM);
+      layer.add(`${tx}/${ty}`, coverTile(world, tx, ty), cellM);
       this.stale.delete(`${tx}/${ty}`);
       laid++;
     }

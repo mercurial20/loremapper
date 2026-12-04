@@ -194,6 +194,7 @@ class Editor {
     this.rivers.onDrawn = (rect) => {
       renderer.terrain.riversChanged(rect);
       renderer.requestRender();
+      coverObjects.riversDrawn();
     };
     renderer.terrain.setRivers(this.rivers.grid);
     // the detail areas' relief, laid over the terrain
@@ -201,7 +202,7 @@ class Editor {
     areaLands.onChange = () => this.scheduleSave();
     // the land's fine tiles about the view (an experiment)
     fineLand.mount(renderer, model);
-    coverObjects.mount(renderer, model);
+    coverObjects.mount(renderer, model, this.rivers.grid);
     const probes = (s: { coverRelief: boolean; coverDetail: boolean }) => {
       renderer.setCoverRelief(s.coverRelief);
       renderer.setCoverDetail(s.coverDetail);

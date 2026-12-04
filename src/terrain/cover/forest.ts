@@ -41,8 +41,26 @@ export const FOREST_KINDS: CoverKind[] = [
   { name: 'boulder-02', metres: 4, tall: 0.6, tier: 0 },
   { name: 'mushrooms-01', metres: 2, tall: 0.05, tier: 0 },
   { name: 'mushrooms-02', metres: 2, tall: 0.05, tier: 0 },
+  // ---- the other biomes' things (see biomes.ts)
+  { name: 'tuft-01', metres: 1.6, tall: 0.3, tier: 0 },
+  { name: 'tuft-02', metres: 1.6, tall: 0.3, tier: 0 },
+  { name: 'tuft-dry-01', metres: 1.6, tall: 0.3, tier: 0 },
+  { name: 'tuft-dry-02', metres: 1.6, tall: 0.3, tier: 0 },
+  { name: 'reeds-01', metres: 2.2, tall: 1.4, tier: 1 },
+  { name: 'reeds-02', metres: 2.2, tall: 1.4, tier: 1 },
+  { name: 'hummock-01', metres: 1.8, tall: 0.3, tier: 0 },
+  { name: 'bush-dry-01', metres: 3, tall: 0.9, tier: 1 },
+  { name: 'bush-dry-02', metres: 3, tall: 0.9, tier: 1 },
+  { name: 'snag-01', metres: 8, tall: 6, tier: 2 },
+  { name: 'drift-01', metres: 9, tall: 0.12, tier: 0 },
+  { name: 'drift-02', metres: 9, tall: 0.12, tier: 0 },
+  { name: 'fir-snow-01', metres: 8, tall: 9, tier: 2 },
+  { name: 'stone-01', metres: 3, tall: 0.7, tier: 0 },
+  { name: 'stone-02', metres: 3, tall: 0.7, tier: 0 },
 ];
-const K = Object.fromEntries(FOREST_KINDS.map((k, i) => [k.name, i])) as Record<string, number>;
+/** A kind's place in FOREST_KINDS, by its name. */
+export const KIND = Object.fromEntries(FOREST_KINDS.map((k, i) => [k.name, i])) as Record<string, number>;
+const K = KIND;
 
 /** A thing that stands in the forest. */
 export interface CoverObject {
@@ -65,6 +83,8 @@ export interface CoverWorld {
   seed: number;
   /** How much of a place is forest, 0 … 1 (the map's biome there). */
   forestAt(x: number, y: number): number;
+  /** How much of a place is a biome, 0 … 1 (`biome`: its place in BIOMES: 0 grass, 3 desert, 4 swamp, 5 snow, 6 rock, 7 steppe). Without it only the forest has things. */
+  biomeAt?(x: number, y: number, biome: number): number;
   /** Whether a place is land, as the map draws it. */
   landAt(x: number, y: number): boolean;
 }
@@ -73,7 +93,7 @@ export interface CoverWorld {
 export const COVER_TILE_M = 64;
 
 /** A whole-number hash of a lattice cell: [0, 1), the same on every machine. */
-function hash(i: number, j: number, salt: number): number {
+export function hash(i: number, j: number, salt: number): number {
   let h = Math.imul(i | 0, 0x27d4eb2d) ^ Math.imul(j | 0, 0x165667b1) ^ Math.imul(salt | 0, 0x9e3779b1);
   h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
   h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);

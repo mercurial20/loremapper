@@ -48,8 +48,10 @@ describe('what stands in a forest', () => {
     expect(bushes.length).toBeLessThan(trees.length / 3);
     expect(low.length).toBeGreaterThan(60);
     expect(low.length).toBeLessThan(bushes.length);
-    // (both firs and broadleaves, and every drawing used)
-    expect(new Set(all.map((o) => o.kind)).size).toBe(FOREST_KINDS.length);
+    // (both firs and broadleaves, and every drawing of the forest's own used: the first fourteen kinds; the rest are the other biomes')
+    expect(new Set(all.map((o) => o.kind)).size).toBe(14);
+    expect(Math.max(...all.map((o) => o.kind))).toBe(13);
+    expect(FOREST_KINDS.length).toBeGreaterThan(14);
     for (const o of all) {
       expect(o.size).toBeGreaterThan(0.75);
       expect(o.size).toBeLessThan(1.25);

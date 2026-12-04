@@ -890,6 +890,9 @@ void main() {
   vec3 rcol = vec3(0.0);
   float riverPx = 1e6;
   float riverHwPx = 0.0;
+  // a river's bank close up: how far from it, metres (in the water: below zero), and how close the view is (0 from afar)
+  float riverM = 1e6;
+  float bankK = 0.0;
   if (uRiverOn > 0.5 && uRiverVis > 0.0) {
     // the nearest bank among the cells around: each holds a piece of a river (two arcs from a point
     // of it, as far as they stay on it); the distance is to the nearest point of the arcs, found by
@@ -984,6 +987,17 @@ void main() {
       wsum += wk;
     }
     if (wsum > 1e-5) sd = acc / wsum;
+    // ---------- a river's bank close up ----------
+    // From afar a bank is a line. Close up a line ruled along the river's curve is no bank: it
+    // wanders a metre or two, by a noise fixed in the world (and no more than a part of the
+    // river's own breadth, so a brook keeps its bed).
+    float riverCellM = uCellKm * 1000.0;
+    bankK = uGroundOn * (1.0 - smoothstep(1.5, 8.0, riverCellM / uZoom)) * step(sd, 1e5);
+    if (bankK > 0.0) {
+      float wander = 0.7 * (fbmW(wp, riverCellM / uPatScale.y / 28.0, 71.0, 2) - 0.5) + 0.3 * (fbmW(wp, riverCellM / uPatScale.y / 7.0, 83.0, 2) - 0.5);
+      sd += bankK * wander * 2.0 * min(2.5, 0.2 * rhw * riverCellM) / riverCellM;
+      riverM = sd * riverCellM;
+    }
     riverPx = sd / max(px * (uPixel > 0.0 ? uPixel : 1.0), 1e-4);
     riverHwPx = rhw / max(px * (uPixel > 0.0 ? uPixel : 1.0), 1e-4);
     riverA = (uPixel > 0.0 ? step(riverPx, 0.0) : 1.0 - smoothstep(-0.5, 0.5, riverPx)) * uRiverVis;
@@ -991,6 +1005,11 @@ void main() {
     rcol = ramp(1.0, 0.04 + 0.1 * clamp(rhw / 6.0, 0.0, 1.0) + 0.45 * (1.0 - smoothstep(1.2, 3.0, riverHwPx)));
     rcol *= 1.0 + shade * 0.05 * uHillshade;
     rcol *= 0.99 + 0.02 * fbmW(wp, 0.3, 100.0, 3);
+    // (shallows along the bank: the water pales over its last metres, unevenly)
+    if (bankK > 0.0) {
+      float shelf = 2.0 + 5.0 * fbmW(wp, riverCellM / uPatScale.y / 19.0, 97.0, 2);
+      rcol = mix(rcol, mix(rcol, ramp(1.0, 0.0), 0.55), bankK * smoothstep(-shelf, -0.3, riverM));
+    }
   }
 
   // ---------- water ----------
@@ -1032,6 +1051,12 @@ void main() {
   }
 
   // rivers, on land only: in the sea it is the sea
+  // (a river's bank close up: a strip of wet bare ground along the water, some metres wide, here broad, there none)
+  if (bankK > 0.0 && riverM > 0.0 && riverM < 12.0) {
+    float strand = 6.0 * smoothstep(0.35, 0.75, fbmW(wp, uCellKm * 1000.0 / uPatScale.y / 23.0, 113.0, 2));
+    float wet = bankK * (1.0 - smoothstep(0.3 * strand, strand + 0.01, riverM)) * landA;
+    col = mix(col, mix(col, biomeColor(3.0) * 0.8, 0.55), wet);
+  }
   col = mix(col, rcol, riverA * landA);
 
   // ---------- lakes: water with its own level ----------

@@ -72,14 +72,17 @@ export class CoverLayer implements WorldLayer {
       const scale = (kind.metres * o.size) / cellM / tex.width;
       const high = kind.tier === 2 ? 2 : 0;
       const reach = (Math.max(kind.tall, 0.3) * SHADE_REACH) / cellM;
-      const shade = new Sprite(tex);
-      shade.anchor.set(0.5);
-      shade.position.set(o.x + reach, o.y + reach);
-      shade.rotation = o.turn;
-      shade.scale.set(scale * 1.04);
-      shade.tint = SHADE;
-      shade.alpha = SHADE_ALPHA;
-      parts[high].addChild(shade);
+      // (what barely rises off the ground casts no shadow to speak of: a snow drift's soft edge would show a dark one through it)
+      if (kind.tall >= 0.2) {
+        const shade = new Sprite(tex);
+        shade.anchor.set(0.5);
+        shade.position.set(o.x + reach, o.y + reach);
+        shade.rotation = o.turn;
+        shade.scale.set(scale * 1.04);
+        shade.tint = SHADE;
+        shade.alpha = SHADE_ALPHA;
+        parts[high].addChild(shade);
+      }
       const thing = new Sprite(tex);
       thing.anchor.set(0.5);
       thing.position.set(o.x, o.y);
