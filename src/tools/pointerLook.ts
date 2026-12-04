@@ -1,5 +1,6 @@
 import { assetLibrary } from '../assets/library';
 import { formatLength } from '../core/units';
+import { drawnOverSea } from '../editor/drawnGround';
 import { editor } from '../editor/Editor';
 import { mapSpan } from '../model/names';
 import { hexToNumber, STYLE_PRESETS } from '../render/styles';
@@ -95,8 +96,8 @@ export function pointerLook(s: Session, area: AreaTool) {
           y,
           lat: m.geo.lat(y),
           lon: m.geo.lon(x),
-          // (what the map draws there: land where it shows land, with the shore's fretting; the cells' own height where it cannot be asked)
-          elevation: (editor.projView ? null : editor.renderer?.drawnHeightAt(x, y)) ?? m.heightAt(x, y) - m.seaLevel,
+          // (what the map draws there: land where it shows land, with the shore's fretting, a detail area's own land in an area; the cells' own height where it cannot be asked)
+          elevation: (editor.projView ? null : drawnOverSea(x, y)) ?? m.heightAt(x, y) - m.seaLevel,
           biome: m.biomeAt(x, y),
           fog: m.fogAt(x, y),
           lake: lakeLevelAt(m, x, y),

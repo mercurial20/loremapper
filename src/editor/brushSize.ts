@@ -16,7 +16,7 @@ import { editor } from './Editor';
 
 /** The ring's radius on the screen: the greatest, as a share of the view's shorter side; the least, pixels. */
 const RING_MOST = 0.2;
-const RING_LEAST_PX = 5;
+const RING_LEAST_PX = 2;
 
 /** The sizes a brush may have now, km: what suits the open map, and of those what the view shows whole. */
 export function brushLimits(group: BrushGroup): { min: number; max: number } {

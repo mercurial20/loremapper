@@ -121,6 +121,7 @@ export class MapRenderer {
       uSeed: { value: 0, type: 'f32' },
       uPatScale: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },
       uPatOrigin: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
+      uFrame: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
       uLakeSelLevel: { value: -30000, type: 'f32' },
       uPickedKind: { value: 0, type: 'f32' },
       uPickedRect: { value: new Float32Array([0, 0, 1, 1]), type: 'vec4<f32>' },
@@ -304,7 +305,9 @@ export class MapRenderer {
     if (!this.styleUniforms) return;
     const u = this.styleUniforms.uniforms as Record<string, unknown>;
     u.uLakeSelLevel = sel ? sel.level : -30000;
-    if (sel) u.uLakeSel = new Float32Array([sel.x0, sel.y0, sel.x1 + 1, sel.y1 + 1]);
+    // (two cells wider than the lake's own cells on every side: its water is drawn where the ground
+    // meets its level, up to a cell past them, and the glow ended in a straight edge inside it)
+    if (sel) u.uLakeSel = new Float32Array([sel.x0 - 2, sel.y0 - 2, sel.x1 + 3, sel.y1 + 3]);
     this.requestRender();
   }
 

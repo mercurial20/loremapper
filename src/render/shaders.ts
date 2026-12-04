@@ -174,6 +174,9 @@ uniform float uSeed;
 // but lays its patterns in the world's cells, so they run on across its edge (the world: 1, 0)
 uniform vec2 uPatScale;
 uniform vec2 uPatOrigin;
+// a detail area's own grid, in its cells: it fades out over the outer part of its frame, so its fine
+// relief meets the world's smooth relief without a hard edge (the world: 0, no fade)
+uniform vec2 uFrame;
 // stylisation: cel-shaded light bands, colour levels, screen-pixel blocks, engraved hatching
 uniform float uCel;
 uniform float uPosterize;
@@ -838,8 +841,10 @@ void main() {
         ph += vec3(wy[y] * row, wy[y] * drow, dy[y] * row);
       }
       float pg = length(ph.yz);
-      // the same fractal detail as the sea's coasts, a little calmer on a lake's gentle shelf
-      float phiD = ph.x - coastDetail(wp) * min(pg / uPatScale.y, 3000.0) * 0.9;
+      // (A lake's shore is where its ground meets its level, and nowhere else. It used to be
+      // fretted as the sea's coasts are: on a steep bed that drew land, an island, over water
+      // metres deep, which the lake's own figures and a click on it knew nothing of.)
+      float phiD = ph.x;
       // measured from phi's own slope: fwidth is not defined inside a branch only some pixels take
       float lfw = max(pg * px * (uPixel > 0.0 ? uPixel : 1.0), 1e-3);
       float lpx = phiD / lfw;
@@ -950,7 +955,14 @@ void main() {
   float grain = hash12(floor(mod(wp, 256.0) * max(zp, 1.0)) + 0.5) - 0.5;
   col *= 1.0 + grain * uGrain;
 
-  finalColor = vec4(col, 1.0);
+  // ---------- a detail area's edge ----------
+  float shown = 1.0;
+  if (uFrame.x > 0.0) {
+    vec2 e = clamp(min(vWorld, uFrame - vWorld) / (uFrame / 32.0), 0.0, 1.0);
+    e = e * e * (3.0 - 2.0 * e);
+    shown = e.x * e.y;
+  }
+  finalColor = vec4(col * shown, shown);
 }
 `;
 
