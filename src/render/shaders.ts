@@ -905,8 +905,10 @@ void main() {
     float fwhole;
     float fnone;
     vec3 fa = fields(wp * s0, W * s0, s0, biomeColor(2.0), lod, fieldM, patM / zp, fclose, fsnap, fgrass, fdet, fwhole);
-    vec3 fb = fields(wp * s0 * 2.0, W * s0 * 2.0, s0 * 2.0, biomeColor(2.0), lod, fieldM * 0.5, patM / zp, fclose, 0.0, fgrass, fdet, fnone);
-    vec3 fcol = mix(fa, fb, smoothstep(0.25, 0.75, fl - f0));
+    // (the next finer pattern, while the view is between the two: once the fields are true fields there is none, and it is not worked out)
+    float ffiner = smoothstep(0.25, 0.75, fl - f0);
+    vec3 fcol = fa;
+    if (ffiner > 0.0) fcol = mix(fa, fields(wp * s0 * 2.0, W * s0 * 2.0, s0 * 2.0, biomeColor(2.0), lod, fieldM * 0.5, patM / zp, fclose, 0.0, fgrass, fdet, fnone), ffiner);
     // (on a fine grid: the verge along the painted edge, some metres in from where the share is a half)
     float fedgeM = (bA.b - 0.5) / farmStep * (patM / zp);
     fcol = mix(fcol, fgrass * 0.86, fineGrid * fclose * (1.0 - smoothstep(1.2, 2.6, fedgeM)));
@@ -1195,8 +1197,8 @@ void main() {
       // (not in the shallows, and not from so far that the strokes run together)
       stroke *= smoothstep(0.8, 2.2, inM) * smoothstep(2.0, 4.0, 3.2 / mpp);
       rcol = mix(rcol, ramp(1.0, 0.0) * 1.05, 0.42 * bankK * stroke);
-      // (and the water's face, a little lighter and darker in broad patches that are carried along too)
-      rcol *= 1.0 + 0.05 * bankK * (mix(fbmW(wp - drift * ph2 + 0.37, worldM / 26.0, 133.0, 2), fbmW(wp - drift * ph1, worldM / 26.0, 133.0, 2), 1.0 - abs(2.0 * ph1 - 1.0)) - 0.5);
+      // (and the water's face, a little lighter and darker in patches that are carried along too: by the same noise)
+      rcol *= 1.0 + 0.06 * bankK * (run - 0.5);
     }
   }
 
