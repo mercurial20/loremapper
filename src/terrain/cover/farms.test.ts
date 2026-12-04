@@ -4,7 +4,7 @@ import { farmTile, FIELD, fieldAt } from './farms';
 import { COVER_TILE_M, FOREST_KINDS, type CoverWorld } from './forest';
 
 describe('the things of farmland', () => {
-  // a map of 244 m cells (1000 km over 4096), farmland everywhere but a strip of meadow west of x = 2
+  // a map of 244 m cells (1000 km over 4096), farmland east of x = 2, a meadow west of it
   const world = (over: Partial<CoverWorld> = {}): CoverWorld => ({
     W: 4096,
     cellM: 244.140625,
@@ -23,22 +23,49 @@ describe('the things of farmland', () => {
     return out;
   };
 
-  it('a field is of a true size and of every kind somewhere', () => {
+  it('a field is of a true size, of every kind somewhere, whole or one of a few strips', () => {
     const w = world();
     const kinds = new Set<number>();
-    for (let y = 10; y < 16; y += 0.05) for (let x = 10; x < 16; x += 0.05) kinds.add(fieldAt(w, x, y).kind);
+    const widths = new Set<number>();
+    for (let y = 10; y < 18; y += 0.05)
+      for (let x = 10; x < 18; x += 0.05) {
+        const f = fieldAt(w, x, y);
+        kinds.add(f.kind);
+        widths.add(Math.round(f.alongM / f.acrossM));
+        // (a place lies within its field)
+        expect(f.across).toBeLessThanOrEqual(f.acrossM);
+        expect(f.along).toBeLessThanOrEqual(f.alongM);
+        expect(f.edgeM).toBeLessThanOrEqual(f.acrossM / 2 + 1e-9);
+      }
     expect([...kinds].sort()).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect([...widths].sort()).toEqual([1, 2, 3]);
     const f = fieldAt(w, 12.3, 12.7);
-    expect(f.fieldM).toBeGreaterThan(110);
-    expect(f.fieldM).toBeLessThan(220);
-    // (a place lies within its field)
-    expect(f.across).toBeLessThan(f.fieldM);
-    expect(f.along).toBeLessThan(f.fieldM);
-    expect(f.edgeM).toBeLessThanOrEqual(f.fieldM / 2);
+    expect(f.alongM).toBeGreaterThan(110);
+    expect(f.alongM).toBeLessThan(220);
     // (a 100 km map's cells are of 24 m: its fields are of the same size on the ground)
     const small = fieldAt(world({ cellM: 24.4140625 }), 123, 127);
-    expect(small.fieldM).toBeGreaterThan(110);
-    expect(small.fieldM).toBeLessThan(220);
+    expect(small.alongM).toBeGreaterThan(110);
+    expect(small.alongM).toBeLessThan(220);
+  });
+
+  it('a field knows its own places: its middle and any place told by its rows lie in it', () => {
+    const w = world();
+    for (const [x, y] of [[12.3, 12.7], [15.1, 9.4], [40.6, 33.3], [7.77, 21.2]]) {
+      const f = fieldAt(w, x, y);
+      const m = fieldAt(w, f.mid[0], f.mid[1]);
+      expect(m.id).toBe(f.id);
+      expect(m.across).toBeCloseTo(f.acrossM / 2, 3);
+      expect(m.along).toBeCloseTo(f.alongM / 2, 3);
+      // (and back: the place of the map told by a place's own measures is that place)
+      const [bx, by] = f.at(f.across, f.along);
+      expect(bx).toBeCloseTo(x, 6);
+      expect(by).toBeCloseTo(y, 6);
+      // (no field is cut short: its four corners, a little inside, are its own)
+      for (const [a, o] of [[1, 1], [f.acrossM - 1, 1], [1, f.alongM - 1], [f.acrossM - 1, f.alongM - 1]]) {
+        const [cx, cy] = f.at(a, o);
+        expect(fieldAt(w, cx, cy).id).toBe(f.id);
+      }
+    }
   });
 
   it('orchard trees stand in orchards, in rows, and haystacks on meadows, off the bounds', () => {
@@ -54,28 +81,42 @@ describe('the things of farmland', () => {
       expect(f.kind).toBe(FIELD.orchard);
       expect(f.edgeM).toBeGreaterThanOrEqual(4.5);
       // (in its row: within a metre of the row's middle, rows a whole number to the field)
-      const rowM = f.fieldM / Math.floor(f.fieldM / 8);
-      const off = Math.abs((f.across / rowM) % 1 - 0.5) * rowM;
-      expect(off).toBeLessThan(0.6);
+      const rowM = f.acrossM / Math.floor(f.acrossM / 8);
+      expect(Math.abs(((f.across / rowM) % 1) - 0.5) * rowM).toBeLessThan(0.6);
     }
     for (const o of stacks) {
       const f = fieldAt(w, o.x, o.y);
       expect(f.kind).toBe(FIELD.meadow);
+      expect(f.chance).toBeLessThanOrEqual(0.5);
       expect(f.edgeM).toBeGreaterThanOrEqual(6);
     }
-    // (a meadow is mown or grazed: some meadows hold no stack)
-    const meadows = new Map<string, boolean>();
-    for (let y = 8; y < 20; y += 0.1) for (let x = 8; x < 20; x += 0.1) {
-      const f = fieldAt(w, x, y);
-      if (f.kind === FIELD.meadow) meadows.set(f.id, f.chance <= 0.5);
-    }
-    expect([...meadows.values()].some((v) => v)).toBe(true);
-    expect([...meadows.values()].some((v) => !v)).toBe(true);
   });
 
-  it('stand on farmland only, on land, out of the forest; the same at every asking; each thing in one tile', () => {
+  it('farmland ends along its fields: a field is farmland as a whole, by its middle', () => {
     const w = world();
-    expect(over(w, 0, 8, 1.5, 20).length).toBe(0);
+    const all = over(w, 0, 8, 4, 30);
+    expect(all.length).toBeGreaterThan(50);
+    let beyond = 0;
+    for (const o of all) {
+      // (every thing stands in a field whose middle is farmland, though the thing itself may stand past the line)
+      expect(fieldAt(w, o.x, o.y).mid[0]).toBeGreaterThanOrEqual(2);
+      if (o.x < 2) beyond++;
+    }
+    expect(beyond).toBeGreaterThan(0);
+    // (and a field whose middle is not farmland holds nothing, though part of it is)
+    const east = all.filter((o) => o.x >= 2).length;
+    const fields = new Set<string>();
+    for (let y = 8; y < 30; y += 0.05) for (let x = 2; x < 2.4; x += 0.05) {
+      const f = fieldAt(w, x, y);
+      if (f.mid[0] < 2) fields.add(f.id);
+    }
+    expect(fields.size).toBeGreaterThan(5);
+    expect(east).toBeGreaterThan(0);
+    expect(over(w, 0, 8, 1, 30).length).toBe(0);
+  });
+
+  it('stand on land, out of the forest; the same at every asking; each thing in one tile', () => {
+    const w = world();
     expect(over(world({ landAt: () => false }), 8, 8, 14, 14).length).toBe(0);
     expect(over(world({ forestAt: () => 1 }), 8, 8, 14, 14).length).toBe(0);
     expect(over(world({ biomeAt: undefined }), 8, 8, 14, 14).length).toBe(0);
