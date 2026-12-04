@@ -3,6 +3,7 @@ import { useEditor } from '../../store/editorStore';
 import { landKind, type Geography, type RegionInfo } from '../../terrain/geography';
 import { pickedCells } from '../../terrain/pickedCells';
 import { bodyAt } from '../../terrain/smallBody';
+import { areaLands } from '../areaLands';
 import { editor } from '../Editor';
 import { fineLand } from '../fineLand';
 import { current, ensureGeography, freshGeography, regionAt } from './current';
@@ -105,6 +106,15 @@ export async function pickRegionAt(x: number, y: number) {
   // (close up the land is the fine tiles': data; the shader is asked only of places they do not hold)
   let drawn: Uint8Array | null = null;
   const over = (px: number, py: number) => {
+    // (where a detail area is shown the land is the area's own, on its fine grid: its capes,
+    // islets and ponds are there and nowhere in the world's cells)
+    const area = areaLands.shownAt(px, py);
+    if (area) {
+      const [ax, ay] = area.toArea(px, py);
+      const h = area.model.drawnHeightAt(ax, ay) - area.model.seaLevel;
+      // (dry lowland is land, though it lies under the sea's level)
+      return h >= 0 || area.model.dryAt(Math.floor(ax), Math.floor(ay)) ? Math.max(h, 1e-6) : h;
+    }
     const fine = fineLand.overSea(px, py);
     // (its height itself: so a small body's highest point and mean are told as they are)
     if (fine !== null) return fine >= 0 ? Math.max(fine, 1e-6) : fine;

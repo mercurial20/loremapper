@@ -91,7 +91,8 @@ export class AreaTerrainLayer implements WorldLayer {
       // its frame: the shader fades it out over the frame's outer part (a mask laid over it would be
       // a surface as great as the area on the screen, which close up no graphics card holds)
       u.uFrame = new Float32Array([land.nx, land.ny]);
-      u.uLakeSelLevel = -30000;
+      // (the selected lake glows on the area's grid as on the world's: its level and its bounds, in
+      // the world's cells, are the map's own)
       u.uDetailOn = 0;
       // (its broad rivers stand in their beds as water: the shader is told which way that water runs,
       // made again when the rivers change)

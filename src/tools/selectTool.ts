@@ -4,6 +4,7 @@ import { moveRefs, updateFeature, updateObjects } from '../editor/commands';
 import { editor } from '../editor/Editor';
 import { pickRegionAt } from '../editor/geography/inspect';
 import { areaLakeAt, selectAreaLake } from '../editor/areaLakes';
+import { areaLands } from '../editor/areaLands';
 import { pickLake } from '../editor/lakes';
 import { fixedOutline } from '../model/curves';
 import { pathLayerOf, pathShown } from '../model/layers';
@@ -298,7 +299,11 @@ export function selectTool(s: Session, look: PointerLook) {
         return;
       }
     }
-    if (lakeDepthAt(model, wx, y).depth > 0) {
+    // (where a detail area is shown, a lake of the world lies as the area draws it, its shore along
+    // the area's own ground: the water under the click is asked of the area)
+    const shown = areaLands.shownAt(wx, y);
+    const wet = shown ? lakeDepthAt(shown.model, ...shown.toArea(wx, y)).depth > 0 : lakeDepthAt(model, wx, y).depth > 0;
+    if (wet) {
       const cells = lakeAt(model, wx, y);
       if (cells.length) {
         pickLake(cells, [Math.floor(wx), Math.floor(y)]);

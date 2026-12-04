@@ -1329,7 +1329,8 @@ void main() {
         }
       }
       // the selected lake glows a little
-      bool sel = own == uLakeSelLevel && w.x >= uLakeSel.x && w.y >= uLakeSel.y && w.x <= uLakeSel.z && w.y <= uLakeSel.w;
+      // (its bounds are told in the world's cells: a detail area's own grid draws a part of it, or all, as well)
+      bool sel = own == uLakeSelLevel && wp.x >= uLakeSel.x && wp.y >= uLakeSel.y && wp.x <= uLakeSel.z && wp.y <= uLakeSel.w;
       if (sel) lc = mix(lc, vec3(1.0, 0.92, 0.55), 0.22);
       // (a broad river of a detail area stands in its bed as a lake's water does: it runs all the same)
       if (uFlowOn > 0.5 && lpx > 0.0) {

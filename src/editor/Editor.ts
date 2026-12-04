@@ -384,9 +384,14 @@ class Editor {
     }
     if (s.fogPreview !== prev.fogPreview) renderer.setFogPreview(s.fogPreview);
     if (s.selectedLake !== prev.selectedLake || s.lakeRev !== prev.lakeRev) {
-      // (a lake made in a detail area is on the area's grid: the world's map has no shore of it to light)
+      // (a lake made in a detail area is on the area's grid, which draws it: its bounds are told in the world's cells, as every lake's)
       const lake = selectedLake();
-      renderer.setLakeSelection(lake && !lake.area ? lake : null);
+      if (lake?.area) {
+        const land = lake.area.land;
+        const [x0, y0] = land.toWorld(lake.x0, lake.y0);
+        const [x1, y1] = land.toWorld(lake.x1 + 1, lake.y1 + 1);
+        renderer.setLakeSelection({ level: lake.level, x0, y0, x1, y1 });
+      } else renderer.setLakeSelection(lake);
     }
     if (s.referenceEdit !== prev.referenceEdit) {
       this.layers?.reference.setEditing(s.referenceEdit);
