@@ -64,6 +64,14 @@ function drawnLand(req: GeographyRequest): DrawnLand | null {
   drawnRows(W, H, wrap, (y, into) => into.set(ground.subarray(y * W, y * W + W)), (y, row) => {
     for (let x = 0; x < W; x++) if (row[x] > seaLevel) land[y * W + x] = 1;
   });
+  // (dry lowland is land where the map draws it so, whatever the ground smoothed about it comes to:
+  // beside a deep lake's bed the smoothed ground of a dry cell lies under the sea's level)
+  for (const { tx, ty, data } of req.lakeTiles)
+    for (let j = 0; j < TS; j++) {
+      const y = ty * TS + j;
+      if (y >= H) break;
+      for (let i = 0; i < TS; i++) if (data[j * TS + i] === DRY_MARK && tx * TS + i < W) land[y * W + tx * TS + i] = 1;
+    }
   const at = (i: number, j: number) => ground[(j < 0 ? 0 : j >= H ? H - 1 : j) * W + (wrap ? ((i % W) + W) % W : i < 0 ? 0 : i >= W ? W - 1 : i)];
   return { land, height: (x, y) => drawnAt(at, x, y) };
 }
@@ -90,7 +98,8 @@ function lakeLevels(req: GeographyRequest): Int16Array | null {
         // lake levels; early versions also marked dry shores, far above any level
         if (!(v > -20000 && v < 25000)) continue;
         const g = hd ? hd[j * TS + i] : req.defaultHeight;
-        if (g >= v || g <= req.seaLevel) continue;
+        // (a lake's bed may lie under the sea's level, in a pit or a dry lowland: it is the lake's water all the same)
+        if (g >= v) continue;
         out[y * W + x] = Math.max(-32767, Math.min(32767, Math.round(v)));
         any = true;
       }

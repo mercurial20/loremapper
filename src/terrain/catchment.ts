@@ -1,7 +1,7 @@
 import { smoothstep } from '../core/math';
 import { drain, steepest } from './gen/hydrology';
 import { mercatorPatch, type Grid } from './gen/grid';
-import type { TerrainModel } from './TerrainModel';
+import { DRY_LAND, type TerrainModel } from './TerrainModel';
 import { aridityAt, climateLatAt } from './waterSim';
 
 /** Mean runoff, m³/s per km² of basin (about 470 mm a year). */
@@ -29,6 +29,17 @@ export function buildCatchment(model: TerrainModel, progress?: (fraction: number
   const { W, H, geo } = model;
   const height = model.height.toFull((n) => new Float32Array(n));
   for (let k = 0; k < height.length; k++) height[k] -= model.seaLevel;
+  // (dry lowland, under the sea's level, is land the water runs over: told as just over the sea's level, not as the sea)
+  const marks = model.lake;
+  for (const [tk, tile] of marks.tiles) {
+    const [tx, ty] = marks.tileXY(tk);
+    for (let o = 0; o < tile.length; o++) {
+      if (tile[o] !== DRY_LAND) continue;
+      const x = tx * marks.TS + (o % marks.TS);
+      const y = ty * marks.TS + ((o / marks.TS) | 0);
+      if (x < W && y < H && height[y * W + x] < 0.5) height[y * W + x] = 0.5;
+    }
+  }
   const g: Grid = { w: W, h: H, W, H, x0: 0, y0: 0, step: 1, wrap: geo.wraps, R: geo.R };
   // Generator projections give distances through km(). A flat editor map has square cells of
   // constant size, rather than the changing scale of its generator's Mercator patch.

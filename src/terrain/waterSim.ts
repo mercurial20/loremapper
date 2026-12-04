@@ -168,10 +168,11 @@ class Heap {
 export function simulateSource(model: TerrainModel, p: SourceParams, joinRiver?: (at: Vec2) => { id: string; t: number } | null): SimResult {
   const W = model.W;
   const H = model.H;
-  const sea = model.seaLevel;
   const hg = model.height;
   const wrap = hg.wrap;
   const h = (k: number) => hg.get(k % W, (k / W) | 0);
+  // (the sea: ground under its level, but for dry lowland, which the water runs over as over any land)
+  const inSea = (k: number) => model.seaAt(k % W, (k / W) | 0);
   const cellKm = model.geo.kmPerCellY;
   const area = (k: number) => model.geo.cellAreaKm2((k / W) | 0);
   const evap = Math.max(0, p.aridity) * EVAPORATION;
@@ -340,7 +341,7 @@ export function simulateSource(model: TerrainModel, p: SourceParams, joinRiver?:
     }
     add(c, pos);
     const g = h(c);
-    if (g < sea) {
+    if (inSea(c)) {
       end = 'sea';
       finish('water');
       break;
@@ -531,7 +532,7 @@ export function simulateSource(model: TerrainModel, p: SourceParams, joinRiver?:
           heap.push(n, hn);
           continue;
         }
-        if (((hn < level && !passed.has(n)) || hn < sea || isEdge(n))) {
+        if (((hn < level && !passed.has(n)) || inSea(n) || isEdge(n))) {
           // the way out: lower land (or the sea) beyond the rim (not back the way the water came)
           const cells = popped.filter((x) => h(x) < level);
           const path = across(popped, pit, k);
@@ -578,7 +579,7 @@ export function simulateSource(model: TerrainModel, p: SourceParams, joinRiver?:
         steps.set(n, d);
         const hn = r(n);
         // not back into a hollow the water came through (it would only come back out the same way)
-        if ((hn < lower && !hollowOf.has(n) && !passed.has(n)) || h(n) < sea || isEdge(n)) return [...across(region, pit, k).slice(1), n];
+        if ((hn < lower && !hollowOf.has(n) && !passed.has(n)) || inSea(n) || isEdge(n)) return [...across(region, pit, k).slice(1), n];
         heap.push(n, key(n, d));
       }
     }
