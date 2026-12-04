@@ -50,8 +50,13 @@ describe('the things of farmland', () => {
 
   it('a field knows its own places: its middle and any place told by its rows lie in it', () => {
     const w = world();
-    for (const [x, y] of [[12.3, 12.7], [15.1, 9.4], [40.6, 33.3], [7.77, 21.2]]) {
+    let asked = 0;
+    for (let k = 0; k < 40; k++) {
+      const [x, y] = [7.3 + k * 1.37, 9.1 + ((k * 2.71) % 30)];
       const f = fieldAt(w, x, y);
+      // (a field at a district's bound is cut short by the road: ask those that lie well within)
+      if (f.roadM < 320) continue;
+      asked++;
       const m = fieldAt(w, f.mid[0], f.mid[1]);
       expect(m.id).toBe(f.id);
       expect(m.across).toBeCloseTo(f.acrossM / 2, 3);
@@ -66,6 +71,29 @@ describe('the things of farmland', () => {
         expect(fieldAt(w, cx, cy).id).toBe(f.id);
       }
     }
+    expect(asked).toBeGreaterThan(10);
+  });
+
+  it('the fields of a district are straight and turned one way; the districts are turned differently', () => {
+    const w = world();
+    // (two places told by the same measures along a field's row lie on a straight line with a third)
+    const f = fieldAt(w, 12.3, 12.7);
+    const [a, b, c] = [f.at(5, 10), f.at(5, 60), f.at(5, 110)];
+    expect((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).toBeCloseTo(0, 9);
+    const turns = new Set<string>();
+    for (let y = 5; y < 60; y += 1.7)
+      for (let x = 5; x < 60; x += 1.7) {
+        const g = fieldAt(w, x, y);
+        const [p0, p1] = [g.at(0, 0), g.at(0, 50)];
+        // (a row runs along the lattice or across it: its turn told to a quarter turn)
+        const t = ((Math.atan2(p1[1] - p0[1], p1[0] - p0[0]) % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2);
+        turns.add(`${g.id.split('/').slice(0, 2).join('/')}:${t.toFixed(3)}`);
+      }
+    const districts = new Set([...turns].map((t) => t.split(':')[0]));
+    // (one turn to a district, and many turns among the districts)
+    expect(turns.size).toBe(districts.size);
+    expect(districts.size).toBeGreaterThan(10);
+    expect(new Set([...turns].map((t) => t.split(':')[1])).size).toBeGreaterThan(8);
   });
 
   it('orchard trees stand in orchards, in rows, and haystacks on meadows, off the bounds', () => {

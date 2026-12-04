@@ -5,10 +5,11 @@ import { COVER_TILE_M, hash, KIND, type CoverObject, type CoverWorld } from './f
  * What stands on farmland, close up: the trees of an orchard in their rows, the haystacks of a
  * hay meadow.
  *
- * Farmland is drawn by the map's shader as fields (`fields` in render/shaders.ts): a lattice bent
- * gently over a kilometre or so, each of its cells a field or two or three strips side by side,
- * every field of a kind fixed by its place, and farmland ending along its fields' bounds: a field
- * is farmland as a whole, if its middle is. The fields are worked out here as the shader works
+ * Farmland is drawn by the map's shader as fields (`fields` in render/shaders.ts): districts of
+ * a couple of kilometres with straight bounds, each a straight lattice turned its own way, a
+ * cell of it a field or two or three strips side by side, every field of a kind fixed by its
+ * place; a district's fields end along the straight road between it and the next; and farmland
+ * ends along its fields' bounds: a field is farmland as a whole, if its middle is. The fields are worked out here as the shader works
  * them out, on the same lattice and by the same hash, so a tree stands in the field that is drawn
  * as an orchard, in rows that run as the field's rows are drawn. Change neither alone.
  */
@@ -29,52 +30,68 @@ function lattice(world: CoverWorld) {
 
 const mod = (a: number, n: number) => a - n * Math.floor(a / n);
 
-/** The shader's `vnoiseP`: value noise on a lattice that repeats every P cells across. */
-function vnoiseP(px: number, py: number, P: number): number {
-  const ix = Math.floor(px);
-  const iy = Math.floor(py);
-  const fx = px - ix;
-  const fy = py - iy;
-  const ux = fx * fx * (3 - 2 * fx);
-  const uy = fy * fy * (3 - 2 * fy);
-  const a = hash12(mod(ix, P), iy);
-  const b = hash12(mod(ix + 1, P), iy);
-  const c = hash12(mod(ix, P), iy + 1);
-  const d = hash12(mod(ix + 1, P), iy + 1);
-  return (a + (b - a) * ux) * (1 - uy) + (c + (d - c) * ux) * uy;
+/** A district of farmland: the point its lattice is turned about (lattice units), its turn, which it is, and how far a place is from its bound. */
+interface District {
+  sx: number;
+  sy: number;
+  cos: number;
+  sin: number;
+  cx: number;
+  cy: number;
+  /** How far the place asked about is from the district's bound, lattice units. */
+  bound: number;
 }
 
-/** The shader's `fieldBend`: how far a place is shifted on the fields' lattice. */
-function bend(px: number, py: number, P: number): [number, number] {
-  const Pw = Math.max(1, Math.floor(P * 0.2 + 0.5));
-  const k = Pw / P;
-  return [2 * (vnoiseP(px * k, py * k, Pw) - 0.5), 2 * (vnoiseP(px * k, py * k + 57, Pw) - 0.5)];
-}
-
-/** The place on the map (lattice units) that the bent lattice has at (qx, qy): the bend undone, from a guess. */
-function unbend(qx: number, qy: number, P: number, px: number, py: number): [number, number] {
-  for (let i = 0; i < 14; i++) {
-    const [bx, by] = bend(px, py, P);
-    px = (qx - bx) / 1.6;
-    py = (qy - by) / 1.6;
-  }
-  return [px, py];
+/** The shader's `fieldDistrict`: the district of a place (lattice units). */
+function district(px: number, py: number, P: number, seed: number): District {
+  const Pd = Math.max(1, Math.floor(P / 8));
+  const gx = px / 8;
+  const gy = py / 8;
+  const c0x = Math.floor(gx);
+  const c0y = Math.floor(gy);
+  let d1 = 1e9;
+  let d2 = 1e9;
+  let s1: [number, number] = [0, 0];
+  let s2: [number, number] = [0, 0];
+  let cx = c0x;
+  let cy = c0y;
+  for (let j = -1; j <= 1; j++)
+    for (let i = -1; i <= 1; i++) {
+      const wx = mod(c0x + i, Pd);
+      const wy = c0y + j;
+      const site: [number, number] = [c0x + i + 0.15 + 0.7 * hash12(wx + 3 + seed, wy + 3 + seed), wy + 0.15 + 0.7 * hash12(wx + 19 + seed, wy + 19 + seed)];
+      const d = (site[0] - gx) ** 2 + (site[1] - gy) ** 2;
+      if (d < d1) {
+        d2 = d1;
+        s2 = s1;
+        d1 = d;
+        s1 = site;
+        cx = wx;
+        cy = wy;
+      } else if (d < d2) {
+        d2 = d;
+        s2 = site;
+      }
+    }
+  const ang = hash12(cx + 7 + seed, cy + 7 + seed) * 3.14159;
+  return { sx: s1[0] * 8, sy: s1[1] * 8, cos: Math.cos(ang), sin: Math.sin(ang), cx, cy, bound: ((d2 - d1) / (2 * Math.max(Math.hypot(s2[0] - s1[0], s2[1] - s1[1]), 1e-4))) * 8 };
 }
 
 /** The field a place lies in. */
 export interface Field {
-  /** Which field: its cell of the lattice and which strip of the cell. */
+  /** Which field: its district, its cell of the district's lattice and which strip of the cell. */
   id: string;
   kind: number;
-  /** How long the field is across its rows and along them, m (told by the lattice: the bend makes it a little more or less on the ground). */
+  /** How long the field is across its rows and along them, m (a field at a district's bound is cut short by the road). */
   acrossM: number;
   alongM: number;
   /** How far the place is across the field's rows and along them, m. */
   across: number;
   along: number;
-  /** How far it is to the field's bound and to the track between the blocks of fields, m. */
+  /** How far it is to the field's bound, to the nearest track or road, and to the road between the districts, m. */
   edgeM: number;
   trackM: number;
+  roadM: number;
   /** A number of chance of the field's own, [0, 1). */
   chance: number;
   /** The field's middle, cells of the map: the field is farmland if this place is. */
@@ -89,9 +106,10 @@ export function fieldAt(world: CoverWorld, x: number, y: number): Field {
   const seed = world.seed;
   const px = x * s0;
   const py = y * s0;
-  const [bx, by] = bend(px, py, P);
-  const qx = px * 1.6 + bx;
-  const qy = py * 1.6 + by;
+  const d = district(px, py, P, seed);
+  const qx = (d.cos * (px - d.sx) + d.sin * (py - d.sy)) * 1.6 + d.cx * 7;
+  const qy = (-d.sin * (px - d.sx) + d.cos * (py - d.sy)) * 1.6 + d.cy * 7;
+  const roadM = d.bound * 1.6 * fieldM;
   const fx = Math.floor(qx);
   const fy = Math.floor(qy);
   const u = qx - fx;
@@ -116,18 +134,21 @@ export function fieldAt(world: CoverWorld, x: number, y: number): Field {
   /** From a place in the strip (0 … 1 across it and along it) to the map. */
   const place = (a: number, o: number): [number, number] => {
     const along1 = (sub + a) / n;
-    const [mx, my] = unbend(fx + (sx ? along1 : o), fy + (sx ? o : along1), P, px, py);
-    return [mx / s0, my / s0];
+    // (the district's turn, undone)
+    const lx = (fx + (sx ? along1 : o) - d.cx * 7) / 1.6;
+    const ly = (fy + (sx ? o : along1) - d.cy * 7) / 1.6;
+    return [(d.sx + d.cos * lx - d.sin * ly) / s0, (d.sy + d.sin * lx + d.cos * ly) / s0];
   };
   return {
-    id: `${fx}/${fy}/${sub}`,
+    id: `${d.cx}/${d.cy}/${fx}/${fy}/${sub}`,
     kind: Math.floor(hash12(idx + 41 + seed, fy + 41 + seed) * KINDS),
     acrossM,
     alongM: fieldM,
     across: (turn ? so : su) * acrossM,
     along: (turn ? su : so) * fieldM,
     edgeM: Math.min(Math.min(su, 1 - su) * acrossM, Math.min(so, 1 - so) * fieldM),
-    trackM: Math.min(tx, 1 - tx, ty, 1 - ty) * 3 * fieldM,
+    trackM: Math.min(Math.min(tx, 1 - tx, ty, 1 - ty) * 3 * fieldM, roadM - 0.7),
+    roadM,
     chance: hash12(idx + 71 + seed, fy + 71 + seed),
     get mid() {
       return (mid ??= place(0.5, 0.5));

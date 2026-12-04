@@ -383,14 +383,40 @@ float rows(float across, float period, float mpp) {
   return sin(across * 6.28318 / period) * smoothstep(1.3, 3.5, period / mpp);
 }
 
-// The fields lie on a lattice that is bent gently over a kilometre or so, so that their bounds
-// run a little this way and that and no two fields are quite of a size, and yet every field is
-// whole: none is cut short by a neighbour's. This is how far a place is shifted on that lattice
-// (p: lattice units, P of them to the world's width).
-vec2 fieldBend(vec2 p, float P) {
-  float Pw = max(1.0, floor(P * 0.2 + 0.5));
-  vec2 u = p * (Pw / P);
-  return 2.0 * (vec2(vnoiseP(u, Pw), vnoiseP(u + vec2(0.0, 57.0), Pw)) - 0.5);
+// Farmland lies in districts of a couple of kilometres, each with straight bounds and a way of
+// its own: within a district the fields are a straight lattice turned one way, as fields are on
+// the Earth, and where two districts meet, each one's fields end along the straight road between
+// them. The district of a place (p: lattice units, P of them to the world's width): xy: the
+// point its lattice is turned about, z: its turn, w: how far its bound is, lattice units; cell:
+// which district it is.
+vec4 fieldDistrict(vec2 p, float P, out vec2 cell) {
+  float Pd = max(1.0, floor(P / 8.0));
+  vec2 g = p / 8.0;
+  vec2 c0 = floor(g);
+  float d1 = 1e9;
+  float d2 = 1e9;
+  vec2 s1 = vec2(0.0);
+  vec2 s2 = vec2(0.0);
+  cell = c0;
+  for (int j = -1; j <= 1; j++)
+    for (int i = -1; i <= 1; i++) {
+      vec2 c = c0 + vec2(float(i), float(j));
+      vec2 cw = vec2(mod(c.x, Pd), c.y);
+      vec2 site = c + 0.15 + 0.7 * vec2(hash12(cw + 3.0 + uSeed), hash12(cw + 19.0 + uSeed));
+      vec2 r = site - g;
+      float d = dot(r, r);
+      if (d < d1) {
+        d2 = d1;
+        s2 = s1;
+        d1 = d;
+        s1 = site;
+        cell = cw;
+      } else if (d < d2) {
+        d2 = d;
+        s2 = site;
+      }
+    }
+  return vec4(s1 * 8.0, hash12(cell + 7.0 + uSeed) * 3.14159, (d2 - d1) / (2.0 * max(length(s2 - s1), 1e-4)) * 8.0);
 }
 
 // how much of a place is farmland, as the map's own biomes have it (wpC: cells of the world)
@@ -400,19 +426,26 @@ float farmAt(vec2 wpC) {
 }
 
 // Patchwork fields; p is in lattice units with P lattice cells per world width, s0 of them to a
-// cell of the world. A cell of the bent lattice is a field, or two or three strips side by side.
+// cell of the world. A cell of a district's lattice is a field, or two or three strips side by side.
 // From afar a field is a tint with a hint of furrows. Close up (close, 0 from afar) each field is
 // a field of some kind, fixed by its place: ploughland, grain, beds of vegetables, a vineyard, a
 // meadow, fallow, an orchard (its trees and a meadow's haystacks are things: see
 // terrain/cover/farms.ts, which works the fields out as they are worked out here: change neither
-// alone), its rows running one way, with a grassy verge along its bounds, and a cart track
-// between the blocks of three fields by three. fieldM: a lattice cell's side, metres; det: what
+// alone), its rows running one way, with a grassy verge along its bounds, a cart track along
+// every third bound and a road between the districts. fieldM: a lattice cell's side, metres; det: what
 // the ground's drawings give here (x: lighter and darker patches of tens of metres, y: the soil's
 // crumbs, z: the grass's blades). whole (asked for with snap): whether the field is farmland, as a
 // whole: it is, if its middle is, so farmland ends along its fields' bounds and no field is cut.
 vec3 fields(vec2 p, float P, float s0, vec3 base, float lod, float fieldM, float mpp, float close, float snap, vec3 grassCol, vec3 det, out float whole) {
   whole = 1.0;
-  vec2 q = p * 1.6 + fieldBend(p, P);
+  vec2 cell;
+  vec4 district = fieldDistrict(p, P, cell);
+  float cs = cos(district.z);
+  float sn = sin(district.z);
+  vec2 dl = p - district.xy;
+  vec2 q = vec2(cs * dl.x + sn * dl.y, -sn * dl.x + cs * dl.y) * 1.6 + cell * 7.0;
+  // (the road between the districts: how far its middle is, m)
+  float roadM = district.w * 1.6 * fieldM;
   vec2 fc = floor(q);
   vec2 fq = fract(q);
   float hs = hash12(fc + 23.0 + uSeed);
@@ -432,17 +465,16 @@ vec3 fields(vec2 p, float P, float s0, vec3 base, float lod, float fieldM, float
   float along = (turn ? su : so) * fieldM;
   float edgeM = min(min(su, 1.0 - su) * acrossLen, min(so, 1.0 - so) * fieldM);
   if (snap > 0.0) {
-    // (the field's middle on the map: the bend undone, by a few steps towards it)
-    vec2 cq = fc + (sx ? vec2((sub + 0.5) / n, 0.5) : vec2(0.5, (sub + 0.5) / n));
-    vec2 pc = p + (cq - q) / 1.6;
-    for (int i = 0; i < 3; i++) pc = (cq - fieldBend(pc, P)) / 1.6;
-    whole = step(0.5, farmAt(pc / s0)) * clamp(edgeM / mpp + 0.5, 0.0, 1.0);
+    // (the field's middle on the map: the district's turn undone)
+    vec2 cl = (fc + (sx ? vec2((sub + 0.5) / n, 0.5) : vec2(0.5, (sub + 0.5) / n)) - cell * 7.0) / 1.6;
+    vec2 pc = district.xy + vec2(cs * cl.x - sn * cl.y, sn * cl.x + cs * cl.y);
+    whole = step(0.5, farmAt(pc / s0)) * clamp(min(edgeM, roadM) / mpp + 0.5, 0.0, 1.0);
     if (whole <= 0.0) return base;
   }
   vec3 tint = hv < 0.33 ? base * vec3(1.05, 1.02, 0.85) : hv < 0.66 ? base * vec3(0.85, 0.98, 0.78) : base * vec3(1.0, 0.9, 0.75);
   float furrow = 0.5 + 0.5 * sin(across / fieldM * 40.0);
   tint *= mix(1.0, 0.9 + 0.1 * furrow * (1.0 - close), lod);
-  float hedge = 1.0 - smoothstep(0.0, 0.06, edgeM / fieldM);
+  float hedge = 1.0 - smoothstep(0.0, 0.06, min(edgeM, roadM) / fieldM);
   vec3 far = mix(mix(base, tint, lod), base * 0.55, hedge * 0.7 * lod);
   if (close <= 0.0) return far;
   // ---- close up
@@ -482,9 +514,9 @@ vec3 fields(vec2 p, float P, float s0, vec3 base, float lod, float fieldM, float
   }
   // (a verge of grass along the field's bounds, a couple of metres on each side)
   col = mix(col, grassCol * 0.86, 1.0 - smoothstep(1.4, 3.0, edgeM));
-  // (between the blocks of fields, along their bounds: a track of trodden earth, grass along it)
+  // (along every third bound: a track of trodden earth, grass along it; between the districts a road, a little wider)
   vec2 tb = fract(q / 3.0);
-  float trackM = min(min(tb.x, 1.0 - tb.x), min(tb.y, 1.0 - tb.y)) * 3.0 * fieldM;
+  float trackM = min(min(min(tb.x, 1.0 - tb.x), min(tb.y, 1.0 - tb.y)) * 3.0 * fieldM, roadM - 0.7);
   col = mix(col, grassCol * 0.86, 1.0 - smoothstep(3.2, 4.6, trackM));
   col = mix(col, base * vec3(0.93, 0.84, 0.7) * det.y, (1.0 - smoothstep(1.1, 1.9, trackM)) * (0.75 + 0.25 * stand));
   return mix(far, col, close);
