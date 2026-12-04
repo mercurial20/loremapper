@@ -3,7 +3,8 @@ import { flatMap } from '../core/planet';
 import type { DetailArea, PathFeature } from '../model/types';
 import { TerrainModel } from './TerrainModel';
 import { AreaLand } from './areaLand';
-import { Stroke, brushRange } from './brushes';
+import { AUTO_PLACE_CELLS, AUTO_PLACE_KM } from '../model/areas';
+import { Stroke, brushLeast, brushRange } from './brushes';
 
 /** A flat 500 km world with gentle hills, and a 2 km area on it. */
 function setup() {
@@ -261,5 +262,26 @@ describe('which way a detail area’s broad rivers run', () => {
     const land = withRiver(0.03);
     expect(land.flowField(64)).toBeNull();
     land.rivers.dispose();
+  });
+});
+
+describe('a place made by itself under a fine stroke', () => {
+  it('holds brushes far finer than the world’s grid does, and every dab of its least brush changes a cell of it', () => {
+    const { world, area } = setup();
+    // (the world: cells of some 244 m; the place: a kilometre at 2048 cells, half a metre a cell)
+    const cellKm = AUTO_PLACE_KM / AUTO_PLACE_CELLS;
+    expect(cellKm * 1000).toBeLessThan(0.5);
+    for (const group of ['terrain', 'paint', 'erase']) expect(brushLeast(cellKm, group)).toBeLessThan(brushRange(world.geo, group).min / 100);
+    // (the same rule as on any grid: the least brush on a grid is the one brushRange gives for it)
+    const land = new AreaLand(world, { ...area, w: AUTO_PLACE_KM / world.geo.kmPerCellY, h: AUTO_PLACE_KM / world.geo.kmPerCellY, cells: AUTO_PLACE_CELLS });
+    for (const group of ['terrain', 'paint', 'water']) expect(brushLeast(land.cellKm, group)).toBeCloseTo(brushRange(land.model.geo, group).min, 9);
+    land.bake({});
+    land.derive();
+    const least = brushLeast(land.cellKm, 'paint');
+    for (const [x, y] of [[700.0, 700.0], [700.99, 700.99], [701.0, 700.5], [700.3, 701.7]]) {
+      const st = new Stroke(land.model, 'paint', { radiusKm: least, strength: 1, falloff: 0, opacity: 1 }, { biome: 2 });
+      st.dab(x, y);
+      expect(st.finish()).not.toBeNull();
+    }
   });
 });

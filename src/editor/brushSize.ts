@@ -1,7 +1,8 @@
 import { clamp } from '../core/math';
 import { type BrushGroup } from '../store/tools';
 import { brushGroupOf, brushWanted, useEditor } from '../store/editorStore';
-import { brushRange } from '../terrain/brushes';
+import { AUTO_PLACE_CELLS, AUTO_PLACE_KM } from '../model/areas';
+import { brushLeast, brushRange } from '../terrain/brushes';
 import { areaLands } from './areaLands';
 import { editor } from './Editor';
 
@@ -26,6 +27,10 @@ export function brushLimits(group: BrushGroup): { min: number; max: number } {
   const own = group === 'terrain' || group === 'paint' || group === 'erase' || (group === 'water' && useEditor.getState().tool === 'lake');
   const geo = (own && areaLands.inside?.model.geo) || world;
   const r = geo ? brushRange(geo, group) : { min: 5, max: 6000 };
+  // (a relief or biome brush finer than the world's grid holds is painted in a detail place, made
+  // by itself under the stroke where there is none: so close up the brush may be as fine as such
+  // a place's grid holds)
+  if (world && geo === world && placeBrush(group)) r.min = Math.min(r.min, brushLeast(AUTO_PLACE_KM / AUTO_PLACE_CELLS, group));
   const cam = editor.renderer?.camera;
   if (!world || !cam || cam.viewW <= 1) return r;
   const kmPerPx = world.kmPerCellY / cam.zoom;
@@ -33,6 +38,15 @@ export function brushLimits(group: BrushGroup): { min: number; max: number } {
   // (the water brush draws rivers: thin on purpose, from however far)
   const min = group === 'water' ? r.min : Math.min(max, Math.max(r.min, RING_LEAST_PX * kmPerPx));
   return { min, max };
+}
+
+/** The brushes that paint in a detail place when they are finer than the world's grid holds: relief, biomes, the Eraser. */
+export const placeBrush = (group: BrushGroup | null): boolean => group === 'terrain' || group === 'paint' || group === 'erase';
+
+/** Whether a brush of this size is finer than the world's own grid holds: its stroke is a detail place's. */
+export function finerThanWorld(group: BrushGroup, radiusKm: number): boolean {
+  const world = editor.model?.geo;
+  return !!world && placeBrush(group) && radiusKm < brushRange(world, group).min * (1 - 1e-9);
 }
 
 /** A brush size kept within what may be had now. */

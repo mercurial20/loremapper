@@ -1,5 +1,6 @@
 import { track } from '../analytics';
 import { areaLands } from '../editor/areaLands';
+import { finerThanWorld } from '../editor/brushSize';
 import { editor } from '../editor/Editor';
 import { pushTileChange, pushTileChanges } from '../editor/rasterHistory';
 import { history } from '../model/history';
@@ -15,8 +16,9 @@ import { lakesFollowGround } from '../terrain/lakes';
 import { erodeRiver, newWaterCells, waterIn } from '../terrain/riverErosion';
 import type { TileChange } from '../terrain/TerrainModel';
 import { carveUplift } from '../terrain/upliftStroke';
+import { formatLength } from '../core/units';
 import type { LakeTool } from './lakeTool';
-import type { Session } from './session';
+import type { Gesture, Session } from './session';
 import { t } from '../i18n';
 
 /** Vector content removed by one eraser stroke (applied live, undone together with the biome erase). */
@@ -36,6 +38,8 @@ interface StrokeDrag {
   /** The marks of dry land laid while the stroke is painted, all of them as one change (see followDry), and when they were last laid. */
   dry?: TileChange | null;
   dryAt?: number;
+  /** The stroke is painted in a place that was not entered (see areaLands.auto): let go of when the stroke ends. */
+  held?: boolean;
 }
 
 /** While a relief stroke is painted, the marks of dry land are laid again no oftener than this, ms. */
@@ -85,12 +89,61 @@ export function brushTool(s: Session, lake: LakeTool) {
     // Lake tool paints a lake's shape on it too; and biomes are painted and rubbed out on it, as
     // fine as it is (the world's biomes lie on a grid too coarse for a field or a clearing)
     const biomes = tool === 'paint' || (tool === 'erase' && st.eraseTargets.biomes);
-    const land = g === 'terrain' || tool === 'lake' || biomes ? areaLands.inside : null;
+    const inside = g === 'terrain' || tool === 'lake' || biomes ? areaLands.inside : null;
+    // A relief or biome brush finer than the world's grid holds is painted in a detail place: the
+    // one at the pointer, or one made by itself about it. No one has to mark a place out first.
+    if (!inside && (g === 'terrain' || biomes) && finerThanWorld(g, st.brushes[g].radiusKm)) {
+      strokeInPlace(tool, x, y);
+      return;
+    }
+    startStroke(tool, x, y, inside, false);
+  }
+
+  /**
+   * A fine stroke: the place it is painted in is opened, or made, and then the stroke begins
+   * where the press was and is brought up to where the pointer has gone since (a press let go of
+   * before the place was ready is a dab).
+   */
+  function strokeInPlace(tool: ToolId, x: number, y: number) {
+    let up = false;
+    const wait: Gesture = { kind: 'stroke', end: () => (up = true) };
+    s.drag = wait;
+    void areaLands.auto(x, y).then((got) => {
+      // (the press was taken by something else meanwhile: nothing is painted)
+      if (s.drag !== wait && !up) {
+        if (got.land) areaLands.release(got.land);
+        return;
+      }
+      if (s.drag === wait) s.drag = null;
+      if (!got.land && got.why === 'room') {
+        useEditor.getState().notify(t('No room here for a detail place: this brush is finer than the map’s grid holds. Use a larger brush, or place an area by hand.'), 'error');
+        return;
+      }
+      if (got.land && got.made) {
+        const km = got.land.rect.h * editor.model!.geo.kmPerCellY;
+        useEditor.getState().notify(t('A detail place of {size} was made here: fine brushes shape its own grid', { size: formatLength(km, useEditor.getState().units) }));
+      }
+      const d = startStroke(tool, x, y, got.land, !!got.land);
+      if (!d) {
+        if (got.land) areaLands.release(got.land);
+        return;
+      }
+      if (up) {
+        released(d);
+        s.drag = null;
+      } else strokeTo(d, s.pointer.x, s.pointer.y);
+    });
+  }
+
+  /** Begin a stroke at a point of the world: on the world's grid, or on `land`'s (`held`: a place painted in without having been entered). */
+  function startStroke(tool: ToolId, x: number, y: number, land: AreaLand | null, held: boolean): StrokeDrag | null {
+    const st = useEditor.getState();
+    const g = brushGroupOf(tool)!;
     // (the Eraser's lines and objects are the world's, where the pointer is on the world)
     const wx = x;
     const wy = y;
     if (land) {
-      if (!land.holds(x, y)) return;
+      if (!land.holds(x, y)) return null;
       [x, y] = land.toArea(x, y);
     }
     const model = land?.model ?? editor.model!;
@@ -142,9 +195,10 @@ export function brushTool(s: Session, lake: LakeTool) {
     const erase: EraseState | undefined = tool === 'erase' ? { before: null } : undefined;
     if (tool !== 'erase' || st.eraseTargets.biomes) stroke.dab(x, y);
     if (erase) eraseFeaturesAt(wx, wy, erase);
-    const d: StrokeDrag = { stroke, last: [x, y], lastDab: performance.now(), erase, lakeErase: tool === 'lake' && inv, start: [x, y], land: land ?? undefined };
+    const d: StrokeDrag = { stroke, last: [x, y], lastDab: performance.now(), erase, lakeErase: tool === 'lake' && inv, start: [x, y], land: land ?? undefined, held };
     followDry(d);
     s.drag = { kind: 'stroke', move: (_e, mx, my) => strokeTo(d, mx, my), end: () => released(d), frame: () => airbrush(d) };
+    return d;
   }
 
   function strokeTo(d: StrokeDrag, x: number, y: number) {
@@ -182,7 +236,7 @@ export function brushTool(s: Session, lake: LakeTool) {
    * stroke's change of the marks, for its step of the history (`last`: at its end, at once).
    */
   function followDry(d: StrokeDrag, last = false) {
-    if (d.stroke.layer !== 'height' || upliftStroke(d.stroke.op)) return;
+    if (d.stroke.layer !== 'height' || (!d.land && upliftStroke(d.stroke.op))) return;
     const model = d.land?.model ?? editor.model!;
     const now = performance.now();
     if (!last && d.dryAt !== undefined && now - d.dryAt < DRY_EVERY_MS) return;
@@ -211,6 +265,8 @@ export function brushTool(s: Session, lake: LakeTool) {
     followDry(d, true);
     if (s.tool === 'lake') lake.strokeReleased(d);
     else endStroke(d.stroke, d.erase, d.land, d.dry ?? null);
+    // (a place painted in without being entered is let go of; one made for a stroke that changed nothing goes)
+    if (d.held && d.land) areaLands.release(d.land);
   }
 
   /** Raising by uplift paints its preview as smooth land up to a third of the peak, with no ragged edge. */

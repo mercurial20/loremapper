@@ -1,6 +1,7 @@
 import { uid } from '../core/math';
 import { t } from '../i18n';
 import { brushRange } from '../terrain/brushes';
+import { AREA_MIN_KM, AUTO_PLACE_CELLS, AUTO_PLACE_KM, checkArea, nextAreaName, rectAround, relinkAreas, type Rect } from '../model/areas';
 import { history } from '../model/history';
 import type { AreaLake, DetailArea } from '../model/types';
 import { areaTileBytes, dropOrphanAreaTiles, loadAreaBiomeTiles, loadAreaLakeTiles, loadAreaTiles, saveAreaBiomeTiles, saveAreaLakeTiles, saveAreaTiles } from '../persistence/areaTiles';
@@ -237,6 +238,75 @@ class AreaLands {
     this.seen = [];
   }
 
+  /** Places being painted in without having been entered: not let go of while the brush is down, though nothing is kept of them yet. */
+  private held = new Set<string>();
+
+  /**
+   * The place a fine stroke at a point of the world is painted in: the smallest area that holds
+   * the point, opened and shown; or, where there is none, a place made by itself about the point
+   * (AUTO_PLACE_KM across, or less beside another area), with no step of its own in the history:
+   * the stroke's step makes it, and takes it away again when undone. Held until `release`.
+   * Null: no place can be had here (`why` says it), and the stroke is the world's.
+   */
+  async auto(x: number, y: number): Promise<{ land: AreaLand; made: boolean } | { land: null; why: 'fine' | 'room' }> {
+    const world = this.world;
+    if (!world || !this.layer) return { land: null, why: 'room' };
+    const geo = world.geo;
+    const areas = useDoc.getState().doc.areas;
+    // (the smallest area that holds the point)
+    let have: DetailArea | null = null;
+    for (const a of Object.values(areas)) {
+      const dx = geo.deltaX(a.x, x);
+      if (dx >= 0 && dx < a.w && y >= a.y && y < a.y + a.h && (!have || a.w * a.h < have.w * have.h)) have = a;
+    }
+    let id = have?.id ?? null;
+    let before: Record<string, DetailArea> | null = null;
+    if (!id) {
+      // (a place of a kilometre about the point, moved to lie on the map; beside another area, a smaller one)
+      let rect: Rect | null = null;
+      let fine = false;
+      for (const km of [AUTO_PLACE_KM, AUTO_PLACE_KM / 2, AREA_MIN_KM]) {
+        const r = rectAround(geo, x, y, km, km);
+        r.y = Math.min(Math.max(0, r.y), world.H - r.h);
+        if (!geo.wraps) r.x = Math.min(Math.max(0, r.x), world.W - r.w);
+        const c = checkArea(geo, world, areas, r, AUTO_PLACE_CELLS);
+        if (!c.problem) {
+          rect = r;
+          break;
+        }
+        // (the world's own grid is nearly as fine as a place's would be: the stroke is the world's)
+        if (c.problem === 'coarse') fine = true;
+      }
+      if (!rect) return { land: null, why: fine ? 'fine' : 'room' };
+      id = 'area-' + crypto.randomUUID().slice(0, 8);
+      const area: DetailArea = { id, name: nextAreaName(areas, t('Detail area')), kind: 'relief', x: rect.x, y: rect.y, w: rect.w, h: rect.h, cells: AUTO_PLACE_CELLS, createdAt: Date.now() };
+      before = areas;
+      setAreas(relinkAreas(geo, { ...areas, [id]: area }));
+    }
+    this.held.add(id);
+    const land = await this.open(id);
+    if (!land) {
+      this.held.delete(id);
+      if (before) setAreas(before);
+      return { land: null, why: 'room' };
+    }
+    if (before) land.auto = before;
+    this.layer?.add(land);
+    this.tellShown();
+    return { land, made: !!before };
+  }
+
+  /** A stroke in a place painted in without being entered has ended: a place made for it that it left unchanged goes. */
+  release(land: AreaLand) {
+    this.held.delete(land.id);
+    if (land.auto && land.fresh) {
+      setAreas(land.auto);
+      land.auto = null;
+      this.close(land.id);
+    }
+    this.schedule(0);
+  }
+
   /** The land of the area being worked in, if any. */
   get inside(): AreaLand | null {
     return this.insideId ? (this.lands.get(this.insideId) ?? null) : null;
@@ -300,7 +370,7 @@ class AreaLands {
       const a = areas[id];
       // (an area deleted is hidden, not dropped: undoing the deletion brings it back as it was)
       if (!a) this.layer.remove(id);
-      else if (land.fresh && id !== this.insideId) this.close(id);
+      else if (land.fresh && id !== this.insideId && !this.held.has(id)) this.close(id);
       else this.layer.add(land);
     }
     this.drawLakes();
@@ -492,13 +562,17 @@ class AreaLands {
     const first = land.fresh;
     land.edited = true;
     if (!first) return { undo: () => {}, redo: () => {} };
-    const areasBefore = useDoc.getState().doc.areas;
-    let areasAfter = areasBefore;
+    // (a place made by itself for this very edit: before it there was none)
+    const made = land.auto;
+    land.auto = null;
+    const now = useDoc.getState().doc.areas;
+    const areasBefore = made ?? now;
+    let areasAfter = now;
     land.fresh = false;
     for (const k of land.model.height.tiles.keys()) land.model.persistDirty.height.add(k);
     const seed = (useDoc.getState().meta?.seed ?? 1) >>> 0;
-    const a = areasBefore[land.id];
-    if (a) areasAfter = { ...areasBefore, [land.id]: { ...a, baked: { seed, kernel: KERNEL_VERSION, detail: true } } };
+    const a = now[land.id];
+    if (a) areasAfter = { ...now, [land.id]: { ...a, baked: { seed, kernel: KERNEL_VERSION, detail: true } } };
     setAreas(areasAfter);
     return {
       undo: () => {

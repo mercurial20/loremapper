@@ -14,6 +14,12 @@ export const AREA_CELLS = 1024;
 export const AREA_CELLS_FINE = 2048;
 /** The size an area is placed at unless the user draws another (km). */
 export const AREA_DEFAULT_KM = 1;
+/**
+ * A place made by itself under a fine stroke (see areaLands.auto): its side, km, and the cells
+ * of its grid along it. A kilometre at 2048 cells is a cell of half a metre.
+ */
+export const AUTO_PLACE_KM = 1;
+export const AUTO_PLACE_CELLS = AREA_CELLS_FINE;
 /** The smallest side of an area (km). */
 export const AREA_MIN_KM = 0.25;
 /** How many times finer an area's cell must be than the cell of what it lies in, or it adds nothing. */

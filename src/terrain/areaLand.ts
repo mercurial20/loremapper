@@ -94,6 +94,12 @@ export class AreaLand {
   fresh = true;
   /** Edited this session: kept in memory, as the history may still need it. */
   edited = false;
+  /**
+   * Made by itself under a fine stroke (see areaLands.auto) and not edited yet: the map's areas
+   * as they were before it was made. Its first edit's step of the history takes the place away
+   * with the edit when undone; a stroke that changes nothing leaves no place behind.
+   */
+  auto: Record<string, DetailArea> | null = null;
   private world: TerrainModel;
 
   constructor(world: TerrainModel, area: DetailArea) {

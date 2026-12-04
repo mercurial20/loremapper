@@ -431,10 +431,18 @@ export class Stroke {
  * cell of the layer it paints: elevation cells, the half-resolution biome and
  * fog cells, or the water layer's cells, four times finer than the terrain.
  */
+/**
+ * The least radius a brush of a group may have on a grid whose cell is `cellKm` across, km: what
+ * the grid holds, whether it is the world's of hundreds of metres or a detail place's of half a
+ * metre. (Biomes and fog lie on a grid half as fine as the land's: a brush for them is never so
+ * small that a dab may fall between that grid's cells and change nothing, or one cell only by
+ * chance.) Never under 20 cm.
+ */
+export function brushLeast(cellKm: number, group?: string): number {
+  return Math.max(0.0002, group === "water" ? cellKm / 8 : group === "terrain" ? cellKm * 0.5 : cellKm * 1.5);
+}
+
 export function brushRange(geo: Geo, group?: string): { min: number; max: number } {
   const cell = geo.kmPerCellY;
-  // (biomes and fog lie on a grid half as fine as the land's: a brush for them is never so small
-  // that a dab may fall between that grid's cells and change nothing, or one cell only by chance)
-  const min = group === "water" ? cell / 8 : group === "terrain" ? cell * 0.5 : cell * 1.5;
-  return { min: Math.max(0.005, min), max: geo.flat ? Math.max(cell * 4, (geo.W * cell) / 2) : 6000 };
+  return { min: brushLeast(cell, group), max: geo.flat ? Math.max(cell * 4, (geo.W * cell) / 2) : 6000 };
 }
