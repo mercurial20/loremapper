@@ -5,7 +5,7 @@ import { defaultName, kindLabel, regionName } from '../editor/geography/names';
 import { freshGeography, regionAt } from '../editor/geography/current';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
-import { useDrawProbes, useFineInfo, useViewInfo } from '../store/viewInfo';
+import { useFineInfo, useViewInfo } from '../store/viewInfo';
 import { formatNumber } from '../i18n';
 import { useTranslation } from 'react-i18next';
 
@@ -55,66 +55,6 @@ function FineLandSwitch() {
   );
 }
 
-/** Which drawings the land's things are drawn with close up (an experiment): gouache, or the simple pen and wash. */
-function CoverSetSwitch() {
-  const { t } = useTranslation();
-  const set = useDrawProbes((s) => s.coverSet);
-  return (
-    <button
-      className="sb-item sb-fine on"
-      onClick={() => useDrawProbes.setState({ coverSet: set === 'gouache' ? 'ink' : 'gouache' })}
-      title={t('An experiment. The look of trees and other things close up: gouache (leaves in dabs of paint), or the simple one (washes under a pen line).')}
-    >
-      {set === 'gouache' ? t('Close-up look: gouache') : t('Close-up look: simple')}
-    </button>
-  );
-}
-
-/** The switch of "cover by zoom" (an experiment): a forest's glades from the middle distance, trees of their true size close up. */
-function CoverDetailSwitch() {
-  const { t } = useTranslation();
-  const on = useDrawProbes((s) => s.coverDetail);
-  return (
-    <button
-      className={'sb-item sb-fine' + (on ? ' on' : '')}
-      onClick={() => useDrawProbes.setState({ coverDetail: !on })}
-      title={t('An experiment. On: a forest shows its glades as you come closer, and close up its tree symbols give way to trees of their true size, each at its own place. Off: as before.')}
-    >
-      {on ? t('Trees by zoom: on') : t('Trees by zoom: off')}
-    </button>
-  );
-}
-
-/** The switch of "relief first" (an experiment): under forest and snow the land's form is shaded more strongly. */
-function CoverReliefSwitch() {
-  const { t } = useTranslation();
-  const on = useDrawProbes((s) => s.coverRelief);
-  return (
-    <button
-      className={'sb-item sb-fine' + (on ? ' on' : '')}
-      onClick={() => useDrawProbes.setState({ coverRelief: !on })}
-      title={t('An experiment. On: under forest and snow the slope\'s light and shade are stronger, and tree crowns give way to them on slopes. Off: as before.')}
-    >
-      {on ? t('Relief under cover: on') : t('Relief under cover: off')}
-    </button>
-  );
-}
-
-/** The switch of the rivers' running current (an experiment). */
-function WaterFlowSwitch() {
-  const { t } = useTranslation();
-  const on = useDrawProbes((s) => s.waterFlow);
-  return (
-    <button
-      className={'sb-item sb-fine' + (on ? ' on' : '')}
-      onClick={() => useDrawProbes.setState({ waterFlow: !on })}
-      title={t('An experiment. On: close up, a river’s current runs downstream; the map is then drawn again and again while a river is in view. Off: the water stands still.')}
-    >
-      {on ? t('River current: on') : t('River current: off')}
-    </button>
-  );
-}
-
 export function StatusBar() {
   const { t } = useTranslation();
   const cursor = useEditor((s) => s.cursor);
@@ -156,10 +96,6 @@ export function StatusBar() {
         <span className="sb-item muted">{readOnly ? t('Tap the map to see what is there') : t('Move over the map to inspect elevation and coordinates')}</span>
       )}
       <span className="spacer" />
-      {!readOnly && <CoverSetSwitch />}
-      {!readOnly && <CoverDetailSwitch />}
-      {!readOnly && <CoverReliefSwitch />}
-      {!readOnly && <WaterFlowSwitch />}
       {!readOnly && <FineLandSwitch />}
       {stats && meta && (
         <span className="sb-item" title={geo?.flat ? t('Land share of the whole map') : t('Measured on the sphere: each cell is weighted by its true surface area')}>

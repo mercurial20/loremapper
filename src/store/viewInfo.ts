@@ -26,7 +26,7 @@ export interface FineInfo {
 }
 export const useFineInfo = create<FineInfo>(() => ({ on: true, level: 0, cellM: 0, tiles: 0, tileMs: 0, megabytes: 0 }));
 
-/** Experiments that change how the map is drawn, switched from the status bar. */
+/** How the map is drawn close up. Two of these a person chooses, in the Display panel (the look, and whether the rivers' current runs); the other two are always on. */
 export interface DrawProbes {
   /** Relief first: under forest and snow the slope's light and shade are given more weight (see the terrain shader, `uCoverRelief`). */
   coverRelief: boolean;
@@ -37,4 +37,22 @@ export interface DrawProbes {
   /** The rivers' current runs: close up, the strokes of the current are carried downstream (the map is then drawn again and again while a river is in view). */
   waterFlow: boolean;
 }
-export const useDrawProbes = create<DrawProbes>(() => ({ coverRelief: true, coverDetail: true, coverSet: 'gouache', waterFlow: true }));
+/** Where the two of them a person chooses are kept between sessions (the close-up look and the rivers' current: see the Display panel). */
+const LOOK_KEY = 'loremapper.closeUpLook';
+const FLOW_KEY = 'loremapper.riverCurrent';
+const kept = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+export const useDrawProbes = create<DrawProbes>(() => ({ coverRelief: true, coverDetail: true, coverSet: kept(LOOK_KEY) === 'ink' ? 'ink' : 'gouache', waterFlow: kept(FLOW_KEY) !== 'off' }));
+useDrawProbes.subscribe((s, was) => {
+  try {
+    if (s.coverSet !== was.coverSet) localStorage.setItem(LOOK_KEY, s.coverSet);
+    if (s.waterFlow !== was.waterFlow) localStorage.setItem(FLOW_KEY, s.waterFlow ? 'on' : 'off');
+  } catch {
+    // (no storage, as in a private window: the choice lasts the session)
+  }
+});

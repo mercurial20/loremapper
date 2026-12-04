@@ -4,7 +4,8 @@ import { useTranslation } from 'react-i18next';
 import type { SystemLayerId } from '../model/types';
 import { TASK_TOOLS, UNIVERSAL_TOOLS, taskOf, type TaskId, type ToolId } from '../store/tools';
 import { useEditor } from '../store/editorStore';
-import { Toggle } from './controls/controls';
+import { useDrawProbes } from '../store/viewInfo';
+import { Segmented, Toggle } from './controls/controls';
 import { AreasList } from './panels/AreasPanel';
 import { LandsList } from './panels/geography/LandsList';
 import { LayersPanel } from './panels/layers/LayersPanel';
@@ -132,10 +133,27 @@ function DisplayPart() {
   const { t } = useTranslation();
   const fogPreview = useEditor((s) => s.fogPreview);
   const set = useEditor((s) => s.set);
+  const look = useDrawProbes((s) => s.coverSet);
+  const current = useDrawProbes((s) => s.waterFlow);
   return (
     <>
       <Toggle label={t('Player view')} checked={!fogPreview} onChange={(v) => set({ fogPreview: !v })} hint={t('Show content hidden by fog (editor only)')} />
       <ViewMenu />
+      <Segmented
+        label={t('Close-up look')}
+        value={look}
+        options={[
+          { value: 'gouache', label: t('Gouache'), title: t('Trees, ground, roads and other things close up are painted in gouache: leaves in dabs of paint, no outline') },
+          { value: 'ink', label: t('Pen and wash'), title: t('Trees, ground, roads and other things close up are drawn the simple way: pale washes under a pen line') },
+        ]}
+        onChange={(v) => useDrawProbes.setState({ coverSet: v })}
+      />
+      <Toggle
+        label={t('River current')}
+        checked={current}
+        onChange={(v) => useDrawProbes.setState({ waterFlow: v })}
+        hint={t('Close up, a river’s current runs downstream. The map is then drawn again and again while a river is in view.')}
+      />
       <div className="task-actions">
         <button className="btn primary" onClick={() => set({ dialog: 'export' })}>
           <Download size={15} /> {t('Export')}
