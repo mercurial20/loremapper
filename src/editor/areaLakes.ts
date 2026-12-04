@@ -1,7 +1,7 @@
 import { t } from '../i18n';
 import type { Vec2 } from '../model/types';
 import { useEditor } from '../store/editorStore';
-import type { AreaLand } from '../terrain/areaLand';
+import type { AreaLand, OwnLakes } from '../terrain/areaLand';
 import { clearLake, fillBasin, lakeAt, lakeInfo, relevelLake, setLake, touchingLakes, type LakeInfo } from '../terrain/lakes';
 import type { TileChange } from '../terrain/TerrainModel';
 import { areaLands } from './areaLands';
@@ -43,10 +43,29 @@ export function selectAreaLake(lake: AreaLake) {
   useEditor.getState().set({ selection: [], selectedLake: at, inspect: null, inspectorOpen: true });
 }
 
-/** An edit of the lakes on an area's grid, made the area's own, as one step of the history. */
-function commit(land: AreaLand, change: TileChange | null, label: string) {
-  const own = change ? land.adoptLakes(change) : null;
-  if (own) areaLands.lakesChanged(land, own, label);
+/**
+ * An edit made on an area's grid (changes of its rasters, already applied) as one step of the
+ * history: its lake changes become the area's own lakes, its ground changes stay as they are.
+ */
+export function commitInArea(land: AreaLand, changes: (TileChange | null)[], label: string) {
+  const rasters: TileChange[] = [];
+  let own: OwnLakes | null = null;
+  for (const c of changes) {
+    if (!c) continue;
+    if (c.layer !== 'lake') {
+      rasters.push(c);
+      continue;
+    }
+    const part = land.adoptLakes(c);
+    if (!part) continue;
+    // (several lake changes in one edit: each tile as it was before the first, and as it is after the last)
+    if (!own) own = part;
+    else {
+      for (const [k, t] of part.before) if (!own.before.has(k)) own.before.set(k, t);
+      for (const [k, t] of part.after) own.after.set(k, t);
+    }
+  }
+  areaLands.edited(land, rasters, own, label);
   // (what shows the lakes is worked out again at once: the selection that follows reads the lake's new figures)
   useEditor.getState().set({ lakeRev: useEditor.getState().lakeRev + 1 });
 }
@@ -66,7 +85,7 @@ export function lakeClickInArea(land: AreaLand, x: number, y: number, remove: bo
     const cell: Vec2 = [here[0] % model.W, (here[0] / model.W) | 0];
     if (!land.ownLakeAt(cell[0], cell[1])) return false;
     if (remove) {
-      commit(land, clearLake(model, here), t('Remove a lake'));
+      commitInArea(land, [clearLake(model, here)], t('Remove a lake'));
       st.set({ selectedLake: null, inspect: null });
     } else selectAreaLake({ land, cell });
     return true;
@@ -82,7 +101,7 @@ export function lakeClickInArea(land: AreaLand, x: number, y: number, remove: bo
   const joined = touchingLakes(model, basin.cells);
   const mine = [...joined.cells].filter((k) => land.ownLakeAt(k % model.W, (k / model.W) | 0));
   const level = mine.length ? Math.max(basin.level, joined.level) : basin.level;
-  commit(land, setLake(model, [...basin.cells, ...mine], level), t('Fill a lake'));
+  commitInArea(land, [setLake(model, [...basin.cells, ...mine], level)], t('Fill a lake'));
   const k = basin.cells[0];
   selectAreaLake({ land, cell: [k % model.W, (k / model.W) | 0] });
   return true;
@@ -94,7 +113,7 @@ export function setAreaLakeLevel(lake: AreaLake, info: LakeInfo, level: number) 
   const v = Math.max(info.floor + 0.1, Math.min(info.spill, level));
   if (v === info.level) return;
   const { change, cells } = relevelLake(model, info.cells, v);
-  commit(lake.land, change, t('Change a lake’s level'));
+  commitInArea(lake.land, [change], t('Change a lake’s level'));
   // (the selection stays on the water: the cell it was on may have dried out)
   if (!cells.length) {
     useEditor.getState().set({ selectedLake: null, inspect: null });
@@ -108,6 +127,6 @@ export function setAreaLakeLevel(lake: AreaLake, info: LakeInfo, level: number) 
 
 /** Drain a lake made in an area (its ground stays as it is). */
 export function deleteAreaLake(lake: AreaLake, info: LakeInfo) {
-  commit(lake.land, clearLake(lake.land.model, info.cells), t('Remove a lake'));
+  commitInArea(lake.land, [clearLake(lake.land.model, info.cells)], t('Remove a lake'));
   useEditor.getState().set({ selectedLake: null, inspect: null });
 }

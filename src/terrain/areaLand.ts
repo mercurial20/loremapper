@@ -6,7 +6,7 @@ import { bedDepthM, cutBeds, enlarge, KERNEL_V1, type KernelRiver } from './deta
 import { isLake, NO_WATER, TerrainModel, type CellRect, type RasterLayer, type TileChange } from './TerrainModel';
 import type { RasterArray } from './TileGrid';
 import { lakesOverArea } from './areaLakes';
-import { isOpenWater } from './lakes';
+import { isOpenWater, lakesFollowGround } from './lakes';
 
 /** Tiles of an area's own lakes before and after an edit, by tile key (null: none in that tile). */
 export interface OwnLakes {
@@ -555,6 +555,28 @@ export class AreaLand {
     if (!after.size) return null;
     this.setOwnLakes(after);
     return { before, after };
+  }
+
+  /**
+   * Its own lakes after an edit of its ground (`change`, a height change already applied): as the
+   * world's lakes follow the world's ground (see lakesFollowGround), water keeps its level, fills
+   * ground lowered beside it, leaves ground raised above it, and drops where a way out was opened.
+   * Returns its own lakes' tiles before and after, for the edit's step of the history; null if
+   * they did not change.
+   */
+  ownLakesFollow(change: TileChange): OwnLakes | null {
+    if (!this.own.size || change.layer !== 'height') return null;
+    // (worked out on its own lakes alone: the world's lakes over the area go by its ground as it is)
+    const g = this.model.lake;
+    g.tiles.clear();
+    for (const [k, t] of this.own) {
+      const [tx, ty] = g.tileXY(k);
+      g.ensureTile(tx, ty).set(t);
+    }
+    const followed = lakesFollowGround(this.model, change);
+    const out = followed ? this.adoptLakes(followed) : null;
+    if (!out) this.deriveLayer('lake', null);
+    return out;
   }
 
   /** Put tiles of its own lakes (null: none in that tile), and draw the lakes again. */

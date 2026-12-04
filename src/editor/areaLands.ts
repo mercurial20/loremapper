@@ -326,18 +326,32 @@ class AreaLands {
    * now on (as the detail over the world's relief). One step in the history.
    */
   strokeEnded(land: AreaLand, change: TileChange, label: string) {
+    // (the lakes made in the area follow its new ground, in the stroke's own step)
+    this.edited(land, [change], land.ownLakesFollow(change), label);
+  }
+
+  /**
+   * An edit inside an area, as one step of the history: changes of its rasters (already applied)
+   * and of its own lakes (`own`: their tiles before and after, already in place). The area is
+   * kept from now on.
+   */
+  edited(land: AreaLand, changes: TileChange[], own: OwnLakes | null, label: string) {
+    if (!changes.length && !own) return;
     const kept = this.keptFromNow(land);
     let bytes = 0;
-    for (const v of [...change.before.values(), ...change.after.values()]) bytes += v?.byteLength ?? 0;
+    for (const c of changes) for (const v of [...c.before.values(), ...c.after.values()]) bytes += v?.byteLength ?? 0;
+    if (own) for (const v of [...own.before.values(), ...own.after.values()]) bytes += v?.byteLength ?? 0;
     history.push({
       label,
       cost: bytes,
       undo: () => {
-        land.model.applyTiles(change, 'before');
+        for (const c of changes.slice().reverse()) land.model.applyTiles(c, 'before');
+        if (own) land.setOwnLakes(own.before);
         kept.undo();
       },
       redo: () => {
-        land.model.applyTiles(change, 'after');
+        for (const c of changes) land.model.applyTiles(c, 'after');
+        if (own) land.setOwnLakes(own.after);
         kept.redo();
       },
     });
@@ -370,29 +384,6 @@ class AreaLands {
         setAreas(areasAfter);
       },
     };
-  }
-
-  /**
-   * A lake was made, drained or set to another level inside an area (`own`: its own lakes' tiles
-   * before and after, already in place): one step in the history, and the area is kept from now on.
-   */
-  lakesChanged(land: AreaLand, own: OwnLakes, label: string) {
-    const kept = this.keptFromNow(land);
-    let bytes = 0;
-    for (const v of [...own.before.values(), ...own.after.values()]) bytes += v?.byteLength ?? 0;
-    history.push({
-      label,
-      cost: bytes,
-      undo: () => {
-        land.setOwnLakes(own.before);
-        kept.undo();
-      },
-      redo: () => {
-        land.setOwnLakes(own.after);
-        kept.redo();
-      },
-    });
-    this.onChange?.();
   }
 
   /**

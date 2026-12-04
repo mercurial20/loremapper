@@ -10,18 +10,21 @@ import { editor } from './Editor';
  * map is looked at from a thousand scales: a brush of 9 km over a view of 2 km has its ring far
  * off the screen and changes all that is seen at a touch, and one of 200 m over a continent is a
  * dot. So the ring is kept on the screen: no larger than a fifth of the view's shorter side,
- * no smaller than a few pixels. The size asked for by hand is kept (see brushWanted), and the
+ * no smaller than a couple of pixels (a ring that small can still be seen, and from the whole of
+ * a detail area a brush can still be made small enough for its fine grid). The size asked for by hand is kept (see brushWanted), and the
  * brush comes back to it when the view has room for it again.
  */
 
 /** The ring's radius on the screen: the greatest, as a share of the view's shorter side; the least, pixels. */
 const RING_MOST = 0.2;
-const RING_LEAST_PX = 5;
+const RING_LEAST_PX = 2;
 
 /** The sizes a brush may have now, km: what suits the open map, and of those what the view shows whole. */
 export function brushLimits(group: BrushGroup): { min: number; max: number } {
   const world = editor.model?.geo;
-  const geo = (group === 'terrain' && areaLands.inside?.model.geo) || world;
+  // (inside a detail area the relief brushes, and the Lake tool's, work on the area's own grid)
+  const own = group === 'terrain' || (group === 'water' && useEditor.getState().tool === 'lake');
+  const geo = (own && areaLands.inside?.model.geo) || world;
   const r = geo ? brushRange(geo, group) : { min: 5, max: 6000 };
   const cam = editor.renderer?.camera;
   if (!world || !cam || cam.viewW <= 1) return r;

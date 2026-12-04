@@ -72,8 +72,9 @@ export function brushTool(s: Session, lake: LakeTool) {
   function beginStroke(tool: ToolId, x: number, y: number) {
     const st = useEditor.getState();
     const g = brushGroupOf(tool)!;
-    // inside a detail area the relief brushes shape its own grid (and nothing outside it)
-    const land = g === 'terrain' ? areaLands.inside : null;
+    // inside a detail area the relief brushes shape its own grid (and nothing outside it); the
+    // Lake tool paints a lake's shape on it too
+    const land = g === 'terrain' || tool === 'lake' ? areaLands.inside : null;
     if (land) {
       if (!land.holds(x, y)) return;
       [x, y] = land.toArea(x, y);
@@ -120,9 +121,9 @@ export function brushTool(s: Session, lake: LakeTool) {
       biome: st.biome,
       flattenTarget,
       seed: (useDoc.getState().meta?.seed ?? 1) % 9973,
-      rateScale: land ? areaRate(st.brushes[g].radiusKm) : undefined,
+      rateScale: land && g === 'terrain' ? areaRate(st.brushes[g].radiusKm) : undefined,
       // (inside an area the brush fades out towards its edge, so its detail meets the world without a seam)
-      weightAt: land ? (ax, ay) => land.edgeWeight(ax, ay) : undefined,
+      weightAt: land && g === 'terrain' ? (ax, ay) => land.edgeWeight(ax, ay) : undefined,
     });
     const erase: EraseState | undefined = tool === 'erase' ? { before: null } : undefined;
     if (tool !== 'erase' || st.eraseTargets.biomes) stroke.dab(x, y);

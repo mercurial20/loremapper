@@ -1,10 +1,11 @@
-import { lakeClickInArea } from '../editor/areaLakes';
+import { areaLakeAt, commitInArea, lakeClickInArea, selectAreaLake } from '../editor/areaLakes';
 import { areaLands } from '../editor/areaLands';
 import { editor } from '../editor/Editor';
 import { selectLake } from '../editor/lakes';
 import { pushTileChange, pushTileChanges } from '../editor/rasterHistory';
 import type { Vec2 } from '../model/types';
 import { useEditor } from '../store/editorStore';
+import type { AreaLand } from '../terrain/areaLand';
 import type { Stroke } from '../terrain/brushes';
 import { clearLake, fillBasin, lakeAt, paintLake, setLake, touchingLakes } from '../terrain/lakes';
 import { t } from '../i18n';
@@ -51,23 +52,33 @@ export function lakeTool() {
     selectLake([k % model.W, (k / model.W) | 0]);
   }
 
-  /** A stroke of the water brush let go while the Lake tool is in hand. */
-  function strokeReleased(d: { stroke: Stroke; last: Vec2; start?: Vec2; lakeErase?: boolean }) {
-    const model = editor.model!;
+  /**
+   * A stroke of the water brush let go while the Lake tool is in hand (`land`: it was painted
+   * inside a detail area, on the area's grid: `last` and `start` are then in its cells).
+   */
+  function strokeReleased(d: { stroke: Stroke; last: Vec2; start?: Vec2; lakeErase?: boolean; land?: AreaLand }) {
+    const model = d.land?.model ?? editor.model!;
     // a click on a lake (no drag) selects it
     const click = d.start && Math.hypot(d.last[0] - d.start[0], d.last[1] - d.start[1]) < 1;
     if (click && !d.lakeErase && lakeAt(model, model.geo.wrapX(d.start![0]), d.start![1]).length) {
       const change = d.stroke.finish();
       if (change) model.applyTiles(change, 'before');
-      selectLake([Math.floor(model.geo.wrapX(d.start![0])), Math.floor(d.start![1])]);
-    } else endLakeStroke(d.stroke, !!d.lakeErase);
+      if (!d.land) selectLake([Math.floor(model.geo.wrapX(d.start![0])), Math.floor(d.start![1])]);
+      else {
+        // (in an area: a lake made in it, or the world's lake that reaches into it there)
+        const [wx, wy] = d.land.toWorld(d.start![0], d.start![1]);
+        const own = areaLakeAt(wx, wy);
+        if (own) selectAreaLake(own);
+        else selectLake([Math.floor(editor.model!.geo.wrapX(wx)), Math.floor(wy)]);
+      }
+    } else endLakeStroke(d.stroke, !!d.lakeErase, d.land);
   }
 
   /** Lake tool, painting: the painted shape becomes a lake whose shore runs along it (or, inverted, loses its water). */
-  function endLakeStroke(stroke: Stroke, remove: boolean) {
+  function endLakeStroke(stroke: Stroke, remove: boolean, land?: AreaLand) {
     const change = stroke.finish();
     if (!change) return;
-    const model = editor.model!;
+    const model = land?.model ?? editor.model!;
     // the painted water was only the shape: take it back off the water layer
     const wg = model.water;
     const D = wg.TS / model.TS;
@@ -97,10 +108,17 @@ export function lakeTool() {
     if (remove) {
       const cells = [...cover].filter(([, c]) => c >= 0.5).map(([k]) => k);
       const c = clearLake(model, cells);
-      if (c) pushTileChange(c, t('Remove a lake'), model);
+      if (land) commitInArea(land, [c], t('Remove a lake'));
+      else if (c) pushTileChange(c, t('Remove a lake'), model);
       return;
     }
     const { changes, cells } = paintLake(model, cover, useEditor.getState().lakeDepth);
+    if (land) {
+      // (painted in a detail area: the bed is cut in the area's ground, the lake is the area's own)
+      commitInArea(land, changes, t('Paint a lake'));
+      if (cells.length) selectAreaLake({ land, cell: [cells[0] % model.W, (cells[0] / model.W) | 0] });
+      return;
+    }
     if (changes.length) pushTileChanges(changes, t('Paint a lake'), model);
     if (cells.length) selectLake([cells[0] % model.W, (cells[0] / model.W) | 0]);
   }
