@@ -6,6 +6,40 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.1-alpha.2] — 2026-12-04
+
+### Added
+
+- **The map close up.** On a flat map, zoomed in to a few metres a pixel and nearer, the land is no longer a colour with symbols on it:
+  - **A forest** shows its glades from the middle distance; close up its tree symbols give way to trees of their true size, each at its own place, with bushes, fallen trunks, boulders and mushrooms among them.
+  - **The ground of every biome** is drawn: grass with its tussocks, a forest's floor, sand, snow, rock, swamp and steppe. Where two biomes meet, the place is one ground or the other along an uneven line, not a band of blended colour hundreds of metres wide.
+  - **The other biomes have things of their own**: tufts of grass on a meadow, dry tufts and bare bushes on a steppe, bushes and stones in a desert, reeds, hummocks and dead trees in a swamp, drifts and a fir under snow, stones on rock.
+  - **Farmland is fields.** A field keeps a true size, some 150 m a side, and is of a kind fixed by its place: ploughland, grain, beds of vegetables, a vineyard, a meadow, fallow, an orchard. Fields lie straight, in districts of a couple of kilometres each turned its own way, with a road between districts and a cart track along every third bound; an orchard's trees stand in rows, a mown meadow's hay in stacks. Farmland ends along its fields' bounds.
+  - **Roads are things of the ground**: trodden earth with two ruts and grass between them, gravel, setts, a trail the grass closes over; an uneven edge and a verge of worn ground beside it. Asphalt stays as it was.
+  - **Bridges.** Where a road crosses a river it goes over a bridge, found by itself: wood for a trail and an earth road, stone with parapets for a made road, on piers where it is long.
+  - **A river's bank** wanders a metre or two, its water pales over the last metres, a strand of wet ground lies along it; reeds stand in beds at the water's edge, stones on the bank. **Its water** is darker towards the middle, and the strokes of its current run downstream.
+  - Two looks to choose from, *Display → Close-up look*: **Gouache**, or **Pen and wash**. *Display → River current* stops the running water (the map is drawn again and again while it runs).
+- **Relief first under forest and snow.** The slope's light and shade are given more weight there, so the land's form is not lost under its cover.
+- **Dry land under sea level.** *Lower terrain → Land lowered under sea level*: *Fills with water* (as before), or *Stays dry*: ground lowered under sea level where no sea or lake reaches it stays dry land, like the shores of the Caspian; lowered down to the water, it floods. The status bar tells such ground as "below sea level"; borders, realms, settlements, sources and rivers take it for land.
+- **Lakes inside a detail area.** The Lake tool fills a hollow as the area's own ground has it, on its fine grid, and paints a lake's shape there; a lake of the world keeps a natural shore inside an area. The world knows the lakes made in areas: they are drawn from afar, stand in the list of waters and can be named.
+- **Biomes painted inside a detail area** lie on the area's own fine grid: a field or a clearing a few metres across can be painted and rubbed out there, where the world's grid holds nothing finer than two of its cells.
+- **The land's fine tiles** (an experiment, *Fine land* in the status bar): close up the shore is drawn from tiles of data worked out for the view, so its islets are in the data and can be picked.
+
+### Changed
+
+- A biome brush is never smaller than its grid can hold: a dab used to fall between the grid's cells and change nothing, or change a whole cell by chance.
+- A river is picked on its water as it is drawn: a click on the land beside a narrow reach is a click on the land.
+- No pause after a brush stroke in a detail area (it was up to a tenth of a second).
+- Things of the land stand off a road by its true breadth, not by the breadth of its line from afar.
+
+### Fixed
+
+- **An island in a lake could not be selected**: the click chose the mainland beyond the water, and no shore was lit. A land's shore is lit along a lake as along the sea.
+- **Selecting inside a detail area** goes by what the area draws: a selected lake glows across an area's edge, and a lake made in an area glows at all; a click on a lake asks the area's own water; an islet or a pond the area alone draws is found; a picked land lights its own shore, not scraps of the islets beside it.
+- A broad river stood still inside a detail area while it ran on the world's map.
+- A lake that ran off into the sea left its bed marked dry and the water standing as a wall beside it; water joined to a dry lowland now floods it.
+
+
 ## [1.4.1-alpha.1] — 2026-12-04
 
 ### Fixed
