@@ -10,7 +10,10 @@ import { brushGroupOf, useEditor } from '../store/editorStore';
 import type { ToolId } from '../store/tools';
 import { areaRate, type AreaLand } from '../terrain/areaLand';
 import { Stroke, type TerrainOp } from '../terrain/brushes';
+import { dryAfterEdit } from '../terrain/dryLand';
+import { lakesFollowGround } from '../terrain/lakes';
 import { erodeRiver, newWaterCells, waterIn } from '../terrain/riverErosion';
+import type { TileChange } from '../terrain/TerrainModel';
 import { carveUplift } from '../terrain/upliftStroke';
 import type { LakeTool } from './lakeTool';
 import type { Session } from './session';
@@ -192,7 +195,7 @@ export function brushTool(s: Session, lake: LakeTool) {
   function endStroke(stroke: Stroke, erase?: EraseState, land?: AreaLand) {
     if (land) {
       const change = stroke.finish();
-      if (change) areaLands.strokeEnded(land, change, STROKE_NAMES()[stroke.op]);
+      if (change) areaLands.strokeEnded(land, change, STROKE_NAMES()[stroke.op], useEditor.getState().lowland === 'dry');
       return;
     }
     // (the detail areas the stroke went over follow the new land now, in its step of the history)
@@ -245,6 +248,14 @@ export function brushTool(s: Session, lake: LakeTool) {
         pushTileChanges([change, carve], names[stroke.op], model, areas);
         return;
       }
+    }
+    if (change.layer === 'height') {
+      // ground taken under the sea's level: left to the water, or marked dry (see dryLand.ts);
+      // then the lakes follow the new ground, into ground lowered beside them too. One step.
+      const dry = dryAfterEdit(model, change, useEditor.getState().lowland === 'dry');
+      const lakes = lakesFollowGround(model, change);
+      pushTileChanges([change, dry, lakes].filter((c): c is TileChange => !!c), names[stroke.op], model, areas);
+      return;
     }
     // (the detail areas it went over follow the new land, in the same step)
     pushTileChanges([change], names[stroke.op], model, areas);

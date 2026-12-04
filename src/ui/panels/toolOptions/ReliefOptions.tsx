@@ -6,9 +6,20 @@ import { BrushControls } from './BrushControls';
 /** Raise and Lower: the brush, and why land comes up fast out of the sea. */
 export function RaiseLowerOptions() {
   const { t } = useTranslation();
+  const lowland = useEditor((s) => s.lowland);
+  const set = useEditor((s) => s.set);
   return (
     <>
       <BrushControls group="terrain" />
+      <Segmented
+        label={t('Land lowered under sea level')}
+        value={lowland}
+        options={[
+          { value: 'water', label: t('Fills with water'), title: t('Water stands in any ground under sea level, in the middle of a continent too') },
+          { value: 'dry', label: t('Stays dry'), title: t('Ground lowered under sea level where no sea or lake reaches it stays dry land, like the shores of the Caspian. Lowered down to the water, it floods') },
+        ]}
+        onChange={(v) => set({ lowland: v })}
+      />
       <Hint>{t('Raising is boosted below sea level so new land emerges quickly from the deep ocean floor.')}</Hint>
     </>
   );

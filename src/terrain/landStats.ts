@@ -1,5 +1,5 @@
 import { surfaceAreaKm2 } from '../core/planet';
-import type { TerrainModel } from './TerrainModel';
+import { DRY_LAND, type TerrainModel } from './TerrainModel';
 
 /** Land area on the sphere (cells weighted by their true area), its share of the whole, and the highest point above the sea. */
 export function landStats(model: TerrainModel) {
@@ -13,6 +13,8 @@ export function landStats(model: TerrainModel) {
   for (let ty = 0; ty < g.NY; ty++) {
     for (let tx = 0; tx < g.NX; tx++) {
       const t = g.tiles.get(g.key(tx, ty));
+      // (the marks of dry land under the sea's level, which is land: see DRY_LAND)
+      const marks = model.lake.tiles.get(model.lake.key(tx, ty));
       for (let j = 0; j < g.TS; j++) {
         const y = ty * g.TS + j;
         if (y >= model.H) break;
@@ -23,7 +25,7 @@ export function landStats(model: TerrainModel) {
         }
         for (let i = 0; i < g.TS; i++) {
           const h = t[j * g.TS + i];
-          if (h > sea) land += a;
+          if (h > sea || marks?.[j * g.TS + i] === DRY_LAND) land += a;
           if (h > highest) highest = h;
         }
       }

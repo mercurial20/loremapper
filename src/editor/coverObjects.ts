@@ -208,9 +208,10 @@ class CoverObjects {
         const area = areaLands.shownAt(x, y);
         if (area) {
           const [ax, ay] = area.toArea(x, y);
-          return area.model.drawnHeightAt(ax, ay) - area.model.seaLevel > 0.05 && !isOpenWater(area.model, ax, ay) && !this.onWay(x, y);
+          return (area.model.drawnHeightAt(ax, ay) - area.model.seaLevel > 0.05 || area.model.dryAt(Math.floor(ax), Math.floor(ay))) && !isOpenWater(area.model, ax, ay) && !this.onWay(x, y);
         }
-        return (fineLand.overSea(x, y) ?? model.drawnHeightAt(x, y) - model.seaLevel) > 0.05 && !isOpenWater(model, x, y) && !this.onWay(x, y);
+        // (dry lowland is land, though it lies under the sea's level)
+        return ((fineLand.overSea(x, y) ?? model.drawnHeightAt(x, y) - model.seaLevel) > 0.05 || model.dryAt(Math.floor(x), Math.floor(y))) && !isOpenWater(model, x, y) && !this.onWay(x, y);
       },
     };
     const wanted = new Set<string>();

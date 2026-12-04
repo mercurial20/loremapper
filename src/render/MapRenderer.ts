@@ -439,8 +439,9 @@ export class MapRenderer {
   /**
    * How high the drawn ground stands over the sea at a point, metres (under it: below zero), as
    * the screen shows it there at its own zoom: the height the shore is drawn from, the fretting
-   * of the shore in it. Never under the sea where the map draws land, nor over it where it draws
-   * water. Null where it cannot be asked.
+   * of the shore in it. Never under the sea where the map draws land (but for dry lowland, which
+   * lies under the sea's level: see DRY_LAND), nor over it where it draws water. Null where it
+   * cannot be asked.
    */
   drawnHeightAt(x: number, y: number): number | null {
     const pixels = this.probe(x, y, 2, 2);
@@ -449,6 +450,8 @@ export class MapRenderer {
     const [r, g, b] = pixels.subarray(12, 15);
     const land = r >= 128;
     const over = (((r & 127) << 16) | (g << 8) | b) / 100 - 32768;
+    // (land well under the sea's level is dry lowland, told at its own height)
+    if (land && over < -0.05) return over;
     return land ? Math.max(0, over) : Math.min(-0.005, over);
   }
 

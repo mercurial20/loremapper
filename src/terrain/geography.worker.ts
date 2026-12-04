@@ -38,6 +38,9 @@ function toInt16(req: GeographyRequest): { height: Int16Array; sea: number } {
   return { height, sea };
 }
 
+/** The mark of dry land in the lakes' layer (DRY_LAND in TerrainModel.ts: the worker does not load the model). */
+const DRY_MARK = 28000;
+
 /** Maps of more cells than this keep to the cells' own heights for their shores: every cell's height as it is, unrounded, is twice the memory of the whole metres counted on. */
 const DRAWN_CELLS = 40_000_000;
 
@@ -96,8 +99,25 @@ function lakeLevels(req: GeographyRequest): Int16Array | null {
   return any ? out : null;
 }
 
+/**
+ * Dry lowland is land (ground marked dry in the lakes' layer, under the sea's level: see DRY_LAND
+ * in the model): its cells are told to the measuring as standing just over the sea's level, so
+ * they are a land's, with its shore where the lowland ends. (Their own heights, under the sea's
+ * level, are not told: a land's mean height is a little high for them.)
+ */
+function liftDryLand(req: GeographyRequest) {
+  const TS = req.tileSize;
+  const heights = new Map(req.tiles.map((t) => [t.ty * 1e6 + t.tx, t.data]));
+  for (const { tx, ty, data } of req.lakeTiles) {
+    const hd = heights.get(ty * 1e6 + tx);
+    if (!hd) continue;
+    for (let i = 0; i < TS * TS; i++) if (data[i] === DRY_MARK && hd[i] <= req.seaLevel) hd[i] = req.seaLevel + 1;
+  }
+}
+
 self.onmessage = (e: MessageEvent<GeographyRequest>) => {
   const req = e.data;
+  liftDryLand(req);
   const lake = lakeLevels(req);
   const drawn = drawnLand(req);
   const { height, sea } = toInt16(req);

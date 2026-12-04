@@ -2,7 +2,7 @@ import { assetLibrary } from '../assets/library';
 import { formatLength } from '../core/units';
 import { editor } from '../editor/Editor';
 import { areaLands } from '../editor/areaLands';
-import { drawnOverSea } from '../editor/drawnGround';
+import { drawnOverSea, dryLowlandAt } from '../editor/drawnGround';
 import { mapSpan } from '../model/names';
 import { hexToNumber, STYLE_PRESETS } from '../render/styles';
 import { brushGroupOf, useEditor } from '../store/editorStore';
@@ -105,6 +105,7 @@ export function pointerLook(s: Session, area: AreaTool) {
           lon: m.geo.lon(x),
           // (what the map draws there, a detail area's own land in an area; the cells' own height where it cannot be asked)
           elevation: (editor.projView ? null : drawnOverSea(x, y)) ?? m.heightAt(x, y) - m.seaLevel,
+          dry: dryLowlandAt(x, y),
           biome: m.biomeAt(x, y),
           fog: m.fogAt(x, y),
           lake: lakeLevelAt(m, x, y),

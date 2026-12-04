@@ -113,23 +113,29 @@ export function StatusBar() {
   const kmPerPx = geo ? geo.kmPerCellY / zoom : 0;
   // (by the shore, within a metre of the sea's level, heights are told to a tenth)
   const fine = cursor && Math.abs(cursor.elevation) < 1 ? 1 : 0;
+  // (dry lowland: land under the sea's level, where the map draws no water)
+  const dry = !!cursor && cursor.dry && cursor.lake === null;
   return (
     <footer className="statusbar">
       {cursor ? (
         <>
           <span className="sb-item mono">{geo?.flat ? formatPosition(...geo.posKm(cursor.x, cursor.y), units) : formatLatLon(cursor.lat, cursor.lon)}</span>
-          <span className={'sb-item ' + (cursor.elevation >= 0 ? 'land' : 'sea')}>
-            {cursor.elevation >= 0 ? '▲ ' + t('{h} a.s.l.', { h: formatHeight(cursor.elevation, units, fine) }) : '▼ ' + t('{h} deep', { h: formatHeight(-cursor.elevation, units, fine) })}
+          <span className={'sb-item ' + (cursor.elevation >= 0 || dry ? 'land' : 'sea')}>
+            {cursor.elevation >= 0
+              ? '▲ ' + t('{h} a.s.l.', { h: formatHeight(cursor.elevation, units, fine) })
+              : dry
+                ? '▲ ' + t('{h} below sea level', { h: formatHeight(-cursor.elevation, units, fine) })
+                : '▼ ' + t('{h} deep', { h: formatHeight(-cursor.elevation, units, fine) })}
           </span>
           {cursor.lake !== null && model ? (
             <span className="sb-item sea">
               {t('Lake: level {level}, {depth} deep', { level: formatHeight(cursor.lake - model.seaLevel, units), depth: formatHeight(cursor.lake - model.seaLevel - cursor.elevation, units) })}
             </span>
           ) : (
-            <span className="sb-item">{cursor.elevation >= 0 ? (cursor.biome >= 0 ? t(BIOMES[cursor.biome].name) : t('Unpainted land')) : t('Water')}</span>
+            <span className="sb-item">{cursor.elevation >= 0 || dry ? (cursor.biome >= 0 ? t(BIOMES[cursor.biome].name) : t('Unpainted land')) : t('Water')}</span>
           )}
           {cursor.fog > 0.02 && <span className="sb-item">{t('Fog {n}%', { n: Math.round(cursor.fog * 100) })}</span>}
-          <RegionUnderCursor x={cursor.x} y={cursor.y} land={cursor.lake === null && cursor.elevation >= 0} />
+          <RegionUnderCursor x={cursor.x} y={cursor.y} land={cursor.lake === null && (cursor.elevation >= 0 || dry)} />
         </>
       ) : (
         <span className="sb-item muted">{readOnly ? t('Tap the map to see what is there') : t('Move over the map to inspect elevation and coordinates')}</span>

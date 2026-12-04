@@ -1,5 +1,5 @@
 import type { RasterArray } from './TileGrid';
-import { isLake, NO_WATER, type CellRect, type TerrainModel, type TileChange } from './TerrainModel';
+import { DRY_LAND, isLake, NO_WATER, type CellRect, type TerrainModel, type TileChange } from './TerrainModel';
 
 /*
  * Lakes: water with a level of its own. A lake fills a hollow up to the lowest point
@@ -83,6 +83,16 @@ function neighbours(model: TerrainModel, key: number, out: number[]) {
     }
 }
 
+/** Whether a cell is the sea's: ground under the sea's level with no lake's water on it and no mark of dry land. */
+const seaCell = (model: TerrainModel, key: number) => model.seaAt(key % model.W, (key / model.W) | 0);
+
+/**
+ * What the lake layer holds on a cell a lake's water has left: nothing; or, where the ground
+ * lies under the sea's level, the mark of dry land. A lake stood there, so no sea reaches it,
+ * and the lake's bed is left dry, not the sea.
+ */
+const leftDry = (model: TerrainModel, key: number) => (model.height.get(key % model.W, (key / model.W) | 0) < model.seaLevel ? DRY_LAND : NO_WATER);
+
 const isEdge = (model: TerrainModel, key: number) => {
   const x = key % model.W;
   const y = (key / model.W) | 0;
@@ -122,6 +132,8 @@ export function fillBasin(model: TerrainModel, x: number, y: number): BasinResul
   const wh = wy1 - wy0 + 1;
   const col = (i: number) => (((wx0 + i) % W) + W) % W;
   const h = (i: number, j: number) => hg.get(col(i), wy0 + j);
+  // (ground marked dry is land, though it lies under the sea's level)
+  const dry = (i: number, j: number) => model.lake.get(col(i), wy0 + j) === DRY_LAND;
   const filled = new Float32Array(ww * wh);
   const done = new Uint8Array(ww * wh);
   const heap = new Heap();
@@ -132,7 +144,7 @@ export function fillBasin(model: TerrainModel, x: number, y: number): BasinResul
   // in by land within the window, it is a pit and no sea (see above); reaching the window's edge,
   // it is the sea
   let pit: Uint8Array | null = null;
-  if (h(ci, cj) < sea) {
+  if (h(ci, cj) < sea && !dry(ci, cj)) {
     pit = new Uint8Array(ww * wh);
     const stack = [cj * ww + ci];
     pit[stack[0]] = 1;
@@ -147,7 +159,7 @@ export function fillBasin(model: TerrainModel, x: number, y: number): BasinResul
       for (let dj = -1; dj <= 1; dj++)
         for (let di = -1; di <= 1; di++) {
           const n = (j + dj) * ww + i + di;
-          if (!pit[n] && h(i + di, j + dj) < sea) {
+          if (!pit[n] && h(i + di, j + dj) < sea && !dry(i + di, j + dj)) {
             pit[n] = 1;
             stack.push(n);
           }
@@ -159,7 +171,7 @@ export function fillBasin(model: TerrainModel, x: number, y: number): BasinResul
     for (let i = 0; i < ww; i++) {
       const v = h(i, j);
       const rim = i === 0 || j === 0 || i === ww - 1 || j === wh - 1;
-      if (rim || (v < sea && !pit?.[j * ww + i])) {
+      if (rim || (v < sea && !pit?.[j * ww + i] && !dry(i, j))) {
         const o = j * ww + i;
         done[o] = 1;
         filled[o] = v;
@@ -227,7 +239,7 @@ export function fillBasin(model: TerrainModel, x: number, y: number): BasinResul
 }
 
 /** Records tiles of a layer before they change, for one undo step. */
-class Recorder {
+export class Recorder {
   readonly before = new Map<number, RasterArray | null>();
   private model: TerrainModel;
   readonly layer: 'height' | 'lake';
@@ -277,12 +289,15 @@ export function setLake(model: TerrainModel, cells: Iterable<number>, level: num
   return rec.finish();
 }
 
-/** Remove the water from cells (the ground stays as it is). */
-export function clearLake(model: TerrainModel, cells: Iterable<number>): TileChange | null {
+/**
+ * Remove the water from cells (the ground stays as it is). A bed under the sea's level is left
+ * dry land (see leftDry); with `toSea` it is left to the sea.
+ */
+export function clearLake(model: TerrainModel, cells: Iterable<number>, toSea = false): TileChange | null {
   const rec = new Recorder(model, 'lake');
   for (const k of cells) {
     const { t, i } = rec.tile(k);
-    t[i] = NO_WATER;
+    t[i] = toSea ? NO_WATER : leftDry(model, k);
   }
   return rec.finish();
 }
@@ -369,7 +384,6 @@ export function touchingLakes(model: TerrainModel, cells: Iterable<number>): { c
 export function spillLevel(model: TerrainModel, cells: number[], level: number): number {
   const W = model.W;
   const hg = model.height;
-  const sea = model.seaLevel;
   const heap = new Heap();
   const seen = new Set<number>();
   for (const k of cells) {
@@ -390,7 +404,7 @@ export function spillLevel(model: TerrainModel, cells: number[], level: number):
       const other = lakeValue(model, n);
       // the sea and a lower lake take the water as soon as it reaches them; off the map's edge, once it is up on it
       // (ground under the sea's level that holds a lake's water is that lake's bed, not the sea)
-      if ((v < sea && other === NO_WATER) || (other !== NO_WATER && other < level)) return top;
+      if (seaCell(model, n) || (other !== NO_WATER && other < level)) return top;
       if (isEdge(model, n)) return Math.max(top, v);
       heap.push(n, Math.max(top, v));
     }
@@ -419,7 +433,7 @@ function floodUnder(model: TerrainModel, seeds: Iterable<number>, level: number)
     const k = stack.pop()!;
     out.push(k);
     // (ground under the sea's level is the sea, unless it holds a lake's water: a lake's bed may lie that low)
-    if (out.length > MAX_CELLS || isEdge(model, k) || (h(k) < model.seaLevel && lakeValue(model, k) === NO_WATER)) return null;
+    if (out.length > MAX_CELLS || isEdge(model, k) || seaCell(model, k)) return null;
     neighbours(model, k, nb);
     for (const n of nb) {
       if (seen.has(n)) continue;
@@ -505,7 +519,7 @@ export function relevelLake(model: TerrainModel, cells: number[], level: number)
   for (const k of cells)
     if (!keep.has(k)) {
       const { t, i } = rec.tile(k);
-      t[i] = NO_WATER;
+      t[i] = leftDry(model, k);
     }
   for (const k of now) {
     const { t, i } = rec.tile(k);
@@ -621,7 +635,7 @@ export function paintLake(model: TerrainModel, cover: Map<number, number>, maxDe
   // the stroke and the land around it
   const near = paintedDistance(model, cover, BLEND);
   // water painted into the sea is the sea: a bay, cut below sea level, with no lake of its own
-  for (const [k, v] of near) if (v > 0 && h(k) < sea) return paintBay(model, near, maxDepth);
+  for (const [k, v] of near) if (v > 0 && seaCell(model, k)) return paintBay(model, near, maxDepth);
   const touched: number[] = [];
   for (const [k, v] of near) if (v > -1.5) touched.push(k);
   const joined = touchingLakes(model, touched);
@@ -634,8 +648,10 @@ export function paintLake(model: TerrainModel, cover: Map<number, number>, maxDe
     if (!Number.isFinite(level)) for (const [k, v] of near) if (v > 0) level = Math.min(level, h(k));
     if (!Number.isFinite(level)) return { changes: [], cells: [] };
   }
-  // a lake reaching the sea is the sea
-  level = Math.max(level, sea + 1);
+  // a lake reaching the sea is the sea (but in a dry lowland, under the sea's level, a lake stands as low as its shore)
+  let lowland = false;
+  for (const [k, v] of near) if (v > 0 && model.dryAt(k % W, (k / W) | 0)) lowland = true;
+  if (!lowland) level = Math.max(level, sea + 1);
   // Lakes it joins become one water with it, at the higher level: a lower one rises over its
   // hollow, or where the water would then run off, keeps its shape behind a bank raised to the
   // new level. The shore and the bed are measured from all the water together, so where the
@@ -684,7 +700,7 @@ export function paintLake(model: TerrainModel, cover: Map<number, number>, maxDe
   for (const [c, v] of d) {
     const g = h(c);
     if (v > 0) {
-      if (g < sea) continue;
+      if (seaCell(model, c)) continue;
       wet.push(c);
       // under the stroke: below the level, shelving from the shore. The ground falls at the same
       // gentle rate on both sides of the edge, so the smoothed ground meets the level right on it
@@ -700,7 +716,7 @@ export function paintLake(model: TerrainModel, cover: Map<number, number>, maxDe
       if (t < g && w > 0) set(c, g + w * (t - g));
     } else {
       // around it: a low bank just above the level where the land is lower
-      if (old.has(c) || v < -PAINT_BAND || g < sea) continue;
+      if (old.has(c) || v < -PAINT_BAND || seaCell(model, c)) continue;
       const t = level - SHELF * v;
       const f = Math.min(1, Math.max(0, (v + PAINT_BAND) / (PAINT_BAND - 1.5)));
       // a soft maximum: the bank eases into the land instead of kinking where the two cross
@@ -741,7 +757,7 @@ function paintBay(model: TerrainModel, d: Map<number, number>, maxDepth: number)
     if (lakeValue(model, c) !== NO_WATER) lake.push(c);
   }
   // lake water it covers becomes sea too
-  const changes = [height.finish(), lake.length ? clearLake(model, lake) : null].filter((c): c is TileChange => !!c);
+  const changes = [height.finish(), lake.length ? clearLake(model, lake, true) : null].filter((c): c is TileChange => !!c);
   return { changes, cells: [] };
 }
 
@@ -872,7 +888,7 @@ export function lakesFollowGround(model: TerrainModel, change: TileChange): Tile
         const other = lakeValue(model, n);
         if (other !== NO_WATER && other !== level) continue;
         if (changed(n)) {
-          if (h(n) < model.seaLevel || isEdge(model, n)) escapes = true;
+          if (seaCell(model, n) || isEdge(model, n)) escapes = true;
           else {
             reached.add(n);
             add.add(n);
@@ -903,7 +919,7 @@ export function lakesFollowGround(model: TerrainModel, change: TileChange): Tile
     for (const k of lake.cells)
       if (!keep.has(k)) {
         const { t, i } = rec.tile(k);
-        t[i] = NO_WATER;
+        t[i] = leftDry(model, k);
       }
     for (const k of wet)
       if (!own.has(k) || level !== lake.level) {
@@ -918,7 +934,8 @@ export function lakesFollowGround(model: TerrainModel, change: TileChange): Tile
 export function isOpenWater(model: TerrainModel, x: number, y: number): boolean {
   if (y < 0 || y >= model.H) return false;
   const wx = model.geo.wrapX(x);
-  return model.heightAt(wx, y) < model.seaLevel || lakeDepthAt(model, wx, y).depth > 0;
+  // (ground marked dry is land, though it lies under the sea's level)
+  return (model.heightAt(wx, y) < model.seaLevel && !model.dryAt(Math.floor(wx), Math.floor(y))) || lakeDepthAt(model, wx, y).depth > 0;
 }
 
 /** Whether open water lies within `r` cells of a point (a river's mouth still meets it). */

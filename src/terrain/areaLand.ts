@@ -3,7 +3,7 @@ import { riverNet, riverShape } from '../model/rivers';
 import type { DetailArea, PathFeature, Vec2 } from '../model/types';
 import { RiverField } from './riverField';
 import { bedDepthM, cutBeds, enlarge, KERNEL_V1, type KernelRiver } from './detail/v1';
-import { isLake, NO_WATER, TerrainModel, type CellRect, type RasterLayer, type TileChange } from './TerrainModel';
+import { DRY_LAND, isLake, NO_WATER, TerrainModel, type CellRect, type RasterLayer, type TileChange } from './TerrainModel';
 import type { RasterArray } from './TileGrid';
 import { lakesOverArea } from './areaLakes';
 import { changeBounds, isOpenWater, lakesFollowGround } from './lakes';
@@ -12,6 +12,15 @@ import { changeBounds, isOpenWater, lakesFollowGround } from './lakes';
 export interface OwnLakes {
   before: Map<number, Float32Array | null>;
   after: Map<number, Float32Array | null>;
+}
+
+/** Two changes of an area's own lakes as one: each tile as it was before the first, and as it is after the last. */
+export function joinOwnLakes(a: OwnLakes | null, b: OwnLakes | null): OwnLakes | null {
+  if (!a || !b) return a ?? b;
+  const out: OwnLakes = { before: new Map(a.before), after: new Map(a.after) };
+  for (const [k, t] of b.before) if (!out.before.has(k)) out.before.set(k, t);
+  for (const [k, t] of b.after) out.after.set(k, t);
+  return out;
 }
 
 /** The version of the detail kernel new areas are made with (see terrain/detail). */
@@ -56,7 +65,8 @@ export class AreaLand {
   readonly rivers: RiverField;
   /**
    * The lakes made in the area itself: their levels cell by cell of its grid, in tiles as the
-   * model's lake layer has them (NO_WATER where there is none). Kept with the area. The model's
+   * model's lake layer has them (NO_WATER where there is none); and the marks of dry land under
+   * the sea's level laid in the area (DRY_LAND). Kept with the area. The model's
    * lake layer, which is what the map draws, is the world's lakes with these laid over them.
    */
   private own = new Map<number, Float32Array>();
@@ -481,7 +491,31 @@ export class AreaLand {
         g.ensureTile(tx, ty)[(j - ty * TS) * TS + (i - tx * TS)] = level;
       },
     );
-    // (its own lakes over them)
+    // the world's marks of dry land (see DRY_LAND), on the area's cells under them, and under the
+    // cells beside them that are no sea: the area's own ground may cross the sea's level a little
+    // off where the world's cells do, and no sea stands in a dry lowland's rim
+    const sx = this.sx;
+    const sy = this.sy;
+    for (let cy = Math.floor(this.rect.y) - 1; cy <= Math.floor(this.rect.y + this.rect.h) + 1; cy++)
+      for (let cx = Math.floor(this.rect.x) - 1; cx <= Math.floor(this.rect.x + this.rect.w) + 1; cx++) {
+        if (cy < 0 || cy >= wl.H || (!wl.wrap && (cx < 0 || cx >= wl.W))) continue;
+        let near = false;
+        for (let dy = -1; dy <= 1 && !near; dy++) for (let dx = -1; dx <= 1 && !near; dx++) near = wl.get(cx + dx, Math.min(wl.H - 1, Math.max(0, cy + dy))) === DRY_LAND;
+        if (!near || this.world.seaAt(cx, cy)) continue;
+        const i0 = Math.max(0, Math.floor((cx - this.rect.x) * sx));
+        const i1 = Math.min(m.W - 1, Math.ceil((cx + 1 - this.rect.x) * sx) - 1);
+        const j0 = Math.max(0, Math.floor((cy - this.rect.y) * sy));
+        const j1 = Math.min(m.H - 1, Math.ceil((cy + 1 - this.rect.y) * sy) - 1);
+        for (let j = j0; j <= j1; j++)
+          for (let i = i0; i <= i1; i++) {
+            const tx = (i / TS) | 0;
+            const ty = (j / TS) | 0;
+            const t = g.ensureTile(tx, ty);
+            const o = (j - ty * TS) * TS + (i - tx * TS);
+            if (t[o] === NO_WATER) t[o] = DRY_LAND;
+          }
+      }
+    // (its own lakes and marks over them)
     for (const [k, t] of this.own) {
       const [tx, ty] = g.tileXY(k);
       const dst = g.ensureTile(tx, ty);
@@ -498,7 +532,7 @@ export class AreaLand {
     const tx = (i / g.TS) | 0;
     const ty = (j / g.TS) | 0;
     const t = this.own.get(g.key(tx, ty));
-    return !!t && t[(j - ty * g.TS) * g.TS + (i - tx * g.TS)] !== NO_WATER;
+    return !!t && isLake(t[(j - ty * g.TS) * g.TS + (i - tx * g.TS)]);
   }
 
   /** Its own lakes as they were kept (see areaTiles). */
@@ -534,7 +568,8 @@ export class AreaLand {
       for (let i = 0; i < n; i++) {
         const av = a ? a[i] : NO_WATER;
         if (av !== (b ? b[i] : NO_WATER)) {
-          now[i] = isLake(av) ? av : NO_WATER;
+          // (a lake's level, or the mark of dry land under the sea's level)
+          now[i] = isLake(av) || av === DRY_LAND ? av : NO_WATER;
           differs = true;
         }
         if (now[i] !== NO_WATER) any = true;

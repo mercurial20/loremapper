@@ -37,6 +37,8 @@ export interface CursorInfo {
   fog: number;
   /** The level of the lake under the cursor (metres, datum), or null. */
   lake: number | null;
+  /** The ground there is dry lowland: land under the sea's level, where the map draws no water. */
+  dry: boolean;
 }
 
 /** The tool last used in each task, taken up again when the task is opened. */
@@ -98,6 +100,12 @@ interface EditorState {
    * was (`keep`), or goes where the land changed (`reset`).
    */
   areaUnderWorld: 'keep' | 'reset';
+  /**
+   * What becomes of land a brush lowers under the sea's level in a place no water reaches: water
+   * stands in it (`water`, as ever), or it stays dry land (`dry`: a depression like the Caspian's
+   * shores; see terrain/dryLand.ts).
+   */
+  lowland: 'water' | 'dry';
   assetPanelOpen: boolean;
   inspectorOpen: boolean;
   layersOpen: boolean;
@@ -270,6 +278,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   areaPending: null,
   insideArea: null,
   areaUnderWorld: 'keep',
+  lowland: 'water',
   assetPanelOpen: false,
   inspectorOpen: true,
   layersOpen: true,

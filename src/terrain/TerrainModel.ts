@@ -9,6 +9,13 @@ export const RASTER_LAYERS: RasterLayer[] = ['height', 'biome', 'fog', 'water', 
 export const NO_WATER = -30000;
 /** Whether a lake-layer value is a lake's level (early versions also marked dry shores, far above any level). */
 export const isLake = (v: number) => v > -20000 && v < 25000;
+/**
+ * A mark in the lake layer, in place of a lake's level: this ground stands dry though it lies
+ * under the sea's level (a depression the sea does not reach: the shores of the Caspian, a
+ * polder). Without it, ground under the sea's level is the sea. (A build that does not know the
+ * mark reads it as "no lake", and draws the sea there.)
+ */
+export const DRY_LAND = 28000;
 
 /** Water cells per terrain cell along each axis. */
 export const WATER_DETAIL = 4;
@@ -131,6 +138,18 @@ export class TerrainModel {
 
   heightAt(x: number, y: number): number {
     return this.height.sample(x, y);
+  }
+
+  /** Whether a cell's ground lies under the sea's level and is marked dry (see DRY_LAND). */
+  dryAt(x: number, y: number): boolean {
+    return this.lake.get(x, y) === DRY_LAND && this.height.get(x, y) < this.seaLevel;
+  }
+
+  /** Whether a cell is the sea's: its ground under the sea's level, no lake's water on it, and not marked dry. */
+  seaAt(x: number, y: number): boolean {
+    if (this.height.get(x, y) >= this.seaLevel) return false;
+    const v = this.lake.get(x, y);
+    return !isLake(v) && v !== DRY_LAND;
   }
 
   /** The height at a point as the map draws the ground close up (see drawnHeight.ts): the shore on the screen is this height's. */

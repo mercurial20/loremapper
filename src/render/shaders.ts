@@ -575,15 +575,48 @@ void main() {
   float nearSurface = h < uSea ? 1.0 - smoothstep(15.0, 150.0, uSea - h) : 1.0;
   // (close up the shore is the fine tiles' land, which holds that detail as data; where there are
   // none, and from afar, it is worked out here)
+  // ---------- dry land under the sea's level ----------
+  // Ground marked dry in the lakes' layer (see DRY_LAND in the model) stands dry though it lies
+  // under the sea's level: no sea is drawn on it. How much of it there is here, the cells' marks
+  // blended between their middles.
+  float dry = 0.0;
+  if (uLakeOn > 0.5) {
+    vec2 dt = w - uTexOrigin - 0.5;
+    vec2 di = floor(dt);
+    vec2 df = dt - di;
+    ivec2 dp = ivec2(clamp(di, vec2(1.0), vec2(uTexSize - 3.0)));
+    // (blended as the ground is, with the cubic B-spline: smooth, and reaching two cells from a marked one)
+    vec4 mx = bspline(df.x);
+    vec4 my = bspline(df.y);
+    for (int k = 0; k < 16; k++) {
+      float v = texelFetch(uLake, dp + ivec2(k % 4 - 1, k / 4 - 1), 0).r;
+      dry += mx[k % 4] * my[k / 4] * step(27000.0, v) * step(v, 29000.0);
+    }
+  }
+  // (land reaches a little past the marked cells: the ground crosses the sea's level between a
+  // marked cell's middle and the next one's; and the shore's fretting ends before it, smoothly:
+  // where the ground crosses the sea's level by dry lowland, no shore runs)
+  // (a cell and a half past a marked cell: on a steep slope the ground as it is drawn, smoothed
+  // between the cells, lies under the sea's level wider than the cells whose own heights do)
+  float dryA = smoothstep(0.003, 0.05, dry);
+  float fret = 1.0 - smoothstep(0.0, 0.003, dry);
+
   float hD = -1e9;
-  if (uFineOn > 0.5 && uPatScale.y == 1.0 && px <= 0.7) hD = fineHeight(wp);
-  if (hD < -1e7) hD = h + coastDetail(wp) * min(gmag / uPatScale.y, 3000.0) * 1.3 * nearSurface;
+  if (uFineOn > 0.5 && uPatScale.y == 1.0 && px <= 0.7 && dry <= 0.0) hD = fineHeight(wp);
+  // (the fretting moves the shore by a part of a cell of the grid drawn: in a detail area by a part
+  // of the area's own cell, metres, so the shore stands where the area's ground puts it. Moved by
+  // a part of the world's cell, hundreds of metres, a shore sculpted in an area was drawn far off
+  // its place, and a dry pit there had the sea standing round it)
+  if (hD < -1e7) hD = h + coastDetail(wp) * min(gmag, 3000.0) * 1.3 * nearSurface * fret;
 
   float s = hD - uSea;
   // in pixel art the height is constant inside a block, so measure the coast in blocks from the gradient
   float fw = uPixel > 0.0 ? max(gmag * px * uPixel, 1e-3) : max(fwidth(s), 1e-4);
   float distPx = s / fw;
-  float landA = uPixel > 0.0 ? step(0.0, s) : smoothstep(-0.5, 0.5, distPx);
+  // (dry lowland is land, far from any shore: only where it gives way to the sea does a shore run)
+  distPx = mix(distPx, 1000.0, dryA);
+  float isLand = max(step(0.0, s), step(0.5, dryA));
+  float landA = uPixel > 0.0 ? isLand : smoothstep(-0.5, 0.5, distPx);
   if (uProbe > 1.5) {
     // (asked how high the drawn ground stands here: whole centimetres over a level 32768 m under
     // the sea, in three bytes; the first's top bit says land, as the shore is drawn)
@@ -591,11 +624,11 @@ void main() {
     float hi = floor(cm / 65536.0);
     float mid = floor((cm - hi * 65536.0) / 256.0);
     float lo = cm - hi * 65536.0 - mid * 256.0;
-    finalColor = vec4((hi + 128.0 * step(0.0, s)) / 255.0, mid / 255.0, lo / 255.0, 1.0);
+    finalColor = vec4((hi + 128.0 * isLand) / 255.0, mid / 255.0, lo / 255.0, 1.0);
     return;
   }
   if (uProbe > 0.5) {
-    finalColor = vec4(vec3(step(0.0, s)), 1.0);
+    finalColor = vec4(vec3(isLand), 1.0);
     return;
   }
 
@@ -1065,7 +1098,7 @@ void main() {
     rbank *= smoothstep(1.2, 3.0, riverHwPx);
     // it stops at the water's smooth edge (the fractal detail of a low shore flickers, and the
     // bank would break into dashes along it)
-    float landPx0 = (h - uSea) / max(gmag * px * (uPixel > 0.0 ? uPixel : 1.0), 1e-3);
+    float landPx0 = mix((h - uSea) / max(gmag * px * (uPixel > 0.0 ? uPixel : 1.0), 1e-3), 1000.0, dryA);
     float onLand = smoothstep(0.0, 1.5, landPx0) * (1.0 - smoothstep(-1.5, 0.0, lakePx0));
     col = mix(col, uCoastInk, rbank * 0.92 * onLand * uRiverVis);
   }
