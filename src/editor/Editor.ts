@@ -24,6 +24,7 @@ import { i18n, t } from '../i18n';
 import { selectedLake } from './lakes';
 import { areaLands } from './areaLands';
 import { coverObjects } from './coverObjects';
+import { waterFlow } from './waterFlow';
 import { fineLand } from './fineLand';
 import { watchBorders } from './regions';
 import { cancelSources } from './sourceWorker';
@@ -158,6 +159,7 @@ class Editor {
     areaLands.unmount();
     fineLand.unmount();
     coverObjects.unmount();
+    waterFlow.unmount();
     this.rivers?.dispose();
     this.rivers = null;
     this.renderer?.destroy();
@@ -206,6 +208,7 @@ class Editor {
     // the land's fine tiles about the view (an experiment)
     fineLand.mount(renderer, model);
     coverObjects.mount(renderer, model, this.rivers.grid);
+    waterFlow.mount(renderer, model);
     let roadsDrawing = '';
     const probes = (s: { coverRelief: boolean; coverDetail: boolean; coverSet: string }) => {
       renderer.setCoverRelief(s.coverRelief);

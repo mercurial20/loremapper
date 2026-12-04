@@ -141,6 +141,7 @@ export class MapRenderer {
       uCoverObjects: { value: 0, type: 'f32' },
       uCoverTakes: { value: 0, type: 'f32' },
       uGroundOn: { value: 0, type: 'f32' },
+      uFlowTime: { value: 0, type: 'f32' },
       uFineOrigin: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
       uFineScale: { value: 1, type: 'f32' },
       uFineSize: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },
@@ -372,6 +373,13 @@ export class MapRenderer {
       this.ground2.resource = more;
       if (!this.ground2.resize(size, size)) this.ground2.update();
     }
+    this.requestRender();
+  }
+
+  /** The time the rivers' current is drawn at, seconds: as it goes on, the strokes of the current run downstream. */
+  setFlowTime(seconds: number) {
+    if (!this.styleUniforms) return;
+    (this.styleUniforms.uniforms as Record<string, unknown>).uFlowTime = seconds;
     this.requestRender();
   }
 

@@ -224,6 +224,22 @@ class CoverObjects {
     return bankM < keep;
   }
 
+  /** Whether a place lies on a road (within its breadth and verge). */
+  private onRoad(x: number, y: number): boolean {
+    const list = this.ways.get(Math.floor(y / BUCKET) * 100003 + Math.floor(x / BUCKET));
+    if (!list) return false;
+    for (let i = 0; i < list.length; i += 5) {
+      if (list[i + 4] < 0) continue;
+      const ax = list[i];
+      const ay = list[i + 1];
+      const dx = list[i + 2] - ax;
+      const dy = list[i + 3] - ay;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+      if (Math.hypot(x - ax - dx * t, y - ay - dy * t) < list[i + 4]) return true;
+    }
+    return false;
+  }
+
   /** Lay the tiles the view reaches, and show the things as much as the view's scale asks. */
   update() {
     const { renderer, model, layer } = this;
@@ -260,6 +276,14 @@ class CoverObjects {
         }
         // (dry lowland is land, though it lies under the sea's level)
         return ((fineLand.overSea(x, y) ?? model.drawnHeightAt(x, y) - model.seaLevel) > 0.05 || model.dryAt(Math.floor(x), Math.floor(y))) && !isOpenWater(model, x, y) && !this.onWay(x, y);
+      },
+      // (the river as it is drawn; nothing of a river's stands on a road or a bridge, in a lake or the sea)
+      bankAt: (x, y) => {
+        const rivers = this.rivers;
+        if (!rivers) return null;
+        const bank = riverDistance(rivers, x, y) * cellM;
+        if (bank > 1e5) return bank;
+        return this.onRoad(x, y) || isOpenWater(model, x, y) ? null : bank;
       },
     };
     const wanted = new Set<string>();

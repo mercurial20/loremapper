@@ -100,6 +100,21 @@ function CoverReliefSwitch() {
   );
 }
 
+/** The switch of the rivers' running current (an experiment). */
+function WaterFlowSwitch() {
+  const { t } = useTranslation();
+  const on = useDrawProbes((s) => s.waterFlow);
+  return (
+    <button
+      className={'sb-item sb-fine' + (on ? ' on' : '')}
+      onClick={() => useDrawProbes.setState({ waterFlow: !on })}
+      title={t('An experiment. On: close up, a river’s current runs downstream; the map is then drawn again and again while a river is in view. Off: the water stands still.')}
+    >
+      {on ? t('River current: on') : t('River current: off')}
+    </button>
+  );
+}
+
 export function StatusBar() {
   const { t } = useTranslation();
   const cursor = useEditor((s) => s.cursor);
@@ -144,6 +159,7 @@ export function StatusBar() {
       {!readOnly && <CoverSetSwitch />}
       {!readOnly && <CoverDetailSwitch />}
       {!readOnly && <CoverReliefSwitch />}
+      {!readOnly && <WaterFlowSwitch />}
       {!readOnly && <FineLandSwitch />}
       {stats && meta && (
         <span className="sb-item" title={geo?.flat ? t('Land share of the whole map') : t('Measured on the sphere: each cell is weighted by its true surface area')}>

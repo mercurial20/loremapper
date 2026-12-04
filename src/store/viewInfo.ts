@@ -34,5 +34,7 @@ export interface DrawProbes {
   coverDetail: boolean;
   /** The drawings the things of the land are drawn with close up: gouache (leaf dabs, no outline) or ink (washes under a pen line: the simple one). */
   coverSet: 'gouache' | 'ink';
+  /** The rivers' current runs: close up, the strokes of the current are carried downstream (the map is then drawn again and again while a river is in view). */
+  waterFlow: boolean;
 }
-export const useDrawProbes = create<DrawProbes>(() => ({ coverRelief: true, coverDetail: true, coverSet: 'gouache' }));
+export const useDrawProbes = create<DrawProbes>(() => ({ coverRelief: true, coverDetail: true, coverSet: 'gouache', waterFlow: true }));

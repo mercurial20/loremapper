@@ -90,6 +90,12 @@ export interface CoverWorld {
   biomeAt?(x: number, y: number, biome: number): number;
   /** Whether a place is land, as the map draws it. */
   landAt(x: number, y: number): boolean;
+  /**
+   * How far a river's bank is from a place, m: below nothing in the river's water, above it on the
+   * land beside; null where nothing may stand by a river (on a road or a bridge, in a lake or the
+   * sea). Without it the rivers have no things.
+   */
+  bankAt?(x: number, y: number): number | null;
 }
 
 /** A tile's side, m: the things of the world are worked out in tiles of this size, tile (tx, ty) from (tx, ty) × COVER_TILE_M on. */

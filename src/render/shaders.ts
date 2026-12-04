@@ -207,6 +207,8 @@ uniform sampler2D uGround;
 // (a second such drawing: r sand, g snow, b rock)
 uniform sampler2D uGround2;
 uniform float uGroundOn;
+// the time the rivers' current is drawn at, seconds (it stands still while this does)
+uniform float uFlowTime;
 // how much the forest's trees are drawn as objects over the map (0 … 1): by so much its crowns are left out here
 uniform float uCoverObjects;
 // whether the map has such objects at all (1): then the shader draws no trees of true size itself, the symbols give way straight to the objects
@@ -1045,6 +1047,8 @@ void main() {
     float hws[18];
     float sd = 1e6;
     float rhw = 0.0;
+    // (which way the nearest river runs here)
+    vec2 rdir = vec2(1.0, 0.0);
     bool riverFades = false;
     // the half width on screen, px, under which a river is not drawn (and twice which it is drawn in
     // full): from afar a great map shows its great rivers, and the rest as one comes nearer
@@ -1114,6 +1118,7 @@ void main() {
       if (sds[k] < sd) {
         sd = sds[k];
         rhw = hw0;
+        rdir = normalize(t + kk * u * vec2(-t.y, t.x));
         riverFades = v.z < 0.0;
       }
     }
@@ -1150,6 +1155,38 @@ void main() {
     if (bankK > 0.0) {
       float shelf = 2.0 + 5.0 * fbmW(wp, riverCellM / uPatScale.y / 19.0, 97.0, 2);
       rcol = mix(rcol, mix(rcol, ramp(1.0, 0.0), 0.55), bankK * smoothstep(-shelf, -0.3, riverM));
+    }
+    // ---------- a river's water close up: its depth and its current ----------
+    if (bankK > 0.0 && riverM < 0.0) {
+      // how far in from the bank, m; metres a pixel; a cell of the world, m
+      float inM = -riverM;
+      float mpp = riverCellM / uZoom;
+      float worldM = riverCellM / uPatScale.y;
+      // (deeper, so darker, towards the middle)
+      rcol *= 1.0 - 0.1 * bankK * smoothstep(3.0, 40.0, inM);
+      // The current: pale strokes lying along the river, each at its own distance from the bank
+      // (so they follow the bank's curve), more of them near the banks; and they run downstream.
+      // Where each stroke begins and ends is told by a noise carried along with the water: drawn
+      // twice, half a turn apart, each fading out as it is carried back to its start, so the water
+      // runs on without end and without a jump.
+      float turn = uFlowTime / 7.0;
+      float ph1 = fract(turn);
+      float ph2 = fract(turn + 0.5);
+      vec2 drift = rdir * (11.0 / worldM);
+      float n1 = fbmW(wp - drift * ph1, worldM / 8.0, 121.0, 2);
+      float n2 = fbmW(wp - drift * ph2 + 0.37, worldM / 8.0, 121.0, 2);
+      float run = mix(n2, n1, 1.0 - abs(2.0 * ph1 - 1.0));
+      float lane = inM / 3.2 + 1.6 * (fbmW(wp, worldM / 30.0, 127.0, 2) - 0.5);
+      float li = floor(lane);
+      float off = abs(fract(lane) - 0.5) * 3.2;
+      float has = step(hash12(vec2(li, 7.0)), 0.22 + 0.36 * (1.0 - smoothstep(8.0, 50.0, inM)));
+      float wide = 0.14 + 0.2 * hash12(vec2(li, 9.0));
+      float stroke = (1.0 - smoothstep(wide, wide + max(mpp, 0.12), off)) * has * smoothstep(0.5, 0.6, run);
+      // (not in the shallows, and not from so far that the strokes run together)
+      stroke *= smoothstep(0.8, 2.2, inM) * smoothstep(2.0, 4.0, 3.2 / mpp);
+      rcol = mix(rcol, ramp(1.0, 0.0) * 1.05, 0.42 * bankK * stroke);
+      // (and the water's face, a little lighter and darker in broad patches that are carried along too)
+      rcol *= 1.0 + 0.05 * bankK * (mix(fbmW(wp - drift * ph2 + 0.37, worldM / 26.0, 133.0, 2), fbmW(wp - drift * ph1, worldM / 26.0, 133.0, 2), 1.0 - abs(2.0 * ph1 - 1.0)) - 0.5);
     }
   }
 
