@@ -246,6 +246,16 @@ class AreaLands {
     return this.lands.get(id);
   }
 
+  /** The areas shown with their own relief now. */
+  shown(): AreaLand[] {
+    return [...this.lands.values()].filter((land) => this.layer?.has(land.id));
+  }
+
+  /** Light the picked land's shore in an area by a mask of the area's own (see AreaTerrainLayer.setPicked; null: by the world's cells' mask). */
+  setPicked(id: string, mask: Uint8Array | null, size: number) {
+    this.layer?.setPicked(id, mask, size);
+  }
+
   /** The area shown with its own relief at a place of the world, if any: the land drawn there is its own. */
   shownAt(x: number, y: number): AreaLand | null {
     for (const land of this.lands.values()) {

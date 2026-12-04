@@ -1,6 +1,6 @@
 import { ReliefGPU } from './reliefGPU';
 import type { ReliefLibrary } from '../terrain/reliefDetail';
-import { BufferImageSource, Container, Matrix, RenderTexture, UniformGroup, autoDetectRenderer, type Renderer, type RenderSurface } from 'pixi.js';
+import { BufferImageSource, Container, Matrix, RenderTexture, UniformGroup, autoDetectRenderer, type Renderer, type RenderSurface, type TextureSource } from 'pixi.js';
 import type { TerrainModel } from '../terrain/TerrainModel';
 import type { MapDocument, ProjectMeta } from '../model/types';
 import { Camera } from './Camera';
@@ -206,6 +206,11 @@ export class MapRenderer {
     }
     const uniforms = new UniformGroup(defs as never);
     return { layer: new RasterTileLayer(model, 'terrain', uniforms, this.ramp, this.picked, null, this.ground, this.ground2), uniforms };
+  }
+
+  /** The mask the picked land's shore is lit by, of the world's cells (a detail area's layer goes back to it when it has none of its own). */
+  get pickedMask(): TextureSource {
+    return this.picked;
   }
 
   /** The map's style uniforms as they are now (read by the areas' copies). */

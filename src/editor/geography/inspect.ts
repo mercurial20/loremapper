@@ -2,6 +2,8 @@ import { type Vec2 } from '../../model/types';
 import { useEditor } from '../../store/editorStore';
 import { landKind, type Geography, type RegionInfo } from '../../terrain/geography';
 import { pickedCells } from '../../terrain/pickedCells';
+import type { AreaLand } from '../../terrain/areaLand';
+import { areaPickedMask } from '../../terrain/areaPicked';
 import { lakeDepthAt } from '../../terrain/lakes';
 import { bodyAt } from '../../terrain/smallBody';
 import { areaLands } from '../areaLands';
@@ -11,6 +13,62 @@ import { current, ensureGeography, freshGeography, regionAt } from './current';
 
 /** The side of the square of the screen, in pixels, looked at about a point to tell what lies there: a body's grid of points at its coarsest spans it (see smallBody.ts). */
 const SEEN_PX = 1284;
+
+/** The side of the mask of a picked land over a detail area, points (a multiple of four). */
+const AREA_MASK = 384;
+
+/** Where each area draws land, on the mask's grid (1: land, 0: water, a lake's too), kept while its ground and lakes stay as they are. */
+const drawnLandOf = new WeakMap<AreaLand, { key: string; land: Uint8Array }>();
+function drawnLand(a: AreaLand): Uint8Array {
+  const m = a.model;
+  const key = `${m.revision.height}:${m.revision.lake}`;
+  const kept = drawnLandOf.get(a);
+  if (kept?.key === key) return kept.land;
+  const land = new Uint8Array(AREA_MASK * AREA_MASK);
+  const lakes = m.lake.tiles.size > 0;
+  for (let j = 0; j < AREA_MASK; j++)
+    for (let i = 0; i < AREA_MASK; i++) {
+      const ax = ((i + 0.5) / AREA_MASK) * a.nx;
+      const ay = ((j + 0.5) / AREA_MASK) * a.ny;
+      if (lakes && lakeDepthAt(m, ax, ay).depth > 0) continue;
+      if (m.drawnHeightAt(ax, ay) - m.seaLevel >= 0 || m.dryAt(Math.floor(ax), Math.floor(ay))) land[j * AREA_MASK + i] = 1;
+    }
+  drawnLandOf.set(a, { key, land });
+  return land;
+}
+
+/**
+ * In the detail areas shown, the picked land's (or water's) shore is lit as the area draws that
+ * land: by a mask of the area's own (see terrain/areaPicked.ts), not by the world's cells, which
+ * lit scraps of the shores of islets the area alone draws. `ids`: the lands (or waters) of the
+ * world's cells that make the picked one up; null: nothing of the kind is picked (or a small
+ * body is, which has its own mask everywhere), and the areas go by the map's mask again.
+ */
+function lightInAreas(g: Geography | null, land: boolean, ids: number[] | null) {
+  watchAreas();
+  for (const a of areaLands.shown()) {
+    if (!g || !ids) {
+      areaLands.setPicked(a.id, null, AREA_MASK);
+      continue;
+    }
+    const mine = new Set(ids.map((id) => (land ? id : -(id + 1))));
+    const drawn = drawnLand(a);
+    const own = land ? drawn : drawn.map((v) => 1 - v);
+    // (the middles of the picked one's cells that lie in the area, on the mask's grid)
+    const seeds: number[] = [];
+    const r = a.rect;
+    for (let y = Math.max(0, Math.floor(r.y)); y <= Math.min(g.H - 1, Math.floor(r.y + r.h)); y++)
+      for (let x = Math.floor(r.x); x <= Math.floor(r.x + r.w); x++) {
+        if (!mine.has(g.labels[y * g.W + (((x % g.W) + g.W) % g.W)])) continue;
+        const [ax, ay] = a.toArea(x + 0.5, y + 0.5);
+        const i = Math.floor((ax / a.nx) * AREA_MASK);
+        const j = Math.floor((ay / a.ny) * AREA_MASK);
+        if (i >= 0 && j >= 0 && i < AREA_MASK && j < AREA_MASK) seeds.push(j * AREA_MASK + i);
+      }
+    // (none of it in the area: nothing is lit there)
+    areaLands.setPicked(a.id, areaPickedMask(AREA_MASK, own, seeds) ?? new Uint8Array(AREA_MASK * AREA_MASK), AREA_MASK);
+  }
+}
 
 /** The tool that answers "what is here?": Info in the editor, a tap (Select) in the viewer. */
 export const asksWhatIsHere = (st: { tool: string; readOnly: boolean }) => st.tool === 'select';
@@ -162,6 +220,8 @@ export async function pickRegionAt(x: number, y: number) {
       outlines: [],
     };
     st.set({ selection: [], inspect: { land: b.land, id: -1, anchorX: x, anchorY: y, small }, selectedLake: null, inspectorOpen: true });
+    lit = null;
+    lightInAreas(null, b.land, null);
     rd.setPicked({ own: b.own, w: b.n, h: b.n, land: b.land, span: Math.min(b.x1 - b.x0, b.y1 - b.y0), rect: b.rect });
     return;
   }
@@ -217,12 +277,35 @@ export function setOutline(r: RegionInfo | null, joined: RegionInfo[] = []) {
   const g = current?.geo;
   // a lake glows along its own shore instead (the map draws it)
   const shown = r && g && !(r.kind === 'ocean' && !r.land) && r.level === undefined ? asOne(g, r, joined) : null;
-  if (!shown || !g) editor.renderer?.setPicked(null);
-  else {
+  if (!shown || !g) {
+    lit = null;
+    lightInAreas(null, false, null);
+    editor.renderer?.setPicked(null);
+  } else {
     const ids = [shown.id, ...joined.map((j) => j.id)];
+    lit = { land: shown.land, ids };
     editor.renderer?.setPicked({ own: pickedCells(g, shown.land, ids, !!editor.model?.height.wrap), w: g.W, h: g.H, land: shown.land, span: Math.min(shown.x1 - shown.x0, shown.y1 - shown.y0) + 1 });
+    lightInAreas(g, shown.land, ids);
   }
   editor.requestRender();
+}
+
+/** The land (or water) lit now, by the lands of the world's cells that make it up; null: none, or a small body. */
+let lit: { land: boolean; ids: number[] } | null = null;
+let relight = 0;
+let watching = false;
+/** An area is shown or shown no more, or its land was sculpted: its own mask is made again, once the brush rests. (Asked for at the first pick, not when this file is read: the areas' own file reads others that read this one.) */
+function watchAreas() {
+  if (watching) return;
+  watching = true;
+  areaLands.onShown(() => {
+    if (!lit) return;
+    clearTimeout(relight);
+    relight = window.setTimeout(() => {
+      const g = freshGeography();
+      if (lit && g) lightInAreas(g, lit.land, lit.ids);
+    }, 300);
+  });
 }
 
 /** The landmass / water body shown in the inspector, if any (React hook). */

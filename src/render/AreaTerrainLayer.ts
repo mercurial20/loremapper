@@ -13,6 +13,8 @@ interface Entry {
   /** The broad rivers the flow picture was made of (see AreaLand.wideRivers), and the picture: which way their water runs. */
   wide: unknown;
   flow: BufferImageSource | null;
+  /** The picked land's mask as the area itself draws that land (see terrain/areaPicked.ts), over its frame; none: the world's cells' mask. */
+  picked: BufferImageSource | null;
 }
 
 /** The flow picture's side, points. */
@@ -55,7 +57,7 @@ export class AreaTerrainLayer implements WorldLayer {
       this.renderer.requestRender();
     });
     this.container.addChild(holder);
-    this.entries.set(land.id, { land, layer, uniforms, holder, unsub, wide: null, flow: null });
+    this.entries.set(land.id, { land, layer, uniforms, holder, unsub, wide: null, flow: null, picked: null });
     this.renderer.requestRender();
   }
 
@@ -67,8 +69,32 @@ export class AreaTerrainLayer implements WorldLayer {
     this.container.removeChild(e.holder);
     e.layer.destroy();
     e.flow?.destroy();
+    e.picked?.destroy();
     e.holder.destroy({ children: true });
     this.entries.delete(id);
+    this.renderer.requestRender();
+  }
+
+  /**
+   * Light the picked land's shore in an area by a mask of the area's own: `size` × `size` points
+   * over its frame (a multiple of four a side), 255 where the picked land is as the area draws
+   * it. Null: by the world's cells' mask again.
+   */
+  setPicked(id: string, mask: Uint8Array | null, size: number) {
+    const e = this.entries.get(id);
+    if (!e) return;
+    if (!mask) {
+      if (!e.picked) return;
+      e.layer.setPicked(this.renderer.pickedMask);
+      e.picked.destroy();
+      e.picked = null;
+    } else if (e.picked) {
+      e.picked.resource = mask;
+      if (!e.picked.resize(size, size)) e.picked.update();
+    } else {
+      e.picked = new BufferImageSource({ resource: mask, width: size, height: size, format: 'r8unorm', scaleMode: 'linear', addressMode: 'clamp-to-edge', autoGenerateMipmaps: false, alphaMode: 'no-premultiply-alpha' });
+      e.layer.setPicked(e.picked);
+    }
     this.renderer.requestRender();
   }
 
@@ -113,6 +139,12 @@ export class AreaTerrainLayer implements WorldLayer {
         }
       }
       u.uFlowOn = e.flow ? 1 : 0;
+      // (its own mask of the picked land lies over its frame, told in the world's cells)
+      if (e.picked) {
+        const r = land.rect;
+        u.uPickedRect = new Float32Array([r.x, r.y, r.x + r.w, r.y + r.h]);
+        u.uPickedLocal = 1;
+      }
       e.layer.sync();
     }
   }

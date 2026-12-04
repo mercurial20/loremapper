@@ -222,6 +222,13 @@ export class RasterTileLayer {
     return (this.detailStandIn ??= new BufferImageSource({ resource: new Float32Array(4), width: 1, height: 1, format: 'rgba32float', scaleMode: 'nearest', addressMode: 'clamp-to-edge', autoGenerateMipmaps: false, alphaMode: 'no-premultiply-alpha' }));
   }
 
+  /** Light the picked land's shore by this mask (see MapRenderer.setPicked; a detail area's layer may have one of its own). */
+  setPicked(picked: TextureSource | null) {
+    if (this.kind !== 'terrain' || picked === this.picked) return;
+    this.picked = picked;
+    for (const [key, t] of this.tiles) t.mesh.shader = this.buildShader(key, t.own);
+  }
+
   /** Draw the running water of a detail area's broad rivers by this (null: it has none). */
   setFlow(flow: TextureSource | null) {
     if (this.kind !== 'terrain' || flow === this.flow) return;
