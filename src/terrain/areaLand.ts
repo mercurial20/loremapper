@@ -468,6 +468,68 @@ export class AreaLand {
     }
   }
 
+  /** The area's broad rivers, which stand in their beds as water (see standWideRivers); another list when they change. */
+  get wideRivers(): unknown {
+    return this.riverCache?.wide ?? null;
+  }
+
+  /**
+   * Which way the water of the area's broad rivers runs, as a picture over the area's whole frame,
+   * `size` points a side, four bytes a point: the way the nearest broad river runs there (x and y,
+   * each about 128); how far the place is from that river's middle line, in half breadths of the
+   * river (255: two and a half of them); and the river's half breadth there, in steps of 2 m
+   * (nothing: no broad river near). The map's shader draws the current by it: such water is in
+   * the lakes' layer, which tells neither a way nor how far a bank is but close by the shore.
+   * Null: the area has no broad river.
+   */
+  flowField(size: number): Uint8Array | null {
+    const wide = this.riverCache?.wide;
+    if (!wide?.length) return null;
+    const out = new Uint8Array(size * size * 4);
+    const best = new Float32Array(size * size).fill(Infinity);
+    const sx = this.nx / size;
+    const sy = this.ny / size;
+    for (const r of wide) {
+      const pts = r.points;
+      for (let s = 1; s < pts.length; s++) {
+        const [ax, ay] = pts[s - 1];
+        const [bx, by] = pts[s];
+        const dx = bx - ax;
+        const dy = by - ay;
+        const len2 = dx * dx + dy * dy;
+        if (len2 <= 0) continue;
+        const len = Math.sqrt(len2);
+        const wa = r.widths[s - 1];
+        const wb = r.widths[s];
+        // (asked within the river's breadth and as much again, and a couple of the picture's points more)
+        const reach = Math.max(wa, wb) + 2 * Math.max(sx, sy);
+        const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - reach) / sx));
+        const i1 = Math.min(size - 1, Math.ceil((Math.max(ax, bx) + reach) / sx));
+        const j0 = Math.max(0, Math.floor((Math.min(ay, by) - reach) / sy));
+        const j1 = Math.min(size - 1, Math.ceil((Math.max(ay, by) + reach) / sy));
+        for (let j = j0; j <= j1; j++)
+          for (let i = i0; i <= i1; i++) {
+            const px = (i + 0.5) * sx - ax;
+            const py = (j + 0.5) * sy - ay;
+            let t = (px * dx + py * dy) / len2;
+            t = t < 0 ? 0 : t > 1 ? 1 : t;
+            const d = Math.hypot(px - t * dx, py - t * dy);
+            const half = (wa + (wb - wa) * t) / 2;
+            // (how far past the river's own half breadth, in half breadths: the nearest river's way is kept)
+            const far = d / Math.max(half, 1e-6);
+            const k = j * size + i;
+            if (far >= best[k]) continue;
+            best[k] = far;
+            out[k * 4] = Math.round(128 + 127 * (dx / len));
+            out[k * 4 + 1] = Math.round(128 + 127 * (dy / len));
+            out[k * 4 + 2] = Math.round(255 * Math.min(1, far / 2.5));
+            out[k * 4 + 3] = Math.max(1, Math.min(255, Math.round((half * r.cellM) / 2)));
+          }
+      }
+    }
+    return out;
+  }
+
   /** The pieces of rivers the field holds now. */
   private drawnField: Record<string, PathFeature> | null = null;
 

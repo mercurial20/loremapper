@@ -142,6 +142,7 @@ export class MapRenderer {
       uCoverTakes: { value: 0, type: 'f32' },
       uGroundOn: { value: 0, type: 'f32' },
       uFlowTime: { value: 0, type: 'f32' },
+      uFlowOn: { value: 0, type: 'f32' },
       uFineOrigin: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
       uFineScale: { value: 1, type: 'f32' },
       uFineSize: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },

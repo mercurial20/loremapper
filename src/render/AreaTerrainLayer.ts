@@ -1,4 +1,4 @@
-import { Container, type UniformGroup } from 'pixi.js';
+import { BufferImageSource, Container, type UniformGroup } from 'pixi.js';
 import type { AreaLand } from '../terrain/areaLand';
 import type { MapRenderer, WorldLayer } from './MapRenderer';
 import type { RasterTileLayer } from './RasterTileLayer';
@@ -10,7 +10,13 @@ interface Entry {
   uniforms: UniformGroup;
   holder: Container;
   unsub: () => void;
+  /** The broad rivers the flow picture was made of (see AreaLand.wideRivers), and the picture: which way their water runs. */
+  wide: unknown;
+  flow: BufferImageSource | null;
 }
+
+/** The flow picture's side, points. */
+const FLOW_SIZE = 512;
 
 /**
  * The relief of the detail areas that are open, each drawn by the terrain shader on its own grid,
@@ -49,7 +55,7 @@ export class AreaTerrainLayer implements WorldLayer {
       this.renderer.requestRender();
     });
     this.container.addChild(holder);
-    this.entries.set(land.id, { land, layer, uniforms, holder, unsub });
+    this.entries.set(land.id, { land, layer, uniforms, holder, unsub, wide: null, flow: null });
     this.renderer.requestRender();
   }
 
@@ -60,6 +66,7 @@ export class AreaTerrainLayer implements WorldLayer {
     e.land.rivers.onDrawn = null;
     this.container.removeChild(e.holder);
     e.layer.destroy();
+    e.flow?.destroy();
     e.holder.destroy({ children: true });
     this.entries.delete(id);
     this.renderer.requestRender();
@@ -86,6 +93,25 @@ export class AreaTerrainLayer implements WorldLayer {
       u.uFrame = new Float32Array([land.nx, land.ny]);
       u.uLakeSelLevel = -30000;
       u.uDetailOn = 0;
+      // (its broad rivers stand in their beds as water: the shader is told which way that water runs,
+      // made again when the rivers change)
+      const wide = land.wideRivers;
+      if (wide !== e.wide) {
+        e.wide = wide;
+        const data = land.flowField(FLOW_SIZE);
+        if (!data) {
+          e.layer.setFlow(null);
+          e.flow?.destroy();
+          e.flow = null;
+        } else if (e.flow) {
+          e.flow.resource = data;
+          e.flow.update();
+        } else {
+          e.flow = new BufferImageSource({ resource: data, width: FLOW_SIZE, height: FLOW_SIZE, format: 'rgba8unorm', scaleMode: 'linear', addressMode: 'clamp-to-edge', autoGenerateMipmaps: false, alphaMode: 'no-premultiply-alpha' });
+          e.layer.setFlow(e.flow);
+        }
+      }
+      u.uFlowOn = e.flow ? 1 : 0;
       e.layer.sync();
     }
   }

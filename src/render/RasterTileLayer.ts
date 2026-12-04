@@ -72,6 +72,8 @@ export class RasterTileLayer {
   /** The ground's drawing close up (see MapRenderer.setGround). */
   private ground: TextureSource | null;
   private ground2: TextureSource | null;
+  /** Which way a detail area's broad rivers run (see AreaLand.flowField); none: the layer has no such water. */
+  private flow: TextureSource | null = null;
 
   constructor(model: TerrainModel, kind: Kind, styleUniforms: UniformGroup, ramp: TextureSource | null, picked: TextureSource | null = null, fine: TextureSource | null = null, ground: TextureSource | null = null, ground2: TextureSource | null = null) {
     this.model = model;
@@ -201,6 +203,7 @@ export class RasterTileLayer {
           uFine: this.fine ?? this.standIn(),
           uGround: this.ground ?? this.standIn(),
           uGround2: this.ground2 ?? this.standIn(),
+          uFlow: this.flow ?? this.standIn(),
           uDetailAtlas: this.detail?.atlas ?? this.standIn(),
           uDetailInfo: this.detail?.info ?? this.standIn(),
           uDetailField: this.detail?.field ?? this.standIn(),
@@ -217,6 +220,13 @@ export class RasterTileLayer {
 
   private standIn(): BufferImageSource {
     return (this.detailStandIn ??= new BufferImageSource({ resource: new Float32Array(4), width: 1, height: 1, format: 'rgba32float', scaleMode: 'nearest', addressMode: 'clamp-to-edge', autoGenerateMipmaps: false, alphaMode: 'no-premultiply-alpha' }));
+  }
+
+  /** Draw the running water of a detail area's broad rivers by this (null: it has none). */
+  setFlow(flow: TextureSource | null) {
+    if (this.kind !== 'terrain' || flow === this.flow) return;
+    this.flow = flow;
+    for (const [key, t] of this.tiles) t.mesh.shader = this.buildShader(key, t.own);
   }
 
   /** Draw the fine relief of real land with these textures. */

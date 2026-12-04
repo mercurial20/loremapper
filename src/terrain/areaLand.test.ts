@@ -216,3 +216,50 @@ describe('biomes painted in a detail area', () => {
     }
   });
 });
+
+describe('which way a detail area’s broad rivers run', () => {
+  /** A world of 1 km cells, land north of y = 96; an area of 8 by 12 km on a river running south down x = 48.5, `width` cells wide. */
+  const withRiver = (width: number) => {
+    const world = new TerrainModel({ ...flatMap(128, 128), gridWidth: 128, gridHeight: 128, cellKm: 1 });
+    world.height.loadFull(Float32Array.from({ length: world.W * world.H }, (_, k) => (Math.floor(k / world.W) >= 96 ? -20 : 100)));
+    const area: DetailArea = { id: 'a', name: 'a', kind: 'relief', x: 44, y: 84, w: 8, h: 12, cells: 256, createdAt: 0 };
+    const path: PathFeature = { id: 'r', kind: 'river', points: [[48.5, 40.5], [48.5, 70.5], [48.5, 95.5]], width, physicalWidth: true, color: '#4f86ad', style: 'solid', taper: false, outlet: { kind: 'water' }, name: '', hidden: false, locked: false };
+    const land = new AreaLand(world, area);
+    land.syncRivers({ r: path });
+    return land;
+  };
+
+  it('a broad river, which stands in its bed as water, tells its way over its breadth and nowhere else', () => {
+    // (2 km wide: some 43 of the area's cells, more than the rivers' field draws)
+    const land = withRiver(2);
+    expect(land.wideRivers).not.toBeNull();
+    const size = 64;
+    const f = land.flowField(size)!;
+    expect(f).not.toBeNull();
+    const at = (ax: number, ay: number) => {
+      const k = (Math.floor((ay / land.ny) * size) * size + Math.floor((ax / land.nx) * size)) * 4;
+      return [f[k], f[k + 1], f[k + 2], f[k + 3]];
+    };
+    // (the river's middle in the area's cells: x = 48.5 of the world; it runs south, +y)
+    const [mx] = land.toArea(48.5, 88);
+    const [, my] = land.toArea(48.5, 88);
+    const [wx, wy, far, half] = at(mx, my);
+    // (it runs south; at its middle nothing of its half breadth off; its half breadth, 1 km, more than the byte tells: 255)
+    expect(Math.abs(wx - 128)).toBeLessThanOrEqual(2);
+    expect(wy).toBeGreaterThan(250);
+    expect(far).toBeLessThan(12);
+    expect(half).toBe(255);
+    // (near its bank: nine tenths of a half breadth off; a breadth and a half off its middle, still within the area: no river told)
+    const cellsWide = 2 * land.sx;
+    expect(Math.abs(at(mx + cellsWide * 0.45, my)[2] - 92)).toBeLessThan(8);
+    expect(mx + cellsWide * 1.6).toBeLessThan(land.nx);
+    expect(at(mx + cellsWide * 1.6, my)[3]).toBe(0);
+    land.rivers.dispose();
+  });
+
+  it('a narrow river is the rivers’ field’s to draw: the area tells no way for it', () => {
+    const land = withRiver(0.03);
+    expect(land.flowField(64)).toBeNull();
+    land.rivers.dispose();
+  });
+});
