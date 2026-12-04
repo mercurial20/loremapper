@@ -47,7 +47,7 @@ const lastTool: Partial<Record<TaskId, ToolId>> = {};
 const wanted: Partial<Record<BrushGroup, number>> = {};
 export const brushWanted = (g: BrushGroup): number => wanted[g] ?? useEditor.getState().brushes[g].radiusKm;
 
-export type DialogId = null | 'projects' | 'export' | 'generate' | 'planet' | 'shortcuts' | 'newProject' | 'share' | 'whatsNew' | 'area';
+export type DialogId = null | 'projects' | 'export' | 'generate' | 'planet' | 'shortcuts' | 'newProject' | 'share' | 'whatsNew' | 'area' | 'areaExpand';
 
 export type SaveStatus = 'saved' | 'saving' | 'pending' | 'error';
 
@@ -93,6 +93,8 @@ interface EditorState {
   activeArea: string | null;
   /** A rectangle placed with the area tool, waiting to be confirmed as an area (the area dialog). */
   areaPending: { x: number; y: number; w: number; h: number } | null;
+  /** The place being grown (the Expand dialog is open for it). */
+  areaExpand: string | null;
   /** The detail area being worked inside (its relief brushes shape its own grid), if any. */
   insideArea: string | null;
   /**
@@ -276,6 +278,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   areaSize: { wKm: 1, hKm: 1 },
   activeArea: null,
   areaPending: null,
+  areaExpand: null,
   insideArea: null,
   areaUnderWorld: 'keep',
   lowland: 'water',

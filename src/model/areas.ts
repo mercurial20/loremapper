@@ -20,6 +20,8 @@ export const AREA_DEFAULT_KM = 1;
  */
 export const AUTO_PLACE_KM = 1;
 export const AUTO_PLACE_CELLS = AREA_CELLS_FINE;
+/** The sizes a place is quickly grown to (km a side): see grownRect. */
+export const GROW_TO_KM = [2, 5, 10, 20];
 /** The smallest side of an area (km). */
 export const AREA_MIN_KM = 0.25;
 /** How many times finer an area's cell must be than the cell of what it lies in, or it adds nothing. */
@@ -51,6 +53,24 @@ export function rectAround(geo: Geo, x: number, y: number, wKm: number, hKm: num
 export function rectBetween(geo: Geo, a: [number, number], b: [number, number]): Rect {
   const dx = geo.deltaX(a[0], b[0]);
   return { x: geo.wrapX(dx < 0 ? a[0] + dx : a[0]), y: Math.min(a[1], b[1]), w: Math.abs(dx), h: Math.abs(b[1] - a[1]) };
+}
+
+/**
+ * The frame of a larger place grown about `inner`, `wKm` × `hKm` (no smaller than `inner`
+ * either way): centred on it, then moved to lie on the map, so it holds `inner` still. A place
+ * is grown by nesting: the larger one is made about it with a coarser cell, and the place itself
+ * stays within, its fine grid and all that was made on it as they are.
+ */
+export function grownRect(geo: Geo, map: { W: number; H: number }, inner: Rect, wKm: number, hKm: number): Rect {
+  const cy = centreY(inner);
+  const w = Math.max(inner.w, wKm / Math.max(1e-9, Math.abs(geo.kmPerCellX(cy))));
+  const h = Math.max(inner.h, hKm / geo.kmPerCellY);
+  let x = inner.x + inner.w / 2 - w / 2;
+  let y = inner.y + inner.h / 2 - h / 2;
+  y = Math.min(Math.max(0, y), Math.max(0, map.H - h));
+  if (!geo.wraps) x = Math.min(Math.max(0, x), Math.max(0, map.W - w));
+  else x = geo.wrapX(x);
+  return { x, y, w, h };
 }
 
 /** The world's cell at a place (km): the mean of its sides, which differ on a planet away from the equator. */

@@ -4,6 +4,7 @@ import { ExportDialog } from './export/ExportDialog';
 import { GenerateDialog } from './generate/GenerateDialog';
 import { PlanetDialog } from './PlanetDialog';
 import { AreaDialog } from './AreaDialog';
+import { ExpandAreaDialog } from './ExpandAreaDialog';
 import { ProjectsDialog } from './ProjectsDialog';
 import { ShareDialog } from './ShareDialog';
 import { ShortcutsDialog } from './ShortcutsDialog';
@@ -44,6 +45,8 @@ export function Dialogs() {
       return <WhatsNewDialog />;
     case 'area':
       return <AreaDialog />;
+    case 'areaExpand':
+      return <ExpandAreaDialog />;
     default:
       return null;
   }

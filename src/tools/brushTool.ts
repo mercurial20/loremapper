@@ -108,7 +108,8 @@ export function brushTool(s: Session, lake: LakeTool) {
     let up = false;
     const wait: Gesture = { kind: 'stroke', end: () => (up = true) };
     s.drag = wait;
-    void areaLands.auto(x, y).then((got) => {
+    const g = brushGroupOf(tool)!;
+    void areaLands.auto(x, y, g, useEditor.getState().brushes[g].radiusKm).then((got) => {
       // (the press was taken by something else meanwhile: nothing is painted)
       if (s.drag !== wait && !up) {
         if (got.land) areaLands.release(got.land);

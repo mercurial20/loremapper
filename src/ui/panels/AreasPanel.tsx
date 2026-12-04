@@ -1,4 +1,4 @@
-import { LogIn, LogOut, Pencil, SquareDashed, Trash2 } from 'lucide-react';
+import { LogIn, LogOut, Maximize2, Pencil, SquareDashed, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatLength } from '../../core/units';
@@ -99,6 +99,9 @@ function AreaRow({ a }: { a: DetailArea }) {
         title={inside ? t('Leave the area (Esc)') : t('Work inside the area: relief brushes shape its own fine grid')}
       >
         {inside ? <LogOut size={13} /> : <LogIn size={13} />}
+      </button>
+      <button className="icon-btn" onClick={() => set({ dialog: 'areaExpand', areaExpand: a.id, activeArea: a.id })} aria-label={t('Expand')} title={t('Expand: a larger place around this one, which stays inside as it is')}>
+        <Maximize2 size={13} />
       </button>
       <button
         className="icon-btn"

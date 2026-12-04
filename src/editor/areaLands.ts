@@ -1,7 +1,7 @@
 import { uid } from '../core/math';
 import { t } from '../i18n';
-import { brushRange } from '../terrain/brushes';
-import { AREA_MIN_KM, AUTO_PLACE_CELLS, AUTO_PLACE_KM, checkArea, nextAreaName, rectAround, relinkAreas, type Rect } from '../model/areas';
+import { brushLeast, brushRange } from '../terrain/brushes';
+import { AREA_MIN_KM, AUTO_PLACE_CELLS, AUTO_PLACE_KM, areaGrid, checkArea, nextAreaName, rectAround, relinkAreas, type Rect } from '../model/areas';
 import { history } from '../model/history';
 import type { AreaLake, DetailArea } from '../model/types';
 import { areaTileBytes, dropOrphanAreaTiles, loadAreaBiomeTiles, loadAreaLakeTiles, loadAreaTiles, saveAreaBiomeTiles, saveAreaLakeTiles, saveAreaTiles } from '../persistence/areaTiles';
@@ -243,45 +243,71 @@ class AreaLands {
 
   /**
    * The place a fine stroke at a point of the world is painted in: the smallest area that holds
-   * the point, opened and shown; or, where there is none, a place made by itself about the point
-   * (AUTO_PLACE_KM across, or less beside another area), with no step of its own in the history:
-   * the stroke's step makes it, and takes it away again when undone. Held until `release`.
-   * Null: no place can be had here (`why` says it), and the stroke is the world's.
+   * the point and whose grid holds the brush (`group`, `radiusKm`), opened and shown; or, where
+   * there is none, a place made by itself about the point (AUTO_PLACE_KM across, or less beside
+   * another area; inside a larger place whose cell is too coarse for the brush, within it), with
+   * no step of its own in the history: the stroke's step makes it, and takes it away again when
+   * undone. Held until `release`. Null: no place can be had here (`why` says it), and the stroke
+   * is the world's.
    */
-  async auto(x: number, y: number): Promise<{ land: AreaLand; made: boolean } | { land: null; why: 'fine' | 'room' }> {
+  async auto(x: number, y: number, group: string, radiusKm: number): Promise<{ land: AreaLand; made: boolean } | { land: null; why: 'fine' | 'room' }> {
     const world = this.world;
     if (!world || !this.layer) return { land: null, why: 'room' };
     const geo = world.geo;
     const areas = useDoc.getState().doc.areas;
-    // (the smallest area that holds the point)
-    let have: DetailArea | null = null;
-    for (const a of Object.values(areas)) {
-      const dx = geo.deltaX(a.x, x);
-      if (dx >= 0 && dx < a.w && y >= a.y && y < a.y + a.h && (!have || a.w * a.h < have.w * have.h)) have = a;
-    }
+    // (the areas that hold the point, the smallest first; of them the smallest whose grid holds the
+    // brush: a larger place about a fine one has a cell of metres, too coarse for a brush of one)
+    const holding = Object.values(areas)
+      .filter((a) => {
+        const dx = geo.deltaX(a.x, x);
+        return dx >= 0 && dx < a.w && y >= a.y && y < a.y + a.h;
+      })
+      .sort((a, b) => a.w * a.h - b.w * b.h);
+    const have = holding.find((a) => radiusKm >= brushLeast(areaGrid(geo, a, a.cells).cellKm, group) * (1 - 1e-9)) ?? null;
     let id = have?.id ?? null;
     let before: Record<string, DetailArea> | null = null;
     if (!id) {
-      // (a place of a kilometre about the point, moved to lie on the map; beside another area, a smaller one)
+      // (a place of a kilometre about the point, moved to lie on the map, and within the place
+      // that holds the point if there is one; beside another area, a smaller one)
       let rect: Rect | null = null;
       let fine = false;
-      for (const km of [AUTO_PLACE_KM, AUTO_PLACE_KM / 2, AREA_MIN_KM]) {
-        const r = rectAround(geo, x, y, km, km);
-        r.y = Math.min(Math.max(0, r.y), world.H - r.h);
-        if (!geo.wraps) r.x = Math.min(Math.max(0, r.x), world.W - r.w);
-        const c = checkArea(geo, world, areas, r, AUTO_PLACE_CELLS);
-        if (!c.problem) {
-          rect = r;
-          break;
+      const outer = holding[0];
+      // (about the point; or, where that would lie across a place beside it, moved off so that the
+      // point is by one of its sides or in a corner of it: a stroke begun by a place's edge gets a
+      // place that lies against that place)
+      const OFF: [number, number][] = [[0.5, 0.5], [0.1, 0.5], [0.9, 0.5], [0.5, 0.1], [0.5, 0.9], [0.1, 0.1], [0.9, 0.1], [0.1, 0.9], [0.9, 0.9], [0.02, 0.5], [0.98, 0.5], [0.5, 0.02], [0.5, 0.98]];
+      search: for (const km of [AUTO_PLACE_KM, AUTO_PLACE_KM / 2, AREA_MIN_KM]) {
+        const c0 = rectAround(geo, x, y, km, km);
+        for (const [fx, fy] of OFF) {
+          const r: Rect = { x: c0.x + (0.5 - fx) * c0.w, y: c0.y + (0.5 - fy) * c0.h, w: c0.w, h: c0.h };
+          r.y = Math.min(Math.max(0, r.y), world.H - r.h);
+          if (!geo.wraps) r.x = Math.min(Math.max(0, r.x), world.W - r.w);
+          if (outer && r.w <= outer.w && r.h <= outer.h) {
+            r.x = outer.x + Math.min(Math.max(0, geo.deltaX(outer.x, r.x)), outer.w - r.w);
+            r.y = Math.min(Math.max(outer.y, r.y), outer.y + outer.h - r.h);
+          }
+          const c = checkArea(geo, world, areas, r, AUTO_PLACE_CELLS);
+          if (!c.problem) {
+            rect = r;
+            break search;
+          }
+          // (a place of this size would be no finer than what it lies in, wherever it is put: a smaller one is tried)
+          if (c.problem === 'coarse') {
+            fine = true;
+            break;
+          }
         }
-        // (the world's own grid is nearly as fine as a place's would be: the stroke is the world's)
-        if (c.problem === 'coarse') fine = true;
       }
-      if (!rect) return { land: null, why: fine ? 'fine' : 'room' };
-      id = 'area-' + crypto.randomUUID().slice(0, 8);
-      const area: DetailArea = { id, name: nextAreaName(areas, t('Detail area')), kind: 'relief', x: rect.x, y: rect.y, w: rect.w, h: rect.h, cells: AUTO_PLACE_CELLS, createdAt: Date.now() };
-      before = areas;
-      setAreas(relinkAreas(geo, { ...areas, [id]: area }));
+      if (rect) {
+        id = 'area-' + crypto.randomUUID().slice(0, 8);
+        const area: DetailArea = { id, name: nextAreaName(areas, t('Detail area')), kind: 'relief', x: rect.x, y: rect.y, w: rect.w, h: rect.h, cells: AUTO_PLACE_CELLS, createdAt: Date.now() };
+        before = areas;
+        setAreas(relinkAreas(geo, { ...areas, [id]: area }));
+      }
+      // (no place can be made: the finest there is at the point will do, coarse as it is for this brush)
+      else if (outer) id = outer.id;
+      // (none at all: the world's own grid is nearly as fine as a place's, and the stroke is the world's; or there is no room)
+      else return { land: null, why: fine ? 'fine' : 'room' };
     }
     this.held.add(id);
     const land = await this.open(id);

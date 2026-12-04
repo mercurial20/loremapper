@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Geo } from '../core/geo';
 import { defaultPlanet, flatMap } from '../core/planet';
-import { AREA_CELLS, AREA_CELLS_FINE, areaGrid, areaWeight, checkArea, largestSideKm, rectAround, rectBetween, rectKm, relinkAreas, nextAreaName } from './areas';
+import { AREA_CELLS, AREA_CELLS_FINE, AUTO_PLACE_CELLS, AUTO_PLACE_KM, areaGrid, areaWeight, checkArea, grownRect, largestSideKm, rectAround, rectBetween, rectKm, relinkAreas, nextAreaName } from './areas';
 import type { DetailArea } from './types';
 
 const flat = flatMap(10000, 10000);
@@ -105,5 +105,53 @@ describe('detail areas', () => {
   it('names new areas one after another', () => {
     expect(nextAreaName({}, 'Area')).toBe('Area 1');
     expect(nextAreaName({ a: area('Area 1', { x: 0, y: 0, w: 1, h: 1 }) }, 'Area')).toBe('Area 2');
+  });
+});
+
+describe('a place grown by nesting', () => {
+  // a map of 1000 km, and on it a place of a kilometre made under a stroke
+  const big = flatMap(1000, 1000);
+  const geo = new Geo(big);
+  const map = { W: big.gridWidth, H: big.gridHeight };
+  const inner = area('inner', rectAround(geo, 2000, 1500, AUTO_PLACE_KM, AUTO_PLACE_KM), AUTO_PLACE_CELLS);
+  const within = (o: { x: number; y: number; w: number; h: number }, i: typeof o) => i.x >= o.x - 1e-9 && i.y >= o.y - 1e-9 && i.x + i.w <= o.x + o.w + 1e-9 && i.y + i.h <= o.y + o.h + 1e-9;
+
+  it('the larger frame is centred on the place and holds it; by the map’s edge it is moved in, and holds it still', () => {
+    const r = grownRect(geo, map, inner, 10, 10);
+    expect(rectKm(geo, r).wKm).toBeCloseTo(10, 6);
+    expect(r.x + r.w / 2).toBeCloseTo(inner.x + inner.w / 2, 9);
+    expect(within(r, inner)).toBe(true);
+    // (a place 300 m from the map's west edge: the frame of 20 km begins at the edge)
+    const edge = area('edge', rectAround(geo, 3.3, 1500, AUTO_PLACE_KM, AUTO_PLACE_KM), AUTO_PLACE_CELLS);
+    const e = grownRect(geo, map, edge, 20, 20);
+    expect(e.x).toBeCloseTo(0, 9);
+    expect(within(e, edge)).toBe(true);
+    // (asked for less than the place itself: no smaller than the place)
+    const s = grownRect(geo, map, inner, 0.2, 0.2);
+    expect(s.w).toBeCloseTo(inner.w, 9);
+  });
+
+  it('may be as small as four of the place’s cells to one of its own: 2 km at the usual grid, 4 km at the fine one', () => {
+    const areas = { inner };
+    const at = (km: number, cells: number) => checkArea(geo, map, areas, grownRect(geo, map, inner, km, km), cells);
+    // (the place's cell is 0.49 m: the larger place's must be 1.95 m at least)
+    expect(at(2, AREA_CELLS).problem).toBeNull();
+    expect(at(2, AREA_CELLS).children.map((c) => c.id)).toEqual(['inner']);
+    expect(at(2, AREA_CELLS_FINE).problem).toBe('holds');
+    expect(at(4, AREA_CELLS_FINE).problem).toBeNull();
+    expect(at(1.5, AREA_CELLS).problem).toBe('holds');
+    // (and as large as the map's own cell allows: a cell four times finer than the world's)
+    expect(at(20, AREA_CELLS).problem).toBeNull();
+    expect(at(20, AREA_CELLS).cellKm * 1000).toBeCloseTo(19.53, 1);
+    expect(at(20, AREA_CELLS_FINE).cellKm * 1000).toBeCloseTo(9.77, 1);
+    expect(at(largestSideKm(geo, 1500, AREA_CELLS) * 0.99, AREA_CELLS).problem).toBeNull();
+    expect(at(largestSideKm(geo, 1500, AREA_CELLS) * 1.01, AREA_CELLS).problem).toBe('coarse');
+  });
+
+  it('weighs by its own grid, not by the place’s within it', () => {
+    const c = checkArea(geo, map, { inner }, grownRect(geo, map, inner, 20, 20), AREA_CELLS_FINE);
+    expect(areaWeight(c.nx, c.ny).memory).toBe(2048 * 2048 * 4);
+    const u = checkArea(geo, map, { inner }, grownRect(geo, map, inner, 20, 20), AREA_CELLS);
+    expect(areaWeight(u.nx, u.ny).memory).toBe(1024 * 1024 * 4);
   });
 });
