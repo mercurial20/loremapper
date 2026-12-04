@@ -5,7 +5,9 @@ import type { WorldLayer } from './MapRenderer';
 import { hexToNumber, type StylePreset } from './styles';
 import { sampleSpline } from '../model/curves';
 import { RoadStrip } from './roadStrip';
-import { cutNearView, dashes, dots, lineLength, stretchesIn, stripMesh, strokePolyline, viewInside, windowAround, type ViewRect } from './vectorGeometry';
+import { riverDistance } from '../terrain/riverField';
+import type { TileGrid } from '../terrain/TileGrid';
+import { cutNearView, dashes, dots, lineLength, stretchesIn, stripMesh, strokePolyline, viewInside, waterSpans, windowAround, type ViewRect } from './vectorGeometry';
 
 interface Entry {
   path: PathFeature;
@@ -34,6 +36,12 @@ const SURFACE_COLORS: Record<RoadSurface, { fill: string; edge: string; mark: st
 /** The ground worn beside a road, and the grass that comes up between an earth road's ruts. */
 const VERGE_COLOR = '#948659';
 const RUT_GRASS = '#7f8f4d';
+/** A wooden bridge's planks. */
+const BRIDGE_WOOD = '#8b6a44';
+/** A bridge reaches this far onto the bank at each end, m; waters nearer than this to one another are crossed by one bridge, m; a strip's shader tells this many bridges at most. */
+const BRIDGE_APPROACH_M = 3;
+const BRIDGE_JOIN_M = 8;
+const BRIDGES_MOST = 6;
 /** A strip longer than this on screen, px, is laid only near the view. */
 const STRIP_WHOLE_PX = 30000;
 
@@ -88,6 +96,8 @@ export class PathLayer implements WorldLayer {
   private sheet: Texture | null = null;
   private ink = false;
   private loading = '';
+  /** The rivers as they are drawn (see RiverField): a road crossing one goes over a bridge. */
+  private rivers: TileGrid<Float32Array> | null = null;
   private zoom = 1;
   private view: ViewRect | null = null;
   private style: StylePreset | null = null;
@@ -133,6 +143,17 @@ export class PathLayer implements WorldLayer {
     this.ink = ink;
     for (const e of this.entries.values()) this.draw(e);
     changed();
+  }
+
+  /** The rivers' field, by which a road knows where it crosses a river. */
+  setRivers(grid: TileGrid<Float32Array> | null) {
+    this.rivers = grid;
+    this.riversChanged();
+  }
+
+  /** The rivers were drawn anew: the roads shown as strips find their bridges again, at the next frame. */
+  riversChanged() {
+    for (const e of this.entries.values()) if (e.strip?.paving.visible) e.bucket = NaN;
   }
 
   /** The map's scale (km per cell), which roads' true widths are measured against. */
@@ -266,6 +287,14 @@ export class PathLayer implements WorldLayer {
         stretches = stretchesIn(pts, false, e.window);
       }
     }
+    // where the road crosses a river it goes over a bridge (the nearest to the view's middle, where there are many)
+    const rivers = this.rivers;
+    let spans = rivers ? waterSpans(stretches, (x, y) => riverDistance(rivers, x, y), 1 / cellM, BRIDGE_APPROACH_M / cellM, BRIDGE_JOIN_M / cellM) : [];
+    if (spans.length > BRIDGES_MOST && this.view) {
+      const cx = (this.view.x0 + this.view.x1) / 2;
+      const cy = (this.view.y0 + this.view.y1) / 2;
+      spans = spans.sort((a, b) => Math.hypot(a.mid[0] - cx, a.mid[1] - cy) - Math.hypot(b.mid[0] - cx, b.mid[1] - cy)).slice(0, BRIDGES_MOST);
+    }
     const pal = SURFACE_COLORS[surface];
     const style = this.style;
     const paper = style && style.paperAmount >= PAPER_STYLE;
@@ -277,6 +306,10 @@ export class PathLayer implements WorldLayer {
       alpha: k,
       surface: trail ? 3 : surface === 'dirt' ? 0 : surface === 'gravel' ? 1 : 2,
       ink: this.ink,
+      bridges: spans.flatMap((b) => [b.from * cellM, b.to * cellM]),
+      // (a made road has a bridge of stone; a trail and an earth road, one of wood)
+      stoneBridge: surface !== 'dirt',
+      wood: wash(BRIDGE_WOOD),
       fill: wash(pal.fill),
       edge: paper ? hexToNumber(style.coastInk) : hexToNumber(pal.edge),
       vergeColor: wash(VERGE_COLOR),

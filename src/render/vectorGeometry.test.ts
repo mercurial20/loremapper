@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Vec2 } from '../model/types';
-import { MOST_MARKS, cutNearView, dashes, dots, stretchesIn, stripMesh, viewInside, windowAround, type ViewRect } from './vectorGeometry';
+import { MOST_MARKS, cutNearView, dashes, dots, stretchesIn, stripMesh, viewInside, waterSpans, windowAround, type ViewRect } from './vectorGeometry';
 
 /** A wavy line from x = 0 to x = 1000. */
 const line: Vec2[] = Array.from({ length: 401 }, (_, i) => [i * 2.5, 50 + 20 * Math.sin(i / 7)]);
@@ -95,5 +95,46 @@ describe('a strip along a line', () => {
       const tri = [m.indices[i], m.indices[i + 1], m.indices[i + 2]];
       expect(tri.every((k) => k < 4) || tri.every((k) => k >= 4)).toBe(true);
     }
+  });
+});
+
+describe('where a line crosses water', () => {
+  // a river 2 cells wide running north to south about x = 10: its banks at x = 9 and x = 11
+  const river = (x: number) => Math.abs(x - 10) - 1;
+  const bank = (x: number, _y: number) => river(x);
+
+  it('is told from bank to bank, with the approach at both ends', () => {
+    const pts: Vec2[] = Array.from({ length: 41 }, (_, i) => [i * 0.5, 3]);
+    const spans = waterSpans([{ pts, at: 0 }], bank, 0.1, 0.25, 0.5);
+    expect(spans.length).toBe(1);
+    expect(spans[0].from).toBeCloseTo(9 - 0.25, 6);
+    expect(spans[0].to).toBeCloseTo(11 + 0.25, 6);
+    expect(spans[0].mid[0]).toBeGreaterThan(9);
+    expect(spans[0].mid[0]).toBeLessThan(11);
+  });
+
+  it('finds a stream narrower than the line’s points lie apart', () => {
+    // a brook 0.2 cells wide at x = 10.3, the line's points 4 cells apart
+    const brook = (x: number, _y: number) => Math.abs(x - 10.3) - 0.1;
+    const spans = waterSpans([{ pts: [[0, 0], [4, 0], [8, 0], [12, 0], [16, 0]], at: 0 }], brook, 0.05, 0, 0.5);
+    expect(spans.length).toBe(1);
+    expect(spans[0].from).toBeCloseTo(10.2, 2);
+    expect(spans[0].to).toBeCloseTo(10.4, 2);
+    // (and no water, no span)
+    expect(waterSpans([{ pts: [[0, 0], [4, 0], [8, 0]], at: 0 }], brook, 0.05, 0, 0.5).length).toBe(0);
+  });
+
+  it('two waters near one another are one span; a stretch that starts along the line is told from there; a line that ends on the water ends its span', () => {
+    // two channels: 9 … 9.4 and 9.8 … 10.2
+    const two = (x: number, _y: number) => Math.min(Math.abs(x - 9.2), Math.abs(x - 10)) - 0.2;
+    const pts: Vec2[] = Array.from({ length: 81 }, (_, i) => [i * 0.25, 0]);
+    expect(waterSpans([{ pts, at: 0 }], two, 0.05, 0, 0.5).length).toBe(1);
+    expect(waterSpans([{ pts, at: 0 }], two, 0.05, 0, 0.3).length).toBe(2);
+    const later = waterSpans([{ pts: pts.slice(20), at: 100 }], bank, 0.1, 0, 0.5);
+    expect(later[0].from).toBeCloseTo(100 + 4, 6);
+    const ends = waterSpans([{ pts: [[7, 0], [8, 0], [9.5, 0], [10, 0]], at: 0 }], bank, 0.1, 0, 0.5);
+    expect(ends.length).toBe(1);
+    expect(ends[0].from).toBeCloseTo(2, 6);
+    expect(ends[0].to).toBeCloseTo(3, 6);
   });
 });

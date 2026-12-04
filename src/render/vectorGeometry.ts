@@ -205,3 +205,70 @@ export function stripMesh(stretches: { pts: Vec2[]; at: number }[], out: number,
   }
   return { positions, road, indices: new Uint32Array(indices) };
 }
+
+/** A stretch of a line that lies over water: from where to where along the line (cells), and its middle on the map. */
+export interface WaterSpan {
+  from: number;
+  to: number;
+  mid: Vec2;
+}
+
+/**
+ * Where a line crosses water: the stretches of it over water, each reaching `approach` cells onto
+ * the land at both ends, those nearer than `join` to one another made one. `bank`: how far a place
+ * is from the nearest bank, cells, negative on the water. The line's points may lie further apart
+ * than a stream is wide: where a bank is near, the line is asked every `fine` cells.
+ */
+export function waterSpans(stretches: { pts: Vec2[]; at: number }[], bank: (x: number, y: number) => number, fine: number, approach: number, join: number): WaterSpan[] {
+  const out: WaterSpan[] = [];
+  for (const s of stretches) {
+    const pts = s.pts;
+    if (pts.length < 2) continue;
+    let along = s.at;
+    let wet: { from: number; pts: Vec2[] } | null = null;
+    let dPrev = bank(pts[0][0], pts[0][1]);
+    if (dPrev < 0) wet = { from: along, pts: [pts[0]] };
+    const close = (to: number) => {
+      if (!wet) return;
+      const m = wet.pts[Math.floor(wet.pts.length / 2)];
+      out.push({ from: wet.from - approach, to: to + approach, mid: m });
+      wet = null;
+    };
+    for (let i = 1; i < pts.length; i++) {
+      const [ax, ay] = pts[i - 1];
+      const [bx, by] = pts[i];
+      const len = Math.hypot(bx - ax, by - ay);
+      const dEnd = bank(bx, by);
+      // (asked finely only where a bank may lie between the two points)
+      const n = Math.min(dPrev, dEnd) < len ? Math.max(1, Math.ceil(len / fine)) : 1;
+      for (let k = 1; k <= n; k++) {
+        const t = k / n;
+        const d = k === n ? dEnd : bank(ax + (bx - ax) * t, ay + (by - ay) * t);
+        const here = along + len * t;
+        const step = len / n;
+        // (the bank between two askings: where the distance comes to nothing, taken as even between them)
+        const cross = here - step + (dPrev === d ? 0 : (step * dPrev) / (dPrev - d));
+        if (d < 0 && !wet) wet = { from: dPrev >= 0 ? cross : here, pts: [] };
+        if (d < 0) wet!.pts.push([ax + (bx - ax) * t, ay + (by - ay) * t]);
+        if (d >= 0 && wet) {
+          if (!wet.pts.length) wet.pts.push([ax + (bx - ax) * t, ay + (by - ay) * t]);
+          close(cross);
+        }
+        dPrev = d;
+      }
+      along += len;
+    }
+    if (wet) {
+      if (!wet.pts.length) wet.pts.push(pts[pts.length - 1]);
+      close(along);
+    }
+  }
+  out.sort((a, b) => a.from - b.from);
+  const joined: WaterSpan[] = [];
+  for (const sp of out) {
+    const last = joined[joined.length - 1];
+    if (last && sp.from - last.to < join) last.to = Math.max(last.to, sp.to);
+    else joined.push({ ...sp });
+  }
+  return joined;
+}

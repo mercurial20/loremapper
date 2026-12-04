@@ -193,10 +193,13 @@ class Editor {
     // (a map's many rivers are drawn a few at a time, so opening it does not hold the page)
     this.rivers.onDrawn = (rect) => {
       renderer.terrain.riversChanged(rect);
+      // (a road crossing a river goes over a bridge: its place is the river's as drawn)
+      paths.riversChanged();
       renderer.requestRender();
       coverObjects.riversDrawn();
     };
     renderer.terrain.setRivers(this.rivers.grid);
+    paths.setRivers(this.rivers.grid);
     // the detail areas' relief, laid over the terrain
     areaLands.mount(renderer, model, meta.id);
     areaLands.onChange = () => this.scheduleSave();
