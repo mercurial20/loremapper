@@ -24,7 +24,7 @@ interface EraseState {
   before: Pick<MapDocument, 'objects' | 'paths' | 'labels'> | null;
 }
 
-/** A stroke being painted (`land`: a relief stroke inside a detail area, on its grid; `last` and `start` are then in its cells). */
+/** A stroke being painted (`land`: a stroke inside a detail area, on its grid: relief, a lake's shape, biomes; `last` and `start` are then in its cells). */
 interface StrokeDrag {
   stroke: Stroke;
   last: Vec2;
@@ -82,8 +82,13 @@ export function brushTool(s: Session, lake: LakeTool) {
     const st = useEditor.getState();
     const g = brushGroupOf(tool)!;
     // inside a detail area the relief brushes shape its own grid (and nothing outside it); the
-    // Lake tool paints a lake's shape on it too
-    const land = g === 'terrain' || tool === 'lake' ? areaLands.inside : null;
+    // Lake tool paints a lake's shape on it too; and biomes are painted and rubbed out on it, as
+    // fine as it is (the world's biomes lie on a grid too coarse for a field or a clearing)
+    const biomes = tool === 'paint' || (tool === 'erase' && st.eraseTargets.biomes);
+    const land = g === 'terrain' || tool === 'lake' || biomes ? areaLands.inside : null;
+    // (the Eraser's lines and objects are the world's, where the pointer is on the world)
+    const wx = x;
+    const wy = y;
     if (land) {
       if (!land.holds(x, y)) return;
       [x, y] = land.toArea(x, y);
@@ -136,7 +141,7 @@ export function brushTool(s: Session, lake: LakeTool) {
     });
     const erase: EraseState | undefined = tool === 'erase' ? { before: null } : undefined;
     if (tool !== 'erase' || st.eraseTargets.biomes) stroke.dab(x, y);
-    if (erase) eraseFeaturesAt(x, y, erase);
+    if (erase) eraseFeaturesAt(wx, wy, erase);
     const d: StrokeDrag = { stroke, last: [x, y], lastDab: performance.now(), erase, lakeErase: tool === 'lake' && inv, start: [x, y], land: land ?? undefined };
     followDry(d);
     s.drag = { kind: 'stroke', move: (_e, mx, my) => strokeTo(d, mx, my), end: () => released(d), frame: () => airbrush(d) };
@@ -162,7 +167,7 @@ export function brushTool(s: Session, lake: LakeTool) {
       const px = d.last[0] + (dx * i) / n;
       const py = d.last[1] + (dy * i) / n;
       if (biomesOn) d.stroke.dab(px, py);
-      if (d.erase) eraseFeaturesAt(px, py, d.erase);
+      if (d.erase) eraseFeaturesAt(...(d.land ? d.land.toWorld(px, py) : ([px, py] as Vec2)), d.erase);
     }
     d.last = [d.last[0] + dx, y];
     d.lastDab = performance.now();
@@ -195,7 +200,7 @@ export function brushTool(s: Session, lake: LakeTool) {
     if (now - d.lastDab > 55) {
       const [x, y] = d.land ? d.land.toArea(s.pointer.x, s.pointer.y) : [s.pointer.x, s.pointer.y];
       d.stroke.dab(x, y, 0.6);
-      if (d.erase) eraseFeaturesAt(x, y, d.erase);
+      if (d.erase) eraseFeaturesAt(s.pointer.x, s.pointer.y, d.erase);
       d.lastDab = now;
       followDry(d);
     }
@@ -226,7 +231,17 @@ export function brushTool(s: Session, lake: LakeTool) {
   function endStroke(stroke: Stroke, erase?: EraseState, land?: AreaLand, dry: TileChange | null = null) {
     if (land) {
       const change = stroke.finish();
-      if (change) areaLands.strokeEnded(land, change, STROKE_NAMES()[stroke.op], dry);
+      // (the Eraser's lines and objects, removed while it was painted, are taken back and done again with its biomes)
+      let extra: { undo(): void; redo(): void } | null = null;
+      if (erase?.before) {
+        const before = erase.before;
+        const cur = useDoc.getState().doc;
+        const after = { objects: cur.objects, paths: cur.paths, labels: cur.labels };
+        const setVec = (v: typeof before) => useDoc.setState((s) => ({ doc: { ...s.doc, ...v }, revision: s.revision + 1 }));
+        extra = { undo: () => setVec(before), redo: () => setVec(after) };
+      }
+      if (change) areaLands.strokeEnded(land, change, erase ? t('Erase') : STROKE_NAMES()[stroke.op], dry, extra);
+      else if (extra) history.push({ label: t('Erase'), cost: 4096, undo: extra.undo, redo: extra.redo });
       return;
     }
     // (the detail areas the stroke went over follow the new land now, in its step of the history)

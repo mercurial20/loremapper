@@ -3,7 +3,7 @@ import { t } from '../i18n';
 import { brushRange } from '../terrain/brushes';
 import { history } from '../model/history';
 import type { AreaLake, DetailArea } from '../model/types';
-import { areaTileBytes, dropOrphanAreaTiles, loadAreaLakeTiles, loadAreaTiles, saveAreaLakeTiles, saveAreaTiles } from '../persistence/areaTiles';
+import { areaTileBytes, dropOrphanAreaTiles, loadAreaBiomeTiles, loadAreaLakeTiles, loadAreaTiles, saveAreaBiomeTiles, saveAreaLakeTiles, saveAreaTiles } from '../persistence/areaTiles';
 import { AreaLakeLayer } from '../render/AreaLakeLayer';
 import { AreaTerrainLayer } from '../render/AreaTerrainLayer';
 import type { MapRenderer } from '../render/MapRenderer';
@@ -11,7 +11,7 @@ import { STYLE_PRESETS } from '../render/styles';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import type { CellRect, TerrainModel, TileChange } from '../terrain/TerrainModel';
-import { AreaLand, joinOwnLakes, KERNEL_VERSION, type OwnLakes } from '../terrain/areaLand';
+import { AreaLand, joinOwnLakes, KERNEL_VERSION, type OwnBiomes, type OwnLakes } from '../terrain/areaLand';
 import { lakeShapes } from '../terrain/areaLakeShapes';
 
 /** An area is shown with its relief once it is this wide on screen (px); narrower, the world's cells under it show what it holds. */
@@ -333,6 +333,10 @@ class AreaLands {
         const lakes = await loadAreaLakeTiles(this.projectId, id);
         if (this.world !== world) return null;
         land.loadLakes(lakes);
+        // (and the biomes painted in it)
+        const biomes = await loadAreaBiomeTiles(this.projectId, id);
+        if (this.world !== world) return null;
+        land.loadBiomes(biomes);
       }
       // (rivers first: the wide ones' water stands in the lakes' layer, which deriving lays out)
       land.syncRivers(paths, false);
@@ -419,7 +423,13 @@ class AreaLands {
    * A brush stroke inside an area ended: the first edit makes the area's relief its own, kept from
    * now on (as the detail over the world's relief). One step in the history.
    */
-  strokeEnded(land: AreaLand, change: TileChange, label: string, marks: TileChange | null = null) {
+  strokeEnded(land: AreaLand, change: TileChange, label: string, marks: TileChange | null = null, extra: { undo(): void; redo(): void } | null = null) {
+    // (a biome brush: what it painted is the area's own from now on, on its fine grid; `extra`:
+    // what else the stroke did, the Eraser's lines and objects, in the same step of the history)
+    if (change.layer === 'biome') {
+      this.edited(land, [], null, label, land.adoptBiomes(change), extra);
+      return;
+    }
     // (`marks`: ground the stroke took under the sea's level was left to the water or marked dry
     // while it was painted, see dryLand.ts; the marks are the area's own)
     const dry = marks ? land.adoptLakes(marks) : null;
@@ -436,23 +446,28 @@ class AreaLands {
    * and of its own lakes (`own`: their tiles before and after, already in place). The area is
    * kept from now on.
    */
-  edited(land: AreaLand, changes: TileChange[], own: OwnLakes | null, label: string) {
-    if (!changes.length && !own) return;
+  edited(land: AreaLand, changes: TileChange[], own: OwnLakes | null, label: string, biomes: OwnBiomes | null = null, extra: { undo(): void; redo(): void } | null = null) {
+    if (!changes.length && !own && !biomes && !extra) return;
     const kept = this.keptFromNow(land);
     let bytes = 0;
     for (const c of changes) for (const v of [...c.before.values(), ...c.after.values()]) bytes += v?.byteLength ?? 0;
     if (own) for (const v of [...own.before.values(), ...own.after.values()]) bytes += v?.byteLength ?? 0;
+    if (biomes) for (const v of [...biomes.before.values(), ...biomes.after.values()]) bytes += v?.byteLength ?? 0;
     history.push({
       label,
       cost: bytes,
       undo: () => {
         for (const c of changes.slice().reverse()) land.model.applyTiles(c, 'before');
         if (own) land.setOwnLakes(own.before);
+        if (biomes) land.setOwnBiomes(biomes.before);
+        extra?.undo();
         kept.undo();
       },
       redo: () => {
         for (const c of changes) land.model.applyTiles(c, 'after');
         if (own) land.setOwnLakes(own.after);
+        if (biomes) land.setOwnBiomes(biomes.after);
+        extra?.redo();
         kept.redo();
       },
     });
@@ -531,7 +546,7 @@ class AreaLands {
 
   /** Whether an area's land has changes not kept yet. */
   dirty(): boolean {
-    for (const land of this.lands.values()) if (!land.fresh && (land.model.persistDirty.height.size || land.lakesDirty.size)) return true;
+    for (const land of this.lands.values()) if (!land.fresh && (land.model.persistDirty.height.size || land.lakesDirty.size || land.biomesDirty.size)) return true;
     return false;
   }
 
@@ -544,6 +559,11 @@ class AreaLands {
         const tiles = new Map([...land.lakesDirty].map((k) => [k, land.ownLakeTile(k)] as const));
         land.lakesDirty.clear();
         await saveAreaLakeTiles(projectId, land.id, tiles);
+      }
+      if (land.biomesDirty.size) {
+        const tiles = new Map([...land.biomesDirty].map((k) => [k, land.ownBiomeTile(k)] as const));
+        land.biomesDirty.clear();
+        await saveAreaBiomeTiles(projectId, land.id, tiles);
       }
     }
   }

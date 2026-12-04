@@ -22,8 +22,8 @@ const RING_LEAST_PX = 2;
 /** The sizes a brush may have now, km: what suits the open map, and of those what the view shows whole. */
 export function brushLimits(group: BrushGroup): { min: number; max: number } {
   const world = editor.model?.geo;
-  // (inside a detail area the relief brushes, and the Lake tool's, work on the area's own grid)
-  const own = group === 'terrain' || (group === 'water' && useEditor.getState().tool === 'lake');
+  // (inside a detail area the relief brushes, the Lake tool's and the biome brushes work on the area's own grid)
+  const own = group === 'terrain' || group === 'paint' || group === 'erase' || (group === 'water' && useEditor.getState().tool === 'lake');
   const geo = (own && areaLands.inside?.model.geo) || world;
   const r = geo ? brushRange(geo, group) : { min: 5, max: 6000 };
   const cam = editor.renderer?.camera;

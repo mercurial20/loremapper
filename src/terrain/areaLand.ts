@@ -23,6 +23,12 @@ export function joinOwnLakes(a: OwnLakes | null, b: OwnLakes | null): OwnLakes |
   return out;
 }
 
+/** Tiles of an area's own biomes before and after an edit, by tile key (null: none in that tile). */
+export interface OwnBiomes {
+  before: Map<number, Uint8Array | null>;
+  after: Map<number, Uint8Array | null>;
+}
+
 /** The version of the detail kernel new areas are made with (see terrain/detail). */
 export const KERNEL_VERSION = KERNEL_V1;
 
@@ -46,8 +52,9 @@ const sameFieldRiver = (a: PathFeature, b: PathFeature) =>
 /**
  * The land of a detail area while it is open: a terrain model of its own on its fine grid, laid
  * over the world's in its frame. Its heights are the world's relief as the kernel makes it here,
- * plus the hand detail sculpted in it (the only part kept); its biomes, lakes and painted water are
- * the world's, enlarged; its rivers are the world's lines.
+ * plus the hand detail sculpted in it; its biomes, lakes and painted water are the world's,
+ * enlarged, with the biomes painted in the area itself and the lakes made in it laid over them
+ * (these, and the hand detail, are what is kept); its rivers are the world's lines.
  */
 export class AreaLand {
   readonly id: string;
@@ -72,6 +79,17 @@ export class AreaLand {
   private own = new Map<number, Float32Array>();
   /** Tiles of its own lakes changed and not kept yet. */
   readonly lakesDirty = new Set<number>();
+  /**
+   * The biomes painted in the area itself, on its own fine grid: in tiles as the model's biome
+   * layer has them, each cell its biomes' shares and after them one byte more, 1 where the cell
+   * is the area's own (painted or rubbed out here) and 0 where it is the world's still. Kept with
+   * the area. The model's biome layer, which is what the map draws, is the world's biomes
+   * enlarged, with these cells laid over them: the world's grid is too coarse to hold a field or
+   * a clearing (a cell of it is two of the world's cells across), the area's holds them.
+   */
+  private ownBiome = new Map<number, Uint8Array>();
+  /** Tiles of its own biomes changed and not kept yet. */
+  readonly biomesDirty = new Set<number>();
   /** Made by the kernel this session and not kept yet: it weighs nothing until the first edit. */
   fresh = true;
   /** Edited this session: kept in memory, as the history may still need it. */
@@ -672,6 +690,72 @@ export class AreaLand {
     this.onLakes?.();
   }
 
+  /** Its own biomes as they were kept (see areaTiles); they are laid over the world's when the area's layers are next taken from the world (see derive). */
+  loadBiomes(tiles: Map<number, Uint8Array>) {
+    const g = this.model.biome;
+    const n = g.TS ** 2 * (g.channels + 1);
+    this.ownBiome.clear();
+    for (const [k, t] of tiles) if (t.length === n) this.ownBiome.set(k, t);
+    this.biomesDirty.clear();
+  }
+
+  /** A tile of its own biomes, to be kept (null: it holds none). */
+  ownBiomeTile(k: number): Uint8Array | null {
+    return this.ownBiome.get(k) ?? null;
+  }
+
+  /** Whether any biome was painted in the area itself. */
+  get hasOwnBiomes() {
+    return this.ownBiome.size > 0;
+  }
+
+  /**
+   * A stroke of a biome brush on the area's model (`change`, already applied) becomes the area's
+   * own: the cells it changed are its own from now on, holding what the stroke left in them.
+   * Returns the own biomes' tiles before and after, for the history; null if it changed nothing.
+   */
+  adoptBiomes(change: TileChange): OwnBiomes | null {
+    if (change.layer !== 'biome') return null;
+    const g = this.model.biome;
+    const C = g.channels;
+    const cells = g.TS ** 2;
+    const before = new Map<number, Uint8Array | null>();
+    const after = new Map<number, Uint8Array | null>();
+    for (const [k, a] of change.after) {
+      const b = change.before.get(k) ?? null;
+      const was = this.ownBiome.get(k) ?? null;
+      const now = was ? was.slice() : new Uint8Array(cells * (C + 1));
+      let differs = false;
+      for (let i = 0; i < cells; i++) {
+        let changed = false;
+        for (let c = 0; c < C && !changed; c++) changed = (a ? a[i * C + c] : 0) !== (b ? b[i * C + c] : 0);
+        if (!changed) continue;
+        for (let c = 0; c < C; c++) now[i * (C + 1) + c] = a ? a[i * C + c] : 0;
+        now[i * (C + 1) + C] = 1;
+        differs = true;
+      }
+      if (!differs) continue;
+      before.set(k, was);
+      after.set(k, now);
+    }
+    if (!after.size) return null;
+    for (const [k, t] of after) {
+      this.ownBiome.set(k, t!);
+      this.biomesDirty.add(k);
+    }
+    return { before, after };
+  }
+
+  /** Put tiles of its own biomes (null: none in that tile), and draw the biomes again. */
+  setOwnBiomes(tiles: Map<number, Uint8Array | null>) {
+    for (const [k, t] of tiles) {
+      if (t) this.ownBiome.set(k, t);
+      else this.ownBiome.delete(k);
+      this.biomesDirty.add(k);
+    }
+    this.deriveLayer('biome', null);
+  }
+
   /** The lakes made again after the area's own ground changed (their shores go by it). */
   lakesFollowGround() {
     this.deriveLayer('lake', null);
@@ -731,8 +815,10 @@ export class AreaLand {
         const [wx0, wy0] = this.toWorld(ax0, ay0);
         const [wx1, wy1] = this.toWorld(ax0 + span, ay0 + span);
         const key = dst.key(tx, ty);
-        // (a tile under which the world has none of this layer stays empty)
-        if (!has(wx0 - 2, wy0 - 2, wx1 + 2, wy1 + 2)) {
+        // (the biomes painted in the area itself, over the world's)
+        const own = layer === 'biome' ? this.ownBiome.get(key) : undefined;
+        // (a tile under which the world has none of this layer, and the area none of its own, stays empty)
+        if (!own && !has(wx0 - 2, wy0 - 2, wx1 + 2, wy1 + 2)) {
           if (dst.tiles.delete(key)) changed = true;
           continue;
         }
@@ -742,6 +828,11 @@ export class AreaLand {
           for (let i = 0; i < TS; i++) {
             const [wx] = this.toWorld(ax0 + (i + 0.5) * ds, 0);
             const li = (j * TS + i) * C;
+            const oi = (j * TS + i) * (C + 1);
+            if (own && own[oi + C]) {
+              for (let c = 0; c < C; c++) t[li + c] = own[oi + c];
+              continue;
+            }
             // (biomes and water blend between the world's cells)
             for (let c = 0; c < C; c++) t[li + c] = src.sample(wx / ws, wy / ws, c);
           }

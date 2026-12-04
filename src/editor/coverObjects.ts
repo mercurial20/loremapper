@@ -34,6 +34,8 @@ const AREA_REST_MS = 200;
 const RIVER_REACH_M = 30;
 /** The things stand this far off a road's edge, m. */
 const ROAD_VERGE_M = 2.6;
+/** Where a cell of the biomes' grid is this broad or broader, m, farmland goes by whole fields (see `fields` in the terrain shader). */
+const WHOLE_FIELDS_FROM_M = 50;
 /** Rivers and roads are kept clear: their lines are sorted into squares of this many cells. */
 const BUCKET = 4;
 
@@ -261,12 +263,22 @@ class CoverObjects {
     const ty1 = tile(Math.min(model.H, v.y1)) + 1;
     if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) > TILES_MOST) return;
     const scale = model.biome.scale;
+    // (where a detail area is shown, the biomes are the area's own: the world's, with what was painted in the area on its fine grid)
+    const biomeOf = (x: number, y: number, biome: number) => {
+      const area = areaLands.shownAt(x, y);
+      if (!area) return model.biome.sample(x / scale, y / scale, biome) / 255;
+      const [ax, ay] = area.toArea(x, y);
+      const g = area.model.biome;
+      return g.sample(ax / g.scale, ay / g.scale, biome) / 255;
+    };
     const world: CoverWorld = {
       W: model.W,
       cellM,
       seed: ((useDoc.getState().meta?.seed ?? 0) % 1000) + 0.5,
-      forestAt: (x, y) => model.biome.sample(x / scale, y / scale, 1) / 255,
-      biomeAt: (x, y, biome) => model.biome.sample(x / scale, y / scale, biome) / 255,
+      forestAt: (x, y) => biomeOf(x, y, 1),
+      biomeAt: biomeOf,
+      // (as the terrain shader has it: farmland goes by whole fields where its biomes' grid is coarser than a field)
+      wholeFields: (x, y) => (areaLands.shownAt(x, y)?.cellKm ?? model.geo.kmPerCellY) * 2000 >= WHOLE_FIELDS_FROM_M,
       landAt: (x, y) => {
         // (where a detail area is shown, the land is the area's own)
         const area = areaLands.shownAt(x, y);

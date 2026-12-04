@@ -96,6 +96,12 @@ export interface CoverWorld {
    * sea). Without it the rivers have no things.
    */
   bankAt?(x: number, y: number): number | null;
+  /**
+   * Whether farmland at a place goes by whole fields (a field is farmland if its middle is: so it
+   * is where the biomes' grid is coarser than a field) or by the place itself (where biomes are
+   * painted finer than a field: farmland is then just what is painted). Without it: by whole fields.
+   */
+  wholeFields?(x: number, y: number): boolean;
 }
 
 /** A tile's side, m: the things of the world are worked out in tiles of this size, tile (tx, ty) from (tx, ty) × COVER_TILE_M on. */

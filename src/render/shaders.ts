@@ -818,6 +818,8 @@ void main() {
   float edgeK = 0.9 * (1.0 - 0.75 * uBiomeSoft);
   bA = clamp(bA + edgeN * edgeK * bA * (1.0 - bA) * 2.0, 0.0, 1.0) * uBiomeOpacity;
   bB = clamp(bB + edgeN * edgeK * bB * (1.0 - bB) * 2.0, 0.0, 1.0) * uBiomeOpacity;
+  // (how fast farmland's share changes from one pixel to the next: by it, how far its painted edge is)
+  float farmStep = max(fwidth(bA.b), 1e-5);
 
   float lod = uBiomePattern;
   float lodFine = smoothstep(7.0, 22.0, zp) * uBiomePattern;
@@ -885,9 +887,13 @@ void main() {
   // comes nearer. But a field is a thing of a size of its own: the pattern stops growing finer
   // once its fields are true fields, some 110 to 220 m a side, and from there on they stay.
   float flMost = floor(log2(max(patM / 176.0, 1e-3)) + 0.5);
-  // (and from there on farmland is its whole fields: see fields. Where the biomes' own grid is
-  // finer than a field, a field may reach past the place the grid tells as farmland)
-  float fsnap = uGroundOn * smoothstep(0.0, 0.6, lodLevel(26.0) - flMost);
+  // (and from there on farmland is its whole fields: see fields. But only where the biomes' grid
+  // is coarser than a field, as the world's is on a great map. Where biomes are painted finer
+  // than a field, as in a detail area, farmland is just what is painted, to the brush's own
+  // edge, with a verge of grass along that edge: a small brush must change what is under it and
+  // nothing else. The same rule as wholeFields in terrain/cover/farms.ts.)
+  float fineGrid = 1.0 - step(50.0, uCellKm * 2000.0);
+  float fsnap = uGroundOn * smoothstep(0.0, 0.6, lodLevel(26.0) - flMost) * (1.0 - fineGrid);
   if (bA.b > 0.003 || (fsnap > 0.0 && uCellKm * 2000.0 < 250.0)) {
     float fl = min(lodLevel(26.0), flMost);
     float f0 = floor(fl);
@@ -900,7 +906,11 @@ void main() {
     float fnone;
     vec3 fa = fields(wp * s0, W * s0, s0, biomeColor(2.0), lod, fieldM, patM / zp, fclose, fsnap, fgrass, fdet, fwhole);
     vec3 fb = fields(wp * s0 * 2.0, W * s0 * 2.0, s0 * 2.0, biomeColor(2.0), lod, fieldM * 0.5, patM / zp, fclose, 0.0, fgrass, fdet, fnone);
-    land = mix(land, mix(fa, fb, smoothstep(0.25, 0.75, fl - f0)), mix(bA.b, fwhole * uBiomeOpacity, fsnap));
+    vec3 fcol = mix(fa, fb, smoothstep(0.25, 0.75, fl - f0));
+    // (on a fine grid: the verge along the painted edge, some metres in from where the share is a half)
+    float fedgeM = (bA.b - 0.5) / farmStep * (patM / zp);
+    fcol = mix(fcol, fgrass * 0.86, fineGrid * fclose * (1.0 - smoothstep(1.2, 2.6, fedgeM)));
+    land = mix(land, fcol, mix(mix(bA.b, edged(bA.b, 0.5, ek), fineGrid), fwhole * uBiomeOpacity, fsnap));
   }
   // desert with dune ridges
   vec3 sand = biomeColor(3.0);

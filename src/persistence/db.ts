@@ -19,7 +19,7 @@ export interface ProjectRecord {
 export interface TileRecord {
   projectId: string;
   /** A raster layer of the world, or a detail area's heights (`area:<id>`) or its own lakes (`arealake:<id>`): see areaTiles. */
-  layer: RasterLayer | `area:${string}` | `arealake:${string}`;
+  layer: RasterLayer | `area:${string}` | `arealake:${string}` | `areabiome:${string}`;
   index: number;
   data: ArrayBuffer;
   /** How `data` is packed (see tileCodec); without one it holds the tile's bytes as they are. */

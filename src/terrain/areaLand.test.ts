@@ -3,6 +3,7 @@ import { flatMap } from '../core/planet';
 import type { DetailArea, PathFeature } from '../model/types';
 import { TerrainModel } from './TerrainModel';
 import { AreaLand } from './areaLand';
+import { Stroke, brushRange } from './brushes';
 
 /** A flat 500 km world with gentle hills, and a 2 km area on it. */
 function setup() {
@@ -121,5 +122,97 @@ describe('a detail area’s land', () => {
     expect(land.edgeWeight(500, 500)).toBe(1);
     expect(land.edgeWeight(20, 500)).toBeGreaterThan(0);
     expect(land.edgeWeight(20, 500)).toBeLessThan(1);
+  });
+});
+
+describe('biomes painted in a detail area', () => {
+  /** How much of a place of the area is a biome, 0 … 255. */
+  const share = (land: AreaLand, ax: number, ay: number, biome: number) => land.model.biome.sample(ax / land.model.biome.scale, ay / land.model.biome.scale, biome);
+
+  it('are painted as fine as the area’s grid, are the area’s own, and leave the world’s as they were', () => {
+    const { world, area } = setup();
+    const land = new AreaLand(world, area);
+    land.bake({});
+    land.derive();
+    // (the area: 8 world cells of about 244 m over 1024 cells, so about 2 m a cell; a brush of 12 m)
+    const cellM = land.cellKm * 1000;
+    expect(cellM).toBeLessThan(3);
+    const stroke = new Stroke(land.model, 'paint', { radiusKm: 0.012, strength: 1, falloff: 0.1, opacity: 1 }, { biome: 2 });
+    for (let k = 0; k < 8; k++) stroke.dab(500, 500);
+    const change = stroke.finish()!;
+    expect(change.layer).toBe('biome');
+    const own = land.adoptBiomes(change)!;
+    expect(own.after.size).toBeGreaterThan(0);
+    expect(land.hasOwnBiomes).toBe(true);
+    // (farmland under the brush, none 30 m off: the world's grid, a cell of it some 490 m, could not hold that)
+    expect(share(land, 500, 500, 2)).toBeGreaterThan(200);
+    expect(share(land, 500 + 30 / cellM, 500, 2)).toBe(0);
+    // (the world knows nothing of it)
+    expect(world.biome.tiles.size).toBe(0);
+    // (taken from the world again, the area keeps what was painted in it)
+    land.derive();
+    expect(share(land, 500, 500, 2)).toBeGreaterThan(200);
+    expect(land.biomesDirty.size).toBeGreaterThan(0);
+  });
+
+  it('the world’s biomes show where the area has none of its own, and what is painted or rubbed out in the area stays as it is when the world’s change', () => {
+    const { world, area } = setup();
+    // (the world: forest all over the area)
+    const paintWorld = (biome: number) => {
+      const st = new Stroke(world, 'paint', { radiusKm: 6, strength: 1, falloff: 0, opacity: 1 }, { biome });
+      for (let k = 0; k < 6; k++) st.dab(area.x + area.w / 2, area.y + area.h / 2);
+      st.finish();
+    };
+    paintWorld(1);
+    const land = new AreaLand(world, area);
+    land.bake({});
+    land.derive();
+    expect(share(land, 300, 300, 1)).toBeGreaterThan(200);
+    // a clearing rubbed out of the forest in the area, 20 m across
+    const stroke = new Stroke(land.model, 'erase', { radiusKm: 0.01, strength: 1, falloff: 0.1, opacity: 1 });
+    for (let k = 0; k < 10; k++) stroke.dab(300, 300);
+    const own = land.adoptBiomes(stroke.finish()!)!;
+    expect(share(land, 300, 300, 1)).toBeLessThan(20);
+    expect(share(land, 340, 300, 1)).toBeGreaterThan(200);
+    // (the world repainted as grass: the area follows, but for its clearing)
+    paintWorld(0);
+    land.derive();
+    expect(share(land, 340, 300, 0)).toBeGreaterThan(200);
+    expect(share(land, 300, 300, 0)).toBeLessThan(20);
+    // (the stroke taken back: the clearing goes, the world's shows there again; and done again)
+    land.setOwnBiomes(own.before);
+    expect(land.hasOwnBiomes).toBe(false);
+    expect(share(land, 300, 300, 0)).toBeGreaterThan(200);
+    land.setOwnBiomes(own.after);
+    expect(share(land, 300, 300, 0)).toBeLessThan(20);
+  });
+
+  it('are kept and come back: the tiles as kept, loaded into the area made anew', () => {
+    const { world, area } = setup();
+    const land = new AreaLand(world, area);
+    land.bake({});
+    land.derive();
+    const stroke = new Stroke(land.model, 'paint', { radiusKm: 0.02, strength: 1, falloff: 0.1, opacity: 1 }, { biome: 3 });
+    for (let k = 0; k < 8; k++) stroke.dab(700, 200);
+    land.adoptBiomes(stroke.finish()!);
+    const kept = new Map([...land.biomesDirty].map((k) => [k, land.ownBiomeTile(k)!.slice()] as const));
+    const again = new AreaLand(world, area);
+    again.bake({});
+    again.loadBiomes(kept);
+    again.derive();
+    expect(share(again, 700, 200, 3)).toBeGreaterThan(200);
+    expect(share(again, 760, 200, 3)).toBe(0);
+    expect(again.biomesDirty.size).toBe(0);
+  });
+
+  it('a biome brush is never so small that a dab may fall between the cells of the biomes’ grid', () => {
+    const { world } = setup();
+    // (the biomes' grid is half as fine as the land's: wherever a dab of the least brush falls, it changes a cell)
+    const least = brushRange(world.geo, 'paint').min;
+    for (const [x, y] of [[100.0, 100.0], [100.99, 100.99], [101.0, 100.5], [100.3, 101.7]]) {
+      const st = new Stroke(world, 'paint', { radiusKm: least, strength: 1, falloff: 0, opacity: 1 }, { biome: 1 });
+      st.dab(x, y);
+      expect(st.finish()).not.toBeNull();
+    }
   });
 });

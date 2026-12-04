@@ -166,9 +166,13 @@ export function farmTile(world: CoverWorld, tx: number, ty: number): CoverObject
   const x0 = tx * COVER_TILE_M;
   const y0 = ty * COVER_TILE_M;
   const seed = Math.floor(world.seed * 8);
-  /** Whether a field is farmland: it is, as a whole, if its middle is. */
+  /**
+   * Whether a place of a field is farmland: as a whole field, if the field's middle is; or, where
+   * biomes are painted finer than a field, if the place itself is.
+   */
   const farmed = new Map<string, boolean>();
-  const isFarm = (f: Field) => {
+  const isFarm = (f: Field, x: number, y: number) => {
+    if (world.wholeFields && !world.wholeFields(x, y)) return biomeAt(x, y, FARM) >= 0.5;
     let is = farmed.get(f.id);
     if (is === undefined) farmed.set(f.id, (is = biomeAt(f.mid[0], f.mid[1], FARM) >= 0.5));
     return is;
@@ -181,8 +185,11 @@ export function farmTile(world: CoverWorld, tx: number, ty: number): CoverObject
   const orchards = new Map<string, Field>();
   for (let j = 0; j <= 4; j++)
     for (let i = 0; i <= 4; i++) {
-      const f = fieldAt(world, (x0 + (i / 4) * COVER_TILE_M) / cellM, (y0 + (j / 4) * COVER_TILE_M) / cellM);
-      if (f.kind === FIELD.orchard && !orchards.has(f.id) && isFarm(f)) orchards.set(f.id, f);
+      const sx = (x0 + (i / 4) * COVER_TILE_M) / cellM;
+      const sy = (y0 + (j / 4) * COVER_TILE_M) / cellM;
+      const f = fieldAt(world, sx, sy);
+      // (where farmland is told place by place, an orchard may be farmland in part: its trees are asked one by one)
+      if (f.kind === FIELD.orchard && !orchards.has(f.id) && (world.wholeFields?.(sx, sy) === false || isFarm(f, sx, sy))) orchards.set(f.id, f);
     }
   for (const [id, o] of orchards) {
     const rows = Math.floor(o.acrossM / ROW_M);
@@ -198,7 +205,7 @@ export function farmTile(world: CoverWorld, tx: number, ty: number): CoverObject
         if (!inTile(x, y)) continue;
         // (off the field's bounds and the track, and the place is this field's indeed)
         const f = fieldAt(world, x, y);
-        if (f.id !== id || f.edgeM < 4.5 || f.trackM < 6.5 || !free(x, y)) continue;
+        if (f.id !== id || f.edgeM < 4.5 || f.trackM < 6.5 || !isFarm(f, x, y) || !free(x, y)) continue;
         // (a tree is missing now and then)
         const c = hash(own + r, t, 2302 + seed);
         if (c < 0.06) continue;
@@ -215,7 +222,7 @@ export function farmTile(world: CoverWorld, tx: number, ty: number): CoverObject
       const y = ((j + 0.5 + (hash(i, j, 2401 + seed) - 0.5) * 0.8) * step) / cellM;
       if (!inTile(x, y)) continue;
       const f = fieldAt(world, x, y);
-      if (f.kind !== FIELD.meadow || f.chance > 0.5 || f.edgeM < 6 || f.trackM < 8 || !isFarm(f) || !free(x, y)) continue;
+      if (f.kind !== FIELD.meadow || f.chance > 0.5 || f.edgeM < 6 || f.trackM < 8 || !isFarm(f, x, y) || !free(x, y)) continue;
       const c = hash(i, j, 2403 + seed);
       out.push({ kind: KIND[c < 0.5 ? 'haystack-01' : 'haystack-02'], x, y, size: 0.8 + 0.35 * hash(i, j, 2404 + seed), turn: c * 50 });
     }

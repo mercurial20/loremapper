@@ -433,6 +433,8 @@ export class Stroke {
  */
 export function brushRange(geo: Geo, group?: string): { min: number; max: number } {
   const cell = geo.kmPerCellY;
-  const min = group === "water" ? cell / 8 : group === "terrain" ? cell * 0.5 : cell * 0.75;
+  // (biomes and fog lie on a grid half as fine as the land's: a brush for them is never so small
+  // that a dab may fall between that grid's cells and change nothing, or one cell only by chance)
+  const min = group === "water" ? cell / 8 : group === "terrain" ? cell * 0.5 : cell * 1.5;
   return { min: Math.max(0.005, min), max: geo.flat ? Math.max(cell * 4, (geo.W * cell) / 2) : 6000 };
 }
