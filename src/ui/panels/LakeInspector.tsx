@@ -2,13 +2,14 @@ import { Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatArea, formatHeight } from '../../core/units';
+import { areaLakeRecord, nameAreaLake } from '../../editor/areaLakes';
 import { editor } from '../../editor/Editor';
 import { deleteSelectedLake, selectedLake, setLakeLevel } from '../../editor/lakes';
 import { useEditor } from '../../store/editorStore';
 import { useDoc } from '../../store/docStore';
 import { lakeLinks } from '../../terrain/waterLinks';
 import type { LakeInfo } from '../../terrain/lakes';
-import { Slider } from '../controls/controls';
+import { Slider, TextField } from '../controls/controls';
 
 /** The selected lake's level (up to where it would spill), and removing it. */
 export function LakeControls({ measured }: { measured: boolean }) {
@@ -21,6 +22,7 @@ export function LakeControls({ measured }: { measured: boolean }) {
   const [draft, setDraft] = useState<{ of: LakeInfo; v: number } | null>(null);
   const timer = useRef(0);
   const paths = useDoc((s) => s.doc.paths);
+  const areas = useDoc((s) => s.doc.areas);
   const info = at ? selectedLake() : null;
   if (!info || readOnly) return null;
   // (a lake made in a detail area lies on the area's grid: the rivers' ends are told on the world's)
@@ -34,8 +36,19 @@ export function LakeControls({ measured }: { measured: boolean }) {
   };
   const lo = info.floor + 0.1;
   const hi = Math.max(info.spill, lo + 0.1);
+  // (a lake made in a detail area: its name, kept in the map with what the world knows of the lake)
+  const own = info.area ? areaLakeRecord(info.area, info) : null;
   return (
     <div className="lake-sel">
+      {own && (
+        <>
+          <TextField label={t('Name')} value={own.record.name ?? ''} placeholder={t('Lake in {area}', { area: areas[own.areaId]?.name ?? '' })} onChange={(v) => nameAreaLake(own.areaId, own.record.id, v)} />
+          <div className="kv">
+            <span>{t('Deepest point')}</span>
+            <b>{formatHeight(info.maxDepth, units)}</b>
+          </div>
+        </>
+      )}
       <Slider
         label={t('Water level')}
         value={level}

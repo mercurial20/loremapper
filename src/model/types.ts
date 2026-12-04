@@ -387,6 +387,26 @@ export type AreaKind = 'relief' | 'city' | 'battle' | 'fort';
  * A detail area: a rectangle of the world, its sides along the map's, with a grid of its own much
  * finer than the world's. It weighs nothing until its relief is made (on the first edit inside).
  */
+/**
+ * A lake made in a detail area, as the world knows it. The lake itself lives on the area's own
+ * fine grid, kept with the area's land, which is loaded only when the area is looked at close; this
+ * record of it lies in the map itself, so the lake can be drawn from afar, listed among the waters
+ * and named without the area's land. It is made again from the area's land whenever the lake changes.
+ */
+export interface AreaLake {
+  id: string;
+  /** The name given to it, if any. */
+  name?: string;
+  /** A place on its water (its deepest), world cells. */
+  at: Vec2;
+  /** Its level, metres (the datum's); its area, km²; its greatest depth, metres. */
+  level: number;
+  areaKm2: number;
+  maxDepth: number;
+  /** Its shore: closed rings of points, world cells (x, y, x, y, …); the first is the outer one, the rest islands. */
+  shore: number[][];
+}
+
 export interface DetailArea {
   id: string;
   name: string;
@@ -406,6 +426,8 @@ export interface DetailArea {
    * whole heights, as kept before 13 Nov 2026).
    */
   baked?: { seed: number; kernel: number; detail?: boolean };
+  /** The lakes made in the area itself (see AreaLake), if any. */
+  lakes?: AreaLake[];
   /** The symbol on the world map this area belongs to (a city's), if any. */
   objectId?: string;
   /** What a kind of area holds beside relief (a city's streets and quarters), in that kind's own format. Not made yet. */

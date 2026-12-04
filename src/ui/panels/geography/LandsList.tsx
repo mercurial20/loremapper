@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { defaultName, kindLabel, regionName } from '../../../editor/geography/names';
 import { ensureGeography, freshGeography } from '../../../editor/geography/current';
 import { formatArea } from '../../../core/units';
+import { showAreaLake } from '../../../editor/areaLakes';
 import { showRegion } from '../../../editor/geography/inspect';
 import { useDoc } from '../../../store/docStore';
 import { useEditor } from '../../../store/editorStore';
@@ -20,6 +21,7 @@ export function LandsList() {
   const units = useEditor((s) => s.units);
   const inspect = useEditor((s) => s.inspect);
   const names = useDoc((s) => s.doc.regionNames);
+  const areas = useDoc((s) => s.doc.areas);
   const [tab, setTab] = useState<'land' | 'water'>('land');
   const [showSmall, setShowSmall] = useState(false);
   useEffect(() => {
@@ -78,6 +80,21 @@ export function LandsList() {
             </li>
           );
         })}
+        {/* the lakes made in detail areas: on their areas' own grids, known to the world by what it keeps of them */}
+        {tab === 'water' &&
+          Object.values(areas).flatMap((area) =>
+            (area.lakes ?? []).map((lake) => (
+              <li key={`area-${area.id}-${lake.id}`}>
+                <button onClick={() => void showAreaLake(area.id, lake)} title={t('Show on the map')}>
+                  <span className="region-name">
+                    {lake.name || t('Lake in {area}', { area: area.name })}
+                    <small>{kindLabel('lake')}</small>
+                  </span>
+                  <span className="region-size">{formatArea(lake.areaKm2, units)}</span>
+                </button>
+              </li>
+            )),
+          )}
       </ul>
       {hidden > 0 && (
         <button className="btn small" onClick={() => setShowSmall(true)}>

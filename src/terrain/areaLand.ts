@@ -523,6 +523,22 @@ export class AreaLand {
     }
   }
 
+  /** Called when its own lakes change: what the world keeps of them (see AreaLake in the model) is made again. */
+  onLakes: (() => void) | null = null;
+
+  /** The cells of its grid that hold water of a lake made in it, with the lake's level there. */
+  ownLakeLevels(): Map<number, number> {
+    const g = this.model.lake;
+    const TS = g.TS;
+    const W = this.model.W;
+    const out = new Map<number, number>();
+    for (const [k, t] of this.own) {
+      const [tx, ty] = g.tileXY(k);
+      for (let o = 0; o < t.length; o++) if (isLake(t[o])) out.set((ty * TS + ((o / TS) | 0)) * W + tx * TS + (o % TS), t[o]);
+    }
+    return out;
+  }
+
   /** Whether a lake made in the area itself has water on a cell of its grid. */
   ownLakeAt(ax: number, ay: number): boolean {
     const g = this.model.lake;
@@ -541,6 +557,7 @@ export class AreaLand {
     this.own.clear();
     for (const [k, t] of tiles) if (t.length === n) this.own.set(k, t);
     this.lakesDirty.clear();
+    this.onLakes?.();
   }
 
   /** A tile of its own lakes, to be kept (null: it holds none). */
@@ -652,6 +669,7 @@ export class AreaLand {
       this.lakesDirty.add(k);
     }
     this.deriveLayer('lake', null);
+    this.onLakes?.();
   }
 
   /** The lakes made again after the area's own ground changed (their shores go by it). */

@@ -1,14 +1,18 @@
+import { uid } from '../core/math';
 import { t } from '../i18n';
 import { brushRange } from '../terrain/brushes';
 import { history } from '../model/history';
-import type { DetailArea } from '../model/types';
+import type { AreaLake, DetailArea } from '../model/types';
 import { areaTileBytes, dropOrphanAreaTiles, loadAreaLakeTiles, loadAreaTiles, saveAreaLakeTiles, saveAreaTiles } from '../persistence/areaTiles';
+import { AreaLakeLayer } from '../render/AreaLakeLayer';
 import { AreaTerrainLayer } from '../render/AreaTerrainLayer';
 import type { MapRenderer } from '../render/MapRenderer';
+import { STYLE_PRESETS } from '../render/styles';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import type { CellRect, TerrainModel, TileChange } from '../terrain/TerrainModel';
 import { AreaLand, joinOwnLakes, KERNEL_VERSION, type OwnLakes } from '../terrain/areaLand';
+import { lakeShapes } from '../terrain/areaLakeShapes';
 
 /** An area is shown with its relief once it is this wide on screen (px); narrower, the world's cells under it show what it holds. */
 const SHOW_PX = 48;
@@ -25,6 +29,8 @@ class AreaLands {
   private lands = new Map<string, AreaLand>();
   private loading = new Map<string, Promise<AreaLand | null>>();
   private layer: AreaTerrainLayer | null = null;
+  private lakeLayer: AreaLakeLayer | null = null;
+  private lakeRecordTimers = new Map<string, number>();
   private renderer: MapRenderer | null = null;
   private world: TerrainModel | null = null;
   private projectId: string | null = null;
@@ -47,6 +53,80 @@ class AreaLands {
   }
 
   private lakeBump = false;
+  /** The lakes of the areas, drawn on the world's map for the areas that do not show their own land now. */
+  private drawLakes() {
+    if (!this.lakeLayer || !this.layer) return;
+    const doc = useDoc.getState().doc;
+    const lakes = new Map<string, AreaLake[]>();
+    const own = new Set<string>();
+    for (const a of Object.values(doc.areas)) {
+      if (!a.lakes?.length) continue;
+      lakes.set(a.id, a.lakes);
+      if (this.layer.has(a.id)) own.add(a.id);
+    }
+    this.lakeLayer.set(lakes, own, STYLE_PRESETS[doc.view.style] ?? STYLE_PRESETS.parchment);
+    this.renderer?.requestRender();
+  }
+
+  private recordLakesSoon(land: AreaLand) {
+    clearTimeout(this.lakeRecordTimers.get(land.id));
+    this.lakeRecordTimers.set(
+      land.id,
+      window.setTimeout(() => {
+        this.lakeRecordTimers.delete(land.id);
+        if (this.lands.get(land.id) === land) this.recordLakes(land);
+      }, 0),
+    );
+  }
+
+  /**
+   * What the world keeps of an area's own lakes (see AreaLake in the model), made again from the
+   * area's land: each lake's place, level, area, depth and shore. A lake that was there before
+   * keeps its record's id and its name (the old record whose place lies on its water).
+   */
+  private recordLakes(land: AreaLand) {
+    const area = useDoc.getState().doc.areas[land.id];
+    if (!area) return;
+    const m = land.model;
+    const W = m.W;
+    const shapes = lakeShapes(land.ownLakeLevels(), W, (k) => m.height.get(k % W, (k / W) | 0));
+    const old = area.lakes ?? [];
+    const taken = new Set<string>();
+    const near = (v: number) => Math.round(v * 1000) / 1000;
+    const lakes: AreaLake[] = shapes.map((s) => {
+      const was = old.find((o) => {
+        if (taken.has(o.id)) return false;
+        const [ax, ay] = land.toArea(o.at[0], o.at[1]);
+        return s.has(Math.floor(ay) * W + Math.floor(ax));
+      });
+      if (was) taken.add(was.id);
+      const [x, y] = land.toWorld(s.at[0], s.at[1]);
+      return {
+        id: was?.id ?? uid('lake-'),
+        ...(was?.name ? { name: was.name } : {}),
+        at: [near(x), near(y)],
+        level: Math.round(s.level * 100) / 100,
+        areaKm2: s.cells * land.cellKm * land.cellKm,
+        maxDepth: Math.round(s.maxDepth * 10) / 10,
+        shore: s.shore.map((ring) => {
+          const out: number[] = [];
+          for (let i = 0; i < ring.length; i += 2) {
+            const [wx, wy] = land.toWorld(ring[i], ring[i + 1]);
+            out.push(near(wx), near(wy));
+          }
+          return out;
+        }),
+      };
+    });
+    if (JSON.stringify(lakes) === JSON.stringify(old)) return;
+    useDoc.getState().amend((doc) => {
+      const a = doc.areas[land.id];
+      if (!a) return {};
+      const { lakes: _was, ...rest } = a;
+      return { areas: { ...doc.areas, [land.id]: lakes.length ? { ...rest, lakes } : rest } };
+    });
+  }
+
   /** The areas whose ground changed, waiting to have their lakes made again. */
   private lakeTimers = new Map<string, number>();
 
@@ -102,6 +182,9 @@ class AreaLands {
     this.projectId = projectId;
     this.layer = new AreaTerrainLayer(renderer);
     renderer.insertAfterTerrain(this.layer);
+    // (the areas' lakes as the world keeps them, drawn under the areas' own land: see AreaLakeLayer)
+    this.lakeLayer = new AreaLakeLayer();
+    renderer.insertAfterTerrain(this.lakeLayer);
     this.unsubs.push(
       // the world's biomes, lakes and painted water show through the areas over it
       world.subscribe((layer, rect) => {
@@ -124,6 +207,7 @@ class AreaLands {
               this.scheduleRebase();
             }
         if (s.doc.areas !== prev.doc.areas) this.schedule(0);
+        if (s.doc.areas !== prev.doc.areas || s.doc.view.style !== prev.doc.view.style) this.drawLakes();
       }),
     );
     // tiles of areas deleted in an earlier session go
@@ -142,6 +226,10 @@ class AreaLands {
     this.loading.clear();
     this.layer?.destroy();
     this.layer = null;
+    for (const timer of this.lakeRecordTimers.values()) clearTimeout(timer);
+    this.lakeRecordTimers.clear();
+    this.lakeLayer?.destroy();
+    this.lakeLayer = null;
     this.renderer = null;
     this.world = null;
     this.insideId = null;
@@ -205,6 +293,7 @@ class AreaLands {
       else if (land.fresh && id !== this.insideId) this.close(id);
       else this.layer.add(land);
     }
+    this.drawLakes();
     // the least lately seen go, unless worked in or edited
     const idle = this.seen.filter((id) => this.lands.has(id) && id !== this.insideId && !this.lands.get(id)!.edited && !(areas[id] && this.wanted(areas[id])));
     for (const id of idle.slice(0, Math.max(0, idle.length - KEEP_OPEN))) this.close(id);
@@ -212,6 +301,7 @@ class AreaLands {
 
   private close(id: string) {
     this.layer?.remove(id);
+    this.drawLakes();
     this.tellShown();
     this.lands.get(id)?.dispose();
     this.lands.delete(id);
@@ -263,6 +353,10 @@ class AreaLands {
       });
       this.lands.set(id, land);
       if (useDoc.getState().doc.areas[id]) this.layer?.add(land);
+      // (what the world keeps of its lakes: made again now, and whenever they change)
+      land.onLakes = () => this.recordLakesSoon(land);
+      this.recordLakes(land);
+      this.drawLakes();
       this.tellShown();
       return land;
     })().finally(() => this.loading.delete(id));

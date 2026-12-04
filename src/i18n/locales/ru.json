@@ -619,6 +619,7 @@
   "Labels": "Подписи",
   "Labels, named peaks and how names look on the map.": "Подписи, названия вершин и то, как имена выглядят на карте.",
   "Lake": "Озеро",
+  "Lake in {area}": "Озеро в области «{area}»",
   "Lake: level {level}, {depth} deep": "Озеро: уровень {level}, глубина {depth}",
   "Lakes": "Озёра",
   "Land": "Суша",

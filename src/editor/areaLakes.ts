@@ -1,10 +1,12 @@
 import { t } from '../i18n';
-import type { Vec2 } from '../model/types';
+import type { AreaLake as AreaLakeRecord, Vec2 } from '../model/types';
+import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import type { AreaLand, OwnLakes } from '../terrain/areaLand';
 import { clearLake, fillBasin, lakeAt, lakeInfo, relevelLake, setLake, touchingLakes, type LakeInfo } from '../terrain/lakes';
 import type { TileChange } from '../terrain/TerrainModel';
 import { areaLands } from './areaLands';
+import { editor } from './Editor';
 
 /*
  * Lakes made inside a detail area. The world's lakes are told on the world's cells, hundreds of
@@ -129,4 +131,56 @@ export function setAreaLakeLevel(lake: AreaLake, info: LakeInfo, level: number) 
 export function deleteAreaLake(lake: AreaLake, info: LakeInfo) {
   commitInArea(lake.land, [clearLake(lake.land.model, info.cells)], t('Remove a lake'));
   useEditor.getState().set({ selectedLake: null, inspect: null });
+}
+
+/** What the world keeps of a lake made in an area (see AreaLake in the model): the record whose place lies on the selected lake's water, and its area. */
+export function areaLakeRecord(lake: AreaLake, info: LakeInfo): { areaId: string; record: AreaLakeRecord } | null {
+  const land = lake.land;
+  const area = useDoc.getState().doc.areas[land.id];
+  if (!area?.lakes) return null;
+  const cells = new Set(info.cells);
+  const W = land.model.W;
+  for (const record of area.lakes) {
+    const [ax, ay] = land.toArea(record.at[0], record.at[1]);
+    if (cells.has(Math.floor(ay) * W + Math.floor(ax))) return { areaId: land.id, record };
+  }
+  return null;
+}
+
+/** Name a lake made in an area (an empty name takes the name off). */
+export function nameAreaLake(areaId: string, lakeId: string, name: string) {
+  useDoc.getState().amend((doc) => {
+    const a = doc.areas[areaId];
+    if (!a?.lakes) return {};
+    const lakes = a.lakes.map((l) => {
+      if (l.id !== lakeId) return l;
+      const { name: _was, ...rest } = l;
+      return name.trim() ? { ...rest, name: name.trim() } : rest;
+    });
+    return { areas: { ...doc.areas, [areaId]: { ...a, lakes } } };
+  });
+}
+
+/** Show a lake made in an area (picked in the list of waters): the view goes to it, its area's land is opened, and it is selected. */
+export async function showAreaLake(areaId: string, record: AreaLakeRecord) {
+  const rd = editor.renderer;
+  if (!rd) return;
+  const ring = record.shore[0] ?? [];
+  let x0 = record.at[0];
+  let x1 = x0;
+  let y0 = record.at[1];
+  let y1 = y0;
+  for (let i = 0; i < ring.length; i += 2) {
+    x0 = Math.min(x0, ring[i]);
+    x1 = Math.max(x1, ring[i]);
+    y0 = Math.min(y0, ring[i + 1]);
+    y1 = Math.max(y1, ring[i + 1]);
+  }
+  const cam = rd.camera;
+  cam.centerOn((x0 + x1) / 2, (y0 + y1) / 2, Math.min(cam.viewW / (Math.max(x1 - x0, 1e-3) * 2), cam.viewH / (Math.max(y1 - y0, 1e-3) * 2)));
+  rd.viewChanged();
+  const land = await areaLands.open(areaId);
+  if (!land) return;
+  // (selected by a place on its water)
+  useEditor.getState().set({ selection: [], selectedLake: [record.at[0], record.at[1]], inspect: null, inspectorOpen: true });
 }
