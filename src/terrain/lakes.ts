@@ -100,6 +100,11 @@ const BASIN_REACH = 512;
  * then holds water up to the lowest way out of it (depression filling, as in hydrology). The lake
  * is the hollow's cells under that level, so its shore is always land. None when the water at
  * (x, y) runs off instead.
+ *
+ * Ground under the sea's level is the sea, and water that reaches it has run off. But a pit dug
+ * under the sea's level in the middle of the land is drawn as water too, though no sea reaches it:
+ * a click on such water, shut in by land on every side, fills the hollow it lies in as a lake
+ * (the pit's ground is then a part of the lake's bed, as deep as it is).
  */
 export function fillBasin(model: TerrainModel, x: number, y: number): BasinResult {
   const W = model.W;
@@ -120,12 +125,41 @@ export function fillBasin(model: TerrainModel, x: number, y: number): BasinResul
   const filled = new Float32Array(ww * wh);
   const done = new Uint8Array(ww * wh);
   const heap = new Heap();
+  // the click's own cell in the window
+  const ci = Math.min(ww - 1, Math.max(0, px - wx0 < 0 ? px - wx0 + W : px - wx0));
+  const cj = py - wy0;
+  // a click on ground under the sea's level: the water it lies in, followed to its shores. Shut
+  // in by land within the window, it is a pit and no sea (see above); reaching the window's edge,
+  // it is the sea
+  let pit: Uint8Array | null = null;
+  if (h(ci, cj) < sea) {
+    pit = new Uint8Array(ww * wh);
+    const stack = [cj * ww + ci];
+    pit[stack[0]] = 1;
+    while (stack.length && pit) {
+      const o = stack.pop()!;
+      const i = o % ww;
+      const j = (o / ww) | 0;
+      if (i === 0 || j === 0 || i === ww - 1 || j === wh - 1) {
+        pit = null;
+        break;
+      }
+      for (let dj = -1; dj <= 1; dj++)
+        for (let di = -1; di <= 1; di++) {
+          const n = (j + dj) * ww + i + di;
+          if (!pit[n] && h(i + di, j + dj) < sea) {
+            pit[n] = 1;
+            stack.push(n);
+          }
+        }
+    }
+  }
   // outlets: the window's edge (unless it is the map's own edge that wraps) and the sea
   for (let j = 0; j < wh; j++)
     for (let i = 0; i < ww; i++) {
       const v = h(i, j);
       const rim = i === 0 || j === 0 || i === ww - 1 || j === wh - 1;
-      if (rim || v < sea) {
+      if (rim || (v < sea && !pit?.[j * ww + i])) {
         const o = j * ww + i;
         done[o] = 1;
         filled[o] = v;
@@ -151,8 +185,6 @@ export function fillBasin(model: TerrainModel, x: number, y: number): BasinResul
       }
   }
   // the hollow under the click: its cells where the water stands above the ground
-  const ci = Math.min(ww - 1, Math.max(0, px - wx0 < 0 ? px - wx0 + W : px - wx0));
-  const cj = py - wy0;
   let start = cj * ww + ci;
   const wet = (o: number) => filled[o] > h(o % ww, (o / ww) | 0) + 1e-3;
   if (!wet(start)) {
@@ -357,7 +389,8 @@ export function spillLevel(model: TerrainModel, cells: number[], level: number):
       const v = hg.get(n % W, (n / W) | 0);
       const other = lakeValue(model, n);
       // the sea and a lower lake take the water as soon as it reaches them; off the map's edge, once it is up on it
-      if (v < sea || (other !== NO_WATER && other < level)) return top;
+      // (ground under the sea's level that holds a lake's water is that lake's bed, not the sea)
+      if ((v < sea && other === NO_WATER) || (other !== NO_WATER && other < level)) return top;
       if (isEdge(model, n)) return Math.max(top, v);
       heap.push(n, Math.max(top, v));
     }
@@ -385,7 +418,8 @@ function floodUnder(model: TerrainModel, seeds: Iterable<number>, level: number)
   while (stack.length) {
     const k = stack.pop()!;
     out.push(k);
-    if (out.length > MAX_CELLS || isEdge(model, k) || h(k) < model.seaLevel) return null;
+    // (ground under the sea's level is the sea, unless it holds a lake's water: a lake's bed may lie that low)
+    if (out.length > MAX_CELLS || isEdge(model, k) || (h(k) < model.seaLevel && lakeValue(model, k) === NO_WATER)) return null;
     neighbours(model, k, nb);
     for (const n of nb) {
       if (seen.has(n)) continue;

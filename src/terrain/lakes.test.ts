@@ -120,6 +120,23 @@ describe('lakes', () => {
     expect(pieces[0]).toBeLessThan(Math.PI * 50 * 50);
   });
 
+  it('fills a pit dug under the sea’s level in the middle of the land, clicked on its water; and leaves the sea the sea', () => {
+    // land at 200 m with the sea round it, and a round pit in it, 240 m deep: its middle 40 m under the sea
+    const model = new TerrainModel({ ...flatMap(100, 100, 'standard'), seaLevel: 0 });
+    for (let y = 0; y < 1000; y++) for (let x = 0; x < 1000; x++) setH(model, x, y, x >= 300 && x < 700 && y >= 300 && y < 700 ? 200 - 240 * Math.max(0, 1 - (Math.hypot(x - 500, y - 500) / 30) ** 2) : -50);
+    // (the pit's water is no sea: the hollow it lies in fills to its rim, the pit's ground its bed)
+    const lake = fillBasin(model, 500, 500);
+    if ('reason' in lake) throw new Error(lake.reason);
+    expect(lake.level).toBeCloseTo(200, 3);
+    expect(lake.cells).toContain(500 * model.W + 500);
+    expect(lake.cells.length).toBeGreaterThan(Math.PI * 28 * 28);
+    expect(lake.cells.length).toBeLessThan(Math.PI * 31 * 31);
+    // (from its slope above the sea's level, the water still runs down into the pit's own)
+    expect(fillBasin(model, 520, 500)).toEqual({ reason: 'drains' });
+    // (and the sea round the land is the sea)
+    expect(fillBasin(model, 100, 500)).toEqual({ reason: 'drains' });
+  });
+
   it('finds no lake on a slope', () => {
     const model = new TerrainModel({ ...flatMap(100, 100, 'standard'), seaLevel: 0 });
     for (let y = 0; y < 512; y++) for (let x = 0; x < 512; x++) setH(model, x, y, 50 + x * 0.5);
