@@ -377,7 +377,21 @@ vec4 ownTrees(vec2 p, float P, float scale, float density, vec3 base, out float 
 }
 
 // patchwork fields; p is in lattice units with P lattice cells per world width
-vec3 fields(vec2 p, float P, vec3 base, float lod) {
+// rows across a field: -1 … 1, a row every period metres at across metres from the field's
+// side; fainter as a row comes down to a few pixels (mpp: metres a pixel), so rows never shimmer
+float rows(float across, float period, float mpp) {
+  return sin(across * 6.28318 / period) * smoothstep(1.3, 3.5, period / mpp);
+}
+
+// Patchwork fields; p is in lattice units with P lattice cells per world width. From afar a field
+// is a tint with a hint of furrows. Close up (close, 0 from afar) each field is a field of some
+// kind, fixed by its place: ploughland, grain, beds of vegetables, a vineyard, a meadow, fallow,
+// an orchard (its trees and a meadow's haystacks are things: see terrain/cover/farms.ts, which
+// works the fields out as they are worked out here: change neither alone),
+// its rows running one way, with a grassy verge along its bounds, and a cart track between the
+// blocks of fields. fieldM: a field's side, metres; det: what the ground's drawings give here
+// (x: lighter and darker patches of tens of metres, y: the soil's crumbs, z: the grass's blades).
+vec3 fields(vec2 p, float P, vec3 base, float lod, float fieldM, float mpp, float close, vec3 grassCol, vec3 det) {
   vec2 macro = floor(p / 3.0);
   float ang = hashP(macro + vec2(0.0, 7.0), max(1.0, floor(P / 3.0))) * 3.14159;
   vec2 local = p - macro * 3.0;
@@ -388,10 +402,56 @@ vec3 fields(vec2 p, float P, vec3 base, float lod) {
   vec3 tint = hv < 0.33 ? base * vec3(1.05, 1.02, 0.85) : hv < 0.66 ? base * vec3(0.85, 0.98, 0.78) : base * vec3(1.0, 0.9, 0.75);
   vec2 fq = fract(q);
   float furrow = 0.5 + 0.5 * sin((hv < 0.5 ? fq.x : fq.y) * 40.0);
-  tint *= mix(1.0, 0.9 + 0.1 * furrow, lod);
+  tint *= mix(1.0, 0.9 + 0.1 * furrow * (1.0 - close), lod);
   float edge = min(min(fq.x, 1.0 - fq.x), min(fq.y, 1.0 - fq.y));
   float hedge = 1.0 - smoothstep(0.0, 0.06, edge);
-  return mix(mix(base, tint, lod), base * 0.55, hedge * 0.7 * lod);
+  vec3 far = mix(mix(base, tint, lod), base * 0.55, hedge * 0.7 * lod);
+  if (close <= 0.0) return far;
+  // ---- close up
+  float kind = floor(hash12(fc + 41.0 + uSeed) * 7.0);
+  float across = (hv < 0.5 ? fq.x : fq.y) * fieldM;
+  float along = (hv < 0.5 ? fq.y : fq.x) * fieldM;
+  float edgeM = edge * fieldM;
+  // (the field's own unevenness: where the crop stood better, where the wind laid it)
+  float stand = det.x;
+  vec3 soil = base * vec3(0.66, 0.53, 0.43) * det.y;
+  vec3 crop = mix(base, grassCol, 0.7) * vec3(0.82, 1.0, 0.72);
+  vec3 col;
+  if (kind < 1.0) {
+    // ploughland: bare soil, a furrow every couple of metres
+    col = soil * (0.92 + 0.13 * rows(across, 2.4, mpp)) * (0.95 + 0.1 * stand);
+  } else if (kind < 2.0) {
+    // grain: gold, sown in close rows, lighter and darker in patches
+    col = base * vec3(1.13, 1.02, 0.68) * (0.97 + 0.045 * rows(across, 1.7, mpp)) * (0.9 + 0.2 * stand) * mix(1.0, det.z, 0.45);
+  } else if (kind < 3.0) {
+    // beds of vegetables: green rows with soil between
+    col = mix(soil, crop, smoothstep(-0.25, 0.45, rows(across, 2.6, mpp)) * 0.85 + 0.08);
+  } else if (kind < 4.0) {
+    // a vineyard: rows of vines over pale ground, a vine every metre and a half
+    float vine = smoothstep(0.3, 0.8, rows(across, 3.2, mpp)) * (0.62 + 0.38 * (0.5 + 0.5 * rows(along, 1.6, mpp)));
+    col = mix(soil * 1.3, crop * 0.62, vine);
+  } else if (kind < 5.0) {
+    // a meadow: grazed, or mown for hay
+    col = grassCol * (0.94 + 0.08 * stand);
+  } else if (kind < 6.0) {
+    // fallow: weeds coming up in clumps through last year's soil
+    col = mix(soil * 1.18, grassCol * 0.94, clamp(0.5 + 0.5 * (stand - 0.5) + 1.2 * (det.z - 1.0), 0.0, 1.0));
+  } else {
+    // an orchard: grass kept short under the trees, a little darker along the rows where they shade it
+    float rowM = fieldM / floor(fieldM / 8.0);
+    float treeM = fieldM / floor(fieldM / 7.0);
+    col = grassCol * (0.9 + 0.035 * rows(across, rowM, mpp));
+    // (from the middle distance, before the trees themselves are drawn: their crowns as dots in the rows)
+    float crowns = smoothstep(0.35, 0.8, (0.5 - 0.5 * cos(across * 6.28318 / rowM)) * (0.5 - 0.5 * cos(along * 6.28318 / treeM)));
+    col = mix(col, grassCol * vec3(0.5, 0.66, 0.5), crowns * smoothstep(0.45, 0.62, mpp) * smoothstep(1.0, 2.5, treeM / mpp) * step(4.5, edgeM));
+  }
+  // (a verge of grass along the field's bounds, a couple of metres on each side)
+  col = mix(col, grassCol * 0.86, 1.0 - smoothstep(1.4, 3.0, edgeM));
+  // (between the blocks of fields, where their rows turn: a track of trodden earth, grass along it)
+  float trackM = min(min(local.x, 3.0 - local.x), min(local.y, 3.0 - local.y)) * 1.6 * fieldM;
+  col = mix(col, grassCol * 0.86, 1.0 - smoothstep(3.2, 4.6, trackM));
+  col = mix(col, base * vec3(0.93, 0.84, 0.7) * det.y, (1.0 - smoothstep(1.1, 1.9, trackM)) * (0.75 + 0.25 * stand));
+  return mix(far, col, close);
 }
 
 // A biome's share at a place, with its edge drawn as an edge. From afar one biome gives way to the
@@ -752,12 +812,20 @@ void main() {
   }
   // farmland
   if (bA.b > 0.003) {
-    float fl = lodLevel(26.0);
+    // From afar the fields are a pattern of a size to be read on the screen, finer as the view
+    // comes nearer. But a field is a thing of a size of its own: the pattern stops growing finer
+    // once its fields are true fields, some 110 to 220 m a side, and from there on they stay.
+    float flMost = floor(log2(max(patM / 176.0, 1e-3)) + 0.5);
+    float fl = min(lodLevel(26.0), flMost);
     float f0 = floor(fl);
     float s0 = exp2(f0);
-    vec3 fa = fields(wp * s0, W * s0, biomeColor(2.0), lod);
-    vec3 fb = fields(wp * s0 * 2.0, W * s0 * 2.0, biomeColor(2.0), lod);
-    land = mix(land, mix(fa, fb, smoothstep(0.25, 0.75, fl - f0)), bA.b);
+    float fieldM = patM / (1.6 * s0);
+    float fclose = uGroundOn * (1.0 - smoothstep(2.5, 8.0, patM / zp));
+    vec3 fgrass = biomeColor(0.0) * grassDetail;
+    vec3 fdet = vec3(e2, mix(1.0, 0.8 + 0.4 * gd.g, gk), grassDetail);
+    vec3 fa = fields(wp * s0, W * s0, biomeColor(2.0), lod, fieldM, patM / zp, fclose, fgrass, fdet);
+    vec3 fb = fields(wp * s0 * 2.0, W * s0 * 2.0, biomeColor(2.0), lod, fieldM * 0.5, patM / zp, fclose, fgrass, fdet);
+    land = mix(land, mix(fa, fb, smoothstep(0.25, 0.75, fl - f0)), edged(bA.b, 0.5 * e1 + 0.5 * e2, ek));
   }
   // desert with dune ridges
   vec3 sand = biomeColor(3.0);

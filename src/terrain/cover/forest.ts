@@ -57,6 +57,9 @@ export const FOREST_KINDS: CoverKind[] = [
   { name: 'fir-snow-01', metres: 8, tall: 9, tier: 2 },
   { name: 'stone-01', metres: 3, tall: 0.7, tier: 0 },
   { name: 'stone-02', metres: 3, tall: 0.7, tier: 0 },
+  // ---- farmland's things (see farms.ts)
+  { name: 'haystack-01', metres: 5, tall: 2.6, tier: 1 },
+  { name: 'haystack-02', metres: 5, tall: 2.6, tier: 1 },
 ];
 /** A kind's place in FOREST_KINDS, by its name. */
 export const KIND = Object.fromEntries(FOREST_KINDS.map((k, i) => [k.name, i])) as Record<string, number>;
