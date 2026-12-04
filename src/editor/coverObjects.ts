@@ -39,7 +39,7 @@ class CoverObjects {
   /** Tiles laid before the land under them changed: to be laid again. */
   private stale = new Set<string>();
   /** The ground's drawing close up (see MapRenderer.setGround), once loaded; and whether the map now draws it. */
-  private ground: { pixels: Uint8Array; size: number } | null = null;
+  private ground: { pixels: Uint8Array; more: Uint8Array | null; size: number } | null = null;
   private groundOn = false;
 
   mount(renderer: MapRenderer, model: TerrainModel) {
@@ -102,16 +102,21 @@ class CoverObjects {
     void this.loadGround(set);
   }
 
-  /** Read the ground's drawing of a set: its points as they are in the file (a channel a kind of ground). */
+  /** Read the ground's drawings of a set: their points as they are in the files (a channel a kind of ground). */
   private async loadGround(set: string) {
-    try {
-      const file = await fetch(`${import.meta.env.BASE_URL}cover/${set}/ground.png`);
+    const read = async (name: string) => {
+      const file = await fetch(`${import.meta.env.BASE_URL}cover/${set}/${name}.png`);
+      if (!file.ok) throw new Error(`${name}: ${file.status}`);
       const picture = await createImageBitmap(await file.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
       const canvas = new OffscreenCanvas(picture.width, picture.height);
       const ctx = canvas.getContext('2d')!;
       ctx.drawImage(picture, 0, 0);
+      return { pixels: new Uint8Array(ctx.getImageData(0, 0, picture.width, picture.height).data.buffer), size: picture.width };
+    };
+    try {
+      const [first, second] = await Promise.all([read('ground'), read('ground2').catch(() => null)]);
       if (!this.renderer || useDrawProbes.getState().coverSet !== set) return;
-      this.ground = { pixels: new Uint8Array(ctx.getImageData(0, 0, picture.width, picture.height).data.buffer), size: picture.width };
+      this.ground = { pixels: first.pixels, more: second && second.size === first.size ? second.pixels : null, size: first.size };
       this.groundOn = false;
       this.update();
     } catch (e) {
@@ -123,7 +128,7 @@ class CoverObjects {
   private showGround(on: boolean) {
     if (on === this.groundOn || !this.renderer) return;
     this.groundOn = on;
-    this.renderer.setGround(on && this.ground ? this.ground.pixels : null, this.ground?.size);
+    this.renderer.setGround(on && this.ground ? this.ground.pixels : null, this.ground?.size, this.ground?.more ?? null);
   }
 
   /** Lay every tile again, on the next frame. */

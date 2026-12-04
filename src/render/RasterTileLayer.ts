@@ -71,8 +71,9 @@ export class RasterTileLayer {
   private fine: TextureSource | null;
   /** The ground's drawing close up (see MapRenderer.setGround). */
   private ground: TextureSource | null;
+  private ground2: TextureSource | null;
 
-  constructor(model: TerrainModel, kind: Kind, styleUniforms: UniformGroup, ramp: TextureSource | null, picked: TextureSource | null = null, fine: TextureSource | null = null, ground: TextureSource | null = null) {
+  constructor(model: TerrainModel, kind: Kind, styleUniforms: UniformGroup, ramp: TextureSource | null, picked: TextureSource | null = null, fine: TextureSource | null = null, ground: TextureSource | null = null, ground2: TextureSource | null = null) {
     this.model = model;
     this.kind = kind;
     this.styleUniforms = styleUniforms;
@@ -80,6 +81,7 @@ export class RasterTileLayer {
     this.picked = picked;
     this.fine = fine;
     this.ground = ground;
+    this.ground2 = ground2;
     this.S = model.TS + APRON * 2;
     this.Sh = model.biome.TS + APRON * 2;
     this.Sw = model.water.TS + APRON * 2;
@@ -198,6 +200,7 @@ export class RasterTileLayer {
           uPicked: this.picked ?? this.standIn(),
           uFine: this.fine ?? this.standIn(),
           uGround: this.ground ?? this.standIn(),
+          uGround2: this.ground2 ?? this.standIn(),
           uDetailAtlas: this.detail?.atlas ?? this.standIn(),
           uDetailInfo: this.detail?.info ?? this.standIn(),
           uDetailField: this.detail?.field ?? this.standIn(),

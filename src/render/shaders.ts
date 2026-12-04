@@ -204,6 +204,8 @@ uniform float uCoverDetail;
 // a channel (r grass, g a forest's floor, b specks: flowers, fallen leaves), each about a half;
 // and how much of it is drawn (0: none)
 uniform sampler2D uGround;
+// (a second such drawing: r sand, g snow, b rock)
+uniform sampler2D uGround2;
 uniform float uGroundOn;
 // how much the forest's trees are drawn as objects over the map (0 … 1): by so much its crowns are left out here
 uniform float uCoverObjects;
@@ -390,6 +392,17 @@ vec3 fields(vec2 p, float P, vec3 base, float lod) {
   float edge = min(min(fq.x, 1.0 - fq.x), min(fq.y, 1.0 - fq.y));
   float hedge = 1.0 - smoothstep(0.0, 0.06, edge);
   return mix(mix(base, tint, lod), base * 0.55, hedge * 0.7 * lod);
+}
+
+// A biome's share at a place, with its edge drawn as an edge. From afar one biome gives way to the
+// next evenly, over a cell or two; close up that is a band hundreds of metres wide where two
+// grounds are blended like two paints. There (k: how close, 0 from afar) the place is one ground or
+// the other, along an uneven line: n, a noise fixed in the world, moves the line to and fro across
+// the band, and only in the band (where the share is neither none nor all).
+float edged(float w, float n, float k) {
+  if (k <= 0.0) return w;
+  float e = smoothstep(0.44, 0.56, w + (n - 0.5) * 6.4 * w * (1.0 - w));
+  return mix(w, e, k);
 }
 
 // fractal coast detail; octaves finer than a few screen pixels are dropped
@@ -689,13 +702,34 @@ void main() {
   float patM = uCellKm * 1000.0 / uPatScale.y;
   float gk = uGroundOn * (1.0 - smoothstep(0.5, 1.5, patM / zp));
   vec3 gd = vec3(0.5, 0.5, 0.0);
+  vec3 g2 = vec3(0.5);
   if (gk > 0.0) {
     vec2 gm = wp * (patM / 16.0);
     // (which of its smaller copies: a pixel's breadth in the drawing's own points, 64 to a metre)
     float gl = log2(max(patM / zp * 64.0, 1.0));
-    vec3 ga = textureLod(uGround, gm, gl).rgb;
-    vec3 gb = textureLod(uGround, vec2(gm.y, -gm.x) * 0.63 + vec2(0.37, 0.11), max(gl - 0.67, 0.0)).rgb;
-    gd = mix(ga, gb, smoothstep(0.4, 0.6, fbmW(wp, patM / 29.0, 31.0, 2)));
+    // Three layings of each drawing, of unlike sizes and turned, each the strongest in patches of
+    // its own a few metres across: far less than the drawing's own 16 m, so no patch shows the
+    // drawing twice and no grid of repeats can be seen. (The drawings hold fine marks only: the
+    // ground's broad lights and darks are the map's own to give.)
+    float pa = smoothstep(0.38, 0.62, fbmW(wp, patM / 9.0, 31.0, 2));
+    float pb = (1.0 - pa) * smoothstep(0.38, 0.62, fbmW(wp, patM / 7.0, 57.0, 2));
+    float pc = 1.0 - pa - pb;
+    vec2 gt = vec2(gm.y, -gm.x) * 0.63 + vec2(0.37, 0.11);
+    vec2 gu = vec2(0.8 * gm.x - 0.6 * gm.y, 0.6 * gm.x + 0.8 * gm.y) * 0.47 + vec2(0.71, 0.43);
+    gd = pa * textureLod(uGround, gm, gl).rgb + pb * textureLod(uGround, gt, max(gl - 0.67, 0.0)).rgb + pc * textureLod(uGround, gu, max(gl - 1.09, 0.0)).rgb;
+    // (the second drawing's layings are turned but little: the wind's ripples run nearly one way)
+    vec2 ht = gm * 0.71 + vec2(0.41, 0.19);
+    vec2 hu = vec2(0.956 * gm.x - 0.292 * gm.y, 0.292 * gm.x + 0.956 * gm.y) * 0.53 + vec2(0.13, 0.67);
+    g2 = pa * textureLod(uGround2, gm, gl).rgb + pb * textureLod(uGround2, ht, max(gl - 0.5, 0.0)).rgb + pc * textureLod(uGround2, hu, max(gl - 0.92, 0.0)).rgb;
+  }
+  // ---------- the biomes' edges close up (see edged) ----------
+  float ek = uGroundOn * (1.0 - smoothstep(3.0, 16.0, patM / zp));
+  // (two noises fixed in the world: tongues a hundred metres long, and patches of some tens)
+  float e1 = 0.5;
+  float e2 = 0.5;
+  if (ek > 0.0) {
+    e1 = fbmW(wp, patM / 110.0, 13.0, 2);
+    e2 = fbmW(wp, patM / 34.0, 29.0, 2);
   }
   // (grass: its clumps and blades lighten and darken the ground's own colour)
   float grassDetail = mix(1.0, 0.62 + 0.76 * gd.r, gk);
@@ -706,7 +740,7 @@ void main() {
   vec3 grass = biomeColor(0.0) * (0.9 + 0.2 * fbmW(wp, 2.3, 0.0, 3));
   grass *= 1.0 - 0.12 * lodTuft * step(0.82, hashP(floor(wp * 6.0), W * 6.0));
   grass = mix(grass * grassDetail, vec3(0.97, 0.92, 0.66), flowers);
-  land = mix(land, grass, bA.r);
+  land = mix(land, grass, edged(bA.r, 0.6 * e1 + 0.4 * e2, ek));
   // steppe: dry, pale grass with wind-combed streaks and sparse tufts
   if (bB.a > 0.003) {
     vec3 steppe = biomeColor(7.0) * (0.92 + 0.14 * fbmW(wp * vec2(0.35, 1.6), 1.4, 23.0, 3));
@@ -714,7 +748,7 @@ void main() {
     steppe = mix(steppe, steppe * 0.78, tuft);
     // (dry grass close up: the grass's own drawing, fainter)
     steppe *= mix(1.0, grassDetail, 0.7);
-    land = mix(land, steppe, bB.a);
+    land = mix(land, steppe, edged(bB.a, 0.6 * (1.0 - e1) + 0.4 * e2, ek));
   }
   // farmland
   if (bA.b > 0.003) {
@@ -730,22 +764,34 @@ void main() {
   float dl = exp2(floor(lodLevel(14.0)));
   float dune = sin(fbmW(wp, 0.08 * dl, 5.0, 2) * 40.0 + fbmW(wp, 0.8 * dl, 9.0, 3) * 6.0);
   sand *= 1.0 + lod * (0.08 * smoothstep(0.6, 1.0, dune) - 0.07 * smoothstep(0.2, -0.6, dune));
-  land = mix(land, sand, bA.a);
+  // (sand close up: the wind's ripples, pebbles and stones)
+  sand *= mix(1.0, 0.66 + 0.68 * g2.r, gk);
+  land = mix(land, sand, edged(bA.a, 0.5 * e1 + 0.5 * (1.0 - e2), ek));
   // swamp: muddy greens, pools and reeds
   vec3 swamp = biomeColor(4.0) * (0.85 + 0.25 * fbmW(wp, 3.0, 0.0, 3));
   float pool = smoothstep(0.62, 0.66, fbmW(wp, 2.2, 9.0, 3));
-  swamp = mix(swamp, ramp(1.0, 0.08) * 0.85, pool * (0.4 + 0.5 * lod));
+  // (its pools are a symbol too: close up they are wet dark ground, not open water the map does not hold)
+  swamp = mix(swamp, mix(ramp(1.0, 0.08) * 0.85, swamp * 0.66, ek), pool * (0.4 + 0.5 * lod));
   float reed = step(0.86, hashP(floor(wp * 7.0), W * 7.0)) * lodTuft;
   swamp = mix(swamp, swamp * 0.55, reed);
-  land = mix(land, swamp, bB.r);
+  // (a swamp close up: tussocks of sedge over wet dark ground)
+  swamp *= mix(1.0, 0.68 + 0.64 * gd.r, gk);
+  swamp = mix(swamp, swamp * 0.72, gk * smoothstep(0.5, 0.3, gd.g));
+  land = mix(land, swamp, edged(bB.r, 0.3 * e1 + 0.7 * e2, ek));
   // rock
   vec3 rock = biomeColor(6.0) * (0.8 + 0.35 * fbmW(wp, 2.7, 2.0, 5));
   float crack = 1.0 - smoothstep(0.0, 0.05, abs(fbmW(wp, 1.6, 70.0, 3) - 0.5));
-  rock *= 1.0 - 0.25 * crack * lod;
-  land = mix(land, rock, bB.b);
+  // (the cracks are a symbol for the middle distance: close up each would be a dark band tens of metres wide)
+  rock *= 1.0 - 0.25 * crack * lod * (1.0 - ek);
+  // (rock close up: slabs, cracks, loose stones)
+  rock *= mix(1.0, 0.55 + 0.9 * g2.b, gk);
+  land = mix(land, rock, edged(bB.b, 0.5 * (1.0 - e1) + 0.5 * e2, ek));
   // snow & ice
   vec3 snow = biomeColor(5.0) * (0.97 + 0.04 * vn(wp, 5.0, 0.0));
-  land = mix(land, snow, bB.g);
+  // (snow close up: drifts and wind-cut ridges, their lee sides in a cool shade; its edge in patches)
+  snow *= mix(1.0, 0.86 + 0.28 * g2.g, gk);
+  snow = mix(snow, snow * vec3(0.9, 0.95, 1.04), gk * smoothstep(0.5, 0.32, g2.g));
+  land = mix(land, snow, edged(bB.g, 0.25 * e1 + 0.75 * e2, ek));
   // forest: painted crowns at a readable screen size
   float fd = bA.g;
   if (fd > 0.01) {
