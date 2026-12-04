@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { flatMap } from '../core/planet';
-import { dryAfterEdit } from './dryLand';
+import { Stroke } from './brushes';
+import { dryAfterEdit, joinTileChanges } from './dryLand';
 import { clearLake, fillBasin, isOpenWater, Recorder, setLake } from './lakes';
 import { DRY_LAND, NO_WATER, TerrainModel, type TileChange } from './TerrainModel';
 
@@ -74,6 +75,55 @@ describe('dry land under the sea’s level', () => {
     dryAfterEdit(model, rec.finish()!, false);
     expect(model.lake.get(500, 500)).toBe(NO_WATER);
     expect(model.dryAt(525, 500)).toBe(true);
+  });
+
+  it('marks the ground while a stroke is still painted, by its change so far, each time what is not marked yet; undone as one', () => {
+    const model = island();
+    const stroke = new Stroke(model, 'lower', { radiusKm: 2, strength: 0.05, falloff: 0.8, opacity: 1, roughness: 0 });
+    const deepen = (to: number) => {
+      for (let i = 0; i < 4000 && model.height.get(500, 500) > to; i++) stroke.dab(500.5, 500.5);
+    };
+    const marked = () => [...model.lake.tiles.values()].reduce((n, t) => n + t.filter((v) => v === DRY_LAND).length, 0);
+    // half-way: the pit's middle is under the sea's level, and marked by the stroke so far
+    deepen(-10);
+    let marks = dryAfterEdit(model, stroke.soFar()!, true);
+    expect(model.dryAt(500, 500)).toBe(true);
+    const first = marked();
+    // the stroke goes on: the wider pit's new ground joins what is marked
+    deepen(-60);
+    marks = joinTileChanges(marks, dryAfterEdit(model, stroke.soFar()!, true));
+    expect(marked()).toBeGreaterThan(first);
+    // done: nothing is left to mark, and the marks are those a single asking would have laid
+    const done = stroke.finish()!;
+    expect(dryAfterEdit(model, done, true)).toBeNull();
+    const all = marked();
+    model.applyTiles(marks!, 'before');
+    expect(marked()).toBe(0);
+    expect(dryAfterEdit(model, done, true)).not.toBeNull();
+    expect(marked()).toBe(all);
+  });
+
+  it('lets the water into a dry lowland joined to it: no wall of water stands beside lower ground', () => {
+    const model = island();
+    // a dry pit, and a pit of water beside it with land between them
+    dryAfterEdit(model, dig(model, 450, 500, 30, 20), true);
+    dryAfterEdit(model, dig(model, 550, 500, 30, 20), false);
+    expect(model.dryAt(450, 500)).toBe(true);
+    expect(model.seaAt(550, 500)).toBe(true);
+    // a trench dug from one to the other, asked to stay dry: it meets the water, and the water comes through
+    const rec = new Recorder(model, 'height');
+    for (let y = 497; y <= 503; y++)
+      for (let x = 455; x <= 545; x++) {
+        const { t, i } = rec.tile(y * model.W + x);
+        t[i] = Math.min(t[i], -5);
+      }
+    const marks = dryAfterEdit(model, rec.finish()!, true)!;
+    expect(model.seaAt(500, 500)).toBe(true);
+    expect(model.seaAt(450, 500)).toBe(true);
+    expect(model.dryAt(450, 500)).toBe(false);
+    // (undone, the lowland is dry again)
+    model.applyTiles(marks, 'before');
+    expect(model.dryAt(450, 500)).toBe(true);
   });
 
   it('holds a lake as any land does: filled to its rim, set under the sea’s level, and dry again when the lake is drained', () => {

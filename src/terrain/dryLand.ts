@@ -1,4 +1,4 @@
-import { changeBounds, Recorder } from './lakes';
+import { Recorder } from './lakes';
 import { DRY_LAND, isLake, NO_WATER, type TerrainModel, type TileChange } from './TerrainModel';
 
 /*
@@ -9,21 +9,36 @@ import { DRY_LAND, isLake, NO_WATER, type TerrainModel, type TileChange } from '
  * mark is laid here, when an edit takes ground under the sea's level.
  */
 
+/** Two changes of a layer, one after the other, as one: each tile as it was before the first, and as it is after the last. */
+export function joinTileChanges(a: TileChange | null, b: TileChange | null): TileChange | null {
+  if (!a || !b) return a ?? b;
+  const before = new Map(a.before);
+  for (const [k, t] of b.before) if (!before.has(k)) before.set(k, t);
+  const after = new Map(a.after);
+  for (const [k, t] of b.after) after.set(k, t);
+  return { layer: a.layer, before, after };
+}
+
 /**
  * The marks of dry land after an edit of the ground (`change`, a height change already applied).
  * Ground the edit took under the sea's level, piece by piece of it that holds together:
- * - joined to the sea, it is the sea's (no mark), as it always was;
- * - joined to land already dry under the sea's level, it is dry too: a dry lowland widened or
- *   deepened stays dry;
+ * - joined to the sea, it is the sea's (no mark), as it always was; and if it joins the sea to
+ *   land that was dry under the sea's level, the sea comes into that land too, as far as it holds
+ *   together: water does not stand as a wall beside ground lower than itself;
+ * - joined to land already dry under the sea's level (and to no sea), it is dry too: a dry
+ *   lowland widened or deepened stays dry;
  * - joined to neither, shut in by land: with `keepDry` it is marked dry; without, it is left to
  *   the water, as it always was.
  * And ground the edit raised back over the sea's level loses its mark. Returns the lake layer's
  * undo record, or null if no mark changed.
+ *
+ * It may be asked again and again while a stroke is painted, of the stroke's change so far: each
+ * time it lays what is not laid yet (ground already marked is passed over, and what joins it is
+ * marked with it), so the marks stand as they will when the stroke is done; the records of all
+ * the askings, joined (see joinTileChanges), are the stroke's.
  */
 export function dryAfterEdit(model: TerrainModel, change: TileChange, keepDry: boolean): TileChange | null {
   if (change.layer !== 'height') return null;
-  const rect = changeBounds(model, change);
-  if (!rect) return null;
   const W = model.W;
   const H = model.H;
   const hg = model.height;
@@ -32,31 +47,35 @@ export function dryAfterEdit(model: TerrainModel, change: TileChange, keepDry: b
   const wrap = hg.wrap;
   const h = (k: number) => hg.get(k % W, (k / W) | 0);
   const raw = (k: number) => model.lake.get(k % W, (k / W) | 0);
-  /** The ground at a cell before the edit. */
-  const was = (k: number) => {
-    const x = k % W;
-    const y = (k / W) | 0;
-    const tk = hg.key((x / TS) | 0, (y / TS) | 0);
-    if (!change.before.has(tk)) return h(k);
-    const before = change.before.get(tk);
-    return before ? before[(y % TS) * TS + (x % TS)] : hg.defaultValue;
-  };
   const rec = new Recorder(model, 'lake');
-  // the ground newly under the sea's level, with nothing on it yet; and marks left on ground now over it
+  // the ground newly under the sea's level, with nothing on it yet; and marks left on ground now
+  // over it. (Tile by tile of those the edit touched, read as they lie: this is done many times a
+  // second while a stroke is painted)
   const fresh = new Set<number>();
-  for (let y = Math.max(0, rect.y0); y <= Math.min(H - 1, rect.y1); y++)
-    for (let x = rect.x0; x <= rect.x1; x++) {
-      if (!wrap && (x < 0 || x >= W)) continue;
-      const k = y * W + (((x % W) + W) % W);
-      const g = h(k);
-      const v = raw(k);
-      if (g >= sea) {
-        if (v === DRY_LAND) {
-          const { t, i } = rec.tile(k);
-          t[i] = NO_WATER;
-        }
-      } else if (!isLake(v) && v !== DRY_LAND && was(k) >= sea) fresh.add(k);
+  const lg = model.lake;
+  for (const [tk, before] of change.before) {
+    const now = hg.tiles.get(tk);
+    const marks = lg.tiles.get(tk);
+    const [tx, ty] = hg.tileXY(tk);
+    const x0 = tx * TS;
+    const y0 = ty * TS;
+    for (let j = 0; j < TS; j++) {
+      const y = y0 + j;
+      if (y >= H) break;
+      for (let i = 0; i < TS; i++) {
+        const o = j * TS + i;
+        const g = now ? now[o] : hg.defaultValue;
+        const v = marks ? marks[o] : NO_WATER;
+        if (g >= sea) {
+          if (v === DRY_LAND) {
+            const { t, i: at } = rec.tile(y * W + x0 + i);
+            t[at] = NO_WATER;
+          }
+        } else if (v !== DRY_LAND && !isLake(v) && (before ? before[o] : hg.defaultValue) >= sea && x0 + i < W) fresh.add(y * W + x0 + i);
+      }
     }
+  }
+  if (!fresh.size) return rec.finish();
   const around = (k: number, out: number[]) => {
     const x = k % W;
     const y = (k / W) | 0;
@@ -83,6 +102,7 @@ export function dryAfterEdit(model: TerrainModel, change: TileChange, keepDry: b
     seen.add(start);
     let touchesSea = false;
     let touchesDry = false;
+    const dryBeside: number[] = [];
     for (let n = 0; n < piece.length; n++) {
       around(piece[n], nb);
       for (const q of nb) {
@@ -95,11 +115,29 @@ export function dryAfterEdit(model: TerrainModel, change: TileChange, keepDry: b
         }
         if (h(q) >= sea) continue;
         const v = raw(q);
-        if (v === DRY_LAND) touchesDry = true;
-        else if (!isLake(v)) touchesSea = true;
+        if (v === DRY_LAND) {
+          touchesDry = true;
+          dryBeside.push(q);
+        } else if (!isLake(v)) touchesSea = true;
       }
     }
-    if (touchesSea || !(keepDry || touchesDry)) continue;
+    if (touchesSea) {
+      // the sea is let into the dry land this piece joins it to
+      const reached = new Set(dryBeside);
+      for (let n = 0; n < dryBeside.length; n++) {
+        const k = dryBeside[n];
+        const { t, i } = rec.tile(k);
+        t[i] = NO_WATER;
+        around(k, nb);
+        for (const q of nb)
+          if (!reached.has(q) && raw(q) === DRY_LAND && h(q) < sea) {
+            reached.add(q);
+            dryBeside.push(q);
+          }
+      }
+      continue;
+    }
+    if (!(keepDry || touchesDry)) continue;
     for (const k of piece) {
       const { t, i } = rec.tile(k);
       t[i] = DRY_LAND;

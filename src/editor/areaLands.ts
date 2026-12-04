@@ -9,7 +9,6 @@ import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import type { CellRect, TerrainModel, TileChange } from '../terrain/TerrainModel';
 import { AreaLand, joinOwnLakes, KERNEL_VERSION, type OwnLakes } from '../terrain/areaLand';
-import { dryAfterEdit } from '../terrain/dryLand';
 
 /** An area is shown with its relief once it is this wide on screen (px); narrower, the world's cells under it show what it holds. */
 const SHOW_PX = 48;
@@ -326,10 +325,9 @@ class AreaLands {
    * A brush stroke inside an area ended: the first edit makes the area's relief its own, kept from
    * now on (as the detail over the world's relief). One step in the history.
    */
-  strokeEnded(land: AreaLand, change: TileChange, label: string, keepDry = false) {
-    // (ground the stroke took under the sea's level is left to the water or marked dry, see
-    // dryLand.ts: `keepDry`, the brush's setting; the marks are the area's own)
-    const marks = dryAfterEdit(land.model, change, keepDry);
+  strokeEnded(land: AreaLand, change: TileChange, label: string, marks: TileChange | null = null) {
+    // (`marks`: ground the stroke took under the sea's level was left to the water or marked dry
+    // while it was painted, see dryLand.ts; the marks are the area's own)
     const dry = marks ? land.adoptLakes(marks) : null;
     // (the lakes made in the area follow its new ground, in the stroke's own step; and all its
     // lakes are made again by that ground here, so not once more when the brush has rested)

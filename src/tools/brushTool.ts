@@ -10,7 +10,7 @@ import { brushGroupOf, useEditor } from '../store/editorStore';
 import type { ToolId } from '../store/tools';
 import { areaRate, type AreaLand } from '../terrain/areaLand';
 import { Stroke, type TerrainOp } from '../terrain/brushes';
-import { dryAfterEdit } from '../terrain/dryLand';
+import { dryAfterEdit, joinTileChanges } from '../terrain/dryLand';
 import { lakesFollowGround } from '../terrain/lakes';
 import { erodeRiver, newWaterCells, waterIn } from '../terrain/riverErosion';
 import type { TileChange } from '../terrain/TerrainModel';
@@ -33,7 +33,13 @@ interface StrokeDrag {
   lakeErase?: boolean;
   start?: Vec2;
   land?: AreaLand;
+  /** The marks of dry land laid while the stroke is painted, all of them as one change (see followDry), and when they were last laid. */
+  dry?: TileChange | null;
+  dryAt?: number;
 }
+
+/** While a relief stroke is painted, the marks of dry land are laid again no oftener than this, ms. */
+const DRY_EVERY_MS = 60;
 
 /** The names of the brushes' steps in the history. */
 const STROKE_NAMES = (): Record<TerrainOp, string> => ({
@@ -132,6 +138,7 @@ export function brushTool(s: Session, lake: LakeTool) {
     if (tool !== 'erase' || st.eraseTargets.biomes) stroke.dab(x, y);
     if (erase) eraseFeaturesAt(x, y, erase);
     const d: StrokeDrag = { stroke, last: [x, y], lastDab: performance.now(), erase, lakeErase: tool === 'lake' && inv, start: [x, y], land: land ?? undefined };
+    followDry(d);
     s.drag = { kind: 'stroke', move: (_e, mx, my) => strokeTo(d, mx, my), end: () => released(d), frame: () => airbrush(d) };
   }
 
@@ -159,6 +166,27 @@ export function brushTool(s: Session, lake: LakeTool) {
     }
     d.last = [d.last[0] + dx, y];
     d.lastDab = performance.now();
+    followDry(d);
+  }
+
+  /**
+   * Ground a relief stroke takes under the sea's level is left to the water or marked dry (see
+   * dryLand.ts). The marks are laid while the stroke is painted, by its change so far, so the
+   * ground is seen as it will be: without them it would stand under water till the brush was let
+   * go, and dry only then. Each time what is not marked yet is marked; all of it together is the
+   * stroke's change of the marks, for its step of the history (`last`: at its end, at once).
+   */
+  function followDry(d: StrokeDrag, last = false) {
+    if (d.stroke.layer !== 'height' || upliftStroke(d.stroke.op)) return;
+    const model = d.land?.model ?? editor.model!;
+    const now = performance.now();
+    if (!last && d.dryAt !== undefined && now - d.dryAt < DRY_EVERY_MS) return;
+    d.dryAt = now;
+    const keepDry = useEditor.getState().lowland === 'dry';
+    // (nothing to mark: water is to stand in new lowland, and the map has no dry land for it to join)
+    if (!keepDry && !model.lake.tiles.size) return;
+    const change = d.stroke.soFar();
+    if (change) d.dry = joinTileChanges(d.dry ?? null, dryAfterEdit(model, change, keepDry));
   }
 
   /** The brush held still goes on painting (an airbrush). */
@@ -169,13 +197,15 @@ export function brushTool(s: Session, lake: LakeTool) {
       d.stroke.dab(x, y, 0.6);
       if (d.erase) eraseFeaturesAt(x, y, d.erase);
       d.lastDab = now;
+      followDry(d);
     }
     return true;
   }
 
   function released(d: StrokeDrag) {
+    followDry(d, true);
     if (s.tool === 'lake') lake.strokeReleased(d);
-    else endStroke(d.stroke, d.erase, d.land);
+    else endStroke(d.stroke, d.erase, d.land, d.dry ?? null);
   }
 
   /** Raising by uplift paints its preview as smooth land up to a third of the peak, with no ragged edge. */
@@ -192,10 +222,11 @@ export function brushTool(s: Session, lake: LakeTool) {
     return !areaLands.inside && op === 'raise' && s.tool === 'raise' && useEditor.getState().raiseMethod === 'erosion';
   }
 
-  function endStroke(stroke: Stroke, erase?: EraseState, land?: AreaLand) {
+  /** `dry`: the marks of dry land laid while a relief stroke was painted (see followDry). */
+  function endStroke(stroke: Stroke, erase?: EraseState, land?: AreaLand, dry: TileChange | null = null) {
     if (land) {
       const change = stroke.finish();
-      if (change) areaLands.strokeEnded(land, change, STROKE_NAMES()[stroke.op], useEditor.getState().lowland === 'dry');
+      if (change) areaLands.strokeEnded(land, change, STROKE_NAMES()[stroke.op], dry);
       return;
     }
     // (the detail areas the stroke went over follow the new land now, in its step of the history)
@@ -250,9 +281,9 @@ export function brushTool(s: Session, lake: LakeTool) {
       }
     }
     if (change.layer === 'height') {
-      // ground taken under the sea's level: left to the water, or marked dry (see dryLand.ts);
-      // then the lakes follow the new ground, into ground lowered beside them too. One step.
-      const dry = dryAfterEdit(model, change, useEditor.getState().lowland === 'dry');
+      // ground taken under the sea's level was left to the water or marked dry while the stroke
+      // was painted (`dry`); now the lakes follow the new ground, into ground lowered beside them
+      // too. One step.
       const lakes = lakesFollowGround(model, change);
       pushTileChanges([change, dry, lakes].filter((c): c is TileChange => !!c), names[stroke.op], model, areas);
       return;

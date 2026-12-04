@@ -393,6 +393,14 @@ export class Stroke {
     return this.coverage;
   }
 
+  /**
+   * The stroke's change so far, for what goes by the ground while it is still being painted: the
+   * tiles it has touched as they were before it (and none after: it is not finished).
+   */
+  soFar(): TileChange | null {
+    return this.before.size ? { layer: this.layer, before: this.before, after: new Map() } : null;
+  }
+
   /** Finish the stroke. Returns the undo record, or null when nothing changed. */
   finish(): TileChange | null {
     if (!this.before.size) return null;
