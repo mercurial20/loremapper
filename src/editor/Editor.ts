@@ -203,9 +203,16 @@ class Editor {
     // the land's fine tiles about the view (an experiment)
     fineLand.mount(renderer, model);
     coverObjects.mount(renderer, model, this.rivers.grid);
-    const probes = (s: { coverRelief: boolean; coverDetail: boolean }) => {
+    let roadsDrawing = '';
+    const probes = (s: { coverRelief: boolean; coverDetail: boolean; coverSet: string }) => {
       renderer.setCoverRelief(s.coverRelief);
       renderer.setCoverDetail(s.coverDetail);
+      // (roads close up are drawn from the set's drawing of their surfaces, as the ground is)
+      const url = s.coverDetail ? `${import.meta.env.BASE_URL}cover/${s.coverSet}/road.png` : '';
+      if (url !== roadsDrawing) {
+        roadsDrawing = url;
+        void this.layers?.paths.loadSurfaces(url || null, s.coverSet === 'ink', () => renderer.requestRender());
+      }
     };
     probes(useDrawProbes.getState());
     this.unsubs.push(useDrawProbes.subscribe(probes));

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Vec2 } from '../model/types';
-import { MOST_MARKS, cutNearView, dashes, dots, stretchesIn, viewInside, windowAround, type ViewRect } from './vectorGeometry';
+import { MOST_MARKS, cutNearView, dashes, dots, stretchesIn, stripMesh, viewInside, windowAround, type ViewRect } from './vectorGeometry';
 
 /** A wavy line from x = 0 to x = 1000. */
 const line: Vec2[] = Array.from({ length: 401 }, (_, i) => [i * 2.5, 50 + 20 * Math.sin(i / 7)]);
@@ -58,5 +58,42 @@ describe('dashes near the view', () => {
       [3, 5],
     ];
     expect(stretchesIn(near0, false, w2).length).toBe(1);
+  });
+});
+
+describe('a strip along a line', () => {
+  it('lies to both sides of the line, and tells each point how far along and how far aside it is, in metres', () => {
+    // a line east along y = 10, cells of 100 m, a strip 0.05 cells (5 m) to each side
+    const m = stripMesh([{ pts: [[0, 10], [2, 10], [5, 10]], at: 0 }], 0.05, 100);
+    expect(m.positions.length).toBe(3 * 4);
+    expect(m.indices.length).toBe(2 * 6);
+    // (the middle point: one point 5 m to the left of the line, one to the right, 200 m along)
+    expect(Array.from(m.positions.slice(4, 8)).map((v) => +v.toFixed(4))).toEqual([2, 10.05, 2, 9.95]);
+    expect(Array.from(m.road.slice(4, 8)).map((v) => +v.toFixed(3))).toEqual([200, 5, 200, -5]);
+    expect(m.road[8]).toBeCloseTo(500, 3);
+    // (every triangle names points that are there)
+    expect(Math.max(...m.indices)).toBe(5);
+  });
+
+  it('of a line cut into stretches: each stretch goes on from where it starts along the whole line, and none is joined to the next', () => {
+    const m = stripMesh(
+      [
+        { pts: [[0, 0], [1, 0]], at: 0 },
+        { pts: [[7, 0], [8, 0], [9, 0]], at: 7 },
+        { pts: [[20, 0]], at: 20 },
+      ],
+      0.1,
+      10,
+    );
+    // (the stretch of one point makes nothing)
+    expect(m.positions.length).toBe(5 * 4);
+    expect(m.indices.length).toBe((1 + 2) * 6);
+    expect(m.road[2 * 4]).toBeCloseTo(70, 3);
+    expect(m.road[4 * 4]).toBeCloseTo(90, 3);
+    // (no triangle spans the gap between the stretches: points 0 … 3 are the first's, 4 … 9 the second's)
+    for (let i = 0; i < m.indices.length; i += 3) {
+      const tri = [m.indices[i], m.indices[i + 1], m.indices[i + 2]];
+      expect(tri.every((k) => k < 4) || tri.every((k) => k >= 4)).toBe(true);
+    }
   });
 });

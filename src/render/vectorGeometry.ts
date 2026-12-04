@@ -165,3 +165,43 @@ export function cutNearView<T>(pts: Vec2[], closed: boolean, period: number, vie
   for (const s of stretchesIn(pts, closed, window)) for (const m of cut(s.pts, false, s.at)) marks.push(m);
   return { marks, window };
 }
+
+/** A strip along a line, as triangles: its points (two to each point of the line, left and right), and for each how far along the line it is and how far to the side, m. */
+export interface StripMesh {
+  positions: Float32Array;
+  road: Float32Array;
+  indices: Uint32Array;
+}
+
+/** The strip along each stretch of a line (`at`: how far along the whole line the stretch starts, cells), `out` cells to each side; `cellM`: a cell's breadth, m. */
+export function stripMesh(stretches: { pts: Vec2[]; at: number }[], out: number, cellM: number): StripMesh {
+  let n = 0;
+  for (const s of stretches) if (s.pts.length >= 2) n += s.pts.length;
+  const positions = new Float32Array(n * 4);
+  const road = new Float32Array(n * 4);
+  const indices: number[] = [];
+  let v = 0;
+  for (const s of stretches) {
+    const pts = s.pts;
+    if (pts.length < 2) continue;
+    let along = s.at;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[Math.max(0, i - 1)];
+      const b = pts[Math.min(pts.length - 1, i + 1)];
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const l = Math.hypot(dx, dy) || 1;
+      const nx = (-dy / l) * out;
+      const ny = (dx / l) * out;
+      if (i > 0) along += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      positions.set([pts[i][0] + nx, pts[i][1] + ny, pts[i][0] - nx, pts[i][1] - ny], v * 4);
+      road.set([along * cellM, out * cellM, along * cellM, -out * cellM], v * 4);
+      if (i > 0) {
+        const k = v * 2;
+        indices.push(k - 2, k - 1, k, k - 1, k + 1, k);
+      }
+      v++;
+    }
+  }
+  return { positions, road, indices: new Uint32Array(indices) };
+}

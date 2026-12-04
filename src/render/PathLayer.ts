@@ -1,10 +1,11 @@
-import { Container, Graphics } from 'pixi.js';
-import { roadLook, roadSurface } from '../model/roads';
+import { Assets, Container, Graphics, type Texture } from 'pixi.js';
+import { roadClass, roadLook, roadSurface, roadWidthM } from '../model/roads';
 import type { MapDocument, PathFeature, RoadSurface, Vec2 } from '../model/types';
 import type { WorldLayer } from './MapRenderer';
 import { hexToNumber, type StylePreset } from './styles';
 import { sampleSpline } from '../model/curves';
-import { cutNearView, dashes, dots, strokePolyline, viewInside, type ViewRect } from './vectorGeometry';
+import { RoadStrip } from './roadStrip';
+import { cutNearView, dashes, dots, lineLength, stretchesIn, stripMesh, strokePolyline, viewInside, windowAround, type ViewRect } from './vectorGeometry';
 
 interface Entry {
   path: PathFeature;
@@ -13,6 +14,8 @@ interface Entry {
   /** Close up, a road itself: its edges (drawn under every road's paving) and its paving. */
   edge: Graphics | null;
   fill: Graphics | null;
+  /** Close up with the surfaces' drawing at hand, the road as a strip of the ground (see roadStrip). */
+  strip: RoadStrip | null;
   bucket: number;
   /** Where a long dashed or dotted line, or a road's paving, was cut, when it was cut only near the view (null: whole). */
   window: ViewRect | null;
@@ -27,6 +30,12 @@ const SURFACE_COLORS: Record<RoadSurface, { fill: string; edge: string; mark: st
   stone: { fill: '#aca69c', edge: '#5c564f', mark: '#7a746b' },
   asphalt: { fill: '#4d4f52', edge: '#2b2c2e', mark: '#e8e3d0' },
 };
+
+/** The ground worn beside a road, and the grass that comes up between an earth road's ruts. */
+const VERGE_COLOR = '#948659';
+const RUT_GRASS = '#7f8f4d';
+/** A strip longer than this on screen, px, is laid only near the view. */
+const STRIP_WHOLE_PX = 30000;
 
 /** A paper style draws roads as a pen would: paving washed into the paper, edges and marks in its ink. */
 const PAPER_STYLE = 0.15;
@@ -75,6 +84,10 @@ export class PathLayer implements WorldLayer {
   }
 
   private entries = new Map<string, Entry>();
+  /** The surfaces' drawing (see roadStrip), and whether it is the ink set's; none: roads are drawn flat, as they were. */
+  private sheet: Texture | null = null;
+  private ink = false;
+  private loading = '';
   private zoom = 1;
   private view: ViewRect | null = null;
   private style: StylePreset | null = null;
@@ -85,6 +98,41 @@ export class PathLayer implements WorldLayer {
     if (style === this.style) return;
     this.style = style;
     for (const e of this.entries.values()) this.draw(e);
+  }
+
+  /**
+   * Draw roads close up from this drawing of their surfaces (`ink`: a pen's line along the edge),
+   * or, with none, flat as they were. `changed`: called once the drawing is in.
+   */
+  async loadSurfaces(url: string | null, ink: boolean, changed: () => void) {
+    this.loading = url ?? '';
+    let sheet: Texture | null = null;
+    if (url) {
+      try {
+        sheet = (await Assets.load(url)) as Texture;
+      } catch (e) {
+        console.warn('Could not load the roads’ drawing', e);
+      }
+      if (this.loading !== url) return;
+      if (sheet) {
+        // (laid again and again along a road, and seen from afar as well as close up)
+        sheet.source.addressMode = 'repeat';
+        sheet.source.scaleMode = 'linear';
+        sheet.source.autoGenerateMipmaps = true;
+        sheet.source.updateMipmaps();
+      }
+    }
+    if (sheet !== this.sheet) {
+      // (a strip holds the drawing it was made with)
+      for (const e of this.entries.values()) {
+        e.strip?.destroy();
+        e.strip = null;
+      }
+    }
+    this.sheet = sheet;
+    this.ink = ink;
+    for (const e of this.entries.values()) this.draw(e);
+    changed();
   }
 
   /** The map's scale (km per cell), which roads' true widths are measured against. */
@@ -101,7 +149,7 @@ export class PathLayer implements WorldLayer {
       seen.add(p.id);
       let e = this.entries.get(p.id);
       if (!e) {
-        e = { path: p, g: new Graphics(), edge: null, fill: null, bucket: NaN, window: null };
+        e = { path: p, g: new Graphics(), edge: null, fill: null, strip: null, bucket: NaN, window: null };
         this.entries.set(p.id, e);
         this.lines.addChild(e.g);
         if (this.kind === 'road') {
@@ -121,6 +169,7 @@ export class PathLayer implements WorldLayer {
         e.g.destroy();
         e.edge?.destroy();
         e.fill?.destroy();
+        e.strip?.destroy();
         this.entries.delete(id);
       }
   }
@@ -145,6 +194,7 @@ export class PathLayer implements WorldLayer {
     g.visible = !hidden;
     if (e.edge) e.edge.visible = !hidden;
     if (e.fill) e.fill.visible = !hidden;
+    e.strip?.hide();
     if (p.points.length < 2) return;
     const pts = sampleSpline(p.points, zoom);
     const px = 1 / zoom;
@@ -155,7 +205,11 @@ export class PathLayer implements WorldLayer {
       const look = roadLook(p, zoom, this.kmPerCell);
       w = look.line;
       alpha = look.alpha * (1 - look.surface);
-      if (look.surface > 0) this.drawRoad(e, pts, look.real, look.surface);
+      if (look.surface > 0 && !hidden) {
+        // (asphalt is a made thing, ruled as it is: it stays flat)
+        if (this.sheet && roadSurface(p) !== 'asphalt') this.drawStrip(e, pts, look.surface);
+        else this.drawRoad(e, pts, look.real, look.surface);
+      }
     }
     g.alpha = alpha;
     if (alpha <= 0.01) return;
@@ -186,6 +240,48 @@ export class PathLayer implements WorldLayer {
         break;
       }
     }
+  }
+
+  /** The road as a strip of the ground, from the surfaces' drawing: its verge under every road's paving. */
+  private drawStrip(e: Entry, pts: Vec2[], k: number) {
+    const p = e.path;
+    const cellM = this.kmPerCell * 1000;
+    const surface = roadSurface(p);
+    const trail = roadClass(p) === 'trail' && surface === 'dirt';
+    const half = roadWidthM(p) / 2;
+    const verge = trail ? 0.4 : 1.2 + 0.24 * half;
+    if (!e.strip) {
+      e.strip = new RoadStrip(this.sheet!.source);
+      this.edges.addChild(e.strip.verge);
+      this.fills.addChild(e.strip.paving);
+    }
+    // (a long road is laid only near the view, as its dashes are)
+    let stretches = [{ pts, at: 0 }];
+    if (lineLength(pts) * this.zoom > STRIP_WHOLE_PX) {
+      if (!this.view) {
+        e.window = { x0: 0, y0: 0, x1: 0, y1: 0, wrapW: 0 };
+        stretches = [];
+      } else {
+        e.window = windowAround(this.view);
+        stretches = stretchesIn(pts, false, e.window);
+      }
+    }
+    const pal = SURFACE_COLORS[surface];
+    const style = this.style;
+    const paper = style && style.paperAmount >= PAPER_STYLE;
+    const wash = (c: string) => (paper ? mix(c, style.paper, 0.5) : hexToNumber(c));
+    e.strip.set(stripMesh(stretches, (half + verge * 1.5 + 0.6) / cellM, cellM), {
+      half,
+      verge,
+      length: lineLength(pts) * cellM,
+      alpha: k,
+      surface: trail ? 3 : surface === 'dirt' ? 0 : surface === 'gravel' ? 1 : 2,
+      ink: this.ink,
+      fill: wash(pal.fill),
+      edge: paper ? hexToNumber(style.coastInk) : hexToNumber(pal.edge),
+      vergeColor: wash(VERGE_COLOR),
+      grass: wash(RUT_GRASS),
+    });
   }
 
   /** The road itself, `real` world cells wide: its edges, its paving and the marks of its surface. */

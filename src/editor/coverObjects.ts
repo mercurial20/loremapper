@@ -1,5 +1,6 @@
 import { smoothstep } from '../core/math';
 import { sampleSpline } from '../model/curves';
+import { roadWidthM } from '../model/roads';
 import { CoverLayer } from '../render/CoverLayer';
 import type { MapRenderer } from '../render/MapRenderer';
 import { useDoc } from '../store/docStore';
@@ -31,6 +32,8 @@ const FRAME_MS = 9;
 const AREA_REST_MS = 200;
 /** How far from a river's line, past its own half breadth, the river is asked how near its bank is, m. */
 const RIVER_REACH_M = 30;
+/** The things stand this far off a road's edge, m. */
+const ROAD_VERGE_M = 2.6;
 /** Rivers and roads are kept clear: their lines are sorted into squares of this many cells. */
 const BUCKET = 4;
 
@@ -170,10 +173,12 @@ class CoverObjects {
     const cellM = model.geo.kmPerCellY * 1000;
     for (const p of Object.values(useDoc.getState().doc.paths)) {
       if (p.hidden || p.points.length < 2 || (p.kind !== 'river' && p.kind !== 'road')) continue;
-      // (a road's own breadth and a couple of metres of verge; a river's line with room to spare:
-      // how near its water the things stand is told by the river as it is drawn, see onWay)
-      const half = p.kind === 'river' ? -(p.width / 2 + RIVER_REACH_M / cellM) : p.width / 2 + 2.5 / cellM;
-      const pts = sampleSpline(p.points, 8, false, 6);
+      // (a road's true breadth, not its line's from afar, and a couple of metres of verge; a river's
+      // line with room to spare: how near its water the things stand is told by the river as it
+      // is drawn, see onWay)
+      const half = p.kind === 'river' ? -(p.width / 2 + RIVER_REACH_M / cellM) : (roadWidthM(p) / 2 + ROAD_VERGE_M) / cellM;
+      // (a road is narrow: its line is followed more closely than a river's)
+      const pts = sampleSpline(p.points, p.kind === 'river' ? 8 : 24, false, 6);
       for (let i = 1; i < pts.length; i++) {
         const [ax, ay] = pts[i - 1];
         const [bx, by] = pts[i];
