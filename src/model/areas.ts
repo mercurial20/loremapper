@@ -20,6 +20,67 @@ export const AREA_DEFAULT_KM = 1;
  */
 export const AUTO_PLACE_KM = 1;
 export const AUTO_PLACE_CELLS = AREA_CELLS_FINE;
+/**
+ * The lattice of places. A place made now has no grid of its own choosing: it lies on a lattice
+ * laid over the whole world, the world's cell divided by a power of two so that a cell of the
+ * lattice is about PLACE_CELL_M across, whatever the place's size. The lattice is cut into tiles
+ * of PLACE_TS cells; a place's frame lies on whole tiles, and what is made in it is kept tile by
+ * tile of the lattice, only where something was made. So a place of ten kilometres weighs no
+ * more than what was done in it, and its frame may be changed without its land being made anew.
+ */
+export const PLACE_CELL_M = 1;
+/** Cells of a lattice tile along a side. */
+export const PLACE_TS = 256;
+/** The greatest side of a place on the lattice (km): wholly worked over, such a place is hundreds of megabytes. */
+export const PLACE_MAX_KM = 10;
+
+/** The lattice at a place of the world: lattice cells to one of the world's cells along a side (a power of two, AREA_FINER at least). */
+export function latticeAt(geo: Geo, y: number): number {
+  const cellM = worldCellKm(geo, y) * 1000;
+  return Math.max(AREA_FINER, 2 ** Math.round(Math.log2(cellM / PLACE_CELL_M)));
+}
+
+/** A lattice tile's side, in the world's cells. */
+export function latticeStep(lattice: number): number {
+  return PLACE_TS / lattice;
+}
+
+/**
+ * A rectangle laid on whole tiles of the lattice: its edges moved outwards to the nearest tile
+ * edges (a tile at least either way), then kept on the map.
+ */
+export function onLattice(geo: Geo, map: { W: number; H: number }, r: Rect, lattice: number): Rect {
+  const step = latticeStep(lattice);
+  let x0 = Math.floor(r.x / step + 1e-9) * step;
+  let y0 = Math.floor(r.y / step + 1e-9) * step;
+  let w = Math.max(step, Math.ceil((r.x + r.w) / step - 1e-9) * step - x0);
+  let h = Math.max(step, Math.ceil((r.y + r.h) / step - 1e-9) * step - y0);
+  h = Math.min(h, Math.floor(map.H / step) * step);
+  y0 = Math.min(Math.max(0, y0), Math.floor((map.H - h) / step + 1e-9) * step);
+  if (!geo.wraps) {
+    w = Math.min(w, Math.floor(map.W / step) * step);
+    x0 = Math.min(Math.max(0, x0), Math.floor((map.W - w) / step + 1e-9) * step);
+  }
+  return { x: x0, y: y0, w, h };
+}
+
+/** An area's grid: cells along each side and the size of a cell (km). A place on the lattice has the lattice's; another, its own (see areaGrid). */
+export function gridOf(geo: Geo, a: Rect & { cells: number; lattice?: number }): { nx: number; ny: number; cellKm: number } {
+  if (!a.lattice) return areaGrid(geo, a, a.cells);
+  return { nx: Math.round(a.w * a.lattice), ny: Math.round(a.h * a.lattice), cellKm: worldCellKm(geo, a.y + a.h / 2) / a.lattice };
+}
+
+/**
+ * What a place on the lattice weighs when all of it has been worked over, bytes: its heights in
+ * memory (4 a cell) and the biomes painted in it (a quarter as many cells, 8 kinds and a mark:
+ * about 2 a cell), and about a twelfth of that on disk. Where nothing was made it weighs nothing.
+ */
+export function placeWeight(wKm: number, hKm: number, cellM = PLACE_CELL_M): { memory: number; disk: number } {
+  const cells = (wKm * 1000 * hKm * 1000) / (cellM * cellM);
+  const memory = Math.round(cells * 6);
+  return { memory, disk: Math.round(memory / 12) };
+}
+
 /** The sizes a place is quickly grown to (km a side): see grownRect. */
 export const GROW_TO_KM = [2, 5, 10, 20];
 /** The smallest side of an area (km). */
@@ -146,9 +207,9 @@ export function checkArea(geo: Geo, map: { W: number; H: number }, areas: Record
     else if (!out.problem) out.problem = 'cross';
   }
   if (out.problem) return out;
-  const outerCell = out.parent ? areaGrid(geo, out.parent, out.parent.cells).cellKm : worldCellKm(geo, centreY(r));
+  const outerCell = out.parent ? gridOf(geo, out.parent).cellKm : worldCellKm(geo, centreY(r));
   if (grid.cellKm > outerCell / AREA_FINER + 1e-12) out.problem = 'coarse';
-  else if (out.children.some((c) => areaGrid(geo, c, c.cells).cellKm > grid.cellKm / AREA_FINER + 1e-12)) out.problem = 'holds';
+  else if (out.children.some((c) => gridOf(geo, c).cellKm > grid.cellKm / AREA_FINER + 1e-12)) out.problem = 'holds';
   return out;
 }
 

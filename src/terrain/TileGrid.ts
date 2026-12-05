@@ -20,6 +20,17 @@ export class TileGrid<T extends RasterArray> {
 
   /** x wraps around (planets); otherwise it clamps to the edge (flat maps). */
   readonly wrap: boolean;
+  /**
+   * Set, a tile that is not held is made when it is first asked for (`get`, `sample`, `row`,
+   * `tileAt`, `ensureTile`): what the grid holds is then a function of the place, worked out
+   * tile by tile where it is looked at, and a tile let go of (`forget`) comes back the same.
+   * Null from it: the tile holds the default alone, and is not asked for again. The fine grid of
+   * a detail place is such a grid (see AreaLand): a place of kilometres with a cell of a metre
+   * is never held whole. Code that reads `tiles` itself sees only what is held.
+   */
+  source: ((tx: number, ty: number) => T | null) | null = null;
+  /** Tiles the source gave as the default alone. */
+  private readonly bare = new Set<number>();
 
   constructor(W: number, H: number, TS: number, channels: number, make: (n: number) => T, defaultValue: number, scale = 1, wrap = true) {
     this.scale = scale;
@@ -55,6 +66,51 @@ export class TileGrid<T extends RasterArray> {
     return this.tiles.get(this.key(tx, ty));
   }
 
+  /** A tile asked of the source (see `source`): held from now on, or known to be the default's. */
+  private pull(k: number): T | undefined {
+    if (this.bare.has(k)) return undefined;
+    const t = this.source!(k % this.NX, Math.floor(k / this.NX));
+    if (t) this.tiles.set(k, t);
+    else this.bare.add(k);
+    return t ?? undefined;
+  }
+
+  /** The tile as it is held, or as the source makes it (none: it is the default's). */
+  tileAt(tx: number, ty: number): T | undefined {
+    const k = this.key(tx, ty);
+    return this.tiles.get(k) ?? (this.source ? this.pull(k) : undefined);
+  }
+
+  /** Whether the tile is held, or is known to be the default's (with a source: nothing is to be made for it). */
+  made(tx: number, ty: number): boolean {
+    const k = this.key(tx, ty);
+    return this.tiles.has(k) || this.bare.has(k);
+  }
+
+  /** Let go of a tile (with a source it is made again when next asked for). */
+  forget(tx: number, ty: number) {
+    const k = this.key(tx, ty);
+    this.tiles.delete(k);
+    this.bare.delete(k);
+  }
+
+  /** Let go of the tiles `keep` does not hold. */
+  forgetBut(keep: (tx: number, ty: number) => boolean) {
+    for (const k of [...this.tiles.keys(), ...this.bare]) {
+      const tx = k % this.NX;
+      const ty = Math.floor(k / this.NX);
+      if (keep(tx, ty)) continue;
+      this.tiles.delete(k);
+      this.bare.delete(k);
+    }
+  }
+
+  /** Let go of every tile. */
+  forgetAll() {
+    this.tiles.clear();
+    this.bare.clear();
+  }
+
   newTileData(): T {
     const arr = this.make(this.TS * this.TS * this.channels);
     if (this.defaultValue !== 0) arr.fill(this.defaultValue);
@@ -64,6 +120,11 @@ export class TileGrid<T extends RasterArray> {
   ensureTile(tx: number, ty: number): T {
     const k = this.key(tx, ty);
     let t = this.tiles.get(k);
+    if (!t && this.source) {
+      t = this.pull(k);
+      // (written to from now on: no longer the default's alone)
+      this.bare.delete(k);
+    }
     if (!t) {
       t = this.newTileData();
       this.tiles.set(k, t);
@@ -83,7 +144,8 @@ export class TileGrid<T extends RasterArray> {
     const TS = this.TS;
     const tx = (x / TS) | 0;
     const ty = (y / TS) | 0;
-    const t = this.tiles.get(ty * this.NX + tx);
+    const k = ty * this.NX + tx;
+    const t = this.tiles.get(k) ?? (this.source ? this.pull(k) : undefined);
     if (!t) return this.defaultValue;
     return t[((y - ty * TS) * TS + (x - tx * TS)) * this.channels + c];
   }
@@ -98,7 +160,7 @@ export class TileGrid<T extends RasterArray> {
     for (let tx = 0; tx < NX; tx++) {
       const x0 = tx * TS;
       const n = Math.min(TS, W - x0);
-      const t = this.tiles.get(ty * NX + tx);
+      const t = this.tiles.get(ty * NX + tx) ?? (this.source ? this.pull(ty * NX + tx) : undefined);
       if (!t) out.fill(this.defaultValue, x0, x0 + n);
       else if (channels === 1) out.set(t.subarray(from, from + n), x0);
       else for (let i = 0; i < n; i++) out[x0 + i] = t[(from + i) * channels];
@@ -129,6 +191,7 @@ export class TileGrid<T extends RasterArray> {
 
   clear(defaultValue = this.defaultValue) {
     this.tiles.clear();
+    this.bare.clear();
     this.defaultValue = defaultValue;
   }
 

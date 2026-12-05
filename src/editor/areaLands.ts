@@ -1,7 +1,7 @@
 import { uid } from '../core/math';
 import { t } from '../i18n';
 import { brushLeast, brushRange } from '../terrain/brushes';
-import { AREA_MIN_KM, AUTO_PLACE_CELLS, AUTO_PLACE_KM, areaGrid, checkArea, nextAreaName, rectAround, relinkAreas, type Rect } from '../model/areas';
+import { AREA_MIN_KM, AUTO_PLACE_CELLS, AUTO_PLACE_KM, checkArea, gridOf, nextAreaName, rectAround, relinkAreas, type Rect } from '../model/areas';
 import { history } from '../model/history';
 import type { AreaLake, DetailArea } from '../model/types';
 import { areaTileBytes, dropOrphanAreaTiles, loadAreaBiomeTiles, loadAreaLakeTiles, loadAreaTiles, saveAreaBiomeTiles, saveAreaLakeTiles, saveAreaTiles } from '../persistence/areaTiles';
@@ -263,7 +263,7 @@ class AreaLands {
         return dx >= 0 && dx < a.w && y >= a.y && y < a.y + a.h;
       })
       .sort((a, b) => a.w * a.h - b.w * b.h);
-    const have = holding.find((a) => radiusKm >= brushLeast(areaGrid(geo, a, a.cells).cellKm, group) * (1 - 1e-9)) ?? null;
+    const have = holding.find((a) => radiusKm >= brushLeast(gridOf(geo, a).cellKm, group) * (1 - 1e-9)) ?? null;
     let id = have?.id ?? null;
     let before: Record<string, DetailArea> | null = null;
     if (!id) {

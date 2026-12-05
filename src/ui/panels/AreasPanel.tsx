@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { formatLength } from '../../core/units';
 import { editor } from '../../editor/Editor';
 import { areaLands } from '../../editor/areaLands';
-import { areaGrid, rectKm } from '../../model/areas';
+import { gridOf, rectKm } from '../../model/areas';
 import type { DetailArea } from '../../model/types';
 import { estimateStorage } from '../../persistence/projects';
 import { useDoc } from '../../store/docStore';
@@ -43,7 +43,7 @@ function AreaRow({ a }: { a: DetailArea }) {
   if (!editor.model) return null;
   const geo = editor.model.geo;
   const { wKm, hKm } = rectKm(geo, a);
-  const { cellKm } = areaGrid(geo, a, a.cells);
+  const { cellKm } = gridOf(geo, a);
   const finish = () => {
     renameArea(a.id, name);
     setEditing(false);

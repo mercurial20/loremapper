@@ -227,7 +227,8 @@ export class Stroke {
         if (key !== lastKey) {
           lastKey = key;
           if (!this.before.has(key)) {
-            const t = grid.tiles.get(key);
+            // (as it is now; a tile made when asked for, as it is made: see TileGrid.source)
+            const t = grid.tileAt(tx, ty);
             this.before.set(key, t ? (t.slice() as RasterArray) : null);
           }
           tile = grid.ensureTile(tx, ty);

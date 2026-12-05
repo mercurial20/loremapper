@@ -45,14 +45,17 @@ function weights(f: number, out: Float64Array, o: number) {
 
 /**
  * The world's heights enlarged onto an area's grid of `W` × `H` cells. `world(ix, iy)` is the world's
- * height at a cell (wrapping and clamping as the world does).
+ * height at a cell (wrapping and clamping as the world does). With `i0`, `j0`: a window of the
+ * grid alone, `W` × `H` cells from the grid's cell (`i0`, `j0`); each cell of it comes out as it
+ * does in the grid made whole, to the bit (a cell's place is worked out from the grid's corner
+ * either way).
  */
-export function enlarge(world: (ix: number, iy: number) => number, frame: AreaFrame, W: number, H: number): Float32Array {
+export function enlarge(world: (ix: number, iy: number) => number, frame: AreaFrame, W: number, H: number, i0 = 0, j0 = 0): Float32Array {
   // the world cells the grid reaches, read once
-  const wx0 = Math.floor(frame.x + 0.5 / frame.sx - 0.5) - 1;
-  const wy0 = Math.floor(frame.y + 0.5 / frame.sy - 0.5) - 1;
-  const wx1 = Math.floor(frame.x + (W - 0.5) / frame.sx - 0.5) + 2;
-  const wy1 = Math.floor(frame.y + (H - 0.5) / frame.sy - 0.5) + 2;
+  const wx0 = Math.floor(frame.x + (i0 + 0.5) / frame.sx - 0.5) - 1;
+  const wy0 = Math.floor(frame.y + (j0 + 0.5) / frame.sy - 0.5) - 1;
+  const wx1 = Math.floor(frame.x + (i0 + W - 0.5) / frame.sx - 0.5) + 2;
+  const wy1 = Math.floor(frame.y + (j0 + H - 0.5) / frame.sy - 0.5) + 2;
   const ww = wx1 - wx0 + 1;
   const wh = wy1 - wy0 + 1;
   const win = new Float64Array(ww * wh);
@@ -61,7 +64,7 @@ export function enlarge(world: (ix: number, iy: number) => number, frame: AreaFr
   const colI = new Int32Array(W);
   const colW = new Float64Array(W * 4);
   for (let i = 0; i < W; i++) {
-    const u = frame.x + (i + 0.5) / frame.sx - 0.5;
+    const u = frame.x + (i0 + i + 0.5) / frame.sx - 0.5;
     const iu = Math.floor(u);
     colI[i] = iu - 1 - wx0;
     weights(u - iu, colW, i * 4);
@@ -70,7 +73,7 @@ export function enlarge(world: (ix: number, iy: number) => number, frame: AreaFr
   const out = new Float32Array(W * H);
   const tmp = new Float64Array(ww);
   for (let j = 0; j < H; j++) {
-    const v = frame.y + (j + 0.5) / frame.sy - 0.5;
+    const v = frame.y + (j0 + j + 0.5) / frame.sy - 0.5;
     const iv = Math.floor(v);
     weights(v - iv, rowW, 0);
     const r0 = (iv - 1 - wy0) * ww;
@@ -97,9 +100,11 @@ export function bedDepthM(widthM: number): number {
  * Cut the beds of rivers into an area's heights (in place): across a bed the ground sinks by the
  * bed's depth at its middle, less towards its banks, and never rises.
  */
-export function cutBeds(h: Float32Array, W: number, H: number, rivers: KernelRiver[]) {
+export function cutBeds(h: Float32Array, W: number, H: number, rivers: KernelRiver[], i0 = 0, j0 = 0) {
+  // (`i0`, `j0`: `h` is a window of the area's grid, `W` × `H` cells from that cell of it; the
+  // rivers' lines are told in the grid's cells either way, and a cell is cut as in the grid whole)
   // the deepest cut at each cell, taken off once (the stretches of a line overlap at its bends)
-  const cut = new Float32Array(W * H);
+  let cut: Float32Array | null = null;
   for (const r of rivers) {
     const pts = r.points;
     for (let s = 1; s < pts.length; s++) {
@@ -111,10 +116,12 @@ export function cutBeds(h: Float32Array, W: number, H: number, rivers: KernelRiv
       const dx = bx - ax;
       const dy = by - ay;
       const len2 = dx * dx + dy * dy;
-      const x0 = Math.max(0, Math.floor(Math.min(ax, bx) - hw - 1));
-      const x1 = Math.min(W - 1, Math.ceil(Math.max(ax, bx) + hw + 1));
-      const y0 = Math.max(0, Math.floor(Math.min(ay, by) - hw - 1));
-      const y1 = Math.min(H - 1, Math.ceil(Math.max(ay, by) + hw + 1));
+      const x0 = Math.max(i0, Math.floor(Math.min(ax, bx) - hw - 1));
+      const x1 = Math.min(i0 + W - 1, Math.ceil(Math.max(ax, bx) + hw + 1));
+      const y0 = Math.max(j0, Math.floor(Math.min(ay, by) - hw - 1));
+      const y1 = Math.min(j0 + H - 1, Math.ceil(Math.max(ay, by) + hw + 1));
+      if (x0 > x1 || y0 > y1) continue;
+      cut ??= new Float32Array(W * H);
       for (let y = y0; y <= y1; y++)
         for (let x = x0; x <= x1; x++) {
           const px = x + 0.5 - ax;
@@ -128,10 +135,10 @@ export function cutBeds(h: Float32Array, W: number, H: number, rivers: KernelRiv
           const q = (ex * ex + ey * ey) / (half * half);
           if (q >= 1) continue;
           const depth = bedDepthM(half * 2 * r.cellM) * (1 - q);
-          const k = y * W + x;
+          const k = (y - j0) * W + (x - i0);
           if (depth > cut[k]) cut[k] = depth;
         }
     }
   }
-  for (let k = 0; k < h.length; k++) h[k] -= cut[k];
+  if (cut) for (let k = 0; k < h.length; k++) h[k] -= cut[k];
 }

@@ -1,0 +1,225 @@
+import { describe, expect, it } from 'vitest';
+import { flatMap } from '../core/planet';
+import type { DetailArea, PathFeature } from '../model/types';
+import { DRY_LAND, NO_WATER, TerrainModel } from './TerrainModel';
+import { AreaLand } from './areaLand';
+import { Stroke } from './brushes';
+
+/*
+ * A place on the world's lattice (see model/areas.ts) is never held whole: a tile of it is made
+ * when it is looked at. What it shows must be what an area with the same grid, held whole, shows:
+ * the same kernel's relief with the rivers' beds cut, the same biomes and painted water, the same
+ * lakes; and what is made in it must be kept by its hand detail, tile by tile, and come back.
+ */
+
+const LATTICE = 32;
+
+/** A world of 1 km cells: hills, a sea in the south, a lake, painted biomes and water, and a broad river. */
+function world() {
+  const w = new TerrainModel({ ...flatMap(128, 128), gridWidth: 128, gridHeight: 128, cellKm: 1 });
+  w.height.loadFull(Float32Array.from({ length: w.W * w.H }, (_, k) => {
+    const x = k % w.W;
+    const y = Math.floor(k / w.W);
+    return y >= 100 ? -30 : 200 + 60 * Math.sin(x / 3.1) * Math.cos(y / 2.3) + 15 * Math.sin(x * 1.7 + y);
+  }));
+  // (a lake of the world over a few cells, its level above the ground there)
+  for (const [x, y] of [[50, 60], [51, 60], [50, 61], [51, 61], [52, 61]]) {
+    const t = w.lake.ensureTile((x / w.TS) | 0, (y / w.TS) | 0);
+    t[(y % w.TS) * w.TS + (x % w.TS)] = 260;
+  }
+  // (a mark of dry land)
+  w.lake.ensureTile((70 / w.TS) | 0, (66 / w.TS) | 0)[(66 % w.TS) * w.TS + (70 % w.TS)] = DRY_LAND;
+  // (biomes and painted water about the place)
+  for (let y = 24; y < 40; y++)
+    for (let x = 20; x < 40; x++) {
+      const b = w.biome.ensureTile((x / w.biome.TS) | 0, (y / w.biome.TS) | 0);
+      const o = ((y % w.biome.TS) * w.biome.TS + (x % w.biome.TS)) * w.biome.channels;
+      b[o + ((x + y) % 3)] = 200;
+      b[o + 5] = 55;
+    }
+  for (let y = 110; y < 150; y++)
+    for (let x = 100; x < 160; x++) {
+      const g = w.water;
+      g.ensureTile((x / g.TS) | 0, (y / g.TS) | 0)[(y % g.TS) * g.TS + (x % g.TS)] = (x * 7 + y * 3) % 256;
+    }
+  return w;
+}
+
+const river: PathFeature = { id: 'r', kind: 'river', points: [[58.5, 20.5], [57.5, 52.5], [60.5, 64.5], [59.5, 99.5]], width: 1.2, physicalWidth: true, color: '#4f86ad', style: 'solid', taper: false, outlet: { kind: 'water' }, name: '', nameVisible: false, flow: [1, 1, 1, 1] } as unknown as PathFeature;
+const paths = { r: river };
+
+/** A place of 24 by 16 km on the lattice (3 by 2 tiles), and an area with the same grid held whole. */
+function pair(w = world()) {
+  const frame = { x: 48, y: 56, w: 24, h: 16 };
+  const place: DetailArea = { id: 'p', name: 'p', kind: 'relief', ...frame, cells: 24 * LATTICE, lattice: LATTICE, createdAt: 0 };
+  const whole: DetailArea = { id: 'w', name: 'w', kind: 'relief', ...frame, cells: 24 * LATTICE, createdAt: 0 };
+  const a = new AreaLand(w, place);
+  a.bake(paths);
+  a.syncRivers(paths, false);
+  a.derive();
+  const b = new AreaLand(w, whole);
+  b.syncRivers(paths, false);
+  b.bake(paths);
+  b.derive();
+  return { w, a, b, place };
+}
+
+function differing(a: TerrainModel, b: TerrainModel, layer: 'height' | 'biome' | 'water' | 'lake'): number {
+  const ga = a.grid(layer);
+  const gb = b.grid(layer);
+  let n = 0;
+  for (let y = 0; y < ga.H; y++) for (let x = 0; x < ga.W; x++) for (let c = 0; c < ga.channels; c++) if (ga.get(x, y, c) !== gb.get(x, y, c)) n++;
+  return n;
+}
+
+describe('a place on the lattice', () => {
+  it('has the lattice’s grid: the world’s cells divided, in whole tiles', () => {
+    const { a, b } = pair();
+    expect(a.sparse).toBe(true);
+    expect([a.nx, a.ny]).toEqual([768, 512]);
+    expect([b.nx, b.ny]).toEqual([768, 512]);
+    expect(a.cellKm).toBeCloseTo(1 / LATTICE, 12);
+    expect(a.sx).toBe(LATTICE);
+    b.dispose();
+    a.dispose();
+  });
+
+  it('holds nothing until it is looked at, then the tile looked at', () => {
+    const { a } = pair();
+    expect(a.heldTiles).toBe(0);
+    a.model.height.get(300, 300);
+    expect(a.heldTiles).toBe(1);
+    a.dispose();
+  });
+
+  it('shows the relief an area with the same grid shows, to the bit: the kernel’s, with the rivers’ beds cut', () => {
+    const { a, b } = pair();
+    expect(differing(a.model, b.model, 'height')).toBe(0);
+    // (the river's bed is cut in it: its middle lies lower than the land a breadth off)
+    const [rx, ry] = a.toArea(57.5, 60);
+    expect(a.model.height.get(Math.floor(rx), Math.floor(ry))).toBeLessThan(a.model.height.get(Math.floor(rx) + 60, Math.floor(ry)) + 30);
+    a.dispose();
+    b.dispose();
+  });
+
+  it('shows the world’s biomes and painted water as that area does', () => {
+    const { a, b } = pair();
+    expect(differing(a.model, b.model, 'biome')).toBe(0);
+    expect(differing(a.model, b.model, 'water')).toBe(0);
+    a.dispose();
+    b.dispose();
+  });
+
+  it('shows the world’s lakes, its marks of dry land and the river’s standing water as that area does', () => {
+    const { a, b } = pair();
+    const g = b.model.lake;
+    let water = 0;
+    let dry = 0;
+    for (let y = 0; y < g.H; y++)
+      for (let x = 0; x < g.W; x++) {
+        const v = g.get(x, y);
+        if (v === DRY_LAND) dry++;
+        else if (v !== NO_WATER) water++;
+      }
+    expect(water).toBeGreaterThan(5000);
+    expect(dry).toBeGreaterThan(100);
+    expect(differing(a.model, b.model, 'lake')).toBe(0);
+    a.dispose();
+    b.dispose();
+  });
+
+  it('lets go of tiles and makes them again the same', () => {
+    const { a, b } = pair();
+    a.model.height.get(10, 10);
+    a.model.height.get(600, 400);
+    a.model.lake.get(300, 150);
+    expect(a.heldTiles).toBeGreaterThan(1);
+    a.trim((tx, ty) => tx === 0 && ty === 0);
+    expect(a.heldTiles).toBe(1);
+    expect(a.model.lake.tiles.size).toBe(0);
+    expect(differing(a.model, b.model, 'height')).toBe(0);
+    expect(differing(a.model, b.model, 'lake')).toBe(0);
+    a.dispose();
+    b.dispose();
+  });
+
+  it('keeps what is sculpted in it as hand detail of the tiles sculpted, and nothing of the others', () => {
+    const { a, w, place } = pair();
+    const m = a.model;
+    const before = m.height.get(300, 300);
+    const far = m.height.get(700, 100);
+    const stroke = new Stroke(m, 'raise', { radiusKm: 0.6, strength: 1, falloff: 0.5, opacity: 1 });
+    stroke.dab(300.5, 300.5);
+    const change = stroke.finish()!;
+    expect(change).not.toBeNull();
+    const raised = m.height.get(300, 300);
+    expect(raised).toBeGreaterThan(before + 1);
+    a.settle();
+    const touched = [...change.after.keys()];
+    expect(touched.length).toBeGreaterThan(0);
+    for (const k of touched) expect(a.detailTile(k)).not.toBeNull();
+    // (a tile the stroke did not reach has no detail to keep)
+    expect(a.detailTile(m.height.key(2, 0))).toBeNull();
+    // (let go of, the tile comes back as it was sculpted; kept and loaded into the place made anew, the same)
+    a.trim(() => false);
+    expect(m.height.get(300, 300)).toBeCloseTo(raised, 3);
+    const kept = new Map(touched.map((k) => [a.storeIndex(k), a.detailTile(k)!] as const));
+    const again = new AreaLand(w, place);
+    again.load(again.fromStore(kept), paths);
+    expect(again.model.height.get(300, 300)).toBeCloseTo(raised, 3);
+    expect(again.model.height.get(700, 100)).toBe(far);
+    // (undone, the tile has no detail any more)
+    m.applyTiles(change, 'before');
+    a.settle();
+    for (const k of touched) expect(a.detailTile(k)).toBeNull();
+    expect(m.height.get(300, 300)).toBe(before);
+    a.dispose();
+    again.dispose();
+  });
+
+  it('keeps a tile under the lattice’s own tile, so that another frame over the same ground reads it where it lies', () => {
+    const { a, w } = pair();
+    const m = a.model;
+    const stroke = new Stroke(m, 'raise', { radiusKm: 0.5, strength: 1, falloff: 0.5, opacity: 1 });
+    // (in the place's tile (1, 1): the world's cells 56 … 64 east, 64 … 72 south)
+    stroke.dab(400.5, 400.5);
+    const change = stroke.finish()!;
+    a.settle();
+    const [wx, wy] = a.toWorld(400.5, 400.5);
+    const raised = m.height.get(400, 400);
+    const kept = new Map([...change.after.keys()].map((k) => [a.storeIndex(k), a.detailTile(k)!] as const));
+    // (a frame that begins a tile farther west and north, and is larger)
+    const moved: DetailArea = { id: 'q', name: 'q', kind: 'relief', x: 40, y: 48, w: 40, h: 32, cells: 40 * LATTICE, lattice: LATTICE, createdAt: 0 };
+    const b = new AreaLand(w, moved);
+    b.load(b.fromStore(kept), paths);
+    const [bx, by] = b.toArea(wx, wy);
+    expect(b.model.height.get(Math.floor(bx), Math.floor(by))).toBeCloseTo(raised, 3);
+    a.dispose();
+    b.dispose();
+  });
+
+  it('lets its detail ride on the land when the world rises under it', () => {
+    const { a, w } = pair();
+    const m = a.model;
+    const before = m.height.get(300, 300);
+    const stroke = new Stroke(m, 'raise', { radiusKm: 0.6, strength: 1, falloff: 0.5, opacity: 1 });
+    stroke.dab(300.5, 300.5);
+    stroke.finish();
+    a.settle();
+    const lift = m.height.get(300, 300) - before;
+    for (const t of w.height.tiles.values()) for (let i = 0; i < t.length; i++) t[i] += 10;
+    expect(a.rebase(paths, 'keep')).toBeNull();
+    expect(m.height.get(300, 300)).toBeCloseTo(before + 10 + lift, 2);
+    expect(m.height.get(700, 100)).toBeCloseTo(new AreaLand(w, { ...a.rect, id: 'z', name: 'z', kind: 'relief', cells: 768, lattice: LATTICE, createdAt: 0 }).model.height.get(700, 100), 6);
+    a.dispose();
+  });
+
+  it('fades a brush out over the same narrow band whatever its size', () => {
+    const { a } = pair();
+    expect(a.edgeWeight(0, 300)).toBe(0);
+    expect(a.edgeWeight(12, 300)).toBeGreaterThan(0);
+    expect(a.edgeWeight(12, 300)).toBeLessThan(1);
+    expect(a.edgeWeight(30, 300)).toBe(1);
+    a.dispose();
+  });
+});

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Geo } from '../core/geo';
 import { defaultPlanet, flatMap } from '../core/planet';
-import { AREA_CELLS, AREA_CELLS_FINE, AUTO_PLACE_CELLS, AUTO_PLACE_KM, areaGrid, areaWeight, checkArea, grownRect, largestSideKm, rectAround, rectBetween, rectKm, relinkAreas, nextAreaName } from './areas';
+import { AREA_CELLS, AREA_CELLS_FINE, AUTO_PLACE_CELLS, AUTO_PLACE_KM, PLACE_TS, areaGrid, areaWeight, checkArea, gridOf, grownRect, largestSideKm, latticeAt, latticeStep, onLattice, placeWeight, rectAround, rectBetween, rectKm, relinkAreas, nextAreaName } from './areas';
 import type { DetailArea } from './types';
 
 const flat = flatMap(10000, 10000);
@@ -153,5 +153,51 @@ describe('a place grown by nesting', () => {
     expect(areaWeight(c.nx, c.ny).memory).toBe(2048 * 2048 * 4);
     const u = checkArea(geo, map, { inner }, grownRect(geo, map, inner, 20, 20), AREA_CELLS);
     expect(areaWeight(u.nx, u.ny).memory).toBe(1024 * 1024 * 4);
+  });
+});
+
+describe('the lattice of places', () => {
+  // (the user's map: 1000 km of 4096 cells, a cell of 244 m)
+  const planet = { ...flatMap(1000, 1000), gridWidth: 4096, gridHeight: 4096, cellKm: 1000 / 4096 };
+  const geo = new Geo(planet);
+  const map = { W: 4096, H: 4096 };
+
+  it('has a cell of about a metre: the world’s cell divided by a power of two', () => {
+    const lattice = latticeAt(geo, 2000);
+    expect(lattice).toBe(256);
+    expect((1000 / 4096 / lattice) * 1000).toBeCloseTo(0.954, 3);
+    // (a tile of it is a cell of this world)
+    expect(latticeStep(lattice)).toBe(1);
+    // (other worlds: a cell of 117 m, of 7.8 km, of 2 m)
+    expect(latticeAt(new Geo({ ...flatMap(480, 480), gridWidth: 4096, gridHeight: 4096, cellKm: 480 / 4096 }), 100)).toBe(128);
+    expect(latticeAt(new Geo({ ...flatMap(8000, 8000), gridWidth: 1024, gridHeight: 1024, cellKm: 8000 / 1024 }), 100)).toBe(8192);
+    expect(latticeAt(new Geo({ ...flatMap(2, 2), gridWidth: 1024, gridHeight: 1024, cellKm: 2 / 1024 }), 100)).toBe(4);
+  });
+
+  it('lays a frame on whole tiles, outwards, and keeps it on the map', () => {
+    expect(onLattice(geo, map, { x: 100.3, y: 200.7, w: 4.1, h: 3.9 }, 256)).toEqual({ x: 100, y: 200, w: 5, h: 5 });
+    expect(onLattice(geo, map, { x: 100, y: 200, w: 4, h: 4 }, 256)).toEqual({ x: 100, y: 200, w: 4, h: 4 });
+    // (smaller than a tile: a tile)
+    expect(onLattice(geo, map, { x: 100.4, y: 200.4, w: 0.2, h: 0.2 }, 256)).toEqual({ x: 100, y: 200, w: 1, h: 1 });
+    // (past the map's edge: moved back onto it)
+    expect(onLattice(geo, map, { x: 4094.5, y: -2, w: 4, h: 4 }, 256)).toEqual({ x: 4091, y: 0, w: 5, h: 4 });
+    // (a lattice whose tile is two of the world's cells)
+    expect(onLattice(geo, map, { x: 101, y: 201, w: 2.5, h: 1 }, 128)).toEqual({ x: 100, y: 200, w: 4, h: 2 });
+    expect(latticeStep(128) * 128).toBe(PLACE_TS);
+  });
+
+  it('gives a place the lattice’s grid whatever its size, and an area made before its own', () => {
+    const place = { x: 100, y: 200, w: 41, h: 12, cells: 41 * 256, lattice: 256 };
+    const g = gridOf(geo, place);
+    expect([g.nx, g.ny]).toEqual([41 * 256, 12 * 256]);
+    expect(g.cellKm * 1000).toBeCloseTo(0.954, 3);
+    const old = { x: 100, y: 200, w: 41, h: 12, cells: 1024 };
+    expect(gridOf(geo, old)).toEqual(areaGrid(geo, old, 1024));
+  });
+
+  it('weighs, wholly worked over, 6 MB a square kilometre: 24, 54, 150 and 600 MB for 2, 3, 5 and 10 km', () => {
+    const mb = (km: number) => Math.round(placeWeight(km, km).memory / 1e6);
+    expect([mb(2), mb(3), mb(5), mb(10)]).toEqual([24, 54, 150, 600]);
+    expect(placeWeight(10, 10).disk).toBeLessThan(placeWeight(10, 10).memory / 10);
   });
 });

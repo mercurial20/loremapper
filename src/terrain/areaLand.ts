@@ -1,4 +1,4 @@
-import { areaGrid } from '../model/areas';
+import { gridOf } from '../model/areas';
 import { riverNet, riverShape } from '../model/rivers';
 import type { DetailArea, PathFeature, Vec2 } from '../model/types';
 import { RiverField } from './riverField';
@@ -34,6 +34,8 @@ export const KERNEL_VERSION = KERNEL_V1;
 
 /** An area grid's tiles, cells (as the world's). */
 const AREA_TS = 256;
+/** The band at the edge of a place on the lattice over which a stroke fades out, and the place's own land into the world's, cells. */
+export const EDGE_CELLS = 24;
 /** The step along a river at which its line and widths are worked out for areas, world cells. */
 const RIVER_STEP = 0.05;
 /**
@@ -101,12 +103,30 @@ export class AreaLand {
    */
   auto: Record<string, DetailArea> | null = null;
   private world: TerrainModel;
+  /**
+   * On the world's lattice (see model/areas.ts): a grid of a metre a cell over kilometres, never
+   * held whole. Its model's layers hold a tile only while it is looked at or worked on: a tile
+   * asked for is made then (see TileGrid.source), the heights as the kernel's relief there plus
+   * the hand detail kept for the tile, the biomes, water and lakes from the world and its own;
+   * a tile let go of (`trim`) comes back the same. What is kept is the hand detail, tile by tile,
+   * only where there is any (`detail`); an area with a grid of its own is held whole, as before.
+   */
+  readonly sparse: boolean;
+  /** (On the lattice.) The hand detail of the tiles that have any, by tile: their heights less the kernel's relief. */
+  private detail = new Map<number, Float32Array>();
+  /** (On the lattice.) Tiles whose heights were written to since their hand detail was last told from them (see `settle`). */
+  private loose = new Set<number>();
+  /** (On the lattice.) The kernel's relief of the tiles lately asked for, the latest last. */
+  private bases = new Map<number, Float32Array>();
+  /** (On the lattice.) The rivers' lines its relief is made by now. */
+  private paths: Record<string, PathFeature> = {};
 
   constructor(world: TerrainModel, area: DetailArea) {
     this.world = world;
     this.id = area.id;
     this.rect = { x: area.x, y: area.y, w: area.w, h: area.h };
-    const g = areaGrid(world.geo, area, area.cells);
+    const g = gridOf(world.geo, area);
+    this.sparse = !!area.lattice;
     this.nx = g.nx;
     this.ny = g.ny;
     this.cellKm = g.cellKm;
@@ -115,6 +135,166 @@ export class AreaLand {
     const up = (n: number) => Math.max(AREA_TS, Math.ceil(n / AREA_TS) * AREA_TS);
     this.model = new TerrainModel({ ...world.planet, mapType: 'flat', cellKm: g.cellKm, gridWidth: up(g.nx), gridHeight: up(g.ny), tileSize: AREA_TS });
     this.rivers = new RiverField(this.model);
+    if (this.sparse) {
+      const m = this.model;
+      m.height.source = (tx, ty) => this.heightTile(tx, ty);
+      m.biome.source = (tx, ty) => this.deriveTile('biome', tx, ty) as Uint8Array | null;
+      m.water.source = (tx, ty) => this.deriveTile('water', tx, ty) as Uint8Array | null;
+      m.lake.source = (tx, ty) => this.lakeTile(tx, ty);
+      // (heights written to: their hand detail is told from them when the edit is done)
+      m.subscribe((layer, rect) => {
+        if (layer !== 'height') return;
+        const hg = m.height;
+        if (!rect) {
+          for (const k of hg.tiles.keys()) this.loose.add(k);
+          return;
+        }
+        const TS = hg.TS;
+        for (let ty = Math.max(0, Math.floor(rect.y0 / TS)); ty <= Math.min(hg.NY - 1, Math.floor(rect.y1 / TS)); ty++)
+          for (let tx = Math.max(0, Math.floor(rect.x0 / TS)); tx <= Math.min(hg.NX - 1, Math.floor(rect.x1 / TS)); tx++) this.loose.add(hg.key(tx, ty));
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------- on the lattice: tiles made when asked for
+
+  /** How many tiles' kernel relief is kept at hand (a tile is a quarter of a megabyte). */
+  private static readonly BASES = 96;
+
+  /** (On the lattice.) The kernel's relief of a tile, from the world as it is now. */
+  private baseTile(tx: number, ty: number): Float32Array {
+    const k = this.model.height.key(tx, ty);
+    const have = this.bases.get(k);
+    if (have) {
+      this.bases.delete(k);
+      this.bases.set(k, have);
+      return have;
+    }
+    const w = this.world;
+    const TS = AREA_TS;
+    const h = enlarge((ix, iy) => w.height.get(ix, iy), { x: this.rect.x, y: this.rect.y, sx: this.sx, sy: this.sy }, TS, TS, tx * TS, ty * TS);
+    cutBeds(h, TS, TS, this.pieces().kernel, tx * TS, ty * TS);
+    this.bases.set(k, h);
+    if (this.bases.size > AreaLand.BASES) this.bases.delete(this.bases.keys().next().value!);
+    return h;
+  }
+
+  /** (On the lattice.) The rivers over the place, cut from the lines its relief is made by. */
+  private pieces() {
+    return this.riverCache ?? this.riverPieces(this.paths);
+  }
+
+  /** (On the lattice.) A tile's heights: the kernel's relief there and the hand detail kept for the tile. */
+  private heightTile(tx: number, ty: number): Float32Array {
+    const out = this.baseTile(tx, ty).slice();
+    const d = this.detail.get(this.model.height.key(tx, ty));
+    if (d) for (let i = 0; i < out.length; i++) out[i] += d[i];
+    return out;
+  }
+
+  /**
+   * (On the lattice.) The hand detail of the tiles written to is told from their heights: what
+   * they hold over the kernel's relief (none: the tile has no detail any more). Called when an
+   * edit is done, while the world under the place is still as it was when the edit was made.
+   */
+  settle() {
+    if (!this.loose.size) return;
+    const g = this.model.height;
+    for (const k of this.loose) {
+      const t = g.tiles.get(k);
+      // (let go of since: it is as its detail has it)
+      if (!t) continue;
+      const [tx, ty] = g.tileXY(k);
+      const b = this.baseTile(tx, ty);
+      const d = new Float32Array(t.length);
+      let any = false;
+      for (let i = 0; i < t.length; i++) {
+        d[i] = t[i] - b[i];
+        if (d[i] !== 0) any = true;
+      }
+      if (any) this.detail.set(k, d);
+      else this.detail.delete(k);
+    }
+    this.loose.clear();
+  }
+
+  /** (On the lattice.) Whether something made in the place lies in a tile: hand detail, a lake or a biome of its own. Such tiles are shown from afar too. */
+  holdsWork(tx: number, ty: number): boolean {
+    const k = this.model.height.key(tx, ty);
+    return this.detail.has(k) || this.loose.has(k) || this.own.has(k) || this.ownBiome.has(k);
+  }
+
+  /** (On the lattice.) The tiles that hold something made in the place (see `holdsWork`). */
+  workTiles(): [number, number][] {
+    const g = this.model.height;
+    return [...new Set([...this.detail.keys(), ...this.loose, ...this.own.keys(), ...this.ownBiome.keys()])].map((k) => g.tileXY(k));
+  }
+
+  /**
+   * (On the lattice.) Let go of the tiles `keep` does not hold, in every layer: they are made
+   * again, the same, when next asked for. Tiles being written to are told first (see `settle`).
+   */
+  trim(keep: (tx: number, ty: number) => boolean) {
+    this.settle();
+    const m = this.model;
+    for (const layer of ['height', 'biome', 'water', 'lake'] as const) m.grid(layer).forgetBut(keep);
+  }
+
+  /** (On the lattice.) How many tiles of heights are held now. */
+  get heldTiles(): number {
+    return this.model.height.tiles.size;
+  }
+
+  /**
+   * (On the lattice.) The world's ground or a river's bed changed under the place: its relief is
+   * the kernel's of the new land wherever it is next asked for, with the hand detail riding on it.
+   */
+  private reground(paths: Record<string, PathFeature>) {
+    this.settle();
+    this.paths = paths;
+    this.riverPieces(paths);
+    this.bases.clear();
+    this.model.height.forgetAll();
+    this.model.lake.forgetAll();
+    this.lakeReach = null;
+    this.model.redraw('height', null);
+    this.model.redraw('lake', null);
+  }
+
+  /**
+   * The lattice's tile that a tile of its grid is: what the tile is kept under, so that a tile
+   * kept stays where it is in the world when the place's frame is changed. (An area with a grid
+   * of its own: the tile's key in that grid, as it was always kept.)
+   */
+  storeIndex(k: number): number {
+    if (!this.sparse) return k;
+    const g = this.model.height;
+    const [tx, ty] = g.tileXY(k);
+    const round = this.latticeRound;
+    const gx = Math.round((this.rect.x * this.sx) / AREA_TS) + tx;
+    return (Math.round((this.rect.y * this.sy) / AREA_TS) + ty) * round + (((gx % round) + round) % round);
+  }
+
+  /** Tiles as they were kept (by `storeIndex`), by the tiles of its grid; those that lie outside its frame are left out. */
+  fromStore<T>(tiles: Map<number, T>): Map<number, T> {
+    if (!this.sparse) return tiles;
+    const g = this.model.height;
+    const round = this.latticeRound;
+    const x0 = Math.round((this.rect.x * this.sx) / AREA_TS);
+    const y0 = Math.round((this.rect.y * this.sy) / AREA_TS);
+    const out = new Map<number, T>();
+    for (const [index, t] of tiles) {
+      const ty = Math.floor(index / round) - y0;
+      let tx = (index % round) - x0;
+      if (this.world.geo.wraps) tx = ((tx % round) + round) % round;
+      if (tx >= 0 && ty >= 0 && tx < g.NX && ty < g.NY) out.set(g.key(tx, ty), t);
+    }
+    return out;
+  }
+
+  /** Lattice tiles round the world, east to west. */
+  private get latticeRound(): number {
+    return Math.ceil((this.world.W * this.sx) / AREA_TS);
   }
 
   /** A world position in the area's cells. */
@@ -165,6 +345,12 @@ export class AreaLand {
   /** Its heights made by the kernel, with no detail of its own yet. */
   bake(paths: Record<string, PathFeature>) {
     const m = this.model;
+    if (this.sparse) {
+      // (nothing is made until it is looked at)
+      this.paths = paths;
+      this.riverPieces(paths);
+      return;
+    }
     this.base = this.kernel(paths);
     m.height.loadFull(this.base);
     m.changed('height', null);
@@ -180,6 +366,16 @@ export class AreaLand {
   load(tiles: Map<number, Float32Array>, paths: Record<string, PathFeature>, whole = false) {
     const m = this.model;
     const g = m.height;
+    if (this.sparse) {
+      // (the hand detail alone is held; a tile's heights are made of it when the tile is looked at)
+      this.paths = paths;
+      this.riverPieces(paths);
+      this.detail.clear();
+      for (const [k, t] of tiles) if (t.length === g.TS * g.TS) this.detail.set(k, t);
+      g.forgetAll();
+      this.fresh = false;
+      return;
+    }
     this.base = this.kernel(paths);
     g.loadFull(this.base);
     const TS = g.TS;
@@ -205,6 +401,10 @@ export class AreaLand {
   /** The hand detail of a tile of its grid, as it is kept: its heights less the kernel's relief. */
   detailTile(k: number): Float32Array | null {
     const g = this.model.height;
+    if (this.sparse) {
+      this.settle();
+      return this.detail.get(k) ?? null;
+    }
     const t = g.tiles.get(k);
     if (!t || !this.base) return null;
     const TS = g.TS;
@@ -224,6 +424,12 @@ export class AreaLand {
    * where it changed by half a metre or more, less where by less). Returns the area's undo record.
    */
   rebase(paths: Record<string, PathFeature>, mode: 'keep' | 'reset'): TileChange | null {
+    if (this.sparse) {
+      // (on the lattice the hand detail rides on the new land whatever the setting: where the
+      // land changed is not known tile by tile once the old land is gone)
+      this.reground(paths);
+      return null;
+    }
     const old = this.base;
     const nb = this.kernel(paths);
     this.base = nb;
@@ -267,7 +473,8 @@ export class AreaLand {
 
   /** Its base made again from the world as it is (after an undo restored the world and the area). */
   resetBase(paths: Record<string, PathFeature>) {
-    this.base = this.kernel(paths);
+    if (this.sparse) this.reground(paths);
+    else this.base = this.kernel(paths);
   }
 
   /**
@@ -275,7 +482,8 @@ export class AreaLand {
    * band at its edge, none at the edge, so the hand detail meets the world's land without a seam.
    */
   edgeWeight(ax: number, ay: number): number {
-    const band = Math.max(8, Math.max(this.nx, this.ny) * 0.04);
+    // (on the lattice a band of the same breadth whatever the place's size: a place of ten km is not faded over hundreds of metres)
+    const band = this.sparse ? EDGE_CELLS : Math.max(8, Math.max(this.nx, this.ny) * 0.04);
     const d = Math.min(ax, ay, this.nx - ax, this.ny - ay);
     const t = Math.min(1, Math.max(0, d / band));
     return t * t * (3 - 2 * t);
@@ -378,7 +586,9 @@ export class AreaLand {
         const piece = old && samePoints(old.points, points) && sameValues(old.widths, widths) ? old : { points, widths, cellM: this.cellKm * 1000 };
         kernel.push(piece);
         const wMax = Math.max(...widths);
-        if (wMax > FIELD_MAX_CELLS) {
+        // (on the lattice every river stands in its bed as water: the rivers' field is made river by
+        // river over the whole grid, which a grid of kilometres at a metre a cell is too great for)
+        if (this.sparse || wMax > FIELD_MAX_CELLS) {
           wide.push(piece);
           return;
         }
@@ -415,6 +625,15 @@ export class AreaLand {
 
   /** Its rivers drawn again from the world's lines (nothing to do while they stay as they were). */
   syncRivers(paths: Record<string, PathFeature>, standWater = true): CellRect | null {
+    if (this.sparse) {
+      const was = this.riverCache?.kernel;
+      this.paths = paths;
+      const { kernel } = this.riverPieces(paths);
+      if (kernel === was) return null;
+      // (the rivers over the place changed: their beds and their water are made again where looked at)
+      this.reground(paths);
+      return { x0: 0, y0: 0, x1: this.model.W - 1, y1: this.model.H - 1 };
+    }
     const { field } = this.riverPieces(paths);
     if (field === this.drawnField) return null;
     // (the rivers over the area changed)
@@ -430,9 +649,21 @@ export class AreaLand {
    * tenths of its depth). The terrain shader draws water where the ground is below it, as a lake's.
    */
   private standWideRivers() {
+    const g = this.model.lake;
+    this.standRivers(0, 0, g.W - 1, g.H - 1, (x, y, level) => {
+      const tx = (x / g.TS) | 0;
+      const ty = (y / g.TS) | 0;
+      const tile = g.ensureTile(tx, ty);
+      const li = (y - ty * g.TS) * g.TS + (x - tx * g.TS);
+      const cur = tile[li];
+      if (cur === NO_WATER || level > cur) tile[li] = level;
+    });
+  }
+
+  /** The broad rivers' standing water (see standWideRivers) over a window of the grid's cells, both ends within it: `put` is given each cell of a bed and the water's level there. */
+  private standRivers(cx0: number, cy0: number, cx1: number, cy1: number, put: (x: number, y: number, level: number) => void) {
     const wide = this.riverCache?.wide;
     if (!wide?.length) return;
-    const g = this.model.lake;
     const h = this.model.height;
     for (const r of wide) {
       const pts = r.points;
@@ -445,10 +676,11 @@ export class AreaLand {
         const dx = bx - ax;
         const dy = by - ay;
         const len2 = dx * dx + dy * dy;
-        const x0 = Math.max(0, Math.floor(Math.min(ax, bx) - hw - 1));
-        const x1 = Math.min(g.W - 1, Math.ceil(Math.max(ax, bx) + hw + 1));
-        const y0 = Math.max(0, Math.floor(Math.min(ay, by) - hw - 1));
-        const y1 = Math.min(g.H - 1, Math.ceil(Math.max(ay, by) + hw + 1));
+        const x0 = Math.max(cx0, Math.floor(Math.min(ax, bx) - hw - 1));
+        const x1 = Math.min(cx1, Math.ceil(Math.max(ax, bx) + hw + 1));
+        const y0 = Math.max(cy0, Math.floor(Math.min(ay, by) - hw - 1));
+        const y1 = Math.min(cy1, Math.ceil(Math.max(ay, by) + hw + 1));
+        if (x0 > x1 || y0 > y1) continue;
         // the level at the stretch's ends (between them it runs straight)
         const la = h.sample(ax, ay) + 0.9 * bedDepthM(wa * r.cellM);
         const lb = h.sample(bx, by) + 0.9 * bedDepthM(wb * r.cellM);
@@ -462,13 +694,7 @@ export class AreaLand {
             const ey = py - t * dy;
             const half = (wa + (wb - wa) * t) / 2;
             if (half <= 0 || ex * ex + ey * ey >= half * half) continue;
-            const level = la + (lb - la) * t;
-            const tx = (x / g.TS) | 0;
-            const ty = (y / g.TS) | 0;
-            const tile = g.ensureTile(tx, ty);
-            const li = (y - ty * g.TS) * g.TS + (x - tx * g.TS);
-            const cur = tile[li];
-            if (cur === NO_WATER || level > cur) tile[li] = level;
+            put(x, y, la + (lb - la) * t);
           }
       }
     }
@@ -609,6 +835,84 @@ export class AreaLand {
     }
   }
 
+  /**
+   * (On the lattice.) A tile of the lakes' layer, made when asked for: as `deriveLakes` makes the
+   * whole layer, over the tile alone. The world's lakes stand where the place's own ground lies
+   * under their level, joined to the lake within the tile and a tile about it (water reaches no
+   * farther from a lake's own cells than a cell of the world, which a tile is or is more than);
+   * the world's marks of dry land; the rivers' water standing in their beds; and over them the
+   * lakes and marks made in the place itself. Null: the tile holds no water and no mark.
+   */
+  private lakeTile(tx: number, ty: number): Float32Array | null {
+    const m = this.model;
+    const g = m.lake;
+    const h = m.height;
+    const wl = this.world.lake;
+    const TS = g.TS;
+    const i0 = tx * TS;
+    const j0 = ty * TS;
+    const out = new Float32Array(TS * TS).fill(NO_WATER);
+    let any = false;
+    const a0 = Math.max(0, i0 - TS);
+    const b0 = Math.max(0, j0 - TS);
+    const a1 = Math.min(m.W, i0 + 2 * TS);
+    const b1 = Math.min(m.H, j0 + 2 * TS);
+    lakesOverArea(
+      { x: this.rect.x + a0 / this.sx, y: this.rect.y + b0 / this.sy, sx: this.sx, sy: this.sy },
+      a1 - a0,
+      b1 - b0,
+      (i, j) => h.get(a0 + i, b0 + j),
+      (cx, cy) => {
+        if (cy < 0 || cy >= wl.H || (!wl.wrap && (cx < 0 || cx >= wl.W))) return NO_WATER;
+        const v = wl.get(cx, cy);
+        return isLake(v) ? v : NO_WATER;
+      },
+      (i, j, level) => {
+        const x = a0 + i - i0;
+        const y = b0 + j - j0;
+        if (x < 0 || y < 0 || x >= TS || y >= TS) return;
+        out[y * TS + x] = level;
+        any = true;
+      },
+    );
+    // (the world's marks of dry land, as in deriveLakes)
+    const sx = this.sx;
+    const sy = this.sy;
+    for (let cy = Math.floor(this.rect.y + j0 / sy) - 1; cy <= Math.floor(this.rect.y + (j0 + TS) / sy) + 1; cy++)
+      for (let cx = Math.floor(this.rect.x + i0 / sx) - 1; cx <= Math.floor(this.rect.x + (i0 + TS) / sx) + 1; cx++) {
+        if (cy < 0 || cy >= wl.H || (!wl.wrap && (cx < 0 || cx >= wl.W))) continue;
+        let near = false;
+        for (let dy = -1; dy <= 1 && !near; dy++) for (let dx = -1; dx <= 1 && !near; dx++) near = wl.get(cx + dx, Math.min(wl.H - 1, Math.max(0, cy + dy))) === DRY_LAND;
+        if (!near || this.world.seaAt(cx, cy)) continue;
+        const x0 = Math.max(i0, Math.floor((cx - this.rect.x) * sx));
+        const x1 = Math.min(i0 + TS - 1, Math.ceil((cx + 1 - this.rect.x) * sx) - 1);
+        const y0 = Math.max(j0, Math.floor((cy - this.rect.y) * sy));
+        const y1 = Math.min(j0 + TS - 1, Math.ceil((cy + 1 - this.rect.y) * sy) - 1);
+        for (let y = y0; y <= y1; y++)
+          for (let x = x0; x <= x1; x++) {
+            const o = (y - j0) * TS + (x - i0);
+            if (out[o] === NO_WATER) {
+              out[o] = DRY_LAND;
+              any = true;
+            }
+          }
+      }
+    this.standRivers(i0, j0, i0 + TS - 1, j0 + TS - 1, (x, y, level) => {
+      const o = (y - j0) * TS + (x - i0);
+      const cur = out[o];
+      if (cur === NO_WATER || level > cur) out[o] = level;
+      any = true;
+    });
+    const own = this.own.get(g.key(tx, ty));
+    if (own)
+      for (let i = 0; i < own.length; i++)
+        if (own[i] !== NO_WATER) {
+          out[i] = own[i];
+          any = true;
+        }
+    return any ? out : null;
+  }
+
   /** Called when its own lakes change: what the world keeps of them (see AreaLake in the model) is made again. */
   onLakes: (() => void) | null = null;
 
@@ -697,6 +1001,8 @@ export class AreaLand {
     if (change.layer !== 'height') return null;
     // (ground changed far from every lake changes none of them: most strokes of a brush)
     const where = changeBounds(this.model, change);
+    // (on the lattice: the water about the ground that changed, a river's in its bed too, is made again where looked at)
+    if (this.sparse && where) this.deriveLayer('lake', { x0: where.x0 - AREA_TS, y0: where.y0 - AREA_TS, x1: where.x1 + AREA_TS, y1: where.y1 + AREA_TS });
     if (!where || !this.nearLakes(where)) return null;
     if (!this.own.size) {
       // (none of its own: the world's lakes over it, by its new ground)
@@ -705,12 +1011,15 @@ export class AreaLand {
     }
     // (worked out on its own lakes alone: the world's lakes over the area go by its ground as it is)
     const g = this.model.lake;
-    g.tiles.clear();
+    const source = g.source;
+    g.source = null;
+    g.forgetAll();
     for (const [k, t] of this.own) {
       const [tx, ty] = g.tileXY(k);
       g.ensureTile(tx, ty).set(t);
     }
     const followed = lakesFollowGround(this.model, change);
+    g.source = source;
     const out = followed ? this.adoptLakes(followed) : null;
     if (!out) this.deriveLayer('lake', null);
     return out;
@@ -830,6 +1139,19 @@ export class AreaLand {
   }
 
   private deriveLayer(layer: Extract<RasterLayer, 'biome' | 'lake' | 'water'>, ar: CellRect | null) {
+    if (this.sparse) {
+      // (on the lattice a layer is made tile by tile when asked for: its tiles there are let go of,
+      // and what shows them is told to ask again)
+      const g = this.model.grid(layer);
+      if (layer === 'lake') this.lakeReach = null;
+      if (!ar) g.forgetAll();
+      else {
+        const span = g.TS * g.scale;
+        g.forgetBut((tx, ty) => tx * span > ar.x1 + g.scale || tx * span + span < ar.x0 - g.scale || ty * span > ar.y1 + g.scale || ty * span + span < ar.y0 - g.scale);
+      }
+      this.model.redraw(layer, ar);
+      return;
+    }
     if (layer === 'lake') {
       // (the world's lakes or its own may have changed: where lakes may be is found again when asked)
       this.lakeReach = null;
@@ -857,6 +1179,36 @@ export class AreaLand {
       this.model.persistDirty.lake.clear();
       return;
     }
+    const dst = this.model.grid(layer);
+    const ds = dst.scale;
+    const span = dst.TS * ds;
+    let changed = false;
+    for (let ty = 0; ty < dst.NY; ty++)
+      for (let tx = 0; tx < dst.NX; tx++) {
+        const ax0 = tx * span;
+        const ay0 = ty * span;
+        if (ar && (ax0 > ar.x1 + ds || ax0 + span < ar.x0 - ds || ay0 > ar.y1 + ds || ay0 + span < ar.y0 - ds)) continue;
+        const key = dst.key(tx, ty);
+        const t = this.deriveTile(layer, tx, ty);
+        // (a tile under which the world has none of this layer, and the area none of its own, stays empty)
+        if (!t) {
+          if (dst.tiles.delete(key)) changed = true;
+          continue;
+        }
+        dst.tiles.set(key, t);
+        changed = true;
+      }
+    if (changed) this.model.changed(layer, null);
+    this.model.persistReset.delete(layer);
+    this.model.persistDirty[layer].clear();
+  }
+
+  /**
+   * A tile of the area's biomes or painted water: the world's there, blended between the world's
+   * cells, and (the biomes) those painted in the area itself laid over them. Null: the world has
+   * none of the layer about the tile, and the area none of its own.
+   */
+  private deriveTile(layer: 'biome' | 'water', tx: number, ty: number): RasterArray | null {
     const src = this.world.grid(layer);
     const dst = this.model.grid(layer);
     const ws = src.scale;
@@ -864,52 +1216,39 @@ export class AreaLand {
     const C = dst.channels;
     const TS = dst.TS;
     const span = TS * ds;
-    // whether the world has anything of this layer around a rect of world cells
-    const has = (x0: number, y0: number, x1: number, y1: number) => {
+    const ax0 = tx * span;
+    const ay0 = ty * span;
+    const [wx0, wy0] = this.toWorld(ax0, ay0);
+    const [wx1, wy1] = this.toWorld(ax0 + span, ay0 + span);
+    // (the biomes painted in the area itself, over the world's)
+    const own = layer === 'biome' ? this.ownBiome.get(dst.key(tx, ty)) : undefined;
+    if (!own) {
+      // whether the world has anything of this layer around the tile
       const st = src.TS * ws;
-      for (let ty = Math.max(0, Math.floor(y0 / st)); ty <= Math.min(src.NY - 1, Math.floor(y1 / st)); ty++)
-        for (let tx = Math.floor(x0 / st); tx <= Math.floor(x1 / st); tx++) {
-          if (!src.wrap && (tx < 0 || tx >= src.NX)) continue;
-          if (src.tiles.has(src.key(src.wrapTileX(tx), ty))) return true;
+      let has = false;
+      for (let sty = Math.max(0, Math.floor((wy0 - 2) / st)); sty <= Math.min(src.NY - 1, Math.floor((wy1 + 2) / st)) && !has; sty++)
+        for (let stx = Math.floor((wx0 - 2) / st); stx <= Math.floor((wx1 + 2) / st) && !has; stx++) {
+          if (!src.wrap && (stx < 0 || stx >= src.NX)) continue;
+          has = src.tiles.has(src.key(src.wrapTileX(stx), sty));
         }
-      return false;
-    };
-    let changed = false;
-    for (let ty = 0; ty < dst.NY; ty++)
-      for (let tx = 0; tx < dst.NX; tx++) {
-        const ax0 = tx * span;
-        const ay0 = ty * span;
-        if (ar && (ax0 > ar.x1 + ds || ax0 + span < ar.x0 - ds || ay0 > ar.y1 + ds || ay0 + span < ar.y0 - ds)) continue;
-        const [wx0, wy0] = this.toWorld(ax0, ay0);
-        const [wx1, wy1] = this.toWorld(ax0 + span, ay0 + span);
-        const key = dst.key(tx, ty);
-        // (the biomes painted in the area itself, over the world's)
-        const own = layer === 'biome' ? this.ownBiome.get(key) : undefined;
-        // (a tile under which the world has none of this layer, and the area none of its own, stays empty)
-        if (!own && !has(wx0 - 2, wy0 - 2, wx1 + 2, wy1 + 2)) {
-          if (dst.tiles.delete(key)) changed = true;
+      if (!has) return null;
+    }
+    const t = dst.newTileData();
+    for (let j = 0; j < TS; j++) {
+      const [, wy] = this.toWorld(0, ay0 + (j + 0.5) * ds);
+      for (let i = 0; i < TS; i++) {
+        const [wx] = this.toWorld(ax0 + (i + 0.5) * ds, 0);
+        const li = (j * TS + i) * C;
+        const oi = (j * TS + i) * (C + 1);
+        if (own && own[oi + C]) {
+          for (let c = 0; c < C; c++) t[li + c] = own[oi + c];
           continue;
         }
-        const t = dst.ensureTile(tx, ty);
-        for (let j = 0; j < TS; j++) {
-          const [, wy] = this.toWorld(0, ay0 + (j + 0.5) * ds);
-          for (let i = 0; i < TS; i++) {
-            const [wx] = this.toWorld(ax0 + (i + 0.5) * ds, 0);
-            const li = (j * TS + i) * C;
-            const oi = (j * TS + i) * (C + 1);
-            if (own && own[oi + C]) {
-              for (let c = 0; c < C; c++) t[li + c] = own[oi + c];
-              continue;
-            }
-            // (biomes and water blend between the world's cells)
-            for (let c = 0; c < C; c++) t[li + c] = src.sample(wx / ws, wy / ws, c);
-          }
-        }
-        changed = true;
+        // (biomes and water blend between the world's cells)
+        for (let c = 0; c < C; c++) t[li + c] = src.sample(wx / ws, wy / ws, c);
       }
-    if (changed) this.model.changed(layer, null);
-    this.model.persistReset.delete(layer);
-    this.model.persistDirty[layer].clear();
+    }
+    return t;
   }
 
   dispose() {

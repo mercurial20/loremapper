@@ -118,6 +118,24 @@ export class TerrainModel {
     return () => this.listeners.delete(fn);
   }
 
+  private viewers = new Set<RasterListener>();
+
+  /** Be told when a layer is to be drawn again though nothing that is kept changed (see `redraw`). Returns how to stop. */
+  onRedraw(fn: RasterListener): () => void {
+    this.viewers.add(fn);
+    return () => this.viewers.delete(fn);
+  }
+
+  /**
+   * A layer is to be drawn again in a rect (null: all of it), though nothing that is kept changed:
+   * tiles made on demand (see TileGrid.source) were let go of, and come out otherwise when made
+   * again. Not a change of the model: nothing is marked to be kept, and `subscribe`rs are not told.
+   */
+  redraw(layer: RasterLayer, rect: CellRect | null) {
+    this.revision[layer]++;
+    for (const fn of this.viewers) fn(layer, rect);
+  }
+
   /** Notify listeners and mark the touched tiles for persistence. Rects are in world cells. */
   changed(layer: RasterLayer, rect: CellRect | null) {
     this.revision[layer]++;

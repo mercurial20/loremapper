@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { formatLength } from '../../core/units';
 import { editor } from '../../editor/Editor';
 import { check, createArea, flyTo, formatBytes, formatCell, problemText } from '../../editor/areas';
-import { AREA_CELLS, AREA_CELLS_FINE, GROW_TO_KM, areaGrid, areaWeight, grownRect, largestSideKm, nextAreaName, rectKm } from '../../model/areas';
+import { AREA_CELLS, AREA_CELLS_FINE, GROW_TO_KM, areaWeight, gridOf, grownRect, largestSideKm, nextAreaName, rectKm } from '../../model/areas';
 import { useDoc } from '../../store/docStore';
 import { useEditor } from '../../store/editorStore';
 import { MeasureField, Row, Segmented } from '../controls/controls';
@@ -36,7 +36,7 @@ export function ExpandAreaDialog() {
   const c = check(rect, undefined, cells);
   const { wKm, hKm } = rectKm(geo, rect);
   const own = rectKm(geo, inner);
-  const innerCell = areaGrid(geo, inner, inner.cells).cellKm;
+  const innerCell = gridOf(geo, inner).cellKm;
   const weight = areaWeight(c.nx, c.ny);
   const most = largestSideKm(geo, inner.y + inner.h / 2, cells);
   const preset = GROW_TO_KM.find((km) => size.w === km && size.h === km);

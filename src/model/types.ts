@@ -418,6 +418,14 @@ export interface DetailArea {
   h: number;
   /** Cells of its own grid along its longer side (cells are square, on a planet at its centre's latitude). */
   cells: number;
+  /**
+   * Set: the place lies on the world's lattice (see model/areas.ts). Its grid is the world's
+   * cells, each divided into this many along a side (a power of two, chosen so that a cell is
+   * about a metre), its frame lies on whole tiles of that lattice, and what is made in it is kept
+   * by the lattice's tiles, wherever the frame is; `cells` is then its longer side in such cells.
+   * Absent: an area with a grid of its own, `cells` along its longer side, as made before.
+   */
+  lattice?: number;
   /** The area it lies in, when it lies inside another. */
   parent?: string;
   /**
