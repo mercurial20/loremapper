@@ -1,0 +1,82 @@
+import { Trash2 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { formatNumber } from '../../../i18n';
+import { groundOf, pickedBuilding, removeBuilding, updateBuilding } from '../../../editor/buildings';
+import { BUILDING_MAX_M, BUILDING_MIN_M, STOREYS_MAX, ridgeM, type BuildingShape, type RoofCover, type RoofKind } from '../../../model/buildings';
+import { useDoc } from '../../../store/docStore';
+import { useEditor } from '../../../store/editorStore';
+import { Hint, Segmented, Slider } from '../../controls/controls';
+
+/**
+ * The Building tool's settings: the shape of a building (its length along the ridge, its depth,
+ * its turn, its storeys, its roof and what covers it). With a building picked they are that
+ * building's, changed as they are set, and the ground under it is told: how far it drops across
+ * the plan, and whether that is too steep for a house without a terrace. With none picked they
+ * are the shape the next one is placed with.
+ */
+export function BuildingOptions() {
+  const { t } = useTranslation();
+  const shape = useEditor((s) => s.buildingShape);
+  const picked = useEditor((s) => s.building);
+  const set = useEditor((s) => s.set);
+  // (the building's own values, and the ground under it, follow the document)
+  useDoc((s) => s.doc.areas);
+  const mine = picked ? pickedBuilding() : null;
+  const cur: BuildingShape = mine ? mine.b : shape;
+  const change = (patch: Partial<BuildingShape>, key: string) => {
+    set({ buildingShape: { ...shape, ...patch } });
+    if (mine) updateBuilding(mine.area, mine.b.id, patch, `shape-${mine.b.id}-${key}`);
+  };
+  const ground = mine ? groundOf(mine.area, mine.b) : null;
+  const m = (v: number) => `${formatNumber(v, v < 10 ? 1 : 0)} ${t('m')}`;
+  const deg = (((cur.rot * 180) / Math.PI) % 180 + 180) % 180;
+  return (
+    <>
+      <Hint>{mine ? t('The picked building: what you set here changes it.') : t('The shape of the next building.')}</Hint>
+      <Slider label={t('Length')} value={cur.w} min={BUILDING_MIN_M} max={BUILDING_MAX_M} step={0.5} log format={m} onChange={(w) => change({ w }, 'w')} />
+      <Slider label={t('Depth')} value={cur.d} min={BUILDING_MIN_M} max={BUILDING_MAX_M} step={0.5} log format={m} onChange={(d) => change({ d }, 'd')} />
+      <Slider label={t('Turn')} value={deg} min={0} max={179} step={1} format={(v) => `${Math.round(v)}°`} onChange={(v) => change({ rot: (v * Math.PI) / 180 }, 'rot')} />
+      <Slider label={t('Storeys')} value={cur.storeys} min={1} max={STOREYS_MAX} step={1} format={(v) => String(Math.round(v))} onChange={(v) => change({ storeys: Math.round(v) }, 'storeys')} />
+      <Segmented<RoofKind>
+        label={t('Roof')}
+        value={cur.roof}
+        options={[
+          { value: 'gable', label: t('Gable'), title: t('Two slopes down from a ridge') },
+          { value: 'hip', label: t('Hipped'), title: t('Slopes down on all four sides') },
+          { value: 'flat', label: t('Flat') },
+        ]}
+        onChange={(roof) => change({ roof }, 'roof')}
+      />
+      <Segmented<RoofCover>
+        label={t('Roofing')}
+        value={cur.cover}
+        options={[
+          { value: 'tile', label: t('Tile') },
+          { value: 'thatch', label: t('Thatch') },
+          { value: 'slate', label: t('Slate') },
+        ]}
+        onChange={(cover) => change({ cover }, 'cover')}
+      />
+      <div className="planet-stats">
+        <div>
+          <span>{t('Height to the ridge')}</span>
+          <b>{m(ridgeM(cur))}</b>
+        </div>
+        {ground && (
+          <div>
+            <span>{t('Ground under it')}</span>
+            <b>{t('drops {drop} across the plan', { drop: m(ground.drop) })}</b>
+          </div>
+        )}
+      </div>
+      {ground?.steep && <p className="error-text">{t('This ground is steep for a building: it drops more than a quarter of the building’s length. Level a terrace under it with the Flatten brush, or turn it along the slope.')}</p>}
+      {mine && (
+        <div className="btn-row">
+          <button className="btn danger" onClick={() => removeBuilding(mine.area, mine.b.id)}>
+            <Trash2 size={13} /> {t('Remove the building')}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}

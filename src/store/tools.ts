@@ -23,7 +23,8 @@ export type ToolId =
   | 'fog'
   | 'measure'
   | 'peak'
-  | 'area';
+  | 'area'
+  | 'building';
 
 export type BrushGroup = 'terrain' | 'paint' | 'fog' | 'erase' | 'water';
 
@@ -34,7 +35,7 @@ export type TaskId = 'world' | 'relief' | 'water' | 'climate' | 'realms' | 'name
 
 /** The tools of each task, in the order the panel shows them. */
 export const TASK_TOOLS: Record<TaskId, ToolId[]> = {
-  world: ['area'],
+  world: ['area', 'building'],
   relief: ['raise', 'lower', 'ridge', 'smooth', 'flatten'],
   water: ['river', 'lake'],
   climate: ['paint'],

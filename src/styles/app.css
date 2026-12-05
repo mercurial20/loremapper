@@ -2814,6 +2814,14 @@ input[type='range']::-moz-range-thumb {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.place-bar .place-kind {
+  background: var(--panel-2, #1b1e25);
+  color: var(--text);
+  border: 1px solid var(--border-2);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font: inherit;
+}
 .projection-banner svg {
   color: var(--accent-2);
   flex: none;

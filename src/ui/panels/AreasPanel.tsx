@@ -10,6 +10,7 @@ import { estimateStorage } from '../../persistence/projects';
 import { useDoc } from '../../store/docStore';
 import { useEditor } from '../../store/editorStore';
 import { deleteArea, flyTo, formatBytes, formatCell, renameArea } from '../../editor/areas';
+import { PLACE_KINDS } from '../placeKinds';
 
 /** What the open map takes on disk: its raster tiles (stored as they are) and its document. */
 function mapBytes(): number {
@@ -85,6 +86,8 @@ function AreaRow({ a }: { a: DetailArea }) {
           <span className="region-name">
             {a.name}
             <small>
+              {/* (what the place is, where it is of a kind) */}
+              {a.kind !== 'relief' && `${t(PLACE_KINDS.find((k) => k.value === a.kind)?.label ?? '')} · `}
               {formatLength(wKm, units)} × {formatLength(hKm, units)} · {t('cell {size}', { size: formatCell(cellKm, units) })}
             </small>
           </span>

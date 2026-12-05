@@ -7,6 +7,7 @@ import type { BrushParams } from '../terrain/brushes';
 import type { ResolvedPeak } from '../terrain/peaks';
 import type { BorderStyle, RoadStyle, SelectionRef, TerritoryType, Vec2 } from '../model/types';
 import type { BorderFollow } from '../model/borderRoute';
+import type { BuildingShape } from '../model/buildings';
 import { t } from '../i18n';
 import { TERRAIN_PRESETS, type TerrainPreset } from './terrainPresets';
 import { type BrushGroup, TASK_TOOLS, TERRAIN_TOOLS, type TaskId, type ToolId, UNIVERSAL_TOOLS, taskOf } from './tools';
@@ -95,6 +96,9 @@ interface EditorState {
   areaPending: { x: number; y: number; w: number; h: number } | null;
   /** The place being grown (the Expand dialog is open for it). */
   areaExpand: string | null;
+  /** Building tool: the building picked (the place it stands in, and its id); and the shape the next one is placed with. */
+  building: { area: string; id: string } | null;
+  buildingShape: BuildingShape;
   /** The detail area being worked inside (its relief brushes shape its own grid), if any. */
   insideArea: string | null;
   /**
@@ -279,6 +283,8 @@ export const useEditor = create<EditorState>((set, get) => ({
   activeArea: null,
   areaPending: null,
   areaExpand: null,
+  building: null,
+  buildingShape: { w: 10, d: 7, rot: 0, storeys: 1, roof: 'gable', cover: 'tile' },
   insideArea: null,
   areaUnderWorld: 'keep',
   lowland: 'water',

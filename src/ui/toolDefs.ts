@@ -1,5 +1,5 @@
 /** Toolbar tool definitions (name, shortcut, icon, help text). */
-import { CaseSensitive, CloudSun, Droplets, Eraser, Flag, Frame, Globe, Hand, Mountain, MousePointer2, Ruler, Shapes, SquareDashed, Type, Waves } from 'lucide-react';
+import { CaseSensitive, CloudSun, Droplets, Eraser, Flag, Frame, Globe, Hand, Home, Mountain, MousePointer2, Ruler, Shapes, SquareDashed, Type, Waves } from 'lucide-react';
 import type { ComponentType, SVGProps } from 'react';
 import type { TaskId, ToolId } from '../store/tools';
 import {
@@ -69,6 +69,13 @@ export const TOOL_GROUPS: ToolDef[][] = [
       key: 'A',
       icon: SquareDashed,
       help: N_('A place with a much finer grid of its own, for a city, a battle site or close-up relief. Click to place the frame, or drag to draw it; Alt + mouse wheel changes its size. From afar a click first brings you near the place. Drag a corner of the chosen area to resize it.'),
+    },
+    {
+      id: 'building',
+      name: N_('Building'),
+      key: 'J',
+      icon: Home,
+      help: N_('Click to place a building of the shape set below, or drag to draw one: its ridge runs from the press to the release. Click a building to pick it, drag it to move it, Delete removes it. Close up only: buildings are things of a place.'),
     },
   ],
 ];

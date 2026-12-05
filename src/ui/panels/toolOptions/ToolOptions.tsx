@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import type { ComponentType } from 'react';
 import type { ToolId } from '../../../store/tools';
 import { AreaOptions } from './AreaOptions';
+import { BuildingOptions } from './BuildingOptions';
 import { EraseOptions } from './EraseOptions';
 import { FogOptions } from './FogOptions';
 import { LabelOptions } from './LabelOptions';
@@ -41,6 +42,7 @@ const OPTIONS: Partial<Record<ToolId, ComponentType>> = {
   peak: PeakOptions,
   measure: MeasureOptions,
   area: AreaOptions,
+  building: BuildingOptions,
 };
 
 export function ToolOptions() {

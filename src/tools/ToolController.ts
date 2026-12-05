@@ -6,6 +6,7 @@ import { brushGroupOf, useEditor } from '../store/editorStore';
 import type { ToolId } from '../store/tools';
 import { useViewInfo } from '../store/viewInfo';
 import { areaTool } from './areaTool';
+import { buildingTool } from './buildingTool';
 import { brushTool, layerLocked } from './brushTool';
 import { drawTool } from './drawTool';
 import { keyboard } from './keyboard';
@@ -32,6 +33,7 @@ import { i18n } from '../i18n';
 function toolController() {
   const s = new Session();
   const area = areaTool(s);
+  const building = buildingTool(s);
   const look = pointerLook(s, area);
   const projected = projectedView(s, look);
   const viewer = viewerInput(s, projected);
@@ -61,10 +63,11 @@ function toolController() {
     measure: (_e, x, y) => measure.measureClick(x, y),
     peak: (e, x, y) => peak.peakClick(x, y, e.altKey),
     area: (e, x, y) => area.down(x, y, e.clientX, e.clientY),
+    building: (e, x, y) => building.down(e, x, y),
   };
 
   /** Who watches the pointer while nothing is held, in this order. */
-  const HOVER = [select.hover, draw.hover, source.hover, measure.hover];
+  const HOVER = [select.hover, draw.hover, source.hover, measure.hover, building.hover];
 
   let unFrame: (() => void) | null = null;
   let keyboardInstalled = false;
@@ -137,6 +140,7 @@ function toolController() {
 
   const onLeave = () => {
     source.clearPreview();
+    building.leave();
     s.pointer.inside = false;
     s.overlay()?.set({ brush: null, stampPreview: null, hover: null, areaDraft: null });
     useEditor.getState().set({ cursor: null });

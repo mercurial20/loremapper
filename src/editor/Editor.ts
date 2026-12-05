@@ -250,6 +250,7 @@ class Editor {
     const L = this.layers;
     if (!L || !this.renderer) return;
     if (!prev || doc.objects !== prev.objects || doc.objectLayers !== prev.objectLayers) L.objects.sync(doc);
+    if (!prev || doc.areas !== prev.areas) L.buildings.sync(doc.areas);
     if (!prev || doc.paths !== prev.paths) {
       L.paths.sync(doc);
       L.borders.sync(doc);

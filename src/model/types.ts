@@ -378,10 +378,11 @@ export interface ReferenceImage {
 }
 
 /**
- * What a detail area is for. Only `relief` is made now; the others are kept for later kinds of
- * area (a city with streets and quarters, a battle site, a fort), which take the same area on.
+ * What a detail area is: a place of no kind (`relief`: land worked on finely), or a city, a
+ * village, a fort, a farm, a battle site. For now the kind is only told and shown; what each kind
+ * holds and how it is shown from afar comes with the kinds' own tools.
  */
-export type AreaKind = 'relief' | 'city' | 'battle' | 'fort';
+export type AreaKind = 'relief' | 'city' | 'village' | 'fort' | 'farm' | 'battle';
 
 /**
  * A detail area: a rectangle of the world, its sides along the map's, with a grid of its own much

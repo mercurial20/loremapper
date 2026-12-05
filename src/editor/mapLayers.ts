@@ -2,6 +2,7 @@ import { assetLibrary } from '../assets/library';
 import { mapLong } from '../model/names';
 import type { MapRenderer } from '../render/MapRenderer';
 import { NameLayer } from '../render/NameLayer';
+import { BuildingLayer } from '../render/BuildingLayer';
 import { ObjectLayer } from '../render/ObjectLayer';
 import { OverlayLayer } from '../render/OverlayLayer';
 import { PathLayer } from '../render/PathLayer';
@@ -17,6 +18,8 @@ import { freshGeography, regionAt } from './geography/current';
 export interface Layers {
   objects: ObjectLayer;
   paths: PathLayer;
+  /** The buildings of the map's places, seen from above (see BuildingLayer). */
+  buildings: BuildingLayer;
   /** Political borders: drawn and shown with the territories they divide. */
   borders: PathLayer;
   territories: TerritoryLayer;
@@ -69,6 +72,11 @@ export function buildLayers(renderer: MapRenderer, model: TerrainModel): Layers 
   }
   // the tracing picture sits on the terrain, under borders, rivers and symbols
   const reference = new ReferenceLayer((id) => assetLibrary.referenceBlob(id), () => renderer.requestRender());
-  renderer.addLayers([reference, territories, borders, paths, objects, names, labels, peaks], overlay);
-  return { objects, paths, borders, territories, labels, names, peaks, overlay, reference };
+  // buildings stand on the ground and its roads, under the map's symbols and names
+  const buildings = new BuildingLayer(
+    (y) => ({ mx: Math.abs(model.geo.kmPerCellX(y)) * 1000, my: model.geo.kmPerCellY * 1000 }),
+    () => renderer.requestRender(),
+  );
+  renderer.addLayers([reference, territories, borders, paths, buildings, objects, names, labels, peaks], overlay);
+  return { objects, paths, buildings, borders, territories, labels, names, peaks, overlay, reference };
 }

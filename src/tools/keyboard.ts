@@ -1,3 +1,4 @@
+import { removeBuilding } from '../editor/buildings';
 import { clamp } from '../core/math';
 import { BIOMES } from '../core/planet';
 import { clampRadius } from '../editor/brushSize';
@@ -101,6 +102,11 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
       return;
     }
     if (st.tool === 'area') area.cancel();
+    // (the Building tool: the building picked is let go of first)
+    if (st.tool === 'building' && st.building) {
+      st.set({ building: null });
+      return;
+    }
     if (draw.draft) draw.cancelDraft();
     else if (s.tool === 'measure') measure.clearMeasure();
     // (working inside a detail area: Esc leaves it, once nothing is selected)
@@ -123,6 +129,8 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
       if (!draw.draft.points.length) draw.cancelDraft();
       else draw.showDraft(draw.draft.points, null);
     } else if (st.selection.length) deleteRefs(st.selection);
+    // the Building tool: the building picked goes
+    else if (st.tool === 'building' && st.building) removeBuilding(st.building.area, st.building.id);
     // placing sources: the source being edited goes, with its rivers and lakes
     else if (st.tool === 'river' && st.riverMode === 'source' && st.activeSource) deleteSource(st.activeSource);
     e.preventDefault();
