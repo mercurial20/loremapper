@@ -145,22 +145,39 @@ export function survey(env: SiteEnv): Survey {
       }
   };
   lay(env.rivers, water, 1);
+  // ---- the ground's slope: over dry ground alone (under water the height is the bed's, far below the bank)
   const slope = new Float32Array(n);
+  const dryOr = (i: number, j: number, k: number) => (water[j * cols + i] ? height[k] : height[j * cols + i]);
   for (let j = 0; j < rows; j++)
     for (let i = 0; i < cols; i++) {
+      const k = j * cols + i;
       const i0 = Math.max(0, i - 1);
       const i1 = Math.min(cols - 1, i + 1);
       const j0 = Math.max(0, j - 1);
       const j1 = Math.min(rows - 1, j + 1);
-      slope[j * cols + i] = Math.hypot((height[j * cols + i1] - height[j * cols + i0]) / ((i1 - i0) * stepM), (height[j1 * cols + i] - height[j0 * cols + i]) / ((j1 - j0) * stepM));
+      slope[k] = Math.hypot((dryOr(i1, j, k) - dryOr(i0, j, k)) / ((i1 - i0) * stepM), (dryOr(i, j1, k) - dryOr(i, j0, k)) / ((j1 - j0) * stepM));
     }
+  // ---- water: how far, which, and how high above it; the water's level is its bank's: the lowest dry ground beside it
   const wet = spread(water, cols, rows, stepM);
+  const levelOf = (k: number): number => {
+    const i = k % cols;
+    const j = Math.floor(k / cols);
+    let low = Infinity;
+    for (let dj = -1; dj <= 1; dj++)
+      for (let di = -1; di <= 1; di++) {
+        const ni = i + di;
+        const nj = j + dj;
+        if (ni < 0 || nj < 0 || ni >= cols || nj >= rows || water[nj * cols + ni]) continue;
+        low = Math.min(low, height[nj * cols + ni]);
+      }
+    return low === Infinity ? height[k] : low;
+  };
   const nearWater = new Uint8Array(n);
   const rise = new Float32Array(n);
   for (let k = 0; k < n; k++) {
     if (wet.from[k] < 0) continue;
     nearWater[k] = water[wet.from[k]];
-    rise[k] = height[k] - height[wet.from[k]];
+    rise[k] = Math.max(0, height[k] - levelOf(wet.from[k]));
   }
   const roadAt = new Uint8Array(n);
   lay(env.roads, roadAt, 1);
@@ -244,8 +261,11 @@ export function chooseSite(sv: Survey, need: SiteNeed = VILLAGE_NEED, seed = '')
       const level = -6 * (slopeOf(i - rb, j - rb, i + rb, j + rb) / cells);
       // (water: at the door it floods and breeds fever; a few hundred metres off it is at hand; past a kilometre and a half it is of no use)
       const w = sv.toWater[k];
-      const water = w >= FAR_M ? 0 : w < 40 ? 0.2 : w <= 300 ? 1 : Math.max(0, 1 - (w - 300) / 1200);
-      const flood = w >= FAR_M || w > 400 ? 0 : sv.rise[k] < 1 ? -0.7 : sv.rise[k] < 2.5 ? -0.2 : 0.2;
+      // (a lake draws a village more than a river does, for its fish and its boats, and rises little: a village stands close by it)
+      const still = sv.nearWater[k] === 2;
+      const near = still ? 1.6 : 1;
+      const water = w >= FAR_M ? 0 : w < 40 ? 0.2 : w <= (still ? 220 : 300) ? near : Math.max(0, near - (w - (still ? 220 : 300)) / (still ? 500 : 1200));
+      const flood = w >= FAR_M || w > 400 ? 0 : still ? (sv.rise[k] < 0.4 ? -0.4 : 0.1) : sv.rise[k] < 1 ? -0.7 : sv.rise[k] < 2.5 ? -0.2 : 0.2;
       const road = sv.toRoad[k] <= 120 ? 0.8 : sv.toRoad[k] <= 400 ? 0.3 : 0;
       const edgeM = Math.min(i, j, cols - 1 - i, rows - 1 - j) * stepM;
       const edge = edgeM >= need.landM ? 0 : -1.5 * (1 - edgeM / need.landM);
@@ -311,4 +331,11 @@ export function surroundings(sv: Survey, x: number, y: number, radiusM = 800): S
   }
   for (const id of Object.keys(land)) land[id] = dry ? land[id] / dry : 0;
   return { land, wet: dry + wet ? wet / (dry + wet) : 0, riverM, stillM, slope: dry ? slope / dry : 0, reliefM: dry ? high - low : 0 };
+}
+
+/** Which biome a point of a place surveyed is of, by its id (none: beyond the place, or bare of any). */
+export function biomeIdAt(sv: Survey, x: number, y: number): string | undefined {
+  const [i, j] = sv.at(x, y).map(Math.round);
+  if (i < 0 || j < 0 || i >= sv.cols || j >= sv.rows) return undefined;
+  return BIOMES[sv.biome[j * sv.cols + i]]?.id;
 }

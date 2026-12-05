@@ -41,6 +41,16 @@ describe('the site of a settlement', () => {
     expect(river(site.x, site.y)).toBe('dry');
   });
 
+  it('comes close to a lake, though the lake is deep: the bank is not steep because the bed is', () => {
+    // (a lake east of 2 km, its bed 40 m down; the land about it level)
+    const lake = (x: number, y: number): Water => (m(x, y)[0] > 2000 ? 'still' : 'dry');
+    const sv = survey(env({ waterAt: lake, groundAt: (x, y) => (m(x, y)[0] > 2000 ? 60 : 100 + (2000 - m(x, y)[0]) * 0.004) }));
+    const site = chooseSite(sv)!;
+    const off = 2000 - m(site.x, site.y)[0];
+    expect(off).toBeGreaterThan(50);
+    expect(off).toBeLessThan(260);
+  });
+
   it('keeps apart from a settlement that is there, and is none where the place is water', () => {
     const first = chooseSite(survey(env()))!;
     const there: Building = { id: 'b', x: first.x, y: first.y, w: 9, d: 6, rot: 0, storeys: 1, roof: 'gable', cover: 'thatch' };

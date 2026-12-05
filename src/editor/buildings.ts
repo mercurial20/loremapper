@@ -86,13 +86,16 @@ export function groundAt(x: number, y: number): number {
 /** How far a building keeps from a river's water, metres: its bank. */
 const BANK_M = 2;
 
-/** Whether a point of the world is water as a building sees it: the sea, a lake (of the world, or of the place the point lies in), or a river with its bank. */
+/**
+ * Whether a point of the world is water as a building sees it: the sea, a lake, or a river with
+ * its bank. In a place that is open the shore is the place's own, as it is drawn there (finer
+ * than the world's, and some metres off it); elsewhere the world's.
+ */
 export function wetAt(x: number, y: number): boolean {
   const world = editor.model!;
-  if (isOpenWater(world, x, y)) return true;
   const place = placeAt(x, y);
   const land = place ? areaLands.get(place.id) : undefined;
-  if (land?.holds(x, y) && isOpenWater(land.model, ...land.toArea(x, y))) return true;
+  if (land?.holds(x, y) ? isOpenWater(land.model, ...land.toArea(x, y)) : isOpenWater(world, x, y)) return true;
   const rivers = editor.rivers;
   return !!rivers && riverDistance(rivers.grid, world.geo.wrapX(x), y) * world.geo.kmPerCellY * 1000 < BANK_M;
 }

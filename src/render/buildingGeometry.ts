@@ -150,9 +150,16 @@ const PLOT: Record<PlotUse, { rgb: [number, number, number]; pattern: number }> 
   pen: { rgb: [0.56, 0.48, 0.36], pattern: 8 },
   strip: { rgb: [0.71, 0.63, 0.33], pattern: 11 },
   green: { rgb: [0.5, 0.56, 0.32], pattern: 10 },
+  woodyard: { rgb: [0.6, 0.5, 0.36], pattern: 17 },
+  apiary: { rgb: [0.5, 0.56, 0.32], pattern: 18 },
+  racks: { rgb: [0.56, 0.48, 0.36], pattern: 19 },
+  paddock: { rgb: [0.55, 0.57, 0.35], pattern: 20 },
+  jetty: { rgb: [0.56, 0.45, 0.31], pattern: 21 },
 };
-/** A strip of the common fields by what stands on it (see Plot.crop): ripe grain, ploughland, fallow, young corn, stubble. */
-const CROP: [number, number, number][] = [[0.71, 0.63, 0.33], [0.41, 0.32, 0.235], [0.5, 0.56, 0.32], [0.44, 0.56, 0.27], [0.74, 0.68, 0.46]];
+/** The plots with a fence about them: a house's own ground, and where beasts or bees are kept. */
+const FENCED: ReadonlySet<PlotUse> = new Set(['garden', 'orchard', 'pen', 'apiary', 'paddock']);
+/** A strip of the common fields by what stands on it (see Plot.crop): ripe grain, ploughland, fallow, young corn, stubble, a hay meadow. */
+const CROP: [number, number, number][] = [[0.71, 0.63, 0.33], [0.41, 0.32, 0.235], [0.5, 0.56, 0.32], [0.44, 0.56, 0.27], [0.74, 0.68, 0.46], [0.53, 0.6, 0.33]];
 /** A fence's breadth, metres, and its colour. */
 const FENCE_M = 0.45;
 const FENCE: [number, number, number, number] = [0.3, 0.23, 0.16, 1];
@@ -182,7 +189,7 @@ export function plotMeshes(plots: Iterable<Plot>, scale: (y: number) => Scale): 
     const crop = (p.crop ?? 0) % CROP.length;
     const look = p.use === 'strip' ? { rgb: CROP[crop].map((c) => c * tone) as [number, number, number], pattern: 11 + crop } : PLOT[p.use];
     // (the common fields and the green have no fence: a strip is bounded by the balk of grass between it and the next)
-    const fenced = p.use !== 'strip' && p.use !== 'green';
+    const fenced = FENCED.has(p.use);
     const ring: [number, number][] = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]];
     fan(mesh, ring.map(([u, v]) => toWorld(b, s, u, v)), [...look.rgb, 1], ring.map(([u, v]): [number, number, number] => [u + hw, v + hd, look.pattern]));
     for (let i = 0; i < 4; i++) mesh.ext!.push(p.w, p.d, chance * 97);

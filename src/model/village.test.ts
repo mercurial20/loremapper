@@ -155,6 +155,43 @@ describe('a village planned', () => {
     expect(cut.strips.some((p) => p.w < 200)).toBe(true);
   });
 
+  it('lives by what lies about it: the forest, the steppe, fertile land, a lake', () => {
+    const land = (over: Record<string, number>) => ({ grass: 0, forest: 0, farm: 0, desert: 0, swamp: 0, snow: 0, rock: 0, steppe: 0, ...over });
+    const about = (over: Record<string, number>, stillM = Infinity) => ({ land: land(over), wet: 0, riverM: Infinity, stillM, slope: 0.01, reliefM: 5 });
+    const uses = (e: VillageEnv) => {
+      const plan = planVillage(e)!;
+      const count: Record<string, number> = {};
+      for (const p of plan.plots) count[p.use] = (count[p.use] ?? 0) + 1;
+      return { plan, count, kinds: new Set(plan.buildings.map((b) => b.kind)), strips: planFields(e, plan, plan.streets.map((st) => lineOf(st, s))).strips };
+    };
+    // (in the forest: woodyards, bees, hunters' lodges, charcoal; few fields)
+    const wood = uses(env({ about: about({ forest: 1 }) }));
+    expect((wood.count.woodyard ?? 0) + (wood.count.apiary ?? 0) + (wood.count.racks ?? 0)).toBeGreaterThan((wood.count.garden ?? 0) * 0.8);
+    expect(wood.kinds.has('lodge')).toBe(true);
+    expect(wood.kinds.has('kiln')).toBe(true);
+    expect(wood.plan.economy.forest).toBe(1);
+    // (on the steppe: pens before gardens, paddocks with their byres, grain and hay)
+    const steppe = uses(env({ about: about({ steppe: 1 }) }));
+    expect(steppe.count.pen).toBeGreaterThan(steppe.count.garden ?? 0);
+    expect(steppe.count.paddock).toBeGreaterThan(0);
+    expect(steppe.kinds.has('byre')).toBe(true);
+    expect(steppe.kinds.has('lodge')).toBe(false);
+    expect(steppe.strips.some((p) => p.crop === 5)).toBe(true);
+    // (on fertile land: gardens and orchards before pens, a granary, all its round under the plough)
+    const rich = uses(env({ about: about({ farm: 1 }) }));
+    expect((rich.count.garden ?? 0) + (rich.count.orchard ?? 0)).toBeGreaterThan(3 * (rich.count.pen ?? 0));
+    expect(rich.kinds.has('granary')).toBe(true);
+    expect(rich.kinds.has('windmill')).toBe(true);
+    expect(rich.strips.length).toBeGreaterThan(1.6 * wood.strips.length);
+    expect(rich.plan.fields.rM).toBeGreaterThan(wood.plan.fields.rM);
+    // (by a lake: boathouses on the shore with their jetties out over the water)
+    const wetAt = (x: number, y: number) => m(x, y)[1] > 140;
+    const lake = uses(env({ about: about({ grass: 1 }, 140), wetAt }));
+    expect(lake.kinds.has('boathouse')).toBe(true);
+    expect(lake.count.jetty).toBeGreaterThan(0);
+    for (const b of lake.plan.buildings) expect(wetAt(b.x, b.y)).toBe(false);
+  });
+
   it('is not planned in water, or where there is no room', () => {
     expect(planVillage(env({ wetAt: () => true }))).toBeNull();
     expect(planVillage(env({ inPlace: (x, y) => Math.hypot(...m(x, y)) < 30 }))).toBeNull();

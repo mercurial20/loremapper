@@ -951,8 +951,9 @@ void main() {
     // which lie on this ground.
     vec3 soil = vec3(0.27, 0.215, 0.165);
     vec3 herb = mix(biomeColor(0.0), biomeColor(2.0), 0.35) * grassDetail * 0.92;
-    float bare = smoothstep(0.5, 0.7, fbmW(wp, patM / 60.0, 41.0, 2));
-    vec3 fcol = mix(herb, soil * (0.9 + 0.2 * fbmW(wp, patM / 6.0, 43.0, 2)), 0.3 + 0.45 * bare);
+    // (barer here, grassier there, the one passing into the other: not patches with edges)
+    float bare = smoothstep(0.25, 0.9, fbmW(wp, patM / 45.0, 41.0, 3));
+    vec3 fcol = mix(herb, soil * (0.9 + 0.2 * fbmW(wp, patM / 6.0, 43.0, 2)), 0.36 + 0.2 * bare);
     land = mix(land, fcol, mix(bA.b, edged(bA.b, 0.5, ek), fineGrid) * uBiomeOpacity);
   }
   // desert with dune ridges

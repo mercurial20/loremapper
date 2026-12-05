@@ -261,6 +261,20 @@ export const BUILDING_PACK: BuildingKind[] = [
       { u: 0.35, v: 0.3, w: 0.3, d: 0.4, storeys: 2, roof: 'gable', across: true },
     ],
   },
+  { id: 'byre', name: N_('Byre'), shape: { w: 16, d: 7, rot: 0, storeys: 1, roof: 'gable', cover: 'thatch' } },
+  {
+    id: 'lodge',
+    name: N_("Hunter's lodge"),
+    shape: { w: 9, d: 8, rot: 0, storeys: 1, roof: 'hip', cover: 'shingle' },
+    parts: [
+      { u: 0, v: -0.15, w: 1, d: 0.7, storeys: 1, roof: 'hip' },
+      { u: -0.25, v: 0.35, w: 0.5, d: 0.3, storeys: 1, roof: 'flat' },
+    ],
+  },
+  { id: 'smokehouse', name: N_('Smokehouse'), shape: { w: 4, d: 4, rot: 0, storeys: 2, roof: 'hip', cover: 'shingle' } },
+  { id: 'kiln', name: N_('Charcoal kiln'), shape: { w: 6, d: 6, rot: 0, storeys: 1, roof: 'hip', cover: 'turf' } },
+  { id: 'windmill', name: N_('Windmill'), shape: { w: 7, d: 7, rot: 0, storeys: 4, roof: 'hip', cover: 'shingle' } },
+  { id: 'boathouse', name: N_('Boathouse'), shape: { w: 10, d: 5, rot: 0, storeys: 1, roof: 'gable', cover: 'shingle' } },
   { id: 'granary', name: N_('Granary'), shape: { w: 7, d: 5, rot: 0, storeys: 2, roof: 'hip', cover: 'thatch' } },
   { id: 'well', name: N_('Well'), shape: { w: 2.5, d: 2.5, rot: 0, storeys: 1, roof: 'hip', cover: 'shingle' } },
   {

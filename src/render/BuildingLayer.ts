@@ -33,7 +33,8 @@ precision highp float;
 in vec4 vColor;
 // metres along the eaves and down the slope, and the roofing's pattern (0: none); on a plot: metres
 // from its corner along it and across, and what it is (6 a kitchen garden, 7 an orchard, 8 a pen,
-// 10 the green, 11 and on: a strip of the common fields by its crop)
+// 10 the green, 11 to 16 a strip of the common fields by its crop, 17 a woodyard, 18 an apiary,
+// 19 drying racks, 20 a paddock, 21 a jetty)
 in vec3 vPat;
 // a plot's sides, metres, and a number of its own (its chances)
 in vec3 vExt;
@@ -134,7 +135,7 @@ vec4 plotGround(vec2 p, vec2 size, float kind, vec3 base, float seed, float mpp)
     // the green: grass grazed short, worn to earth where feet cross it
     col = mix(grass * 1.03, SOIL * 1.35, smoothstep(0.58, 0.8, cloud(q / 9.0)) * 0.55);
     cover = smoothstep(0.0, 2.5, edge + wander * 1.5);
-  } else {
+  } else if (kind < 16.5) {
     // a strip of the common fields: its rows run along it; ploughed up into a ridge, a little lighter along its crown
     float across = p.y;
     float crop = kind - 11.0;
@@ -151,14 +152,67 @@ vec4 plotGround(vec2 p, vec2 size, float kind, vec3 base, float seed, float mpp)
     } else if (crop < 3.5) {
       // young corn: green rows with the soil between them still showing
       col = mix(soil * 1.05, base * (0.9 + 0.2 * stand), smoothstep(-0.3, 0.5, rows(across, 1.9, mpp)) * 0.78 + 0.12);
-    } else {
+    } else if (crop < 4.5) {
       // stubble: pale straw in rows after the harvest, the soil coming through
       col = mix(base * (0.95 + 0.06 * rows(across, 1.3, mpp)), soil * 1.25, 0.2 + 0.35 * tuft * (1.0 - 0.5 * stand));
+    } else {
+      // a meadow mown for hay: the swaths of the scythe, and the hay in cocks
+      col = grass * (base / GRASS) * (1.02 + 0.04 * rows(across, 3.1, mpp));
+      vec2 hc = floor(p / vec2(11.0, 7.5));
+      vec2 hp = (fract(p / vec2(11.0, 7.5)) - 0.5) * vec2(11.0, 7.5) + (vec2(hash(hc + seed), hash(hc + seed + 3.0)) - 0.5) * 3.0;
+      float cock = (1.0 - smoothstep(0.9, 1.4, length(hp))) * step(0.45, hash(hc + seed + 8.0)) * step(2.0, edge);
+      col *= 1.0 - 0.25 * (1.0 - smoothstep(0.9, 1.9, length(hp - vec2(0.7, 0.8)))) * step(0.45, hash(hc + seed + 8.0)) * step(2.0, edge);
+      col = mix(col, vec3(0.78, 0.69, 0.4) * (0.9 + 0.2 * soft(q / 0.4)), cock);
     }
     col *= 0.955 + 0.07 * sin(3.14159 * clamp(across / size.y, 0.0, 1.0));
     // (a balk of grass along its bounds, and the crop thinning out into it)
     col = mix(grass * 0.95, col, smoothstep(0.7, 2.0, edge + wander));
     cover = smoothstep(0.0, 1.1, edge + wander * 0.7);
+  } else if (kind < 17.5) {
+    // a woodyard: earth strewn with chips, logs cut to length and stacked in rows, each stack its own height of wood
+    col = mix(SOIL * 1.45, vec3(0.72, 0.62, 0.44), 0.35 + 0.3 * soft(q / 0.8)) * (0.93 + 0.14 * crumb);
+    vec2 cs = vec2(6.4, 3.4);
+    vec2 sc = floor(p / cs);
+    vec2 sp = (fract(p / cs) - 0.5) * cs;
+    float has = step(0.4, hash(sc + seed * 3.0)) * step(1.0, min(min(sc.x * cs.x, size.x - (sc.x + 1.0) * cs.x), min(sc.y * cs.y, size.y - (sc.y + 1.0) * cs.y)) + 1.6);
+    float inStack = (1.0 - smoothstep(2.3, 2.45, abs(sp.x))) * (1.0 - smoothstep(0.75, 0.9, abs(sp.y))) * has;
+    col *= 1.0 - 0.28 * (1.0 - smoothstep(2.4, 3.0, abs(sp.x - 0.5))) * (1.0 - smoothstep(0.8, 1.4, abs(sp.y - 0.6))) * has;
+    vec3 logs = mix(vec3(0.45, 0.33, 0.22), vec3(0.62, 0.5, 0.34), hash(vec2(floor(p.x / 0.32), sc.y + sc.x * 7.0))) * (0.9 + 0.2 * hash(sc + 4.0));
+    col = mix(col, logs, inStack);
+    cover = smoothstep(0.0, 1.6, edge + wander);
+  } else if (kind < 18.5) {
+    // an apiary: grass and flowers, the hives in rows, each under its cap of straw
+    col = mix(grass * 1.02, vec3(0.74, 0.7, 0.42), smoothstep(0.7, 0.85, soft(q / 0.7)) * 0.5);
+    vec2 hs = vec2(2.6, 3.0);
+    vec2 hc = floor(p / hs);
+    vec2 hp = (fract(p / hs) - 0.5) * hs;
+    float there = step(0.3, hash(hc + seed * 5.0)) * step(1.2, edge);
+    col *= 1.0 - 0.3 * (1.0 - smoothstep(0.35, 0.75, length(hp - vec2(0.3, 0.35)))) * there;
+    float hive = (1.0 - smoothstep(0.36, 0.46, max(abs(hp.x), abs(hp.y)))) * there;
+    col = mix(col, vec3(0.76, 0.66, 0.38) * (0.85 + 0.25 * (1.0 - smoothstep(0.0, 0.4, length(hp + 0.12)))), hive);
+  } else if (kind < 19.5) {
+    // drying racks: poles in rows over trodden ground, fish, hides or nets hung along them
+    col = mix(SOIL * 1.5, grass, 0.25 + 0.4 * tuft) * (0.94 + 0.12 * crumb);
+    float rowM = 3.2;
+    float rr = (fract(p.y / rowM) - 0.5) * rowM;
+    float inRows = step(1.2, min(p.x, size.x - p.x)) * step(1.0, min(p.y, size.y - p.y));
+    col *= 1.0 - 0.22 * (1.0 - smoothstep(0.15, 0.6, abs(rr - 0.45))) * inRows;
+    float hung = (1.0 - smoothstep(0.2, 0.32, abs(rr))) * step(0.3, hash(vec2(floor(p.x / 0.7), floor(p.y / rowM) + seed))) * inRows;
+    col = mix(col, mix(vec3(0.8, 0.76, 0.66), vec3(0.6, 0.5, 0.4), hash(vec2(floor(p.x / 0.7), 2.0 + floor(p.y / rowM)))), hung * clamp(1.0 - mpp / 0.6, 0.3, 1.0));
+    col = mix(col, vec3(0.3, 0.23, 0.16), (1.0 - smoothstep(0.05, 0.11, abs(rr))) * inRows * clamp(1.0 - mpp / 0.3, 0.0, 1.0));
+    cover = smoothstep(0.0, 1.8, edge + wander);
+  } else if (kind < 20.5) {
+    // a paddock: grass grazed short and paler, trodden bare by the gate and along the fence, dung about
+    vec3 grazed = mix(grass * 1.04, vec3(0.62, 0.6, 0.38), 0.3 + 0.3 * stand);
+    float worn = (1.0 - smoothstep(2.0, 9.0, length(p - vec2(size.x * 0.5, 0.0)))) * 0.8 + (1.0 - smoothstep(0.4, 2.2, edge)) * 0.4 + smoothstep(0.62, 0.8, cloud(q / 7.0)) * 0.35;
+    col = mix(grazed, SOIL * 1.4 * (0.92 + 0.16 * crumb), clamp(worn, 0.0, 0.85));
+    col = mix(col, SOIL * 0.8, smoothstep(0.86, 0.93, soft(q / 0.5 + 70.0)) * 0.6);
+  } else {
+    // a jetty: planks laid across two beams, out over the water
+    float plank = floor(p.x / 0.32);
+    col = vec3(0.56, 0.45, 0.31) * (0.86 + 0.24 * hash(vec2(plank, seed))) * (0.95 + 0.08 * soft(q / 0.3));
+    col *= 1.0 - 0.3 * (1.0 - smoothstep(0.02, 0.06, abs(fract(p.x / 0.32) - 0.5) - 0.44) ) * clamp(1.0 - mpp / 0.2, 0.0, 1.0);
+    col *= 1.0 - 0.25 * (1.0 - smoothstep(0.1, 0.3, edge));
   }
   return vec4(col, cover);
 }

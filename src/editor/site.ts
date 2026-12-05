@@ -29,8 +29,8 @@ function riverLines(): RoadLine[] {
 /** What water a point of the world is, as the map draws it: the sea or a lake (the world's, or the place's own), or a river. */
 export function waterAt(land: AreaLand | null, x: number, y: number): Water {
   const world = editor.model!;
-  if (isOpenWater(world, x, y)) return 'still';
-  if (land?.holds(x, y) && isOpenWater(land.model, ...land.toArea(x, y))) return 'still';
+  // (in the place: its own shore, as it is drawn there)
+  if (land?.holds(x, y) ? isOpenWater(land.model, ...land.toArea(x, y)) : isOpenWater(world, x, y)) return 'still';
   const rivers = editor.rivers;
   return rivers && riverDistance(rivers.grid, world.geo.wrapX(x), y) < 0 ? 'river' : 'dry';
 }

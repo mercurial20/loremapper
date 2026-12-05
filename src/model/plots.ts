@@ -8,8 +8,12 @@ import type { DetailArea } from './types';
  * A plot is a turned rectangle, told as a building's plan is, and kept with its place.
  */
 
-/** A house's own (a garden, an orchard, a pen), or the village's: a strip of the common fields, the green. */
-export type PlotUse = 'garden' | 'orchard' | 'pen' | 'strip' | 'green';
+/**
+ * A house's own (a kitchen garden, an orchard, a pen; a woodyard with its stacks, an apiary with
+ * its hives, racks where fish, hides or nets dry), or the village's: a strip of the common
+ * fields, the green, a paddock for its herds, a jetty out over the water.
+ */
+export type PlotUse = 'garden' | 'orchard' | 'pen' | 'strip' | 'green' | 'woodyard' | 'apiary' | 'racks' | 'paddock' | 'jetty';
 
 export interface Plot {
   id: string;
@@ -20,7 +24,7 @@ export interface Plot {
   d: number;
   rot: number;
   use: PlotUse;
-  /** A strip of the common fields: what stands on it this year (0 ripe grain, 1 ploughland, 2 fallow under weeds, 3 young green corn, 4 stubble); the strips of a furlong bear the same. */
+  /** A strip of the common fields: what stands on it this year (0 ripe grain, 1 ploughland, 2 fallow under weeds, 3 young green corn, 4 stubble, 5 a meadow mown for hay); the strips of a furlong bear the same. */
   crop?: number;
   /** The house it belongs to. */
   house?: string;
