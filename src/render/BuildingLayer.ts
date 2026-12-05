@@ -10,8 +10,10 @@ const VERTEX = /* glsl */ `#version 300 es
 in vec2 aPosition;
 in vec4 aColor;
 in vec3 aPattern;
+in vec3 aExt;
 out vec4 vColor;
 out vec3 vPat;
+out vec3 vExt;
 
 uniform mat3 uProjectionMatrix;
 uniform mat3 uWorldTransformMatrix;
@@ -22,14 +24,19 @@ void main() {
   gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
   vColor = aColor;
   vPat = aPattern;
+  vExt = aExt;
 }
 `;
 
 const FRAGMENT = /* glsl */ `#version 300 es
 precision highp float;
 in vec4 vColor;
-// metres along the eaves and down the slope, and the roofing's pattern (0: none)
+// metres along the eaves and down the slope, and the roofing's pattern (0: none); on a plot: metres
+// from its corner along it and across, and what it is (6 a kitchen garden, 7 an orchard, 8 a pen,
+// 10 the green, 11 and on: a strip of the common fields by its crop)
 in vec3 vPat;
+// a plot's sides, metres, and a number of its own (its chances)
+in vec3 vExt;
 out vec4 fragColor;
 uniform float uAlpha;
 
@@ -39,9 +46,132 @@ float hash(vec2 p) {
   return fract((p3.x + p3.y) * p3.z);
 }
 
+// a noise that changes smoothly, 0 to 1, a cell of it one unit wide; and one of several sizes laid together
+float soft(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float cloud(vec2 p) {
+  return 0.5 * soft(p) + 0.3 * soft(p * 2.1 + 17.0) + 0.2 * soft(p * 4.3 + 41.0);
+}
+
+// rows a period apart, -1 to 1 across each, fading out where a row is under a couple of pixels (mpp: metres a pixel)
+float rows(float x, float period, float mpp) {
+  return sin(x * 6.28318 / period) * clamp(1.0 - mpp * 2.2 / period, 0.0, 1.0);
+}
+
+const vec3 SOIL = vec3(0.41, 0.32, 0.235);
+const vec3 GRASS = vec3(0.5, 0.56, 0.32);
+
+// A plot's ground. p: metres from its corner; size: its sides; kind: what it is; base: its own
+// colour (a crop's, a little lighter or darker strip by strip); mpp: metres a pixel. Returns the
+// colour and how much of the ground under it is covered (a field has no ruled edge: its crop
+// thins out into the balk of grass about it).
+vec4 plotGround(vec2 p, vec2 size, float kind, vec3 base, float seed, float mpp) {
+  vec2 q = p + seed * vec2(37.0, 91.0);
+  // (how far in from the plot's bound, m; the bound wanders a little)
+  float edge = min(min(p.x, size.x - p.x), min(p.y, size.y - p.y));
+  float wander = (soft(q / 5.3) - 0.5) * 1.1 * clamp(1.0 - mpp / 3.0, 0.0, 1.0);
+  // (where the crop stood better and worse, in patches of tens of metres; the ground's crumbs, close up)
+  float stand = cloud(q / 16.0);
+  float crumb = mix(0.5, soft(q / 0.55), clamp(1.0 - mpp / 0.6, 0.0, 1.0));
+  float tuft = mix(0.5, soft(q / 1.9), clamp(1.0 - mpp / 2.0, 0.0, 1.0));
+  vec3 soil = SOIL * (0.9 + 0.2 * crumb) * (0.93 + 0.14 * stand);
+  vec3 grass = GRASS * (0.92 + 0.16 * tuft) * (0.95 + 0.1 * stand);
+  vec3 col;
+  float cover = 1.0;
+  if (kind < 6.5) {
+    // a kitchen garden: beds across the plot with trodden paths between, each bed of its own: heads
+    // of cabbage in rows, a green crop, roots in thin lines, or dug earth
+    float bedM = 2.6;
+    float bed = floor(p.y / bedM);
+    float in_ = fract(p.y / bedM) * bedM;
+    float what = hash(vec2(bed, seed * 13.0 + 3.0));
+    vec3 green = mix(vec3(0.33, 0.47, 0.22), vec3(0.47, 0.55, 0.27), hash(vec2(bed, seed * 7.0 + 1.0)));
+    vec3 bedCol;
+    if (what < 0.3) {
+      vec2 c = vec2(fract(p.x / 0.8) - 0.5, fract(in_ / 0.8 - 0.3) - 0.5);
+      float head = 1.0 - smoothstep(0.26, 0.4, length(c));
+      bedCol = mix(soil, green * vec3(0.9, 1.05, 1.0) * (0.85 + 0.3 * hash(floor(vec2(p.x, in_) / 0.8) + bed)), head * clamp(1.0 - mpp / 0.5, 0.0, 1.0) + 0.55 * clamp(mpp / 0.5, 0.0, 1.0));
+    } else if (what < 0.6) {
+      bedCol = green * (0.9 + 0.2 * tuft) * (0.96 + 0.06 * rows(p.x, 0.5, mpp));
+    } else if (what < 0.85) {
+      bedCol = mix(soil, green, smoothstep(0.1, 0.7, rows(in_ - 0.35, 0.65, mpp)) * 0.8 + 0.12 * clamp(mpp / 0.4, 0.0, 1.0));
+    } else {
+      bedCol = soil * (0.95 + 0.08 * rows(p.x, 0.9, mpp));
+    }
+    float inBed = smoothstep(0.22, 0.42, in_) * (1.0 - smoothstep(bedM - 0.42, bedM - 0.22, in_));
+    // (a path down the middle of a broad garden, and one about it inside the fence)
+    float way = size.x > 11.0 ? smoothstep(0.35, 0.6, abs(p.x - size.x * 0.5)) : 1.0;
+    inBed *= way * smoothstep(0.7, 1.0, edge);
+    vec3 path = mix(SOIL * 1.32, GRASS * 0.95, 0.35 + 0.3 * tuft) * (0.95 + 0.1 * crumb);
+    col = mix(path, bedCol, inBed);
+  } else if (kind < 7.5) {
+    // an orchard: short grass, trees in rows, each crown lit from the north-west with its shade beside it
+    col = grass * 0.97;
+    float gap = 5.6;
+    vec2 cell = floor(p / gap);
+    vec2 c = (fract(p / gap) - 0.5) * gap + (vec2(hash(cell + seed), hash(cell + seed + 5.0)) - 0.5) * 1.0;
+    float r = 1.75 + 0.5 * hash(cell + seed + 9.0);
+    float there = step(1.6, min(min(cell.x * gap + gap * 0.5, size.x - cell.x * gap - gap * 0.5), min(cell.y * gap + gap * 0.5, size.y - cell.y * gap - gap * 0.5)));
+    float shade = (1.0 - smoothstep(r * 0.8, r * 1.15, length(c - vec2(0.9, 1.1)))) * there;
+    col *= 1.0 - 0.3 * shade;
+    float crown = (1.0 - smoothstep(r - 0.35, r, length(c) + 0.35 * (soft(q / 0.6) - 0.5))) * there;
+    vec3 leaf = mix(vec3(0.23, 0.39, 0.19), vec3(0.33, 0.47, 0.22), hash(cell + seed + 2.0));
+    leaf *= 0.82 + 0.36 * clamp(0.5 - dot(c, vec2(0.6, 0.75)) / (2.0 * r), 0.0, 1.0);
+    leaf *= 0.92 + 0.16 * soft(q / 0.45);
+    col = mix(col, leaf, crown);
+  } else if (kind < 8.5) {
+    // a pen: earth trodden bare, muddier in patches and by the fence where the beasts stand, straw strewn here and there
+    vec3 earth = vec3(0.56, 0.48, 0.36) * (0.92 + 0.16 * crumb);
+    float mud = smoothstep(0.45, 0.7, cloud(q / 5.0)) * 0.6 + (1.0 - smoothstep(0.5, 2.5, edge)) * 0.35;
+    col = mix(earth, SOIL * 0.95, clamp(mud, 0.0, 0.8));
+    col = mix(col, vec3(0.74, 0.67, 0.42), smoothstep(0.62, 0.8, soft(q / 1.3 + 50.0)) * 0.55);
+    col = mix(col, grass, smoothstep(0.7, 0.85, soft(q / 2.7 + 90.0)) * 0.5);
+  } else if (kind < 10.5) {
+    // the green: grass grazed short, worn to earth where feet cross it
+    col = mix(grass * 1.03, SOIL * 1.35, smoothstep(0.58, 0.8, cloud(q / 9.0)) * 0.55);
+    cover = smoothstep(0.0, 2.5, edge + wander * 1.5);
+  } else {
+    // a strip of the common fields: its rows run along it; ploughed up into a ridge, a little lighter along its crown
+    float across = p.y;
+    float crop = kind - 11.0;
+    if (crop < 0.5) {
+      // ripe grain: gold, sown close, lighter and darker in patches, greener where it stood in the wet
+      col = base * (0.97 + 0.05 * rows(across, 1.7, mpp)) * (0.88 + 0.24 * stand) * (0.94 + 0.12 * tuft);
+      col = mix(col, col * vec3(0.9, 1.04, 0.86), smoothstep(0.55, 0.75, cloud(q / 31.0 + 7.0)));
+    } else if (crop < 1.5) {
+      // ploughland: bare soil, a furrow every couple of metres
+      col = soil * (base / SOIL) * (0.92 + 0.13 * rows(across, 2.4, mpp));
+    } else if (crop < 2.5) {
+      // fallow: weeds coming up in clumps through last year's soil, grazed
+      col = mix(soil * 1.2, grass * (base / GRASS), clamp(0.45 + 1.5 * (stand - 0.5) + 1.1 * (tuft - 0.5), 0.0, 1.0));
+    } else if (crop < 3.5) {
+      // young corn: green rows with the soil between them still showing
+      col = mix(soil * 1.05, base * (0.9 + 0.2 * stand), smoothstep(-0.3, 0.5, rows(across, 1.9, mpp)) * 0.78 + 0.12);
+    } else {
+      // stubble: pale straw in rows after the harvest, the soil coming through
+      col = mix(base * (0.95 + 0.06 * rows(across, 1.3, mpp)), soil * 1.25, 0.2 + 0.35 * tuft * (1.0 - 0.5 * stand));
+    }
+    col *= 0.955 + 0.07 * sin(3.14159 * clamp(across / size.y, 0.0, 1.0));
+    // (a balk of grass along its bounds, and the crop thinning out into it)
+    col = mix(grass * 0.95, col, smoothstep(0.7, 2.0, edge + wander));
+    cover = smoothstep(0.0, 1.1, edge + wander * 0.7);
+  }
+  return vec4(col, cover);
+}
+
 void main() {
   vec3 rgb = vColor.rgb;
-  if (vPat.z > 0.5) {
+  float a = vColor.a * uAlpha;
+  if (vPat.z > 5.5) {
+    vec2 p = vPat.xy;
+    vec4 g = plotGround(p, vExt.xy, vPat.z, rgb, vExt.z, max(length(dFdx(p)), length(dFdy(p))));
+    rgb = g.rgb;
+    a *= g.a;
+  } else if (vPat.z > 0.5) {
     // a roofing close up: courses of tile or slate, streaks of thatch, boards of shingle, tufts of turf
     vec2 p = vPat.xy;
     float k = 1.0;
@@ -55,40 +185,21 @@ void main() {
       k = (0.94 + 0.08 * smoothstep(0.0, 0.3, fract(p.y / 0.35))) * (0.93 + 0.12 * hash(vec2(floor(p.x / 0.42 + 0.5 * mod(row, 2.0)), row)));
     } else if (vPat.z < 4.5) {
       k = 0.88 + 0.2 * hash(vec2(floor(p.x / 0.24), floor(p.y / 0.6)));
-    } else if (vPat.z < 5.5) {
-      k = 0.84 + 0.3 * hash(floor(p / 0.7));
-    } else if (vPat.z < 6.5) {
-      // a kitchen garden: beds in rows across the plot, each of its own green, paths between
-      float bed = floor(p.y / 2.4);
-      float in_ = smoothstep(0.12, 0.3, fract(p.y / 2.4)) * (1.0 - smoothstep(0.8, 0.95, fract(p.y / 2.4)));
-      rgb = mix(rgb * 0.9, mix(vec3(0.36, 0.5, 0.24), vec3(0.5, 0.56, 0.28), hash(vec2(bed, 3.0))) * (0.9 + 0.2 * hash(floor(p / 0.5))), in_);
-    } else if (vPat.z < 7.5) {
-      // an orchard: trees in rows, each a round crown
-      vec2 c = fract(p / 5.0) - 0.5;
-      float crown = 1.0 - smoothstep(0.24, 0.34, length(c + 0.08 * (hash(floor(p / 5.0)) - 0.5)));
-      rgb = mix(rgb * (0.95 + 0.1 * hash(floor(p / 0.8))), vec3(0.24, 0.4, 0.2) * (0.85 + 0.3 * hash(floor(p / 5.0) + 7.0)), crown);
-    } else if (vPat.z < 8.5) {
-      // a pen: earth trodden bare, darker by the fence where the beasts stand
-      k = 0.86 + 0.22 * hash(floor(p / 0.9));
-    } else if (vPat.z < 9.5) {
-      // a strip of the common fields: furrows along it, a little uneven from one to the next
-      k = (0.93 + 0.1 * hash(vec2(floor(p.y / 0.9), 5.0))) * (0.96 + 0.06 * hash(floor(p / vec2(6.0, 0.9))));
     } else {
-      // the green: grass worn by feet and beasts
-      k = 0.9 + 0.16 * hash(floor(p / 1.3));
+      k = 0.84 + 0.3 * hash(floor(p / 0.7));
     }
     // (from afar, where a course is under a pixel, the pattern goes: it would only flicker)
     rgb *= mix(1.0, k, clamp(1.0 - fwidth(p.y) / 0.25, 0.0, 1.0));
   }
-  float a = vColor.a * uAlpha;
   fragColor = vec4(rgb * a, a);
 }
 `;
 
 let program: GlProgram | null = null;
 
-/** A building is drawn once a metre is this wide on the screen, px, and in full from twice that: from farther off a house is under a few pixels. */
+/** A building is drawn once a metre is this wide on the screen, px, and in full from twice that: from farther off a house is under a few pixels. A plot is far larger (a strip of the fields is 200 m long): drawn from much farther off. */
 const SHOWN_FROM_PX_PER_M = 0.18;
+const PLOTS_FROM_PX_PER_M = 0.035;
 
 /** One of the layer's meshes: triangles with a colour to a corner, made again whole when what it shows changes. */
 class Part {
@@ -108,6 +219,7 @@ class Part {
         aColor: { buffer: new Float32Array(m.col), format: 'float32x4' },
         // (a mesh with no pattern of its own: none at every corner)
         aPattern: { buffer: m.pat?.length ? new Float32Array(m.pat) : new Float32Array((m.pos.length / 2) * 3), format: 'float32x3' },
+        aExt: { buffer: m.ext?.length ? new Float32Array(m.ext) : new Float32Array((m.pos.length / 2) * 3), format: 'float32x3' },
       },
       indexBuffer: new Uint32Array(m.idx),
     });
@@ -202,9 +314,10 @@ export class BuildingLayer implements WorldLayer {
     const s = this.scale((view.y0 + view.y1) / 2);
     const pxPerM = zoom / s.my;
     const k = Math.min(1, Math.max(0, (pxPerM - SHOWN_FROM_PX_PER_M) / SHOWN_FROM_PX_PER_M));
-    this.container.visible = k > 0;
+    const far = Math.min(1, Math.max(0, (pxPerM - PLOTS_FROM_PX_PER_M) / PLOTS_FROM_PX_PER_M));
+    this.container.visible = far > 0;
     this.roofs.alpha(k);
-    this.plots.alpha(k);
+    this.plots.alpha(far);
     this.shadows.alpha(k);
     this.ghost.alpha(0.75 * k);
     this.ghostShadow.alpha(0.6 * k);

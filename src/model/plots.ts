@@ -20,7 +20,7 @@ export interface Plot {
   d: number;
   rot: number;
   use: PlotUse;
-  /** A strip of the common fields: what stands on it this year (0 grain, 1 ploughland, 2 fallow under grass); the strips of a furlong bear the same. */
+  /** A strip of the common fields: what stands on it this year (0 ripe grain, 1 ploughland, 2 fallow under weeds, 3 young green corn, 4 stubble); the strips of a furlong bear the same. */
   crop?: number;
   /** The house it belongs to. */
   house?: string;

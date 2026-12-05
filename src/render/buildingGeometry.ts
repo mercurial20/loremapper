@@ -14,6 +14,8 @@ export interface ColourMesh {
   idx: number[];
   /** To each corner, what the surface there is patterned with: metres along the eaves, metres down the slope, and the pattern (0: none; see PATTERN). */
   pat?: number[];
+  /** To each corner of a plot's ground: the plot's sides, metres, and a number of its own. */
+  ext?: number[];
 }
 
 /** Whence the sun shines: a unit vector towards it, east, south and up (from the north-west, as the map's relief is lit). */
@@ -141,38 +143,55 @@ export function outlineMesh(b: Building, s: Scale, width: number, pad: number, r
   return mesh;
 }
 
-/** What a plot is drawn with: its ground's colour, and its pattern (beds in rows, an orchard's trees, a pen's trodden earth). */
+/** What a plot is drawn with: its ground's colour, and its kind for the shader (see plotGround in BuildingLayer: a garden's beds, an orchard's trees, a pen's trodden earth, the green). */
 const PLOT: Record<PlotUse, { rgb: [number, number, number]; pattern: number }> = {
-  garden: { rgb: [0.53, 0.5, 0.3], pattern: 6 },
-  orchard: { rgb: [0.5, 0.57, 0.33], pattern: 7 },
-  pen: { rgb: [0.58, 0.5, 0.36], pattern: 8 },
-  strip: { rgb: [0.72, 0.62, 0.3], pattern: 9 },
-  green: { rgb: [0.52, 0.6, 0.34], pattern: 10 },
+  garden: { rgb: [0.41, 0.32, 0.235], pattern: 6 },
+  orchard: { rgb: [0.5, 0.56, 0.32], pattern: 7 },
+  pen: { rgb: [0.56, 0.48, 0.36], pattern: 8 },
+  strip: { rgb: [0.71, 0.63, 0.33], pattern: 11 },
+  green: { rgb: [0.5, 0.56, 0.32], pattern: 10 },
 };
-/** A strip of the common fields by what stands on it: grain, ploughland, fallow under grass. */
-const CROP: [number, number, number][] = [[0.76, 0.66, 0.3], [0.45, 0.33, 0.22], [0.5, 0.55, 0.32]];
+/** A strip of the common fields by what stands on it (see Plot.crop): ripe grain, ploughland, fallow, young corn, stubble. */
+const CROP: [number, number, number][] = [[0.71, 0.63, 0.33], [0.41, 0.32, 0.235], [0.5, 0.56, 0.32], [0.44, 0.56, 0.27], [0.74, 0.68, 0.46]];
 /** A fence's breadth, metres, and its colour. */
 const FENCE_M = 0.45;
 const FENCE: [number, number, number, number] = [0.3, 0.23, 0.16, 1];
 
-/** The plots of a place as a mesh: each one's ground with its pattern, and a fence about it. */
+/** A number of a plot's own, 0 to 1, by its id: what its chances are drawn by (which bed bears what, how light its crop is). */
+function chanceOf(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  return ((h >>> 0) % 4096) / 4096;
+}
+
+/** The plots of a place as a mesh: each one's ground, drawn by its kind, and a fence about a house's own. */
 export function plotMeshes(plots: Iterable<Plot>, scale: (y: number) => Scale): ColourMesh {
-  const mesh: ColourMesh = { pos: [], col: [], idx: [], pat: [] };
+  const mesh: ColourMesh = { pos: [], col: [], idx: [], pat: [], ext: [] };
+  // (every corner of the mesh says how large its plot is and which it is: a fence's too, though it is not asked)
+  const fill = () => {
+    while (mesh.ext!.length < (mesh.pos.length / 2) * 3) mesh.ext!.push(0, 0, 0);
+  };
   for (const p of plots) {
     const s = scale(p.y);
     const b = planOf(p);
     const hw = p.w / 2;
     const hd = p.d / 2;
-    const look = p.use === 'strip' ? { rgb: CROP[(p.crop ?? 0) % CROP.length], pattern: 9 } : PLOT[p.use];
+    const chance = chanceOf(p.id);
+    // (a strip's crop is a little lighter or darker than its neighbour's: no two were sown and grew alike)
+    const tone = 0.94 + 0.12 * ((chance * 7) % 1);
+    const crop = (p.crop ?? 0) % CROP.length;
+    const look = p.use === 'strip' ? { rgb: CROP[crop].map((c) => c * tone) as [number, number, number], pattern: 11 + crop } : PLOT[p.use];
     // (the common fields and the green have no fence: a strip is bounded by the balk of grass between it and the next)
     const fenced = p.use !== 'strip' && p.use !== 'green';
     const ring: [number, number][] = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]];
     fan(mesh, ring.map(([u, v]) => toWorld(b, s, u, v)), [...look.rgb, 1], ring.map(([u, v]): [number, number, number] => [u + hw, v + hd, look.pattern]));
+    for (let i = 0; i < 4; i++) mesh.ext!.push(p.w, p.d, chance * 97);
     const inner: [number, number][] = [[-hw + FENCE_M, -hd + FENCE_M], [hw - FENCE_M, -hd + FENCE_M], [hw - FENCE_M, hd - FENCE_M], [-hw + FENCE_M, hd - FENCE_M]];
     for (let i = 0; fenced && i < 4; i++) {
       const j = (i + 1) % 4;
       fan(mesh, [toWorld(b, s, ...ring[i]), toWorld(b, s, ...ring[j]), toWorld(b, s, ...inner[j]), toWorld(b, s, ...inner[i])], FENCE);
     }
+    fill();
   }
   return mesh;
 }

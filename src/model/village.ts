@@ -1,4 +1,4 @@
-import { COVER_TONES, groundUnder, kindOf, type Building, type BuildingShape, type RoofCover, type Scale } from './buildings';
+import { COVER_TONES, kindOf, type Building, type BuildingShape, type RoofCover, type Scale } from './buildings';
 import { inWater, nearestOnRoad, onRoad, overlaps, pointAlong, refusal, roadLength, rowAlong, runOf, settleBeside, type RoadLine } from './buildingRules';
 import { planOf, type Plot, type PlotUse } from './plots';
 import { sampleSpline } from './curves';
@@ -45,8 +45,8 @@ export interface VillagePlan {
   buildings: Building[];
   /** Every house's own plot behind it (see model/plots.ts). */
   plots: Plot[];
-  /** The round of fields about the village: its middle (the world's cells) and its radius, metres. */
-  fields: { x: number; y: number; rM: number };
+  /** The round of fields about the village: its middle (the world's cells), its radius, metres, and which way its main street runs by its middle (the furlongs are laid along it). */
+  fields: { x: number; y: number; rM: number; turn: number };
 }
 
 /** The main street's length each way from the middle, metres (the least, and how much more by chance); a lane's. */
@@ -267,40 +267,209 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
     }
   }
 
-  // ---- the common fields: furlongs of long strips about the village, each furlong's strips side by side, furlong by furlong turned the other way
+  // ---- the fields: a round about the houses, well past the farthest of them (some 400 to 700 m from the middle)
   let reachM = 0;
   for (const b of made) reachM = Math.max(reachM, Math.hypot((b.x - cx) * s.mx, (b.y - cy) * s.my));
-  // (a village's fields reach well past its houses: some 400 to 700 m from its middle)
-  const fieldsR = Math.min(700, Math.max(420, reachM * 2.2));
-  const turn = Math.atan2(pointAlong(main, s, mid)?.ty ?? 0, pointAlong(main, s, mid)?.tx ?? 1);
-  const FURLONG = 200;
-  const STRIP = 20;
-  const cells = Math.ceil(fieldsR / FURLONG) + 1;
-  for (let j = -cells; j <= cells; j++)
-    for (let i = -cells; i <= cells; i++) {
-      // (the furlong's middle, on a lattice laid along the main street)
-      const fu = i * (FURLONG + 6);
-      const fv = j * (FURLONG + 6);
-      if (Math.hypot(fu, fv) > fieldsR + FURLONG / 2) continue;
-      const fx = cx + (fu * Math.cos(turn) - fv * Math.sin(turn)) / s.mx;
-      const fy = cy + (fu * Math.sin(turn) + fv * Math.cos(turn)) / s.my;
-      const rot = turn + ((i + j) & 1 ? Math.PI / 2 : 0);
-      const crop = Math.floor(rnd() * 3);
-      const count = FURLONG / STRIP;
-      for (let k = 0; k < count; k++) {
-        const v = (k + 0.5) * STRIP - FURLONG / 2;
-        const strip: Plot = { id: env.newId(), x: fx - (v * Math.sin(rot)) / s.mx, y: fy + (v * Math.cos(rot)) / s.my, w: FURLONG, d: STRIP - 1.5, rot, use: 'strip', crop };
-        const plan = planOf(strip);
-        if (Math.hypot((strip.x - cx) * s.mx, (strip.y - cy) * s.my) > fieldsR) continue;
-        if (![[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([a, b]) => env.inPlace(strip.x + ((a * FURLONG) / 2 / s.mx) * Math.cos(rot), strip.y + ((b * FURLONG) / 2 / s.my) * Math.sin(rot)))) continue;
-        if (inWater(plan, s, env.wetAt) || onRoad(plan, roads, s) || groundUnder(plan, s, env.groundAt).drop > 30) continue;
-        if (made.some((o) => overlaps(plan, o, s, 6)) || plots.some((o) => o.use !== 'strip' && overlaps(plan, planOf(o), s, 2))) continue;
-        plots.push(strip);
+  const at = pointAlong(main, s, mid);
+  return { streets, buildings: made, plots, fields: { x: cx, y: cy, rM: Math.min(700, Math.max(420, reachM * 2.2)) + 20, turn: Math.atan2(at?.ty ?? 0, at?.tx ?? 1) } };
+}
+
+/** A furlong's side and a strip's breadth, metres; a strip is cut where it meets what it may not lie on, and a piece shorter than this is left out. */
+const FURLONG_M = 200;
+const STRIP_M = 20;
+const STRIP_LEAST_M = 40;
+/** The fields' ground is asked about on lattices of this many metres: where it is joined to the village by dry land, and what stands on it. */
+const REACH_STEP_M = 8;
+const TAKEN_STEP_M = 2;
+/** A strip keeps this far from a road's edge, a house and a house's own plot, metres; and off ground steeper than this along it. */
+const STRIP_OFF_ROAD_M = 2.5;
+const STRIP_OFF_HOUSE_M = 6;
+const STRIP_OFF_PLOT_M = 2;
+const STRIP_STEEP = 0.2;
+/** How many kinds of crop a strip may bear (see Plot.crop). */
+export const CROPS = 5;
+
+/**
+ * How far the fields reach from the village's middle the way of an angle, metres: the round's
+ * edge wanders, the fields reaching farther here and less far there (which way, by where the
+ * village is).
+ */
+export function fieldsReachM(f: VillagePlan['fields'], angle: number): number {
+  const turn = f.x * 7.3 + f.y * 3.1;
+  return f.rM * (0.84 + 0.1 * Math.sin(2 * angle + turn) + 0.06 * Math.sin(5 * angle + 2.3 * turn));
+}
+
+export interface VillageFields {
+  /** The strips of the common fields. */
+  strips: Plot[];
+  /** Whether a point of the round is the village's ground: dry, and joined to its middle by dry land or by a road. */
+  reach(x: number, y: number): boolean;
+}
+
+/**
+ * The common fields of a planned village: furlongs of long strips about it, each furlong's
+ * strips side by side and bearing one crop, furlong by furlong turned the other way. Planned
+ * after the village's roads to its neighbours are known (`roads`: every road there will be),
+ * for a field gives way to a road. A strip lies only on the village's own ground: dry land
+ * joined to its middle without crossing water (a road over the water joins the banks). Where a
+ * strip meets a road, water, a house, a house's plot, steep ground or the place's edge it is
+ * cut, and goes on beyond if there is room.
+ */
+export function planFields(env: VillageEnv, plan: VillagePlan, roads: RoadLine[]): VillageFields {
+  const s = env.scale;
+  const rnd = runOf(env.seed + '-fields');
+  const { x: cx, y: cy, rM, turn } = plan.fields;
+  const mOf = (x: number, y: number): [number, number] => [(x - cx) * s.mx, (y - cy) * s.my];
+  const wOf = (u: number, v: number): [number, number] => [cx + u / s.mx, cy + v / s.my];
+
+  // ---- what stands on the round, on a fine lattice: roads with their verges, houses with their yards, the houses' plots
+  const tn = Math.ceil((2 * rM) / TAKEN_STEP_M) + 2;
+  const th = (tn * TAKEN_STEP_M) / 2;
+  const taken = new Uint8Array(tn * tn);
+  const stamp = (of: Uint8Array, u: number, v: number, r: number) => {
+    const i0 = Math.max(0, Math.floor((u - r + th) / TAKEN_STEP_M));
+    const i1 = Math.min(tn - 1, Math.ceil((u + r + th) / TAKEN_STEP_M));
+    const j0 = Math.max(0, Math.floor((v - r + th) / TAKEN_STEP_M));
+    const j1 = Math.min(tn - 1, Math.ceil((v + r + th) / TAKEN_STEP_M));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (Math.hypot(i * TAKEN_STEP_M - th - u, j * TAKEN_STEP_M - th - v) <= r) of[j * tn + i] = 1;
+  };
+  // (and where a road runs, broadly: a road over water joins its banks)
+  const way = new Uint8Array(tn * tn);
+  for (const r of roads)
+    for (let k = 1; k < r.pts.length; k++) {
+      const [au, av] = mOf(...r.pts[k - 1]);
+      const [bu, bv] = mOf(...r.pts[k]);
+      // (a piece that passes the round by on one side)
+      const out = th + 20;
+      if ((au > out && bu > out) || (au < -out && bu < -out) || (av > out && bv > out) || (av < -out && bv < -out)) continue;
+      const len = Math.hypot(bu - au, bv - av);
+      for (let d = 0; d <= len; d += 1) {
+        const f = len ? d / len : 0;
+        const u = au + (bu - au) * f;
+        const v = av + (bv - av) * f;
+        stamp(taken, u, v, r.halfM + STRIP_OFF_ROAD_M);
+        stamp(way, u, v, REACH_STEP_M);
       }
     }
+  const cover = (b: Building, pad: number) => {
+    const hw = b.w / 2 + pad;
+    const hd = b.d / 2 + pad;
+    const [bu, bv] = mOf(b.x, b.y);
+    const r = Math.hypot(hw, hd);
+    if (Math.abs(bu) > th + r || Math.abs(bv) > th + r) return;
+    const cs = Math.cos(b.rot);
+    const sn = Math.sin(b.rot);
+    for (let j = Math.max(0, Math.floor((bv - r + th) / TAKEN_STEP_M)); j <= Math.min(tn - 1, Math.ceil((bv + r + th) / TAKEN_STEP_M)); j++)
+      for (let i = Math.max(0, Math.floor((bu - r + th) / TAKEN_STEP_M)); i <= Math.min(tn - 1, Math.ceil((bu + r + th) / TAKEN_STEP_M)); i++) {
+        const du = i * TAKEN_STEP_M - th - bu;
+        const dv = j * TAKEN_STEP_M - th - bv;
+        if (Math.abs(du * cs + dv * sn) <= hw && Math.abs(-du * sn + dv * cs) <= hd) taken[j * tn + i] = 1;
+      }
+  };
+  for (const b of [...env.buildings, ...plan.buildings]) cover(b, STRIP_OFF_HOUSE_M);
+  for (const p of plan.plots) cover(planOf(p), STRIP_OFF_PLOT_M);
+  const at = (of: Uint8Array, u: number, v: number): number => {
+    const i = Math.round((u + th) / TAKEN_STEP_M);
+    const j = Math.round((v + th) / TAKEN_STEP_M);
+    return i >= 0 && j >= 0 && i < tn && j < tn ? of[j * tn + i] : 0;
+  };
 
-  // ---- the fields: a round about the houses, half as far again as the farthest of them
-  let reach = 0;
-  for (const b of made) reach = Math.max(reach, Math.hypot((b.x - cx) * s.mx, (b.y - cy) * s.my));
-  return { streets, buildings: made, plots, fields: { x: cx, y: cy, rM: fieldsR + 20 } };
+  // ---- the village's own ground: dry land of the round joined to the middle, step by step, never over water but by a road
+  const rn = Math.ceil((2 * rM) / REACH_STEP_M) + 2;
+  const rh = (rn * REACH_STEP_M) / 2;
+  const own = new Uint8Array(rn * rn);
+  const open = (i: number, j: number): boolean => {
+    const u = i * REACH_STEP_M - rh;
+    const v = j * REACH_STEP_M - rh;
+    if (Math.hypot(u, v) > rM) return false;
+    const [x, y] = wOf(u, v);
+    return env.inPlace(x, y) && (!env.wetAt(x, y) || at(way, u, v) > 0);
+  };
+  const mid = Math.floor(rn / 2);
+  const queue: number[] = [];
+  // (from the middle, or the nearest open ground to it)
+  seed: for (let r = 0; r < 6; r++)
+    for (let j = mid - r; j <= mid + r; j++)
+      for (let i = mid - r; i <= mid + r; i++)
+        if (open(i, j)) {
+          own[j * rn + i] = 1;
+          queue.push(j * rn + i);
+          break seed;
+        }
+  while (queue.length) {
+    const k = queue.pop()!;
+    const i = k % rn;
+    const j = (k - i) / rn;
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const ni = i + di;
+      const nj = j + dj;
+      if (ni < 0 || nj < 0 || ni >= rn || nj >= rn || own[nj * rn + ni] || !open(ni, nj)) continue;
+      own[nj * rn + ni] = 1;
+      queue.push(nj * rn + ni);
+    }
+  }
+  const reachM = (u: number, v: number): boolean => {
+    const i = Math.round((u + rh) / REACH_STEP_M);
+    const j = Math.round((v + rh) / REACH_STEP_M);
+    return i >= 0 && j >= 0 && i < rn && j < rn && own[j * rn + i] > 0;
+  };
+  const reach = (x: number, y: number) => reachM(...mOf(x, y)) && !env.wetAt(x, y);
+
+  // ---- the furlongs, on a lattice laid along the main street; each strip walked along and cut where it may not lie
+  const strips: Plot[] = [];
+  const STEP = 2;
+  const half = (STRIP_M - 1.5) / 2;
+  const cells = Math.ceil(rM / FURLONG_M) + 1;
+  for (let j = -cells; j <= cells; j++)
+    for (let i = -cells; i <= cells; i++) {
+      const fu = i * (FURLONG_M + 6);
+      const fv = j * (FURLONG_M + 6);
+      if (Math.hypot(fu, fv) > rM + FURLONG_M / 2) continue;
+      const mu = fu * Math.cos(turn) - fv * Math.sin(turn);
+      const mv = fu * Math.sin(turn) + fv * Math.cos(turn);
+      const rot = turn + ((i + j) & 1 ? Math.PI / 2 : 0);
+      const cs = Math.cos(rot);
+      const sn = Math.sin(rot);
+      const crop = Math.floor(rnd() * CROPS);
+      for (let k = 0; k < FURLONG_M / STRIP_M; k++) {
+        const across = (k + 0.5) * STRIP_M - FURLONG_M / 2;
+        // (the strip's middle line: from its one end to the other)
+        const lineAt = (along: number, side: number): [number, number] => [mu + along * cs - (across + side) * sn, mv + along * sn + (across + side) * cs];
+        const free = (along: number): boolean => {
+          for (const side of [-half, -half / 2, 0, half / 2, half]) {
+            const [u, v] = lineAt(along, side);
+            if (Math.hypot(u, v) > fieldsReachM(plan.fields, Math.atan2(v, u)) - 12 || at(taken, u, v) || !reachM(u, v)) return false;
+            // (the water and the place's edge: asked at the strip's sides and its middle)
+            if (side !== -half && side !== 0 && side !== half) continue;
+            const [x, y] = wOf(u, v);
+            if (!env.inPlace(x, y) || env.wetAt(x, y)) return false;
+          }
+          return true;
+        };
+        let from: number | null = null;
+        let ground = 0;
+        let groundAlong = -Infinity;
+        for (let along = -FURLONG_M / 2; along <= FURLONG_M / 2 + STEP; along += STEP) {
+          let ok = along <= FURLONG_M / 2 && free(along);
+          // (the lie of the ground: every other step)
+          if (ok && Math.round(along / STEP) % 2 === 0) {
+            const h = env.groundAt(...wOf(...lineAt(along, 0)));
+            if (from !== null && along - groundAlong <= 2 * STEP && Math.abs(h - ground) / (2 * STEP) > STRIP_STEEP) ok = false;
+            ground = h;
+            groundAlong = along;
+          }
+          if (ok && from === null) from = along;
+          else if (!ok && from !== null) {
+            const to = along - STEP;
+            if (to - from >= STRIP_LEAST_M) {
+              const [u, v] = lineAt((from + to) / 2, 0);
+              const [x, y] = wOf(u, v);
+              strips.push({ id: env.newId(), x, y, w: to - from, d: STRIP_M - 1.5, rot, use: 'strip', crop });
+            }
+            from = null;
+          }
+        }
+      }
+    }
+  return { strips, reach };
 }

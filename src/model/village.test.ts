@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Building } from './buildings';
 import { nearestOnRoad, onRoad, overlaps, type RoadLine } from './buildingRules';
 import { planOf } from './plots';
-import { lineOf, planVillage, type VillageEnv } from './village';
+import { lineOf, planFields, planVillage, type VillageEnv } from './village';
 
 /*
  * A village is planned from the lie of the land: a street that keeps to level ground and stops
@@ -63,15 +63,18 @@ describe('a village planned', () => {
     const own = plan.plots.filter((p) => p.house);
     expect(own.length).toBeGreaterThan(houses.length * 0.4);
     for (const p of own) expect(plan.buildings.some((b) => b.id === p.house)).toBe(true);
+    // (and the village has its common fields in strips, a green, a smithy and an inn)
+    const strips = planFields(env(), plan, lines).strips;
+    const all = [...plan.plots, ...strips];
     let into = 0;
-    for (let i = 0; i < plan.plots.length; i++) for (let j = i + 1; j < plan.plots.length; j++) if (overlaps(planOf(plan.plots[i]), planOf(plan.plots[j]), s, 0)) into++;
+    for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) if (overlaps(planOf(all[i]), planOf(all[j]), s, 0)) into++;
     expect(into).toBe(0);
     expect(new Set(own.map((p) => p.use)).size).toBeGreaterThan(1);
-    // (and the village has its common fields in strips, a green, a smithy and an inn)
-    const strips = plan.plots.filter((p) => p.use === 'strip');
     expect(strips.length).toBeGreaterThan(40);
-    expect(strips.every((p) => p.w === 200 && p.d < 20)).toBe(true);
+    expect(strips.every((p) => p.use === 'strip' && p.w >= 40 && p.w <= 200 && p.d < 20)).toBe(true);
     expect(new Set(strips.map((p) => p.crop)).size).toBeGreaterThan(1);
+    // (no strip lies on a street)
+    expect(strips.some((p) => onRoad(planOf(p), lines, s))).toBe(false);
     expect(plan.plots.filter((p) => p.use === 'green').length).toBeLessThanOrEqual(1);
     expect(plan.buildings.some((b) => b.kind === 'smithy')).toBe(true);
     expect(plan.buildings.some((b) => b.kind === 'inn')).toBe(true);
@@ -124,6 +127,32 @@ describe('a village planned', () => {
     const by = plan.buildings.filter((b) => nearestOnRoad(road, s, b.x, b.y)!.d < 3 + 1.5 + 2 + 12);
     expect(by.length).toBeGreaterThan(plan.buildings.length * 0.5);
     expect(clean(plan.buildings, [road, ...plan.streets.map((st) => lineOf(st, s))])).toBe(0);
+  });
+
+  it('lays its fields only on its own side of water, and cuts a strip where a road crosses it', () => {
+    // (a river running east to west 250 m south of the middle, 40 m broad: fields lie north of it alone)
+    const wetAt = (x: number, y: number) => {
+      const [, my] = m(x, y);
+      return my > 250 && my < 290;
+    };
+    const e = env({ wetAt });
+    const plan = planVillage(e)!;
+    const lines = plan.streets.map((st) => lineOf(st, s));
+    const fields = planFields(e, plan, lines);
+    expect(fields.strips.length).toBeGreaterThan(20);
+    for (const p of fields.strips) expect(m(p.x, p.y)[1]).toBeLessThan(250);
+    expect(fields.reach(500, 500 + 400 / s.my)).toBe(false);
+    expect(fields.reach(500, 500 - 300 / s.my)).toBe(plan.fields.rM > 300);
+    // (a road over the river joins its banks: with it there are fields beyond)
+    const bridge: RoadLine = { id: 'bridge', pts: [[500 + 300 / s.mx, 500 + 100 / s.my], [500 + 300 / s.mx, 500 + 600 / s.my]], halfM: 2.5 };
+    const over = planFields(e, plan, [...lines, bridge]);
+    expect(over.strips.some((p) => m(p.x, p.y)[1] > 290)).toBe(true);
+    // (a road led across the fields after the village was planned: no strip lies on it, and the fields are not fewer for it but cut)
+    const road: RoadLine = { id: 'new', pts: [[500 - 700 / s.mx, 500 - 330 / s.my], [500 + 700 / s.mx, 500 - 180 / s.my]], halfM: 2.5 };
+    const cut = planFields(e, plan, [...lines, road]);
+    expect(cut.strips.some((p) => onRoad(planOf(p), [road], s))).toBe(false);
+    expect(cut.strips.length).toBeGreaterThanOrEqual(fields.strips.length - 6);
+    expect(cut.strips.some((p) => p.w < 200)).toBe(true);
   });
 
   it('is not planned in water, or where there is no room', () => {

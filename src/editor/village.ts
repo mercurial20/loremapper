@@ -1,4 +1,4 @@
-import { uid } from '../core/math';
+import { smoothstep, uid } from '../core/math';
 import { BIOMES } from '../core/planet';
 import { t } from '../i18n';
 import { buildingsOf, holds, type Building, type Scale } from '../model/buildings';
@@ -9,7 +9,7 @@ import { routeRoad } from '../model/roadRoute';
 import { isOpenWater } from '../terrain/lakes';
 import { riverDistance } from '../terrain/riverField';
 import type { PathFeature } from '../model/types';
-import { lineOf, planVillage, type PlannedStreet, type VillagePlan } from '../model/village';
+import { fieldsReachM, lineOf, planFields, planVillage, type PlannedStreet, type VillageEnv, type VillagePlan } from '../model/village';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import type { AreaLand } from '../terrain/areaLand';
@@ -22,18 +22,18 @@ import { editor } from './Editor';
 
 /*
  * A village generated in a place: the plan (model/village.ts) made into the map's own things.
- * Its streets are roads, its houses buildings, its fields farmland painted in the place about
- * them, all as if made by hand, and one step of the history; each can then be changed by hand.
+ * Its streets are roads, its houses buildings, its plots and fields the place's plots, with
+ * fertile land painted under the fields and grass about the houses, all as if made by hand, and one step of the history; each can then be changed by hand.
  */
 
 /** The channels of farmland and of grassland among the biomes' shares. */
 const FARM = BIOMES.findIndex((b) => b.id === 'farm');
 const GRASS = BIOMES.findIndex((b) => b.id === 'grass');
-/** The fields' mask is worked out on a lattice this many metres a side, and laid on the biomes' cells smoothly between its points. */
+/** The village's ground is worked out on a lattice this many metres a side, and laid on the biomes' cells smoothly between its points. */
 const FIELD_STEP_M = 6;
-/** Fields keep this far from a street's edge and from a house, metres; and off ground steeper than this. */
-const FIELD_OFF_ROAD_M = 5;
-const FIELD_OFF_HOUSE_M = 9;
+/** The village's open ground reaches this far from a street's edge and from a house or its plot, metres; fertile land keeps off ground steeper than this. */
+const YARD_BY_ROAD_M = 14;
+const YARD_BY_HOUSE_M = 22;
 const FIELD_STEEP = 0.16;
 
 /** A street of the plan as a road of the map: an earth road, of the street's true breadth. */
@@ -105,43 +105,56 @@ function linkRoads(areaId: string, plan: VillagePlan, centre: [number, number], 
 }
 
 /**
- * The fields about a village, painted in its place as farmland: a round about the village's
- * middle, its edge uneven, less the streets with a strip beside them, the houses with their
- * yards, water, and ground too steep to plough. The streets' sides and the yards are painted as
- * grass: a village stands on open ground, whatever grew there. Returns the change of the place's
- * biomes (already made), or null if nothing was painted.
+ * The ground of a village, painted in its place: fertile land under its fields (the round about
+ * its middle, its edge uneven, as far as the village's own ground goes: see planFields, never
+ * beyond water) and grass by its streets and about its houses and their plots, for a village
+ * stands on open ground, whatever grew there. Both are laid softly, their shares fading out over
+ * a dozen metres, so their bounds lie as a painted biome's do and not along a ruled line.
+ * Returns the change of the place's biomes (already made), or null if nothing was painted.
  */
-function paintFields(land: AreaLand, plan: VillagePlan, roads: RoadLine[], buildings: Building[]): TileChange | null {
+function paintFields(land: AreaLand, plan: VillagePlan, reach: (x: number, y: number) => boolean, streets: RoadLine[], core: Building[]): TileChange | null {
   const s = scaleAt(plan.fields.y);
   const { x: cx, y: cy, rM } = plan.fields;
-  // ---- the mask on a lattice of points about the middle: 1 where a field may lie
+  // ---- on a lattice of points about the middle: where fertile land lies, and where the village's own open ground
   const n = Math.ceil((2 * rM) / FIELD_STEP_M) + 3;
   const half = ((n - 1) * FIELD_STEP_M) / 2;
-  const mask = new Float32Array(n * n);
-  // (and where the village's own open ground lies: by its streets and about its houses)
-  const yard = new Float32Array(n * n);
+  let soil: Float32Array = new Float32Array(n * n);
+  let yard: Float32Array = new Float32Array(n * n);
   const wx = (i: number) => cx + (i * FIELD_STEP_M - half) / s.mx;
   const wy = (j: number) => cy + (j * FIELD_STEP_M - half) / s.my;
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
       const x = wx(i);
       const y = wy(j);
+      if (!land.holds(x, y) || !reach(x, y)) continue;
+      if (streets.some((r) => (nearestOnRoad(r, s, x, y)?.d ?? Infinity) < r.halfM + YARD_BY_ROAD_M) || core.some((b) => holds(b, s, x, y, YARD_BY_HOUSE_M))) yard[j * n + i] = 1;
       const dx = (x - cx) * s.mx;
       const dy = (y - cy) * s.my;
       // (the round's edge wanders: fields reach farther here, less far there)
-      const a = Math.atan2(dy, dx);
-      const edge = rM * (0.84 + 0.1 * Math.sin(3 * a + 1.3) + 0.06 * Math.sin(7 * a + 0.4));
-      if (Math.hypot(dx, dy) > edge || !land.holds(x, y) || wetAt(x, y)) continue;
-      if (roads.some((r) => (nearestOnRoad(r, s, x, y)?.d ?? Infinity) < r.halfM + FIELD_OFF_ROAD_M) || buildings.some((b) => holds(b, s, x, y, FIELD_OFF_HOUSE_M))) {
-        yard[j * n + i] = 1;
-        continue;
-      }
+      if (Math.hypot(dx, dy) > fieldsReachM(plan.fields, Math.atan2(dy, dx))) continue;
       const g = FIELD_STEP_M / 2;
       if (Math.hypot(groundAt(x + g / s.mx, y) - groundAt(x - g / s.mx, y), groundAt(x, y + g / s.my) - groundAt(x, y - g / s.my)) / (2 * g) > FIELD_STEEP) continue;
-      mask[j * n + i] = 1;
+      soil[j * n + i] = 1;
     }
+  // (softened: each point takes of its neighbours, twice over)
+  const soften = (of: Float32Array): Float32Array => {
+    const out = new Float32Array(n * n);
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        let sum = 0;
+        for (let dj = -1; dj <= 1; dj++)
+          for (let di = -1; di <= 1; di++) {
+            const ni = Math.min(n - 1, Math.max(0, i + di));
+            const nj = Math.min(n - 1, Math.max(0, j + dj));
+            sum += of[nj * n + ni] * (di ? 1 : 2) * (dj ? 1 : 2);
+          }
+        out[j * n + i] = sum / 16;
+      }
+    return out;
+  };
+  soil = soften(soften(soil));
+  yard = soften(soften(yard));
   const at = (of: Float32Array, x: number, y: number): number => {
-    const mask = of;
     const fi = ((x - cx) * s.mx + half) / FIELD_STEP_M;
     const fj = ((y - cy) * s.my + half) / FIELD_STEP_M;
     const i = Math.floor(fi);
@@ -149,9 +162,9 @@ function paintFields(land: AreaLand, plan: VillagePlan, roads: RoadLine[], build
     if (i < 0 || j < 0 || i >= n - 1 || j >= n - 1) return 0;
     const u = fi - i;
     const v = fj - j;
-    return (mask[j * n + i] * (1 - u) + mask[j * n + i + 1] * u) * (1 - v) + (mask[(j + 1) * n + i] * (1 - u) + mask[(j + 1) * n + i + 1] * u) * v;
+    return (of[j * n + i] * (1 - u) + of[j * n + i + 1] * u) * (1 - v) + (of[(j + 1) * n + i] * (1 - u) + of[(j + 1) * n + i + 1] * u) * v;
   };
-  // ---- laid on the place's biomes: farmland alone where the mask says, the rest as it was
+  // ---- laid on the place's biomes: so much of fertile land and of grass as the lattice says, the rest as it was
   const g = land.model.biome;
   const C = g.channels;
   const TS = g.TS;
@@ -166,13 +179,22 @@ function paintFields(land: AreaLand, plan: VillagePlan, roads: RoadLine[], build
       for (let j = 0; j < TS; j++)
         for (let i = 0; i < TS; i++) {
           const [x, y] = land.toWorld((tx * TS + i + 0.5) * g.scale, (ty * TS + j + 0.5) * g.scale);
-          const field = at(mask, x, y) >= 0.5;
-          if (!field && at(yard, x, y) < 0.5) continue;
-          const to = field ? FARM : GRASS;
+          const ofYard = smoothstep(0.25, 0.75, at(yard, x, y));
+          const ofSoil = smoothstep(0.25, 0.75, at(soil, x, y)) * (1 - ofYard);
+          if (ofYard + ofSoil < 0.02) continue;
           const o = (j * TS + i) * C;
-          if (was && was[o + to] === 255) continue;
-          now ??= was ? was.slice() : g.newTileData();
-          for (let c = 0; c < C; c++) now[o + c] = c === to ? 255 : 0;
+          const rest = 1 - ofYard - ofSoil;
+          let changed = false;
+          for (let c = 0; c < C; c++) {
+            const old = was ? was[o + c] : 0;
+            const to = Math.round(old * rest + 255 * (c === FARM ? ofSoil : c === GRASS ? ofYard : 0));
+            if (to === old) continue;
+            if (!changed) {
+              now ??= was ? was.slice() : g.newTileData();
+              changed = true;
+            }
+            now![o + c] = to;
+          }
         }
       if (!now) continue;
       before.set(g.key(tx, ty), was ? was.slice() : null);
@@ -202,7 +224,7 @@ export async function generateVillage(areaId: string, centre: [number, number]):
   const inPlace = (x: number, y: number) => x >= area.x + off && y >= area.y + off && x <= area.x + area.w - off && y <= area.y + area.h - off;
   const roads = roadLines();
   const count = Object.values(useDoc.getState().doc.areas).reduce((sum, a) => sum + (a.kind === 'village' ? 1 : 0), 0);
-  const plan = planVillage({
+  const env: VillageEnv = {
     centre,
     scale: s,
     seed: `${areaId}-${count}-${Math.round(centre[0] * 64)}-${Math.round(centre[1] * 64)}`,
@@ -212,7 +234,8 @@ export async function generateVillage(areaId: string, centre: [number, number]):
     roads,
     buildings: allBuildings(),
     newId: () => uid('v-'),
-  });
+  };
+  const plan = planVillage(env);
   if (!plan) {
     st.notify(t('No room for a village here: it needs dry ground that is not too steep, some hundreds of metres of it, inside the place.'), 'error');
     return 0;
@@ -221,12 +244,15 @@ export async function generateVillage(areaId: string, centre: [number, number]):
   // ---- the streets and the houses: the document's
   const links = linkRoads(areaId, plan, centre, s, roads);
   const streets = Object.fromEntries([...plan.streets, ...links].map((p) => [p.id, roadOf(p)]));
+  // (the common fields, once every road is known: a field gives way to a road)
+  const own = plan.streets.map((p) => lineOf(p, s));
+  const fields = planFields(env, plan, [...roads, ...own, ...links.map((p) => lineOf(p, s))]);
   useDoc.getState().commit(t('Generate a village'), (doc) => {
-    const areas = withAllPlots(withAll(doc.areas, plan.buildings), plan.plots);
+    const areas = withAllPlots(withAll(doc.areas, plan.buildings), [...plan.plots, ...fields.strips]);
     return { paths: { ...doc.paths, ...streets }, areas: { ...areas, [areaId]: { ...areas[areaId], kind: areas[areaId].kind === 'relief' ? 'village' : areas[areaId].kind } } };
   });
-  // ---- the fields: the place's own land
-  const change = paintFields(land, plan, [...roads, ...plan.streets.map((p) => lineOf(p, s))], [...allBuildings(), ...plan.plots.map(planOf)]);
+  // ---- the village's ground: the place's own land
+  const change = paintFields(land, plan, fields.reach, own, [...plan.buildings, ...plan.plots.map(planOf)]);
   if (change) areaLands.strokeEnded(land, change, t('Generate a village'));
   // (the two are one act: undone and done again together)
   if (history.depth === depth + 2) history.joinTop(2, t('Generate a village'));
