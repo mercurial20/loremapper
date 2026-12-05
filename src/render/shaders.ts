@@ -119,6 +119,13 @@ uniform float uLakeOn;
 uniform highp sampler2D uRiver;
 uniform highp sampler2D uRiver2;
 uniform float uRiverOn;
+// The rivers' field may be another grid's than the layer's own: a detail place on the lattice
+// draws the world's rivers by the world's field, so a river is the same river on both sides of
+// the place's frame. uRivMap: where the layer's cell (0, 0) lies in the field's cells, and the
+// field's cells to one of the layer's (0, 0, 1: the layer's own field). uRivTex: the tile's
+// river textures: their corner in the field's cells, and their size.
+uniform vec3 uRivMap;
+uniform vec3 uRivTex;
 uniform float uRiverVis;
 // the selected lake: its level, and its bounds (world cells)
 uniform float uLakeSelLevel;
@@ -1096,7 +1103,10 @@ void main() {
     // of it, as far as they stay on it); the distance is to the nearest point of the arcs, found by
     // a few Newton steps, or to their ends; estimates near the nearest are blended (over about the
     // arcs' tolerance), never adding water. The same as riverDistance in riverField.ts.
-    vec2 rc = floor(w - uTexOrigin);
+    // (the place in the field's cells, and the field's cells to a pixel: see uRivMap)
+    vec2 rw = uRivMap.xy + w * uRivMap.z;
+    float rpx = px * uRivMap.z;
+    vec2 rc = floor(rw - uRivTex.xy);
     float sds[18];
     float wts[18];
     float hws[18];
@@ -1109,13 +1119,13 @@ void main() {
     // full): from afar a great map shows its great rivers, and the rest as one comes nearer
     const float RIVER_MIN_PX = ${RIVER_MIN_PX};
     // never thinner than a fine line when zoomed out
-    float minHw = 0.7 * px * (uPixel > 0.0 ? uPixel : 1.0);
+    float minHw = 0.7 * rpx * (uPixel > 0.0 ? uPixel : 1.0);
     for (int k = 0; k < 18; k++) {
       sds[k] = 1e6;
       wts[k] = 0.0;
       hws[k] = 0.0;
       int cellK = k / 2;
-      ivec2 p = ivec2(clamp(rc + vec2(float(cellK % 3 - 1), float(cellK / 3 - 1)), vec2(0.0), vec2(uTexSize - 1.0)));
+      ivec2 p = ivec2(clamp(rc + vec2(float(cellK % 3 - 1), float(cellK / 3 - 1)), vec2(0.0), vec2(uRivTex.z - 1.0)));
       vec4 v = (k % 2 == 0) ? texelFetch(uRiver, p, 0) : texelFetch(uRiver2, p, 0);
       if (v.z == 0.0) continue;
       // Exact packed integers: adding 0.5 here carries low bits on floats above 2^23.
@@ -1147,8 +1157,8 @@ void main() {
       // the width slope (see slopeOf)
       float sq = (min(bx * 8.0 + by, 62.0) - 31.0) / 31.0;
       float slope = 8.0 * sq * sq * sq * hw0;
-      vec2 cc = uTexOrigin + vec2(p) + 0.5;
-      vec2 d = w - cc - off;
+      vec2 cc = uRivTex.xy + vec2(p) + 0.5;
+      vec2 d = rw - cc - off;
       vec2 t = vec2(cos(a), sin(a));
       float x = dot(d, t);
       float y = dot(d, vec2(-t.y, t.x));
@@ -1163,11 +1173,11 @@ void main() {
       float kk = u >= 0.0 ? kA : kB;
       // a river too thin to tell at this zoom is left out (the least of a great map's many rivers,
       // from afar), coming in as a line that thickens over a doubling of the zoom
-      float shown = v.z < 0.0 ? smoothstep(RIVER_MIN_PX, 2.0 * RIVER_MIN_PX, (hw0 + slope * u) / px) : 1.0;
+      float shown = v.z < 0.0 ? smoothstep(RIVER_MIN_PX, 2.0 * RIVER_MIN_PX, (hw0 + slope * u) / rpx) : 1.0;
       if (shown <= 0.0) continue;
       sds[k] = length(vec2(x - u, y - 0.5 * kk * u * u)) - max(hw0 + slope * u, minHw * shown);
       hws[k] = hw0;
-      vec2 o = abs(w - cc);
+      vec2 o = abs(rw - cc);
       float r = max(0.0, 1.0 - max(o.x, o.y) / 1.5);
       wts[k] = r * r;
       if (sds[k] < sd) {
@@ -1192,15 +1202,17 @@ void main() {
     // From afar a bank is a line. Close up a line ruled along the river's curve is no bank: it
     // wanders a metre or two, by a noise fixed in the world (and no more than a part of the
     // river's own breadth, so a brook keeps its bed).
-    float riverCellM = uCellKm * 1000.0;
-    bankK = uGroundOn * (1.0 - smoothstep(1.5, 8.0, riverCellM / uZoom)) * step(sd, 1e5);
+    // (a cell of the field, metres; a pixel, metres)
+    float riverCellM = uCellKm * 1000.0 / uRivMap.z;
+    float riverPxM = uCellKm * 1000.0 / uZoom;
+    bankK = uGroundOn * (1.0 - smoothstep(1.5, 8.0, riverPxM)) * step(sd, 1e5);
     if (bankK > 0.0) {
-      float wander = 0.7 * (fbmW(wp, riverCellM / uPatScale.y / 28.0, 71.0, 2) - 0.5) + 0.3 * (fbmW(wp, riverCellM / uPatScale.y / 7.0, 83.0, 2) - 0.5);
+      float wander = 0.7 * (fbmW(wp, patM / 28.0, 71.0, 2) - 0.5) + 0.3 * (fbmW(wp, patM / 7.0, 83.0, 2) - 0.5);
       sd += bankK * wander * 2.0 * min(2.5, 0.2 * rhw * riverCellM) / riverCellM;
       riverM = sd * riverCellM;
     }
-    riverPx = sd / max(px * (uPixel > 0.0 ? uPixel : 1.0), 1e-4);
-    riverHwPx = rhw / max(px * (uPixel > 0.0 ? uPixel : 1.0), 1e-4);
+    riverPx = sd / max(rpx * (uPixel > 0.0 ? uPixel : 1.0), 1e-4);
+    riverHwPx = rhw / max(rpx * (uPixel > 0.0 ? uPixel : 1.0), 1e-4);
     riverA = (uPixel > 0.0 ? step(riverPx, 0.0) : 1.0 - smoothstep(-0.5, 0.5, riverPx)) * uRiverVis;
     // a thread of a river (a few pixels wide, without banks) is drawn in deeper water, so it reads
     rcol = ramp(1.0, 0.04 + 0.1 * clamp(rhw / 6.0, 0.0, 1.0) + 0.45 * (1.0 - smoothstep(1.2, 3.0, riverHwPx)));
@@ -1208,11 +1220,11 @@ void main() {
     rcol *= 0.99 + 0.02 * fbmW(wp, 0.3, 100.0, 3);
     // (shallows along the bank: the water pales over its last metres, unevenly)
     if (bankK > 0.0) {
-      float shelf = 2.0 + 5.0 * fbmW(wp, riverCellM / uPatScale.y / 19.0, 97.0, 2);
+      float shelf = 2.0 + 5.0 * fbmW(wp, patM / 19.0, 97.0, 2);
       rcol = mix(rcol, mix(rcol, ramp(1.0, 0.0), 0.55), bankK * smoothstep(-shelf, -0.3, riverM));
     }
     // ---------- a river's water close up: its depth and its current ----------
-    if (bankK > 0.0 && riverM < 0.0) rcol = riverCurrent(rcol, -riverM, rdir, riverCellM / uZoom, riverCellM / uPatScale.y, wp, bankK);
+    if (bankK > 0.0 && riverM < 0.0) rcol = riverCurrent(rcol, -riverM, rdir, riverPxM, patM, wp, bankK);
   }
 
   // ---------- water ----------

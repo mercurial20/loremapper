@@ -54,8 +54,28 @@ export class AreaTerrainLayer implements WorldLayer {
   private entries = new Map<string, Entry>();
   private renderer: MapRenderer;
 
+  private stopRivers: () => void;
+
   constructor(renderer: MapRenderer) {
     this.renderer = renderer;
+    // (the places on the lattice draw the world's rivers by the world's field: told when it is drawn again)
+    this.stopRivers = renderer.onRivers((rect) => {
+      for (const e of this.entries.values()) {
+        if (!e.land.sparse || !renderer.rivers) continue;
+        if (!rect) e.layer.setRivers(renderer.rivers, this.riverMap(e.land));
+        else {
+          // (the shader looks a cell of the field about a pixel's: two more either way)
+          const r = e.land.areaRect({ x0: rect.x0 - 2, y0: rect.y0 - 2, x1: rect.x1 + 2, y1: rect.y1 + 2 });
+          e.layer.riversChanged(r);
+        }
+      }
+      this.renderer.requestRender();
+    });
+  }
+
+  /** Where a land's cell (0, 0) lies in the world's cells, and the world's cells to one of its own: how its layer reads the world's rivers' field. */
+  private riverMap(land: AreaLand): { x: number; y: number; scale: number } {
+    return { x: land.rect.x, y: land.rect.y, scale: 1 / land.sx };
   }
 
   has(id: string) {
@@ -71,7 +91,10 @@ export class AreaTerrainLayer implements WorldLayer {
     holder.addChild(layer.container);
     holder.position.set(land.rect.x, land.rect.y);
     holder.scale.set(1 / land.sx, 1 / land.sy);
-    layer.setRivers(land.rivers.grid);
+    // (a place on the lattice draws the world's rivers by the world's own field, so a river is the
+    // same on both sides of its frame; an area with a grid of its own, by a field of its own)
+    if (land.sparse && this.renderer.rivers) layer.setRivers(this.renderer.rivers, this.riverMap(land));
+    else layer.setRivers(land.rivers.grid);
     land.rivers.onDrawn = (rect) => {
       layer.riversChanged(rect);
       this.renderer.requestRender();
@@ -212,6 +235,7 @@ export class AreaTerrainLayer implements WorldLayer {
       u.uFrameOrigin = new Float32Array([frame.x0, frame.y0]);
       u.uFrame = new Float32Array([frame.x1, frame.y1]);
       u.uFrameEdge = land.edgeCells;
+      u.uRivMap = land.sparse && this.renderer.rivers ? new Float32Array([land.rect.x, land.rect.y, 1 / land.sx]) : new Float32Array([0, 0, 1]);
       let box = { x: 0, y: 0, w: land.nx, h: land.ny };
       if (land.sparse) {
         e.shown = this.tilesInView(land, view, zoom);
@@ -289,6 +313,7 @@ export class AreaTerrainLayer implements WorldLayer {
   }
 
   destroy() {
+    this.stopRivers();
     for (const id of [...this.entries.keys()]) this.remove(id);
     this.container.destroy();
   }

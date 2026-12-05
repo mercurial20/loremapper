@@ -194,13 +194,13 @@ class Editor {
     this.rivers = new RiverField(model);
     // (a map's many rivers are drawn a few at a time, so opening it does not hold the page)
     this.rivers.onDrawn = (rect) => {
-      renderer.terrain.riversChanged(rect);
+      renderer.riversChanged(rect);
       // (a road crossing a river goes over a bridge: its place is the river's as drawn)
       paths.riversChanged();
       renderer.requestRender();
       coverObjects.riversDrawn();
     };
-    renderer.terrain.setRivers(this.rivers.grid);
+    renderer.setRivers(this.rivers.grid);
     paths.setRivers(this.rivers.grid);
     // the detail areas' relief, laid over the terrain
     areaLands.mount(renderer, model, meta.id);
@@ -255,7 +255,7 @@ class Editor {
       L.borders.sync(doc);
       const rect = this.rivers?.sync(doc.paths);
       if (rect) {
-        this.renderer.terrain.riversChanged(rect);
+        this.renderer.riversChanged(rect);
         this.renderer.requestRender();
       }
     }
@@ -434,7 +434,7 @@ class Editor {
       riverTimer = window.setTimeout(() => {
         const rect = this.rivers?.sync(useDoc.getState().doc.paths);
         if (rect && this.renderer) {
-          this.renderer.terrain.riversChanged(rect);
+          this.renderer.riversChanged(rect);
           this.renderer.requestRender();
         }
       }, 120);
@@ -482,7 +482,7 @@ class Editor {
   /** Draw the rivers still waiting to be drawn (see RiverField.onDrawn), before a picture of the map is taken. */
   finishRivers() {
     const rect = this.rivers?.flush();
-    if (rect) this.renderer?.terrain.riversChanged(rect);
+    if (rect) this.renderer?.riversChanged(rect);
   }
   /** The live view in another projection, while one is chosen (planets only). */
   projView: ProjectedView | null = null;

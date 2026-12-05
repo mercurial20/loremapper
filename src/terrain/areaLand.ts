@@ -1011,9 +1011,10 @@ export class AreaLand {
         const piece = old && samePoints(old.points, points) && sameValues(old.widths, widths) ? old : { points, widths, cellM: this.cellKm * 1000 };
         kernel.push(piece);
         const wMax = Math.max(...widths);
-        // (on the lattice every river stands in its bed as water: the rivers' field is made river by
-        // river over the whole grid, which a grid of kilometres at a metre a cell is too great for)
-        if (!this.fieldRivers || wMax > FIELD_MAX_CELLS) {
+        // (a place on the lattice draws its rivers by the world's own field, as the world does: see
+        // AreaTerrainLayer. It keeps only their beds, cut in its relief)
+        if (this.sparse) return;
+        if (wMax > FIELD_MAX_CELLS) {
           wide.push(piece);
           return;
         }
@@ -1043,15 +1044,6 @@ export class AreaLand {
     return this.riverCache;
   }
 
-  /**
-   * Whether its narrow rivers are drawn by the rivers' field: an area held whole, and a middle
-   * level (a grid of a few tiles). The fine grid of a place on the lattice is too great for the
-   * field, which is made river by river over the whole grid: its rivers all stand as water.
-   */
-  private get fieldRivers(): boolean {
-    return !this.sparse || !!this.owner;
-  }
-
   /** The rivers as the kernel cuts their beds. */
   private kernelRivers(paths: Record<string, PathFeature>): KernelRiver[] {
     return this.riverPieces(paths).kernel;
@@ -1062,15 +1054,9 @@ export class AreaLand {
     if (this.sparse) {
       const was = this.riverCache?.kernel;
       this.paths = paths;
-      const { kernel, field } = this.riverPieces(paths);
-      // (a middle level draws its narrow rivers by the rivers' field, as the world does)
-      let rect: CellRect | null = null;
-      if (this.fieldRivers && field !== this.drawnField) {
-        this.drawnField = field;
-        rect = this.rivers.sync(field);
-      }
+      const { kernel } = this.riverPieces(paths);
       this.middle?.syncRivers(paths, standWater);
-      if (kernel === was) return rect;
+      if (kernel === was) return null;
       // (the rivers over the place changed: their beds and their water are made again where looked at)
       this.reground(paths);
       return { x0: 0, y0: 0, x1: this.model.W - 1, y1: this.model.H - 1 };

@@ -59,6 +59,7 @@ export class RasterTileLayer {
   ] as const;
   /** The rivers' field (see RiverField), drawn as water by the terrain shader. */
   private rivers: TileGrid<Float32Array> | null = null;
+  private riverMap: { x: number; y: number; scale: number } | null = null;
   private anyDirty = true;
   /** Texture edge length for full-res (height) and half-res (biome, fog) tiles. */
   private readonly S: number;
@@ -220,6 +221,8 @@ export class RasterTileLayer {
             uWatSize: { value: this.Sw, type: 'f32' },
             uLakeOn: { value: 0, type: 'f32' },
             uRiverOn: { value: 0, type: 'f32' },
+            // (the tile's river textures: as its heights', unless the field is another grid's: see setRivers)
+            uRivTex: { value: new Float32Array([x0 - APRON, y0 - APRON, this.S]), type: 'vec3<f32>' },
           })
         : new UniformGroup({
             uTexOrigin: { value: halfOrigin, type: 'vec2<f32>' },
@@ -337,8 +340,47 @@ export class RasterTileLayer {
   }
 
   /** The rivers' field to draw (once, when the map opens). */
-  setRivers(grid: TileGrid<Float32Array>) {
+  setRivers(grid: TileGrid<Float32Array>, map: { x: number; y: number; scale: number } | null = null) {
     this.rivers = grid;
+    // (`map`: the field is another grid's, a detail place drawing the world's rivers: where this
+    // layer's cell (0, 0) lies in the field's cells, and the field's cells to one of this layer's)
+    this.riverMap = map;
+    this.anyDirty = true;
+    for (const t of this.tiles.values()) t.riverDirty = true;
+  }
+
+  /** Cells of the field kept about a tile's own in its river textures when the field is another grid's: the shader looks a cell about the pixel's. */
+  private static readonly RIVER_APRON = 2;
+
+  /**
+   * (The field is another grid's: see setRivers.) The cells of the field a tile's river textures
+   * hold: their corner in the field's cells and how many a side.
+   */
+  private riverWindow(tx: number, ty: number): { x: number; y: number; n: number } {
+    const m = this.riverMap!;
+    const TS = this.model.TS;
+    const A = RasterTileLayer.RIVER_APRON;
+    return { x: Math.floor(m.x + tx * TS * m.scale) - A, y: Math.floor(m.y + ty * TS * m.scale) - A, n: Math.ceil(TS * m.scale) + 2 * A + 1 };
+  }
+
+  /** (The field is another grid's.) A tile's river textures filled from the field's cells under it; false: no river is near, and the tile needs none. */
+  private fillRiverWindow(tx: number, ty: number, a: Float32Array | null, b: Float32Array | null): boolean {
+    const g = this.rivers!;
+    const { x, y, n } = this.riverWindow(tx, ty);
+    let any = false;
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        const cy = y + j;
+        // (off the field: no river)
+        const off = cy < 0 || cy >= g.H || (!g.wrap && (x + i < 0 || x + i >= g.W));
+        for (let c = 0; c < 8; c++) {
+          const v = off ? 0 : g.get(x + i, cy, c);
+          if (v !== 0) any = true;
+          const out = c < 4 ? a : b;
+          if (out) out[(j * n + i) * 4 + (c % 4)] = v;
+        }
+      }
+    return any;
   }
 
   /** The rivers changed inside a rect of world cells: upload their texture there again. */
@@ -462,20 +504,26 @@ export class RasterTileLayer {
       t.riverDirty = false;
       let rebuild = false;
       if (this.kind === 'terrain' && this.rivers) {
-        const needR = this.neighbourhoodAllocated(this.rivers as TileGrid<RasterArray>, t.tx, t.ty);
+        // (the field of another grid: a few of its cells about the tile, in small textures of their own)
+        const win = this.riverMap ? this.riverWindow(t.tx, t.ty) : null;
+        const needR = win ? this.fillRiverWindow(t.tx, t.ty, null, null) : this.neighbourhoodAllocated(this.rivers as TileGrid<RasterArray>, t.tx, t.ty);
         if (needR !== t.hasOwnRiver) {
           rebuild = true;
           t.hasOwnRiver = needR;
           (this.tileUniforms.get(key)!.uniforms as Record<string, unknown>).uRiverOn = needR ? 1 : 0;
           for (const [name] of RasterTileLayer.RIVER_TEX) {
-            if (needR) t.own[name] = this.makeSource('rgba32float', new Float32Array(n * 4), false);
+            if (needR) t.own[name] = win ? this.makeSource('rgba32float', new Float32Array(win.n * win.n * 4), false, win.n) : this.makeSource('rgba32float', new Float32Array(n * 4), false);
             else {
               if (t.own[name]) retired.push(t.own[name]!);
               delete t.own[name];
             }
           }
         }
-        if (t.own.river) {
+        if (win) (this.tileUniforms.get(key)!.uniforms as Record<string, unknown>).uRivTex = new Float32Array([win.x, win.y, win.n]);
+        if (t.own.river && win) {
+          this.fillRiverWindow(t.tx, t.ty, t.own.river.resource as Float32Array, t.own.river2!.resource as Float32Array);
+          for (const [name] of RasterTileLayer.RIVER_TEX) t.own[name]!.update();
+        } else if (t.own.river) {
           const segs = RasterTileLayer.RIVER_TEX.map(([name, ch]) => ({ out: t.own[name]!.resource as Float32Array, chFrom: ch, chCount: 4 }));
           this.fill(this.rivers as TileGrid<RasterArray>, t.tx, t.ty, segs);
           for (const [name] of RasterTileLayer.RIVER_TEX) t.own[name]!.update();

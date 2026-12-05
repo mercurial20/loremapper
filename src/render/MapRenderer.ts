@@ -1,7 +1,8 @@
 import { ReliefGPU } from './reliefGPU';
 import type { ReliefLibrary } from '../terrain/reliefDetail';
 import { BufferImageSource, Container, Matrix, RenderTexture, UniformGroup, autoDetectRenderer, type Renderer, type RenderSurface, type TextureSource } from 'pixi.js';
-import type { TerrainModel } from '../terrain/TerrainModel';
+import type { CellRect, TerrainModel } from '../terrain/TerrainModel';
+import type { TileGrid } from '../terrain/TileGrid';
 import type { MapDocument, ProjectMeta } from '../model/types';
 import { Camera } from './Camera';
 import { RasterTileLayer } from './RasterTileLayer';
@@ -131,6 +132,7 @@ export class MapRenderer {
       uFrame: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
       uFrameEdge: { value: 0, type: 'f32' },
       uFrameOrigin: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
+      uRivMap: { value: new Float32Array([0, 0, 1]), type: 'vec3<f32>' },
       uFlowBox: { value: new Float32Array([0, 0, 1, 1]), type: 'vec4<f32>' },
       uLakeSelLevel: { value: -30000, type: 'f32' },
       uPickedKind: { value: 0, type: 'f32' },
@@ -209,6 +211,29 @@ export class MapRenderer {
     }
     const uniforms = new UniformGroup(defs as never);
     return { layer: new RasterTileLayer(model, 'terrain', uniforms, this.ramp, this.picked, null, this.ground, this.ground2), uniforms };
+  }
+
+  /** The world's rivers' field (see RiverField), drawn as water by the terrain; and those told when it is drawn again. */
+  rivers: TileGrid<Float32Array> | null = null;
+  private riverWatchers = new Set<(rect: CellRect | null) => void>();
+
+  /** The world's rivers' field to draw (once, when the map opens). */
+  setRivers(grid: TileGrid<Float32Array>) {
+    this.rivers = grid;
+    this.terrain.setRivers(grid);
+    for (const fn of this.riverWatchers) fn(null);
+  }
+
+  /** The world's rivers changed inside a rect of the world's cells: drawn again there, by the world and by what else draws them (detail places). */
+  riversChanged(rect: CellRect) {
+    this.terrain.riversChanged(rect);
+    for (const fn of this.riverWatchers) fn(rect);
+  }
+
+  /** Be told when the world's rivers are drawn again (a rect of the world's cells; null: the field itself was given). Returns how to stop. */
+  onRivers(fn: (rect: CellRect | null) => void): () => void {
+    this.riverWatchers.add(fn);
+    return () => this.riverWatchers.delete(fn);
   }
 
   /** The mask the picked land's shore is lit by, of the world's cells (a detail area's layer goes back to it when it has none of its own). */

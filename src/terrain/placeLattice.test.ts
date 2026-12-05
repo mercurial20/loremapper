@@ -110,26 +110,42 @@ describe('a place on the lattice', () => {
     b.dispose();
   });
 
-  it('shows the world’s lakes, its marks of dry land and the river’s standing water as that area does', () => {
+  it('shows the world’s lakes and its marks of dry land as that area does, and no water of its own for a river', () => {
     const { a, b } = pair();
-    const g = b.model.lake;
-    let water = 0;
+    const ga = a.model.lake;
+    const gb = b.model.lake;
+    let lake = 0;
     let dry = 0;
-    for (let y = 0; y < g.H; y++)
-      for (let x = 0; x < g.W; x++) {
-        const v = g.get(x, y);
-        if (v === DRY_LAND) dry++;
-        else if (v !== NO_WATER) water++;
+    let river = 0;
+    let other = 0;
+    for (let y = 0; y < gb.H; y++)
+      for (let x = 0; x < gb.W; x++) {
+        const va = ga.get(x, y);
+        const vb = gb.get(x, y);
+        if (va === vb) {
+          if (va === DRY_LAND) dry++;
+          else if (va !== NO_WATER) lake++;
+        }
+        // (the area held whole stands its broad river in its bed as water: the place draws the
+        // river by the world's own field, as the world does, and holds no water for it)
+        else if (va === NO_WATER || va === DRY_LAND) river++;
+        else other++;
       }
-    expect(water).toBeGreaterThan(5000);
+    expect(lake).toBeGreaterThan(1000);
     expect(dry).toBeGreaterThan(100);
-    expect(differing(a.model, b.model, 'lake')).toBe(0);
+    expect(river).toBeGreaterThan(1000);
+    expect(other).toBe(0);
+    expect(a.wideRivers).toEqual([]);
+    expect(a.flowField(64)).toBeNull();
     a.dispose();
     b.dispose();
   });
 
   it('lets go of tiles and makes them again the same', () => {
     const { a, b } = pair();
+    // (every cell asked for: the layer holds only the tiles looked at)
+    const lakes = Float32Array.from({ length: a.model.W * a.model.H }, (_, k) => a.model.lake.get(k % a.model.W, Math.floor(k / a.model.W)));
+    a.trim(() => false);
     a.model.height.get(10, 10);
     a.model.height.get(600, 400);
     a.model.lake.get(300, 150);
@@ -138,7 +154,9 @@ describe('a place on the lattice', () => {
     expect(a.heldTiles).toBe(1);
     expect(a.model.lake.tiles.size).toBe(0);
     expect(differing(a.model, b.model, 'height')).toBe(0);
-    expect(differing(a.model, b.model, 'lake')).toBe(0);
+    let differ = 0;
+    for (let y = 0; y < a.model.H; y++) for (let x = 0; x < a.model.W; x++) if (a.model.lake.get(x, y) !== lakes[y * a.model.W + x]) differ++;
+    expect(differ).toBe(0);
     a.dispose();
     b.dispose();
   });
