@@ -75,7 +75,7 @@ export const TOOL_GROUPS: ToolDef[][] = [
       name: N_('Building'),
       key: 'J',
       icon: Home,
-      help: N_('Click to place a building of the shape set below, or drag to draw one: its ridge runs from the press to the release. Click a building to pick it, drag it to move it, Delete removes it. Close up only: buildings are things of a place.'),
+      help: N_('Click to place a building of the shape set below. By a road it stands beside the road, in a row with its neighbours (Alt: where you click). Shift + click by a road builds along the whole road. Drag to draw one: its ridge runs from the press to the release. Click a building to pick it, drag it to move it, Delete removes it.'),
     },
   ],
 ];

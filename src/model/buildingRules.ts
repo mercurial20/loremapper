@@ -1,0 +1,200 @@
+import { groundUnder, toPlan, toWorld, type Building, type Scale } from './buildings';
+
+/*
+ * Where a building may stand, and how it takes its place by a road. A building is drawn to a road
+ * near it: it stands beside the road, its ridge along it, a step back from its edge. It does not
+ * stand on a road, nor into another building, nor on ground too steep for it.
+ */
+
+/** A road as buildings see it: its drawn line in the world's cells, and half its true breadth, metres. */
+export interface RoadLine {
+  id: string;
+  pts: [number, number][];
+  halfM: number;
+}
+
+/** How far a building's wall stands back from a road's edge, metres. */
+export const SETBACK_M = 1.5;
+/** How near a road's edge the pointer must be for a building to be drawn to the road, metres. */
+export const SNAP_REACH_M = 28;
+/** The least gap between two buildings, metres. */
+export const GAP_M = 1;
+
+/** Why a building may not stand as it is. */
+export type Refusal = 'steep' | 'overlap' | 'road' | 'water';
+
+/** The point of a road's line nearest a point of the world: how far it is (metres), where, which way the road runs there (a unit vector, east and south, metres), how far along the line (metres), and on which side the point lies (1: to the right of the way the line runs). */
+export function nearestOnRoad(road: RoadLine, s: Scale, x: number, y: number): { d: number; x: number; y: number; tx: number; ty: number; along: number; side: 1 | -1 } | null {
+  let best: { d: number; x: number; y: number; tx: number; ty: number; along: number; side: 1 | -1 } | null = null;
+  let run = 0;
+  for (let i = 1; i < road.pts.length; i++) {
+    const [ax, ay] = road.pts[i - 1];
+    const [bx, by] = road.pts[i];
+    const dx = (bx - ax) * s.mx;
+    const dy = (by - ay) * s.my;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-9) continue;
+    const px = (x - ax) * s.mx;
+    const py = (y - ay) * s.my;
+    const t = Math.min(1, Math.max(0, (px * dx + py * dy) / (len * len)));
+    const ex = px - t * dx;
+    const ey = py - t * dy;
+    const d = Math.hypot(ex, ey);
+    if (!best || d < best.d) best = { d, x: ax + (bx - ax) * t, y: ay + (by - ay) * t, tx: dx / len, ty: dy / len, along: run + t * len, side: dx * ey - dy * ex >= 0 ? 1 : -1 };
+    run += len;
+  }
+  return best;
+}
+
+/** The length of a road's line, metres. */
+export function roadLength(road: RoadLine, s: Scale): number {
+  let run = 0;
+  for (let i = 1; i < road.pts.length; i++) run += Math.hypot((road.pts[i][0] - road.pts[i - 1][0]) * s.mx, (road.pts[i][1] - road.pts[i - 1][1]) * s.my);
+  return run;
+}
+
+/** The point of a road's line a distance along it (metres), and the way the road runs there. */
+export function pointAlong(road: RoadLine, s: Scale, along: number): { x: number; y: number; tx: number; ty: number } | null {
+  let run = 0;
+  for (let i = 1; i < road.pts.length; i++) {
+    const [ax, ay] = road.pts[i - 1];
+    const [bx, by] = road.pts[i];
+    const dx = (bx - ax) * s.mx;
+    const dy = (by - ay) * s.my;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-9) continue;
+    if (along <= run + len || i === road.pts.length - 1) {
+      const t = Math.min(1, Math.max(0, (along - run) / len));
+      return { x: ax + (bx - ax) * t, y: ay + (by - ay) * t, tx: dx / len, ty: dy / len };
+    }
+    run += len;
+  }
+  return null;
+}
+
+/** A building standing by a road at a point of its line, on a side of it: its ridge along the road, its wall SETBACK_M (and `back` more) from the road's edge. */
+export function besideRoad(b: Building, road: RoadLine, s: Scale, at: { x: number; y: number; tx: number; ty: number }, side: 1 | -1, back = 0): Building {
+  const off = road.halfM + SETBACK_M + back + b.d / 2;
+  // (to the right of the way the line runs: the way turned a quarter towards the map's south-west)
+  const nx = -at.ty * side;
+  const ny = at.tx * side;
+  return { ...b, x: at.x + (nx * off) / s.mx, y: at.y + (ny * off) / s.my, rot: Math.atan2(at.ty, at.tx) };
+}
+
+/**
+ * A building drawn to the road nearest a point (the pointer's): beside that road, on the point's
+ * side of it, where the point is along it. Null: no road is near enough (see SNAP_REACH_M).
+ */
+export function snapToRoad(b: Building, roads: RoadLine[], s: Scale, x: number, y: number): { b: Building; road: RoadLine; side: 1 | -1; along: number } | null {
+  let best: { road: RoadLine; n: NonNullable<ReturnType<typeof nearestOnRoad>> } | null = null;
+  for (const road of roads) {
+    const n = nearestOnRoad(road, s, x, y);
+    if (n && n.d - road.halfM <= SNAP_REACH_M && (!best || n.d - road.halfM < best.n.d - best.road.halfM)) best = { road, n };
+  }
+  if (!best) return null;
+  return { b: besideRoad(b, best.road, s, best.n, best.n.side), road: best.road, side: best.n.side, along: best.n.along };
+}
+
+/** The corners of a building's plan, metres, east and south of a point of the world. */
+function cornersM(b: Building, s: Scale, ox: number, oy: number, pad: number): [number, number][] {
+  const hw = b.w / 2 + pad;
+  const hd = b.d / 2 + pad;
+  return ([[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]] as const).map(([u, v]) => {
+    const [x, y] = toWorld(b, s, u, v);
+    return [(x - ox) * s.mx, (y - oy) * s.my];
+  });
+}
+
+/** Whether two buildings' plans come nearer than `gap` metres to each other (0: whether they overlap). */
+export function overlaps(a: Building, b: Building, s: Scale, gap = GAP_M): boolean {
+  // (the plans are turned rectangles: they are apart if some side of either separates them)
+  const pa = cornersM(a, s, a.x, a.y, gap / 2);
+  const pb = cornersM(b, s, a.x, a.y, gap / 2);
+  for (const rot of [a.rot, a.rot + Math.PI / 2, b.rot, b.rot + Math.PI / 2]) {
+    const ax = Math.cos(rot);
+    const ay = Math.sin(rot);
+    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+    for (const [x, y] of pa) {
+      const p = x * ax + y * ay;
+      a0 = Math.min(a0, p);
+      a1 = Math.max(a1, p);
+    }
+    for (const [x, y] of pb) {
+      const p = x * ax + y * ay;
+      b0 = Math.min(b0, p);
+      b1 = Math.max(b1, p);
+    }
+    if (a1 <= b0 || b1 <= a0) return false;
+  }
+  return true;
+}
+
+/** Whether a building stands on a road: a point of the road's line lies on its plan, or within the road's half breadth of it. */
+export function onRoad(b: Building, roads: RoadLine[], s: Scale): boolean {
+  const reach = Math.hypot(b.w, b.d) / 2;
+  for (const road of roads)
+    for (let i = 0; i < road.pts.length; i++) {
+      const [x, y] = road.pts[i];
+      // (the line's points and, between two far apart, points every couple of metres)
+      const steps = i + 1 < road.pts.length ? Math.max(1, Math.ceil(Math.hypot((road.pts[i + 1][0] - x) * s.mx, (road.pts[i + 1][1] - y) * s.my) / 2)) : 1;
+      for (let k = 0; k < steps; k++) {
+        const f = k / steps;
+        const px = i + 1 < road.pts.length ? x + (road.pts[i + 1][0] - x) * f : x;
+        const py = i + 1 < road.pts.length ? y + (road.pts[i + 1][1] - y) * f : y;
+        if (Math.abs(px - b.x) * s.mx > reach + road.halfM || Math.abs(py - b.y) * s.my > reach + road.halfM) continue;
+        const [u, v] = toPlan(b, s, px, py);
+        if (Math.abs(u) < b.w / 2 + road.halfM && Math.abs(v) < b.d / 2 + road.halfM) return true;
+      }
+    }
+  return false;
+}
+
+/** Whether water lies under a building: at a corner of its plan, the middle of a side, or its middle (`wetAt`: whether a point of the world is water). */
+export function inWater(b: Building, s: Scale, wetAt: (x: number, y: number) => boolean): boolean {
+  for (const fu of [-1, 0, 1]) for (const fv of [-1, 0, 1]) if (wetAt(...toWorld(b, s, (fu * b.w) / 2, (fv * b.d) / 2))) return true;
+  return false;
+}
+
+/**
+ * Why a building may not stand as it is (null: it may): into another building (`others`: those
+ * there, itself left out), on a road, in water (`wetAt`: whether a point of the world is water:
+ * a river, a lake, the sea), or on ground too steep for it.
+ */
+export function refusal(
+  b: Building,
+  s: Scale,
+  others: Iterable<Building>,
+  roads: RoadLine[],
+  heightAt: (x: number, y: number) => number,
+  wetAt: (x: number, y: number) => boolean = () => false,
+): Refusal | null {
+  for (const o of others) if (o.id !== b.id && overlaps(b, o, s)) return 'overlap';
+  if (onRoad(b, roads, s)) return 'road';
+  if (inWater(b, s, wetAt)) return 'water';
+  if (groundUnder(b, s, heightAt).steep) return 'steep';
+  return null;
+}
+
+/**
+ * A building by a road moved along it, as little as may be, to where it may stand: beside its
+ * neighbours and not into them. `at`: where it was put along the road, metres. Null: there is no
+ * room within `reach` metres either way.
+ */
+export function settleBeside(
+  b: Building,
+  road: RoadLine,
+  side: 1 | -1,
+  along: number,
+  s: Scale,
+  free: (b: Building) => boolean,
+  reach = 40,
+): Building | null {
+  for (let off = 0; off <= reach; off += 0.5)
+    for (const dir of off === 0 ? [1] : [1, -1]) {
+      const at = pointAlong(road, s, along + dir * off);
+      if (!at) continue;
+      const c = besideRoad(b, road, s, at, side);
+      if (free(c)) return c;
+    }
+  return null;
+}
