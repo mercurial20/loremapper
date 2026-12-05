@@ -25,6 +25,8 @@ function env(over: Partial<VillageEnv> = {}): VillageEnv {
     roads: [],
     buildings: [],
     newId: () => `id-${n++}`,
+    // (a street village, unless a test asks for another form or for the form the ground asks for)
+    form: 'street',
     ...over,
   };
 }
@@ -190,6 +192,55 @@ describe('a village planned', () => {
     expect(lake.kinds.has('boathouse')).toBe(true);
     expect(lake.count.jetty).toBeGreaterThan(0);
     for (const b of lake.plan.buildings) expect(wetAt(b.x, b.y)).toBe(false);
+  });
+
+  it('takes the form its ground asks for: along the water, over a river, a row in the forest, a green on ploughland', () => {
+    const land = (over: Record<string, number>) => ({ grass: 0, forest: 0, farm: 0, desert: 0, swamp: 0, snow: 0, rock: 0, steppe: 0, ...over });
+    const about = (over: Record<string, number>) => ({ land: land(over), wet: 0, riverM: Infinity, stillM: Infinity, slope: 0.01, reliefM: 5 });
+    const off = (p: [number, number]) => m(...p);
+    // ---- by a lake (all the south is water from 150 m): the main street runs along the shore, keeping its distance
+    const lake = (x: number, y: number) => m(x, y)[1] > 150;
+    const shore = planVillage(env({ form: undefined, wetAt: lake, about: about({ grass: 1 }) }))!;
+    expect(shore.form).toBe('waterside');
+    const main = shore.streets.find((st) => st.main)!;
+    const ys = main.points.map((p) => off(p)[1]);
+    const xs = main.points.map((p) => off(p)[0]);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(150);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(60);
+    for (const y of ys) expect(150 - y).toBeGreaterThan(35);
+    expect(Math.min(...ys.map((y) => 150 - y))).toBeLessThan(110);
+    // ---- by a river 40 m broad with a cliff behind (no room on this bank): on both banks, a street over the water between
+    const river = (x: number, y: number) => m(x, y)[1] > 90 && m(x, y)[1] < 130;
+    const cliff = (x: number, y: number) => 100 + Math.max(0, -60 - m(x, y)[1]) * 0.5;
+    const both = planVillage(env({ form: undefined, wetAt: river, groundAt: cliff, about: about({ grass: 1 }) }))!;
+    expect(both.form).toBe('banks');
+    const north = both.buildings.filter((b) => m(b.x, b.y)[1] < 90).length;
+    const south = both.buildings.filter((b) => m(b.x, b.y)[1] > 130).length;
+    expect(north).toBeGreaterThan(5);
+    expect(south).toBeGreaterThan(5);
+    for (const b of both.buildings) expect(river(b.x, b.y)).toBe(false);
+    // (a street crosses the river: the bridge)
+    expect(both.streets.some((st) => st.points.some((p) => off(p)[1] < 90) && st.points.some((p) => off(p)[1] > 130))).toBe(true);
+    // ---- in the forest: one long street, farms far apart, each with its own long strip behind it
+    const row = planVillage(env({ form: 'row', about: about({ forest: 1 }) }))!;
+    expect(row.streets.length).toBe(1);
+    const hufen = row.plots.filter((p) => p.use === 'strip' && p.house);
+    expect(hufen.length).toBeGreaterThan(8);
+    expect(Math.max(...hufen.map((p) => p.d))).toBeGreaterThan(140);
+    const street = planVillage(env({ about: about({ forest: 1 }) }))!;
+    expect(row.buildings.length).toBeLessThan(street.buildings.length);
+    // ---- on ploughland: two rows across a green, the church on it
+    const green = planVillage(env({ form: 'green', about: about({ farm: 1 }) }))!;
+    const lot = green.plots.find((p) => p.use === 'green')!;
+    expect(lot.w).toBeGreaterThan(100);
+    const church = green.buildings.find((b) => b.kind === 'church')!;
+    expect(Math.hypot(...m(church.x, church.y).map((v, i) => v - m(lot.x, lot.y)[i]))).toBeLessThan(5);
+    expect(green.buildings.filter((b) => b.kind !== 'church' && overlaps(b, planOf(lot), s, 0)).length).toBe(0);
+    expect(green.buildings.length).toBeGreaterThan(20);
+    // ---- herding country: farmsteads far apart
+    const farms = planVillage(env({ form: 'hamlets', about: about({ steppe: 1 }) }))!;
+    expect(farms.buildings.length).toBeLessThan(45);
+    expect(farms.buildings.length).toBeGreaterThan(6);
   });
 
   it('is not planned in water, or where there is no room', () => {

@@ -1,0 +1,327 @@
+import type { Building, Scale } from './buildings';
+import { nearestOnRoad, pointAlong, roadLength, type RoadLine } from './buildingRules';
+import { sampleSpline } from './curves';
+import type { Economy } from './economy';
+import type { Plot } from './plots';
+import type { Surroundings } from './site';
+
+/*
+ * The streets of a village, laid out by its form. Villages are not all one street with lanes:
+ * how a village lies follows from its ground and from what it lives by, and nine in ten of the
+ * world's villages are of a handful of forms (settlement geography names them from the German
+ * lands, where they were first told apart):
+ *
+ *   street     a street village (Strassendorf): houses in two rows along one street; on open
+ *              level ground, and along a road that is there already.
+ *   cluster    a clustered village (Haufendorf): short streets running out of a middle every
+ *              way, grown and not planned; the old ploughlands.
+ *   green      a green village (Angerdorf): two rows facing each other across a long green
+ *              with the church on it; planned villages of ploughland.
+ *   row        a forest row village (Waldhufendorf): farms strung far apart along one long
+ *              street through cleared forest, each with its own long strip of land behind it
+ *              running back to the wood.
+ *   waterside  a row along water (a lake's or the sea's shore, a river's bank): the street
+ *              follows the shore at a little distance, keeping to the bank's line.
+ *   banks      a village on both banks of a river, a bridge between: where one bank has not
+ *              room for it, or by chance.
+ *   hamlets    farmsteads apart from one another along tracks, a chapel in the midst: herding
+ *              country and uplands, where each farm stands on its own ground.
+ *
+ * (A village on a hillside needs no form of its own: any street here keeps to the level, running
+ * along the slope and not up it.)
+ */
+export type VillageForm = 'street' | 'cluster' | 'green' | 'row' | 'waterside' | 'banks' | 'hamlets';
+
+export interface VillageEnv {
+  /** Where the village is to be, in the world's cells. */
+  centre: [number, number];
+  scale: Scale;
+  /** What the plan's chances are drawn by: the same village for the same seed. */
+  seed: string;
+  /** The height of the ground at a point of the world, metres. */
+  groundAt(x: number, y: number): number;
+  /** Whether a point of the world is water. */
+  wetAt(x: number, y: number): boolean;
+  /** Whether a point of the world may be built on: it lies in the place the village is planned for. */
+  inPlace(x: number, y: number): boolean;
+  /** The roads and the buildings that are there already. */
+  roads: RoadLine[];
+  buildings: Building[];
+  newId(): string;
+  /** What lies about the village's site (see model/site.ts): what it lives by follows from it. Not given: a village of mixed farming. */
+  about?: Surroundings;
+  /** Which biome a point of the world is of, by its id: a hunter's lodge stands in the forest, a paddock on grass. Not given: anywhere will do. */
+  biomeAt?(x: number, y: number): string | undefined;
+  /** The form the village is to have; not given: the form its ground and its living ask for. */
+  form?: VillageForm;
+}
+
+/** A street of the plan: the points its line is drawn through (the world's cells), and how broad it is, metres. */
+export interface PlannedStreet {
+  id: string;
+  points: [number, number][];
+  widthM: number;
+  main: boolean;
+}
+
+/** The streets of a village as laid out: its form, the street its middle is on and the stretch of it that is built along, and how far apart its houses stand. */
+export interface Laid {
+  form: VillageForm;
+  streets: PlannedStreet[];
+  main: RoadLine;
+  from: number;
+  to: number;
+  /** How far apart a village's houses stand at most beyond the least gap, metres: each has its yard. */
+  loose: number;
+  /** A green village's green. */
+  green?: Plot;
+}
+
+/** The main street's length each way from the middle, metres (the least, and how much more by chance); a lane's. */
+const STREET_HALF_M = 110;
+const STREET_MORE_M = 50;
+const LANE_M = 80;
+const LANE_MORE_M = 40;
+/** How far apart a village's houses stand at most beyond the least gap, metres, by its form. */
+const LOOSE_M: Record<VillageForm, number> = { street: 16, cluster: 12, green: 10, row: 38, waterside: 16, banks: 14, hamlets: 130 };
+/** A street is laid out in steps of this many metres; a slope steeper than this along it stops it. */
+const STEP_M = 20;
+const STEEP_ALONG = 0.14;
+/** An existing road this near the village's middle, metres, is its main street: no other is laid. */
+const ROAD_NEAR_M = 120;
+/** How broad the main street and a lane are, metres. */
+const MAIN_M = 5;
+const LANE_WIDTH_M = 3;
+/** Water this near the village's middle, metres, shapes the village; a street along water keeps this far from it. */
+const WATER_NEAR_M = 260;
+const WATER_KEEP_M = 62;
+/** A river no broader than this, metres, may be bridged: a village may lie on both its banks. */
+const BRIDGE_MOST_M = 110;
+
+/** Which way the ground rises at a point: metres up per metre east and south (over a span of 60 m). */
+function slopeAt(env: VillageEnv, x: number, y: number): [number, number] {
+  const dx = 30 / env.scale.mx;
+  const dy = 30 / env.scale.my;
+  return [(env.groundAt(x + dx, y) - env.groundAt(x - dx, y)) / 60, (env.groundAt(x, y + dy) - env.groundAt(x, y - dy)) / 60];
+}
+
+/** The nearest water to a point within `reach` metres: which way it lies (an angle, east and south) and how far; null: none so near. */
+function nearestWater(env: VillageEnv, x: number, y: number, reach: number): { a: number; d: number } | null {
+  let best: { a: number; d: number } | null = null;
+  for (let k = 0; k < 24; k++) {
+    const a = (k / 24) * 2 * Math.PI;
+    for (let d = 8; d <= (best ? best.d : reach); d += 8)
+      if (env.wetAt(x + (Math.cos(a) * d) / env.scale.mx, y + (Math.sin(a) * d) / env.scale.my)) {
+        if (!best || d < best.d) best = { a, d };
+        break;
+      }
+  }
+  return best;
+}
+
+/** How broad the water is, metres, that begins `d` metres from a point the way of `a`: to where the ground is dry again (`most`: or broader). */
+function breadth(env: VillageEnv, x: number, y: number, a: number, d: number, most: number): number {
+  for (let w = 8; w <= most; w += 8) if (!env.wetAt(x + (Math.cos(a) * (d + w)) / env.scale.mx, y + (Math.sin(a) * (d + w)) / env.scale.my)) return w;
+  return Infinity;
+}
+
+/**
+ * A street laid out from a point in a direction (a unit vector, east and south), `length` metres
+ * at most, in steps: it bends a little by chance, turns to run along the slope where the ground
+ * is not level, and stops before water, before the place's edge, and before ground too steep to
+ * go on along. `keep`: it follows water that is near, keeping this many metres off it. Returns
+ * the points passed (the first: the start).
+ */
+function layOut(env: VillageEnv, from: [number, number], dir: [number, number], length: number, rnd: () => number, keep = 0): [number, number][] {
+  const pts: [number, number][] = [from];
+  let [x, y] = from;
+  let heading = Math.atan2(dir[1], dir[0]);
+  const towards = (want: number, share: number) => {
+    if (Math.cos(want - heading) < 0) want += Math.PI;
+    heading += Math.atan2(Math.sin(want - heading), Math.cos(want - heading)) * share;
+  };
+  for (let gone = 0; gone < length; gone += STEP_M) {
+    heading += (rnd() - 0.5) * 0.3;
+    const water = keep ? nearestWater(env, x, y, keep + 140) : null;
+    if (water) {
+      // (along the shore: across the way the water lies; and back to its distance from it)
+      towards(water.a + Math.PI / 2, 0.8);
+      const off = Math.max(-1, Math.min(1, (water.d - keep) / 60));
+      const to = Math.atan2(Math.sin(water.a - heading), Math.cos(water.a - heading));
+      heading += Math.sign(to) * off * 0.35;
+    } else {
+      // (along the slope: the way across the rise nearest the way it is going)
+      const [gx, gy] = slopeAt(env, x, y);
+      const g = Math.hypot(gx, gy);
+      if (g > 0.03) towards(Math.atan2(gx, -gy), Math.min(1, g / 0.12) * 0.6);
+    }
+    const nx = x + (Math.cos(heading) * STEP_M) / env.scale.mx;
+    const ny = y + (Math.sin(heading) * STEP_M) / env.scale.my;
+    if (!env.inPlace(nx, ny) || env.wetAt(nx, ny)) break;
+    if (Math.abs(env.groundAt(nx, ny) - env.groundAt(x, y)) / STEP_M > STEEP_ALONG) break;
+    x = nx;
+    y = ny;
+    pts.push([x, y]);
+  }
+  return pts;
+}
+
+/** A street's line as buildings see it: the smooth curve through its points, half its breadth. */
+export function lineOf(st: PlannedStreet, s: Scale): RoadLine {
+  return { id: st.id, pts: sampleSpline(st.points, 2.5 * s.my) as [number, number][], halfM: st.widthM / 2 };
+}
+
+/** Every other point of a walk: the line through them is smooth. */
+const thin = (walk: [number, number][]): [number, number][] => walk.filter((_, i) => i % 2 === 0 || i === walk.length - 1);
+
+/** A street laid out both ways from a point, `half` metres each way; null: there was no room for it. */
+function through(env: VillageEnv, at: [number, number], dir: [number, number], half: number, rnd: () => number, main: boolean, keep = 0): PlannedStreet | null {
+  const one = layOut(env, at, dir, half, rnd, keep);
+  const other = layOut(env, at, [-dir[0], -dir[1]], half, rnd, keep);
+  const walk = [...other.slice(1).reverse(), ...one];
+  if (walk.length < 4) return null;
+  return { id: env.newId(), points: thin(walk), widthM: main ? MAIN_M : LANE_WIDTH_M, main };
+}
+
+/** Lanes off a street's built stretch: so many, to this side and that by turns (`side`: or to one side alone), each of some length. */
+function lanesOff(env: VillageEnv, main: RoadLine, from: number, to: number, count: number, length: () => number, rnd: () => number, side?: (at: { x: number; y: number; tx: number; ty: number }) => 1 | -1): PlannedStreet[] {
+  const out: PlannedStreet[] = [];
+  for (let i = 0; i < count; i++) {
+    const at = pointAlong(main, env.scale, from + ((to - from) * (i + 0.6 + 0.3 * rnd())) / (count + 0.5));
+    if (!at) continue;
+    const to1 = side ? side(at) : i % 2 === 0 ? 1 : -1;
+    // (across the street, leaning a little)
+    const across = Math.atan2(at.tx * to1, -at.ty * to1) + (rnd() - 0.5) * 0.5;
+    const pts = layOut(env, [at.x, at.y], [Math.cos(across), Math.sin(across)], length(), rnd);
+    if (pts.length < 3) continue;
+    out.push({ id: env.newId(), points: thin(pts), widthM: LANE_WIDTH_M, main: false });
+  }
+  return out;
+}
+
+/** The form a village's ground and its living ask for (see the file's head). */
+function formFor(env: VillageEnv, eco: Economy, rnd: () => number, water: { a: number; d: number; broad: number } | null, byRoad: boolean): VillageForm {
+  const chance = rnd();
+  if (byRoad) return 'street';
+  if (water) {
+    if (water.broad <= BRIDGE_MOST_M) {
+      // (how much room this bank has, going back from the water: little, and the village takes both)
+      const [cx, cy] = env.centre;
+      let room = 0;
+      for (let d = 20; d <= 300; d += 20) {
+        const x = cx - (Math.cos(water.a) * d) / env.scale.mx;
+        const y = cy - (Math.sin(water.a) * d) / env.scale.my;
+        if (!env.inPlace(x, y) || env.wetAt(x, y) || Math.abs(env.groundAt(x, y) - env.groundAt(cx, cy)) / d > 0.14) break;
+        room = d;
+      }
+      if (room + water.d < 190 || chance < 0.3) return 'banks';
+    }
+    return 'waterside';
+  }
+  if (eco.forest >= 0.6) return chance < 0.7 ? 'row' : 'street';
+  if (eco.herds >= 0.7) return chance < 0.6 ? 'hamlets' : 'street';
+  if (eco.arable >= 0.5 && (env.about?.slope ?? 0) < 0.04 && chance < 0.3) return 'green';
+  return chance < 0.6 ? 'street' : 'cluster';
+}
+
+/** A village's streets laid out about its middle, by its form (see the file's head). Null: there is no room for a street there. */
+export function layStreets(env: VillageEnv, eco: Economy, rnd: () => number): Laid | null {
+  const s = env.scale;
+  const [cx, cy] = env.centre;
+  const half = STREET_HALF_M + rnd() * STREET_MORE_M;
+  // ---- a road that is there already, near the middle, is the main street
+  let nearest: { road: RoadLine; d: number; along: number } | null = null;
+  for (const road of env.roads) {
+    const n = nearestOnRoad(road, s, cx, cy);
+    if (n && n.d <= ROAD_NEAR_M && (!nearest || n.d < nearest.d)) nearest = { road, d: n.d, along: n.along };
+  }
+  const w = nearestWater(env, cx, cy, WATER_NEAR_M);
+  const water = w ? { ...w, broad: breadth(env, cx, cy, w.a, w.d, 240) } : null;
+  let form = env.form ?? formFor(env, eco, rnd, water, !!nearest);
+  if ((form === 'waterside' || form === 'banks') && !water) form = 'street';
+  const lane = () => LANE_M + rnd() * LANE_MORE_M;
+  const done = (streets: PlannedStreet[], main: RoadLine, from: number, to: number, green?: Plot): Laid | null => (to - from < 80 ? null : { form, streets, main, from, to, loose: LOOSE_M[form], green });
+  if (nearest && form === 'street') {
+    const main = nearest.road;
+    const from = Math.max(0, nearest.along - half);
+    const to = Math.min(roadLength(main, s), nearest.along + half);
+    if (to - from < 80) return null;
+    return done(lanesOff(env, main, from, to, to - from > 270 ? 3 : 2, lane, rnd), main, from, to);
+  }
+  // (along the slope where the ground is not level; any way where it is)
+  const [gx, gy] = slopeAt(env, cx, cy);
+  const any = rnd() * Math.PI;
+  const level: [number, number] = Math.hypot(gx, gy) > 0.02 ? [-gy / Math.hypot(gx, gy), gx / Math.hypot(gx, gy)] : [Math.cos(any), Math.sin(any)];
+
+  if ((form === 'waterside' || form === 'banks') && water) {
+    // ---- along the water: the street begins a little back from the bank, down from the middle if the middle is far, and follows the shore
+    let at: [number, number] = [cx, cy];
+    for (let d = STEP_M; water.d - d >= WATER_KEEP_M; d += STEP_M) {
+      const x = cx + (Math.cos(water.a) * d) / s.mx;
+      const y = cy + (Math.sin(water.a) * d) / s.my;
+      if (!env.inPlace(x, y) || env.wetAt(x, y) || Math.abs(env.groundAt(x, y) - env.groundAt(...at)) / STEP_M > STEEP_ALONG) break;
+      at = [x, y];
+    }
+    const along: [number, number] = [-Math.sin(water.a), Math.cos(water.a)];
+    const street = through(env, at, along, half, rnd, true, WATER_KEEP_M);
+    if (!street) return null;
+    const main = lineOf(street, s);
+    const to = roadLength(main, s);
+    const streets = [street];
+    // (lanes go inland: away from the water)
+    const inland = (p: { x: number; y: number; tx: number; ty: number }): 1 | -1 => (p.tx * Math.cos(water.a) * -1 + -p.ty * Math.sin(water.a) * -1 > 0 ? 1 : -1);
+    if (form === 'banks') {
+      // ---- over the river: a street from this bank's to the far bank and on, the bridge in its midst, and a street along the far bank
+      const here = nearestWater(env, at[0], at[1], WATER_NEAR_M) ?? { a: water.a, d: Math.max(8, water.d) };
+      const broad = breadth(env, at[0], at[1], here.a, here.d, 240);
+      const far = here.d + broad + WATER_KEEP_M;
+      const over: [number, number] = [at[0] + (Math.cos(here.a) * far) / s.mx, at[1] + (Math.sin(here.a) * far) / s.my];
+      if (broad <= BRIDGE_MOST_M && env.inPlace(...over) && !env.wetAt(...over)) {
+        const beyond = through(env, over, [-Math.sin(here.a), Math.cos(here.a)], half * 0.75, rnd, true, WATER_KEEP_M);
+        if (beyond) {
+          const mid: [number, number] = [(at[0] + over[0]) / 2, (at[1] + over[1]) / 2];
+          streets.push({ id: env.newId(), points: [at, mid, over], widthM: MAIN_M, main: true }, beyond);
+          streets.push(...lanesOff(env, lineOf(beyond, s), 0, roadLength(lineOf(beyond, s), s), 1, lane, rnd, (p) => (inland(p) === 1 ? -1 : 1)));
+        }
+      }
+      if (streets.length === 1) form = 'waterside';
+    }
+    streets.push(...lanesOff(env, main, 0, to, form === 'banks' ? 1 : 2, lane, rnd, inland));
+    return done(streets, main, 0, to);
+  }
+
+  if (form === 'green') {
+    // ---- two rows across a long green: a street down each side of it, meeting at its ends
+    const axis = through(env, [cx, cy], level, half, rnd, true);
+    if (!axis) return null;
+    const line = lineOf(axis, s);
+    const len = roadLength(line, s);
+    const sides: [number, number][][] = [[], []];
+    for (let d = 0; d <= len; d += 16) {
+      const p = pointAlong(line, s, d);
+      if (!p) continue;
+      // (apart by the green's breadth in the middle, together at the ends)
+      const off = 4 + 20 * Math.sin((Math.PI * d) / len);
+      sides[0].push([p.x - (p.ty * off) / s.mx, p.y + (p.tx * off) / s.my]);
+      sides[1].push([p.x + (p.ty * off) / s.mx, p.y - (p.tx * off) / s.my]);
+    }
+    if (sides[0].length < 4) return null;
+    const streets = sides.map((points, i): PlannedStreet => ({ id: env.newId(), points, widthM: i ? LANE_WIDTH_M + 1 : MAIN_M, main: i === 0 }));
+    const at = pointAlong(line, s, len / 2)!;
+    const green: Plot = { id: env.newId(), x: at.x, y: at.y, w: len * 0.66, d: 30, rot: Math.atan2(at.ty, at.tx), use: 'green' };
+    const main = lineOf(streets[0], s);
+    return done(streets, main, 0, roadLength(main, s), green);
+  }
+
+  // ---- one street through the middle; lanes off it by the form
+  const reach = form === 'row' ? half * 1.7 : form === 'cluster' ? half * 0.6 : form === 'hamlets' ? half * 0.45 : half;
+  const street = through(env, [cx, cy], level, reach, rnd, true);
+  if (!street) return null;
+  const main = lineOf(street, s);
+  const to = roadLength(main, s);
+  const streets = [street];
+  if (form === 'cluster') streets.push(...lanesOff(env, main, 0, to, 4 + Math.floor(rnd() * 2), () => 70 + rnd() * 70, rnd));
+  else if (form === 'hamlets') streets.push(...lanesOff(env, main, 0, to, 4, () => 170 + rnd() * 130, rnd));
+  else if (form === 'street') streets.push(...lanesOff(env, main, 0, to, to > 270 ? 3 : 2, lane, rnd));
+  return done(streets, main, 0, to);
+}

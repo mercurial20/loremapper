@@ -1,9 +1,10 @@
-import { COVER_TONES, kindOf, type Building, type BuildingShape, type RoofCover, type Scale } from './buildings';
-import { inWater, nearestOnRoad, onRoad, overlaps, pointAlong, refusal, roadLength, rowAlong, runOf, settleBeside, type RoadLine } from './buildingRules';
-import { sampleSpline } from './curves';
+import { COVER_TONES, kindOf, type Building, type BuildingShape, type RoofCover } from './buildings';
+import { inWater, nearestOnRoad, onRoad, overlaps, pointAlong, refusal, rowAlong, runOf, settleBeside, type RoadLine } from './buildingRules';
 import { cropChances, economyOf, fieldsReach, MIXED, pick, plotChances, tilledShare, type Economy } from './economy';
 import { planOf, type Plot, type PlotUse } from './plots';
-import type { Surroundings } from './site';
+import { layStreets, lineOf, type PlannedStreet, type VillageEnv, type VillageForm } from './villageStreets';
+
+export { lineOf, type PlannedStreet, type VillageEnv, type VillageForm } from './villageStreets';
 
 /*
  * A village, planned. From a place to begin at and the lie of the land: a main street that
@@ -16,62 +17,17 @@ import type { Surroundings } from './site';
  * of them or so.
  */
 
-export interface VillageEnv {
-  /** Where the village is to be, in the world's cells. */
-  centre: [number, number];
-  scale: Scale;
-  /** What the plan's chances are drawn by: the same village for the same seed. */
-  seed: string;
-  /** The height of the ground at a point of the world, metres. */
-  groundAt(x: number, y: number): number;
-  /** Whether a point of the world is water. */
-  wetAt(x: number, y: number): boolean;
-  /** Whether a point of the world may be built on: it lies in the place the village is planned for. */
-  inPlace(x: number, y: number): boolean;
-  /** The roads and the buildings that are there already. */
-  roads: RoadLine[];
-  buildings: Building[];
-  newId(): string;
-  /** What lies about the village's site (see model/site.ts): what it lives by follows from it. Not given: a village of mixed farming. */
-  about?: Surroundings;
-  /** Which biome a point of the world is of, by its id: a hunter's lodge stands in the forest, a paddock on grass. Not given: anywhere will do. */
-  biomeAt?(x: number, y: number): string | undefined;
-}
-
-/** A street of the plan: the points its line is drawn through (the world's cells), and how broad it is, metres. */
-export interface PlannedStreet {
-  id: string;
-  points: [number, number][];
-  widthM: number;
-  main: boolean;
-}
-
 export interface VillagePlan {
   streets: PlannedStreet[];
   buildings: Building[];
   /** Every house's own plot behind it, and the village's own beside its common fields: the green, paddocks, jetties (see model/plots.ts). */
   plots: Plot[];
-  /** What the village lives by (see model/economy.ts). */
+  /** What the village lives by (see model/economy.ts), and how it lies (see villageStreets.ts). */
   economy: Economy;
+  form: VillageForm;
   /** The round of fields about the village: its middle (the world's cells), its radius, metres, and which way its main street runs by its middle (the furlongs are laid along it). */
   fields: { x: number; y: number; rM: number; turn: number };
 }
-
-/** The main street's length each way from the middle, metres (the least, and how much more by chance); a lane's. */
-const STREET_HALF_M = 110;
-const STREET_MORE_M = 50;
-const LANE_M = 80;
-const LANE_MORE_M = 40;
-/** How far apart a village's houses stand at most beyond the least gap, metres: each has its yard. */
-const YARD_M = 16;
-/** A street is laid out in steps of this many metres; a slope steeper than this along it stops it. */
-const STEP_M = 20;
-const STEEP_ALONG = 0.14;
-/** An existing road this near the village's middle, metres, is its main street: no other is laid. */
-const ROAD_NEAR_M = 120;
-/** How broad the main street and a lane are, metres. */
-const MAIN_M = 5;
-const LANE_WIDTH_M = 3;
 
 /** A village house, and the larger house by the middle of the street. */
 export const VILLAGE_HOUSE: BuildingShape = { w: 9, d: 6, rot: 0, storeys: 1, roof: 'gable', cover: 'thatch' };
@@ -81,50 +37,6 @@ const VILLAGE_COVERS: [RoofCover, number][] = [['thatch', 0.55], ['shingle', 0.2
 /** How deep a house's own plot is by its use, metres: the deepest there is room for (a pen's: see where it is asked). */
 const PLOT_DEPTHS: Partial<Record<PlotUse, number[]>> = { garden: [75, 55, 38, 24], orchard: [75, 55, 38, 24], woodyard: [24, 16], apiary: [20, 14], racks: [16, 12] };
 
-/** Which way the ground rises at a point: metres up per metre east and south (over a span of 60 m). */
-function slopeAt(env: VillageEnv, x: number, y: number): [number, number] {
-  const dx = 30 / env.scale.mx;
-  const dy = 30 / env.scale.my;
-  return [(env.groundAt(x + dx, y) - env.groundAt(x - dx, y)) / 60, (env.groundAt(x, y + dy) - env.groundAt(x, y - dy)) / 60];
-}
-
-/**
- * A street laid out from a point in a direction (a unit vector, east and south), `length` metres
- * at most, in steps: it bends a little by chance, turns to run along the slope where the ground
- * is not level, and stops before water, before the place's edge, and before ground too steep to
- * go on along. Returns the points passed (the first: the start).
- */
-function layOut(env: VillageEnv, from: [number, number], dir: [number, number], length: number, rnd: () => number): [number, number][] {
-  const pts: [number, number][] = [from];
-  let [x, y] = from;
-  let heading = Math.atan2(dir[1], dir[0]);
-  for (let gone = 0; gone < length; gone += STEP_M) {
-    heading += (rnd() - 0.5) * 0.3;
-    // (along the slope: the way across the rise nearest the way it is going)
-    const [gx, gy] = slopeAt(env, x, y);
-    const g = Math.hypot(gx, gy);
-    if (g > 0.03) {
-      let level = Math.atan2(gx, -gy);
-      if (Math.cos(level - heading) < 0) level += Math.PI;
-      const turn = Math.atan2(Math.sin(level - heading), Math.cos(level - heading));
-      heading += turn * Math.min(1, g / 0.12) * 0.6;
-    }
-    const nx = x + (Math.cos(heading) * STEP_M) / env.scale.mx;
-    const ny = y + (Math.sin(heading) * STEP_M) / env.scale.my;
-    if (!env.inPlace(nx, ny) || env.wetAt(nx, ny)) break;
-    if (Math.abs(env.groundAt(nx, ny) - env.groundAt(x, y)) / STEP_M > STEEP_ALONG) break;
-    x = nx;
-    y = ny;
-    pts.push([x, y]);
-  }
-  return pts;
-}
-
-/** A street's line as buildings see it: the smooth curve through its points, half its breadth. */
-export function lineOf(st: PlannedStreet, s: Scale): RoadLine {
-  return { id: st.id, pts: sampleSpline(st.points, 2.5 * s.my) as [number, number][], halfM: st.widthM / 2 };
-}
-
 /** A village planned about a point (see the file's head). Null: there is no room for one there (water, the place's edge or steep ground all round). */
 export function planVillage(env: VillageEnv): VillagePlan | null {
   const rnd = runOf(env.seed);
@@ -132,68 +44,31 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
   const [cx, cy] = env.centre;
   if (env.wetAt(cx, cy) || !env.inPlace(cx, cy)) return null;
   const eco = env.about ? economyOf(env.about) : MIXED;
-  const streets: PlannedStreet[] = [];
-
-  // ---- the main street: a road that is there already, near the middle; or one laid out
-  let main: RoadLine | null = null;
-  let from = 0;
-  let to = 0;
-  let nearest: { road: RoadLine; d: number; along: number } | null = null;
-  for (const road of env.roads) {
-    const n = nearestOnRoad(road, s, cx, cy);
-    if (n && n.d <= ROAD_NEAR_M && (!nearest || n.d < nearest.d)) nearest = { road, d: n.d, along: n.along };
-  }
-  const half = STREET_HALF_M + rnd() * STREET_MORE_M;
-  if (nearest) {
-    main = nearest.road;
-    from = Math.max(0, nearest.along - half);
-    to = Math.min(roadLength(main, s), nearest.along + half);
-  } else {
-    // (along the slope where the ground is not level; any way where it is)
-    const [gx, gy] = slopeAt(env, cx, cy);
-    const any = rnd() * Math.PI;
-    const dir: [number, number] = Math.hypot(gx, gy) > 0.02 ? [-gy / Math.hypot(gx, gy), gx / Math.hypot(gx, gy)] : [Math.cos(any), Math.sin(any)];
-    const one = layOut(env, [cx, cy], dir, half, rnd);
-    const other = layOut(env, [cx, cy], [-dir[0], -dir[1]], half, rnd);
-    // (every other point of the walk: the line through them is smooth)
-    const walk = [...other.slice(1).reverse(), ...one];
-    if (walk.length < 4) return null;
-    const points = walk.filter((_, i) => i % 2 === 0 || i === walk.length - 1);
-    const street: PlannedStreet = { id: env.newId(), points, widthM: MAIN_M, main: true };
-    streets.push(street);
-    main = lineOf(street, s);
-    to = roadLength(main, s);
-  }
-  const span = to - from;
-  if (span < 80) return null;
-
-  // ---- lanes off it: two, three off a long street, to this side and that
-  const lanes = span > 270 ? 3 : 2;
-  for (let i = 0; i < lanes; i++) {
-    const at = pointAlong(main, s, from + (span * (i + 0.6 + 0.3 * rnd())) / (lanes + 0.5));
-    if (!at) continue;
-    const side = i % 2 === 0 ? 1 : -1;
-    const lean = (rnd() - 0.5) * 0.5;
-    // (across the street, leaning a little)
-    const across = Math.atan2(at.tx * side, -at.ty * side) + lean;
-    const pts = layOut(env, [at.x, at.y], [Math.cos(across), Math.sin(across)], LANE_M + rnd() * LANE_MORE_M, rnd);
-    if (pts.length < 3) continue;
-    streets.push({ id: env.newId(), points: pts.filter((_, k) => k % 2 === 0 || k === pts.length - 1), widthM: LANE_WIDTH_M, main: false });
-  }
+  // ---- its streets, by its form (see villageStreets.ts)
+  const laid = layStreets(env, eco, rnd);
+  if (!laid) return null;
+  const { streets, main, from, to, form } = laid;
 
   // ---- buildings: the larger house by the middle of the main street, then rows along every street
   const lines = streets.map((st) => lineOf(st, s));
   const roads = [...env.roads, ...lines];
   const made: Building[] = [];
-  const free = (b: Building, row: Building[] = []) => env.inPlace(b.x, b.y) && !refusal(b, s, [...env.buildings, ...made, ...row], roads, env.groundAt, env.wetAt);
+  // (nothing is built on a green village's green but its church)
+  const green = laid.green ? planOf(laid.green) : null;
+  const free = (b: Building, row: Building[] = []) => env.inPlace(b.x, b.y) && !(green && overlaps(b, green, s, 1)) && !refusal(b, s, [...env.buildings, ...made, ...row], roads, env.groundAt, env.wetAt);
   const mid = (from + to) / 2;
   const hallAt = pointAlong(main, s, mid);
-  if (hallAt) {
+  if (laid.green) {
+    // (the church on the green, in its middle, along it)
+    const church: Building = { id: env.newId(), ...VILLAGE_HALL, x: laid.green.x, y: laid.green.y, rot: laid.green.rot };
+    if (env.inPlace(church.x, church.y) && !refusal(church, s, [...env.buildings, ...made], roads, env.groundAt, env.wetAt)) made.push(church);
+  }
+  if (hallAt && !made.length) {
     const hall = settleBeside({ id: env.newId(), x: 0, y: 0, ...VILLAGE_HALL }, main, rnd() < 0.5 ? 1 : -1, mid, s, (b) => free(b), 60);
     if (hall) made.push(hall);
   }
-  made.push(...rowAlong(main, VILLAGE_HOUSE, s, rnd, env.newId, free, from, to, 600, YARD_M));
-  for (const line of lines) if (line.id !== main.id) made.push(...rowAlong(line, VILLAGE_HOUSE, s, rnd, env.newId, free, main.halfM + 4, undefined, 600, YARD_M));
+  made.push(...rowAlong(main, VILLAGE_HOUSE, s, rnd, env.newId, free, from, to, 600, laid.loose));
+  for (const line of lines) if (line.id !== main.id) made.push(...rowAlong(line, VILLAGE_HOUSE, s, rnd, env.newId, free, main.halfM + 4, undefined, 600, laid.loose));
   if (made.length < 3) return null;
   // ---- the village's look: one roofing, most roofs of one tone of it, the rest of two more; a few long houses and barns among them
   const cover = pick(VILLAGE_COVERS, rnd());
@@ -227,11 +102,15 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
     const along = Math.abs(Math.cos(b.rot - rot)) > 0.7;
     const front = (along ? b.w : b.d) + 4;
     const back = (along ? b.d : b.w) / 2;
-    // (what the plot is used for: by what the village lives by)
-    const use: PlotUse = pick(chances, rnd());
-    for (const depth of PLOT_DEPTHS[use] ?? (eco.herds > 0.5 ? [40, 30, 20] : [26, 18])) {
+    // (what the plot is used for: by what the village lives by; in a forest row every farm has its own
+    // long strip of ploughland behind it, as broad as the farm and running back to the wood)
+    const hufe = form === 'row' && near.line.id === main.id;
+    const use: PlotUse = hufe ? 'strip' : pick(chances, rnd());
+    const crop = hufe ? pick(cropChances(eco).map((v, c): [number, number] => [c, v]), rnd()) : undefined;
+    const breadth = hufe ? front + laid.loose * 0.6 : front;
+    for (const depth of hufe ? [260, 200, 150, 100, 60] : (PLOT_DEPTHS[use] ?? (eco.herds > 0.5 ? [40, 30, 20] : [26, 18]))) {
       const off = back + 1 + depth / 2;
-      const plot: Plot = { id: env.newId(), x: b.x + ((ox / len) * off) / s.mx, y: b.y + ((oy / len) * off) / s.my, w: front, d: depth, rot, use, house: b.id };
+      const plot: Plot = { id: env.newId(), x: b.x + ((ox / len) * off) / s.mx, y: b.y + ((oy / len) * off) / s.my, w: breadth, d: depth, rot, use, house: b.id, ...(crop === undefined ? {} : { crop }) };
       const plan = planOf(plot);
       if (!env.inPlace(plot.x, plot.y) || inWater(plan, s, env.wetAt) || onRoad(plan, roads, s)) continue;
       if ([...env.buildings, ...made].some((o) => o.id !== b.id && overlaps(plan, o, s, 0)) || plots.some((o) => overlaps(plan, planOf(o), s, 0))) continue;
@@ -337,7 +216,8 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
 
   // ---- the green: open ground by the church, the village's own
   const church = made.find((b) => b.kind === 'church');
-  if (church) {
+  if (laid.green) plots.push(laid.green);
+  else if (church) {
     const n = nearestOnRoad(main, s, church.x, church.y);
     if (n) {
       // (across the street from the church)
@@ -359,7 +239,7 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
   // (its houses: what stands out in the forest or by the water is not counted)
   const reachM = reachOut;
   const at = pointAlong(main, s, mid);
-  return { streets, buildings: made, plots, economy: eco, fields: { x: cx, y: cy, rM: Math.min(700, Math.max(420, reachM * 2.2)) * fieldsReach(eco) + 20, turn: Math.atan2(at?.ty ?? 0, at?.tx ?? 1) } };
+  return { streets, buildings: made, plots, economy: eco, form, fields: { x: cx, y: cy, rM: Math.min(700, Math.max(420, reachM * 2.2)) * fieldsReach(eco) + 20, turn: Math.atan2(at?.ty ?? 0, at?.tx ?? 1) } };
 }
 
 /** A furlong's side and a strip's breadth, metres; a strip is cut where it meets what it may not lie on, and a piece shorter than this is left out. */
@@ -505,7 +385,8 @@ export function planFields(env: VillageEnv, plan: VillagePlan, roads: RoadLine[]
 
   // ---- the furlongs, on a lattice laid along the main street; each strip walked along and cut where it may not lie
   const strips: Plot[] = [];
-  const share = tilledShare(plan.economy);
+  // (a forest row's ploughland is its farms' own strips: it has little in common)
+  const share = tilledShare(plan.economy) * (plan.form === 'row' ? 0.3 : 1);
   const crops = cropChances(plan.economy);
   const STEP = 2;
   const half = (STRIP_M - 1.5) / 2;

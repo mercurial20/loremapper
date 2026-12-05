@@ -9,7 +9,7 @@ import { routeRoad } from '../model/roadRoute';
 import { isOpenWater } from '../terrain/lakes';
 import { riverDistance } from '../terrain/riverField';
 import type { PathFeature } from '../model/types';
-import { lineOf, planFields, planVillage, type PlannedStreet, type VillageEnv, type VillagePlan } from '../model/village';
+import { lineOf, planFields, planVillage, type PlannedStreet, type VillageEnv, type VillageForm, type VillagePlan } from '../model/village';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import type { AreaLand } from '../terrain/areaLand';
@@ -237,10 +237,11 @@ function paintFields(land: AreaLand, plan: VillagePlan, reach: (x: number, y: nu
  * A village generated in a place (see model/village.ts for the plan): its streets, its houses
  * and its fields, as one step of the history. Where it stands is chosen from the lie of the
  * place (see model/site.ts): level dry ground with water at hand, apart from the settlements
- * that are there; `at`: or about this point, for whoever knows better. Returns how many houses
+ * that are there; `at`: or about this point, for whoever knows better; `form`: of this form (see
+ * model/villageStreets.ts) and not the one its ground asks for. Returns how many houses
  * it has; 0: there was no room for a village (and it is said why).
  */
-export async function generateVillage(areaId: string, at?: [number, number]): Promise<number> {
+export async function generateVillage(areaId: string, at?: [number, number], form?: VillageForm): Promise<number> {
   const st = useEditor.getState();
   const area = useDoc.getState().doc.areas[areaId];
   if (!area || !editor.model) return 0;
@@ -272,6 +273,7 @@ export async function generateVillage(areaId: string, at?: [number, number]): Pr
     newId: () => uid('v-'),
     about: surroundings(sv, site.x, site.y),
     biomeAt: (x, y) => biomeIdAt(sv, x, y),
+    form,
   };
   const plan = planVillage(env);
   if (!plan) {

@@ -263,8 +263,9 @@ export function chooseSite(sv: Survey, need: SiteNeed = VILLAGE_NEED, seed = '')
       const w = sv.toWater[k];
       // (a lake draws a village more than a river does, for its fish and its boats, and rises little: a village stands close by it)
       const still = sv.nearWater[k] === 2;
-      const near = still ? 1.6 : 1;
-      const water = w >= FAR_M ? 0 : w < 40 ? 0.2 : w <= (still ? 220 : 300) ? near : Math.max(0, near - (w - (still ? 220 : 300)) / (still ? 500 : 1200));
+      // (best a stone's throw from the bank: 50 to 160 m; still at hand to 300 m; of little use past a kilometre)
+      const near = still ? 1.8 : 1.3;
+      const water = w >= FAR_M ? 0 : w < 40 ? 0.2 : w <= 160 ? near : w <= 300 ? near - (0.4 * (w - 160)) / 140 : Math.max(0, (near - 0.4) * (1 - (w - 300) / (still ? 600 : 1100)));
       const flood = w >= FAR_M || w > 400 ? 0 : still ? (sv.rise[k] < 0.4 ? -0.4 : 0.1) : sv.rise[k] < 1 ? -0.7 : sv.rise[k] < 2.5 ? -0.2 : 0.2;
       const road = sv.toRoad[k] <= 120 ? 0.8 : sv.toRoad[k] <= 400 ? 0.3 : 0;
       const edgeM = Math.min(i, j, cols - 1 - i, rows - 1 - j) * stepM;
