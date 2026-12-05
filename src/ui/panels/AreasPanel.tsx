@@ -100,9 +100,10 @@ function AreaRow({ a }: { a: DetailArea }) {
       >
         {inside ? <LogOut size={13} /> : <LogIn size={13} />}
       </button>
-      <button className="icon-btn" onClick={() => set({ dialog: 'areaExpand', areaExpand: a.id, activeArea: a.id })} aria-label={t('Expand')} title={t('Expand: a larger place around this one, which stays inside as it is')}>
+      {/* (a place on the lattice is not grown by a larger place about it: its own frame is to be changed) */}
+      {!a.lattice && <button className="icon-btn" onClick={() => set({ dialog: 'areaExpand', areaExpand: a.id, activeArea: a.id })} aria-label={t('Expand')} title={t('Expand: a larger place around this one, which stays inside as it is')}>
         <Maximize2 size={13} />
-      </button>
+      </button>}
       <button
         className="icon-btn"
         onClick={() => {

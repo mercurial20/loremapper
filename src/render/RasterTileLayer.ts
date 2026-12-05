@@ -23,7 +23,16 @@ interface TileEntry {
   dirty: boolean;
   /** Only the rivers' texture needs uploading. */
   riverDirty: boolean;
+  /** Its textures hold its land (a tile of a layer that makes its tiles when wanted is not drawn until they do). */
+  ready: boolean;
+  /** When it was last wanted (see `want`). */
+  seen: number;
 }
+
+/** How long, in ms, a layer that makes its tiles when wanted spends making them before a frame is drawn; the rest follow in the frames after. */
+const MAKE_MS = 12;
+/** A tile not wanted for this many frames gives its textures back. */
+const KEEP_FRAMES = 240;
 
 interface Segment {
   out: RasterArray;
@@ -74,6 +83,15 @@ export class RasterTileLayer {
   private ground2: TextureSource | null;
   /** Which way a detail area's broad rivers run (see AreaLand.flowField); none: the layer has no such water. */
   private flow: TextureSource | null = null;
+  /**
+   * The model makes its tiles when they are asked for (see TileGrid.source): a detail place on
+   * the lattice, kilometres of cells a metre across. The layer then has a tile, with textures,
+   * only where it is told one is wanted (see `want`), makes a few of them a frame, and gives
+   * back those no longer wanted.
+   */
+  private readonly sparse: boolean;
+  private wanted = new Set<number>();
+  private frame = 0;
 
   constructor(model: TerrainModel, kind: Kind, styleUniforms: UniformGroup, ramp: TextureSource | null, picked: TextureSource | null = null, fine: TextureSource | null = null, ground: TextureSource | null = null, ground2: TextureSource | null = null) {
     this.model = model;
@@ -92,7 +110,49 @@ export class RasterTileLayer {
     if (kind === 'fog' && !fogProgram) fogProgram = GlProgram.from({ vertex: TILE_VERTEX, fragment: FOG_FRAGMENT, name: 'fog' });
     this.buildDefaults();
     const g = model.height;
-    for (let ty = 0; ty < g.NY; ty++) for (let tx = 0; tx < g.NX; tx++) this.createTile(tx, ty);
+    this.sparse = kind === 'terrain' && !!g.source;
+    if (!this.sparse) for (let ty = 0; ty < g.NY; ty++) for (let tx = 0; tx < g.NX; tx++) this.createTile(tx, ty);
+  }
+
+  /**
+   * (A layer that makes its tiles when wanted.) The tiles to be shown now, by key: those it has
+   * not are begun (made over the next frames: see `sync`), the others stay hidden, and give
+   * their textures back when they have not been wanted for a while.
+   */
+  want(keys: Set<number>) {
+    if (!this.sparse) return;
+    this.wanted = keys;
+    this.frame++;
+    const NX = this.model.height.NX;
+    for (const k of keys) {
+      const t = this.tiles.get(k);
+      if (t) {
+        t.seen = this.frame;
+        if (t.dirty || t.riverDirty) this.anyDirty = true;
+      } else {
+        this.createTile(k % NX, Math.floor(k / NX));
+        this.anyDirty = true;
+      }
+    }
+    for (const [k, t] of this.tiles) {
+      if (keys.has(k)) continue;
+      t.mesh.visible = false;
+      if (this.frame - t.seen > KEEP_FRAMES) this.dropTile(k, t);
+    }
+  }
+
+  /** How many tiles have textures now. */
+  get tileCount(): number {
+    return this.tiles.size;
+  }
+
+  private dropTile(key: number, t: TileEntry) {
+    this.container.removeChild(t.mesh);
+    t.mesh.shader?.destroy(false);
+    t.mesh.destroy();
+    for (const s of Object.values(t.own)) s?.destroy();
+    this.tiles.delete(key);
+    this.tileUniforms.delete(key);
   }
 
   private makeSource(format: 'r32float' | 'rgba32float' | 'rgba8unorm' | 'r8unorm', data: RasterArray, linear: boolean, size = format === 'r32float' || format === 'rgba32float' ? this.S : this.Sh): BufferImageSource {
@@ -179,8 +239,10 @@ export class RasterTileLayer {
       hasOwnRiver: false,
       dirty: true,
       riverDirty: false,
+      ready: !this.sparse,
+      seen: this.frame,
     };
-    entry.mesh.visible = this.kind === 'terrain';
+    entry.mesh.visible = this.kind === 'terrain' && !this.sparse;
     this.tiles.set(key, entry);
     this.container.addChild(entry.mesh);
   }
@@ -305,7 +367,8 @@ export class RasterTileLayer {
       if (y < 0 || y >= grid.NY) continue;
       for (let ox = -1; ox <= 1; ox++) {
         if (!grid.wrap && (tx + ox < 0 || tx + ox >= grid.NX)) continue;
-        if (grid.tiles.has(grid.key(grid.wrapTileX(tx + ox), y))) return true;
+        // (a grid that makes its tiles when asked for: asked now)
+        if (grid.tileAt(grid.wrapTileX(tx + ox), y)) return true;
       }
     }
     return false;
@@ -332,7 +395,7 @@ export class RasterTileLayer {
         // past the edge of a map that doesn't wrap, repeat the edge column
         const edge = !grid.wrap && (tx + tdx < 0 || tx + tdx >= grid.NX);
         if (edge) {
-          const src = grid.tiles.get(grid.key(tx, sty));
+          const src = grid.tileAt(tx, sty);
           const elx = tdx < 0 ? 0 : TS - 1;
           for (const seg of segs) {
             const oc = seg.chCount;
@@ -344,7 +407,7 @@ export class RasterTileLayer {
           }
           continue;
         }
-        const src = grid.tiles.get(grid.key(grid.wrapTileX(tx + tdx), sty));
+        const src = grid.tileAt(grid.wrapTileX(tx + tdx), sty);
         for (const seg of segs) {
           const oc = seg.chCount;
           const out = seg.out;
@@ -369,16 +432,31 @@ export class RasterTileLayer {
     }
   }
 
-  /** Upload dirty tiles. Call once per frame before rendering. */
-  sync() {
-    if (!this.anyDirty) return;
+  /**
+   * Upload dirty tiles. Call once per frame before rendering. True: tiles are still to be made
+   * (a layer that makes its tiles when wanted makes them for a few milliseconds a frame), and
+   * another frame is to be drawn.
+   */
+  sync(): boolean {
+    if (!this.anyDirty) return false;
     this.anyDirty = false;
     const n = this.S * this.S;
     const nh = this.Sh * this.Sh;
     // sources dropped this pass; destroyed only after no shader references them
     const retired: BufferImageSource[] = [];
+    const began = this.sparse ? performance.now() : 0;
+    let more = false;
     for (const [key, t] of this.tiles) {
       if (!t.dirty && !t.riverDirty) continue;
+      if (this.sparse) {
+        // (a tile not wanted now waits; so do the rest once this frame's time is spent)
+        if (!this.wanted.has(key)) continue;
+        if (more || performance.now() - began > MAKE_MS) {
+          more = true;
+          continue;
+        }
+        t.ready = true;
+      }
       const full = t.dirty;
       t.dirty = false;
       t.riverDirty = false;
@@ -501,9 +579,12 @@ export class RasterTileLayer {
       }
     }
     for (const s of retired) s.destroy();
+    if (more) this.anyDirty = true;
+    return more;
   }
 
   private hasContent(t: TileEntry): boolean {
+    if (this.sparse) return t.ready && this.wanted.has(t.ty * this.model.height.NX + t.tx);
     if (this.kind === 'terrain') return true;
     return t.hasOwnFog || this.model.fog.defaultValue > 0;
   }

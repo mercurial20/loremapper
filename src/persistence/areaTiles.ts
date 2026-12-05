@@ -22,9 +22,18 @@ const range = (projectId: string, id: string) => IDBKeyRange.bound([projectId, a
 
 /**
  * Keep the area's changed tiles (all of them with `all`), each as `tile(k)` gives it (its hand
- * detail; by default its heights). Returns how many were written.
+ * detail; by default its heights), under `index(k)` (by default the tile's key in the area's
+ * grid; a place on the lattice keeps a tile under the lattice's own tile: see AreaLand.storeIndex).
+ * Returns how many were written.
  */
-export async function saveAreaTiles(projectId: string, id: string, model: TerrainModel, tile: (k: number) => Float32Array | null = (k) => model.height.tiles.get(k) ?? null, all = false): Promise<number> {
+export async function saveAreaTiles(
+  projectId: string,
+  id: string,
+  model: TerrainModel,
+  tile: (k: number) => Float32Array | null = (k) => model.height.tiles.get(k) ?? null,
+  all = false,
+  index: (k: number) => number = (k) => k,
+): Promise<number> {
   const g = model.height;
   const keys = all ? [...g.tiles.keys()] : [...model.persistDirty.height];
   model.persistDirty.height.clear();
@@ -33,9 +42,9 @@ export async function saveAreaTiles(projectId: string, id: string, model: Terrai
   // packed before the transaction opens: it closes on its own while nothing is asked of it
   const recs: (TileRecord | number)[] = keys.map((k) => {
     const t = tile(k);
-    if (!t) return k;
+    if (!t) return index(k);
     const { enc, data } = encodeTile(t, 'cm');
-    return { projectId, layer: areaLayer(id), index: k, data, enc };
+    return { projectId, layer: areaLayer(id), index: index(k), data, enc };
   });
   const tx = (await db()).transaction('tiles', 'readwrite');
   await Promise.all(recs.map((r) => (typeof r === 'number' ? tx.store.delete([projectId, areaLayer(id), r]) : tx.store.put(r))));

@@ -154,6 +154,9 @@ describe('a place on the lattice', () => {
     expect(change).not.toBeNull();
     const raised = m.height.get(300, 300);
     expect(raised).toBeGreaterThan(before + 1);
+    // (while the stroke's tiles are not told yet they are not let go of)
+    a.trim(() => false);
+    expect(a.heldTiles).toBe(change.after.size);
     a.settle();
     const touched = [...change.after.keys()];
     expect(touched.length).toBeGreaterThan(0);
@@ -162,6 +165,7 @@ describe('a place on the lattice', () => {
     expect(a.detailTile(m.height.key(2, 0))).toBeNull();
     // (let go of, the tile comes back as it was sculpted; kept and loaded into the place made anew, the same)
     a.trim(() => false);
+    expect(a.heldTiles).toBe(0);
     expect(m.height.get(300, 300)).toBeCloseTo(raised, 3);
     const kept = new Map(touched.map((k) => [a.storeIndex(k), a.detailTile(k)!] as const));
     const again = new AreaLand(w, place);

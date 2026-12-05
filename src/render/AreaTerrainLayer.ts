@@ -1,5 +1,5 @@
 import { BufferImageSource, Container, type UniformGroup } from 'pixi.js';
-import type { AreaLand } from '../terrain/areaLand';
+import { EDGE_CELLS, type AreaLand } from '../terrain/areaLand';
 import type { MapRenderer, WorldLayer } from './MapRenderer';
 import type { RasterTileLayer } from './RasterTileLayer';
 import type { ViewRect } from './vectorGeometry';
@@ -13,12 +13,25 @@ interface Entry {
   /** The broad rivers the flow picture was made of (see AreaLand.wideRivers), and the picture: which way their water runs. */
   wide: unknown;
   flow: BufferImageSource | null;
+  /** (A place on the lattice.) The part of its grid the flow picture lies over, as told to the shader; and the tiles it shows now. */
+  flowBox: string;
+  shown: Set<number>;
   /** The picked land's mask as the area itself draws that land (see terrain/areaPicked.ts), over its frame; none: the world's cells' mask. */
   picked: BufferImageSource | null;
 }
 
 /** The flow picture's side, points. */
 const FLOW_SIZE = 512;
+/**
+ * A place on the lattice shows all of its land in view while the view holds this many of its
+ * tiles at most (close up: a tile is 256 of its cells across); from farther off, only the tiles
+ * where something was made in it, the world's own land showing between them.
+ */
+const CLOSE_TILES = 120;
+/** And of those, from afar, this many at most (the nearest the middle of the view). */
+const FAR_TILES = 400;
+/** From so far off that a tile is narrower than this on the screen, px, none is shown: the world's own land alone. */
+const TILE_LEAST_PX = 6;
 
 /**
  * The relief of the detail areas that are open, each drawn by the terrain shader on its own grid,
@@ -52,12 +65,14 @@ export class AreaTerrainLayer implements WorldLayer {
       layer.riversChanged(rect);
       this.renderer.requestRender();
     };
-    const unsub = land.model.subscribe((l, rect) => {
+    const told = (l: Parameters<typeof layer.onChange>[0], rect: Parameters<typeof layer.onChange>[1]) => {
       layer.onChange(l, rect);
       this.renderer.requestRender();
-    });
+    };
+    const stop = [land.model.subscribe(told), land.model.onRedraw(told)];
+    const unsub = () => stop.forEach((f) => f());
     this.container.addChild(holder);
-    this.entries.set(land.id, { land, layer, uniforms, holder, unsub, wide: null, flow: null, picked: null });
+    this.entries.set(land.id, { land, layer, uniforms, holder, unsub, wide: null, flow: null, flowBox: '', shown: new Set(), picked: null });
     this.renderer.requestRender();
   }
 
@@ -98,7 +113,49 @@ export class AreaTerrainLayer implements WorldLayer {
     this.renderer.requestRender();
   }
 
-  prepare(zoom: number, _zoomChanged: boolean, _view: ViewRect) {
+  /**
+   * The tiles of a place on the lattice to show in a view (see CLOSE_TILES), by key; and the
+   * place lets go of the tiles it holds far from them.
+   */
+  private tilesInView(land: AreaLand, view: ViewRect, zoom: number): Set<number> {
+    const keys = new Set<number>();
+    const g = land.model.height;
+    const TS = g.TS;
+    const r = land.rect;
+    if ((zoom * TS) / land.sx < TILE_LEAST_PX) return keys;
+    // (on a planet: the copy of the view that lies over the place)
+    const turn = view.wrapW ? Math.round((r.x + r.w / 2 - (view.x0 + view.x1) / 2) / view.wrapW) * view.wrapW : 0;
+    const x0 = (view.x0 + turn - r.x) * land.sx;
+    const x1 = (view.x1 + turn - r.x) * land.sx;
+    const y0 = (view.y0 - r.y) * land.sy;
+    const y1 = (view.y1 - r.y) * land.sy;
+    const tx0 = Math.max(0, Math.floor(x0 / TS));
+    const tx1 = Math.min(g.NX - 1, Math.floor(x1 / TS));
+    const ty0 = Math.max(0, Math.floor(y0 / TS));
+    const ty1 = Math.min(g.NY - 1, Math.floor(y1 / TS));
+    if (tx0 <= tx1 && ty0 <= ty1) {
+      if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) <= CLOSE_TILES) {
+        for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) keys.add(g.key(tx, ty));
+      } else {
+        const cx = (x0 + x1) / 2 / TS - 0.5;
+        const cy = (y0 + y1) / 2 / TS - 0.5;
+        const work = land.workTiles().filter(([tx, ty]) => tx >= tx0 && tx <= tx1 && ty >= ty0 && ty <= ty1);
+        if (work.length > FAR_TILES) work.sort((a, b) => Math.hypot(a[0] - cx, a[1] - cy) - Math.hypot(b[0] - cx, b[1] - cy));
+        for (const [tx, ty] of work.slice(0, FAR_TILES)) keys.add(g.key(tx, ty));
+      }
+    }
+    // (what it holds beyond the tiles shown and those about them goes: made again when looked at)
+    if (land.heldTiles > keys.size * 4 + 64) {
+      const NX = g.NX;
+      land.trim((tx, ty) => {
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (keys.has((ty + dy) * NX + tx + dx) && tx + dx >= 0 && tx + dx < NX) return true;
+        return false;
+      });
+    }
+    return keys;
+  }
+
+  prepare(zoom: number, _zoomChanged: boolean, view: ViewRect) {
     const main = this.renderer.styleValues;
     for (const e of this.entries.values()) {
       const u = e.uniforms.uniforms as Record<string, unknown>;
@@ -117,15 +174,39 @@ export class AreaTerrainLayer implements WorldLayer {
       // its frame: the shader fades it out over the frame's outer part (a mask laid over it would be
       // a surface as great as the area on the screen, which close up no graphics card holds)
       u.uFrame = new Float32Array([land.nx, land.ny]);
+      u.uFrameEdge = land.sparse ? EDGE_CELLS : 0;
+      let box = { x: 0, y: 0, w: land.nx, h: land.ny };
+      if (land.sparse) {
+        e.shown = this.tilesInView(land, view, zoom);
+        e.layer.want(e.shown);
+        // (the flow picture lies over the tiles shown, so that it is as fine there as a small area's)
+        if (e.shown.size) {
+          const NX = land.model.height.NX;
+          const TS = land.model.TS;
+          let x0 = Infinity;
+          let y0 = Infinity;
+          let x1 = -Infinity;
+          let y1 = -Infinity;
+          for (const k of e.shown) {
+            x0 = Math.min(x0, k % NX);
+            x1 = Math.max(x1, k % NX);
+            y0 = Math.min(y0, Math.floor(k / NX));
+            y1 = Math.max(y1, Math.floor(k / NX));
+          }
+          box = { x: x0 * TS, y: y0 * TS, w: (x1 - x0 + 1) * TS, h: (y1 - y0 + 1) * TS };
+        }
+      }
+      const boxKey = `${box.x},${box.y},${box.w},${box.h}`;
       // (the selected lake glows on the area's grid as on the world's: its level and its bounds, in
       // the world's cells, are the map's own)
       u.uDetailOn = 0;
       // (its broad rivers stand in their beds as water: the shader is told which way that water runs,
       // made again when the rivers change)
       const wide = land.wideRivers;
-      if (wide !== e.wide) {
+      if (wide !== e.wide || boxKey !== e.flowBox) {
         e.wide = wide;
-        const data = land.flowField(FLOW_SIZE);
+        e.flowBox = boxKey;
+        const data = land.flowField(FLOW_SIZE, box);
         if (!data) {
           e.layer.setFlow(null);
           e.flow?.destroy();
@@ -139,14 +220,25 @@ export class AreaTerrainLayer implements WorldLayer {
         }
       }
       u.uFlowOn = e.flow ? 1 : 0;
+      u.uFlowBox = new Float32Array([box.x, box.y, box.w, box.h]);
       // (its own mask of the picked land lies over its frame, told in the world's cells)
       if (e.picked) {
         const r = land.rect;
         u.uPickedRect = new Float32Array([r.x, r.y, r.x + r.w, r.y + r.h]);
         u.uPickedLocal = 1;
       }
-      e.layer.sync();
+      // (a place on the lattice makes its tiles a few a frame: the rest in the frames after)
+      if (e.layer.sync()) this.renderer.requestRender();
     }
+  }
+
+  /** Whether an area's own land is drawn at a place of its grid now (a place on the lattice shows only some of its tiles: see tilesInView). */
+  drawsAt(id: string, ax: number, ay: number): boolean {
+    const e = this.entries.get(id);
+    if (!e) return false;
+    if (!e.land.sparse) return true;
+    const g = e.land.model.height;
+    return e.shown.has(g.key(Math.floor(ax / g.TS), Math.floor(ay / g.TS)));
   }
 
   cull(x0: number, y0: number, x1: number, y1: number) {

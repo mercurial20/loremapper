@@ -1,7 +1,7 @@
 import { clamp } from '../core/math';
 import { type BrushGroup } from '../store/tools';
 import { brushGroupOf, brushWanted, useEditor } from '../store/editorStore';
-import { AUTO_PLACE_CELLS, AUTO_PLACE_KM } from '../model/areas';
+import { latticeAt, worldCellKm } from '../model/areas';
 import { brushLeast, brushRange } from '../terrain/brushes';
 import { areaLands } from './areaLands';
 import { editor } from './Editor';
@@ -30,7 +30,11 @@ export function brushLimits(group: BrushGroup): { min: number; max: number } {
   // (a relief or biome brush finer than the world's grid holds is painted in a detail place, made
   // by itself under the stroke where there is none: so close up the brush may be as fine as such
   // a place's grid holds)
-  if (world && geo === world && placeBrush(group)) r.min = Math.min(r.min, brushLeast(AUTO_PLACE_KM / AUTO_PLACE_CELLS, group));
+  // (such a place lies on the world's lattice, a cell of about a metre: see model/areas.ts)
+  if (world && geo === world && placeBrush(group)) {
+    const y = editor.renderer?.camera.y ?? editor.model!.H / 2;
+    r.min = Math.min(r.min, brushLeast(worldCellKm(world, y) / latticeAt(world, y), group));
+  }
   const cam = editor.renderer?.camera;
   if (!world || !cam || cam.viewW <= 1) return r;
   const kmPerPx = world.kmPerCellY / cam.zoom;

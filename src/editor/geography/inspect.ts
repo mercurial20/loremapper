@@ -47,7 +47,9 @@ function drawnLand(a: AreaLand): Uint8Array {
 function lightInAreas(g: Geography | null, land: boolean, ids: number[] | null) {
   watchAreas();
   for (const a of areaLands.shown()) {
-    if (!g || !ids) {
+    // (a place on the lattice is too great to be looked over whole for a mask of its own: its
+    // land is lit by the world's cells' mask)
+    if (!g || !ids || a.sparse) {
       areaLands.setPicked(a.id, null, AREA_MASK);
       continue;
     }

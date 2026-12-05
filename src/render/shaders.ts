@@ -185,6 +185,10 @@ uniform vec2 uPatOrigin;
 // a detail area's own grid, in its cells: it fades out over the outer part of its frame, so its fine
 // relief meets the world's smooth relief without a hard edge (the world: 0, no fade)
 uniform vec2 uFrame;
+// (the breadth of that outer part, in the grid's cells; 0: a thirty-second of the frame)
+uniform float uFrameEdge;
+// the part of a detail area's grid the picture of its rivers' flow lies over (uFlow): its corner and its size, in the grid's cells
+uniform vec4 uFlowBox;
 // stylisation: cel-shaded light bands, colour levels, screen-pixel blocks, engraved hatching
 uniform float uCel;
 uniform float uPosterize;
@@ -1336,7 +1340,7 @@ void main() {
       if (uFlowOn > 0.5 && lpx > 0.0) {
         float fmpp = uCellKm * 1000.0 / uZoom;
         float fk = uGroundOn * (1.0 - smoothstep(1.5, 8.0, fmpp));
-        vec4 fway = texture(uFlow, w / uFrame);
+        vec4 fway = texture(uFlow, (w - uFlowBox.xy) / uFlowBox.zw);
         float fhalf = fway.a * 510.0;
         // (how far in from the river's own bank, by its middle line: the lake's water tells how far
         // its shore is only close by it, so that is asked only to keep the strokes out of the shallows)
@@ -1437,7 +1441,8 @@ void main() {
   // ---------- a detail area's edge ----------
   float shown = 1.0;
   if (uFrame.x > 0.0) {
-    vec2 e = clamp(min(vWorld, uFrame - vWorld) / (uFrame / 32.0), 0.0, 1.0);
+    vec2 band = uFrameEdge > 0.0 ? vec2(uFrameEdge) : uFrame / 32.0;
+    vec2 e = clamp(min(vWorld, uFrame - vWorld) / band, 0.0, 1.0);
     e = e * e * (3.0 - 2.0 * e);
     shown = e.x * e.y;
   }

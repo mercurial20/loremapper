@@ -232,12 +232,13 @@ export class AreaLand {
 
   /**
    * (On the lattice.) Let go of the tiles `keep` does not hold, in every layer: they are made
-   * again, the same, when next asked for. Tiles being written to are told first (see `settle`).
+   * again, the same, when next asked for. A tile written to and not yet told (see `settle`: a
+   * stroke may still be on it) is not let go of.
    */
   trim(keep: (tx: number, ty: number) => boolean) {
-    this.settle();
     const m = this.model;
-    for (const layer of ['height', 'biome', 'water', 'lake'] as const) m.grid(layer).forgetBut(keep);
+    const NX = m.height.NX;
+    for (const layer of ['height', 'biome', 'water', 'lake'] as const) m.grid(layer).forgetBut((tx, ty) => keep(tx, ty) || this.loose.has(ty * NX + tx));
   }
 
   /** (On the lattice.) How many tiles of heights are held now. */
@@ -712,15 +713,18 @@ export class AreaLand {
    * river (255: two and a half of them); and the river's half breadth there, in steps of 2 m
    * (nothing: no broad river near). The map's shader draws the current by it: such water is in
    * the lakes' layer, which tells neither a way nor how far a bank is but close by the shore.
-   * Null: the area has no broad river.
+   * Null: the area has no broad river. `box`: the picture lies over that part of the grid alone
+   * (its corner and size, cells): a place of kilometres is told of where it is looked at, as
+   * finely as a small one.
    */
-  flowField(size: number): Uint8Array | null {
+  flowField(size: number, box: { x: number; y: number; w: number; h: number } = { x: 0, y: 0, w: this.nx, h: this.ny }): Uint8Array | null {
     const wide = this.riverCache?.wide;
     if (!wide?.length) return null;
     const out = new Uint8Array(size * size * 4);
     const best = new Float32Array(size * size).fill(Infinity);
-    const sx = this.nx / size;
-    const sy = this.ny / size;
+    const sx = box.w / size;
+    const sy = box.h / size;
+    let any = false;
     for (const r of wide) {
       const pts = r.points;
       for (let s = 1; s < pts.length; s++) {
@@ -735,14 +739,15 @@ export class AreaLand {
         const wb = r.widths[s];
         // (asked within the river's breadth and as much again, and a couple of the picture's points more)
         const reach = Math.max(wa, wb) + 2 * Math.max(sx, sy);
-        const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - reach) / sx));
-        const i1 = Math.min(size - 1, Math.ceil((Math.max(ax, bx) + reach) / sx));
-        const j0 = Math.max(0, Math.floor((Math.min(ay, by) - reach) / sy));
-        const j1 = Math.min(size - 1, Math.ceil((Math.max(ay, by) + reach) / sy));
+        const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - reach - box.x) / sx));
+        const i1 = Math.min(size - 1, Math.ceil((Math.max(ax, bx) + reach - box.x) / sx));
+        const j0 = Math.max(0, Math.floor((Math.min(ay, by) - reach - box.y) / sy));
+        const j1 = Math.min(size - 1, Math.ceil((Math.max(ay, by) + reach - box.y) / sy));
+        if (i0 <= i1 && j0 <= j1) any = true;
         for (let j = j0; j <= j1; j++)
           for (let i = i0; i <= i1; i++) {
-            const px = (i + 0.5) * sx - ax;
-            const py = (j + 0.5) * sy - ay;
+            const px = box.x + (i + 0.5) * sx - ax;
+            const py = box.y + (j + 0.5) * sy - ay;
             let t = (px * dx + py * dy) / len2;
             t = t < 0 ? 0 : t > 1 ? 1 : t;
             const d = Math.hypot(px - t * dx, py - t * dy);
@@ -759,7 +764,7 @@ export class AreaLand {
           }
       }
     }
-    return out;
+    return any ? out : null;
   }
 
   /** The pieces of rivers the field holds now. */
@@ -1234,18 +1239,50 @@ export class AreaLand {
       if (!has) return null;
     }
     const t = dst.newTileData();
+    // (biomes and water blend between the world's cells, as TileGrid.sample blends them: each
+    // column's and row's two cells of the world's grid and its place between them are worked out
+    // once, and the world's cells the tile lies over are read once: they are few, and the tile's
+    // cells many)
+    const colX = new Int32Array(TS);
+    const colF = new Float64Array(TS);
+    const rowY = new Int32Array(TS);
+    const rowF = new Float64Array(TS);
+    for (let i = 0; i < TS; i++) {
+      const [wx] = this.toWorld(ax0 + (i + 0.5) * ds, 0);
+      const u = wx / ws - 0.5;
+      colX[i] = Math.floor(u);
+      colF[i] = u - colX[i];
+      const [, wy] = this.toWorld(0, ay0 + (i + 0.5) * ds);
+      const v = wy / ws - 0.5;
+      rowY[i] = Math.floor(v);
+      rowF[i] = v - rowY[i];
+    }
+    const sx0 = colX[0];
+    const sy0 = rowY[0];
+    const sw = colX[TS - 1] + 2 - sx0;
+    const sh = rowY[TS - 1] + 2 - sy0;
+    const win = new Float64Array(sw * sh * C);
+    for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) for (let c = 0; c < C; c++) win[(y * sw + x) * C + c] = src.get(sx0 + x, sy0 + y, c);
     for (let j = 0; j < TS; j++) {
-      const [, wy] = this.toWorld(0, ay0 + (j + 0.5) * ds);
+      const fy = rowF[j];
+      const r0 = (rowY[j] - sy0) * sw;
       for (let i = 0; i < TS; i++) {
-        const [wx] = this.toWorld(ax0 + (i + 0.5) * ds, 0);
         const li = (j * TS + i) * C;
         const oi = (j * TS + i) * (C + 1);
         if (own && own[oi + C]) {
           for (let c = 0; c < C; c++) t[li + c] = own[oi + c];
           continue;
         }
-        // (biomes and water blend between the world's cells)
-        for (let c = 0; c < C; c++) t[li + c] = src.sample(wx / ws, wy / ws, c);
+        const fx = colF[i];
+        const k = (r0 + colX[i] - sx0) * C;
+        const kd = k + sw * C;
+        for (let c = 0; c < C; c++) {
+          const a = win[k + c];
+          const bb = win[k + C + c];
+          const d = win[kd + c];
+          const e = win[kd + C + c];
+          t[li + c] = (a + (bb - a) * fx) * (1 - fy) + (d + (e - d) * fx) * fy;
+        }
       }
     }
     return t;

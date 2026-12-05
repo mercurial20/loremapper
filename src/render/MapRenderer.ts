@@ -129,6 +129,8 @@ export class MapRenderer {
       uPatScale: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },
       uPatOrigin: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
       uFrame: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
+      uFrameEdge: { value: 0, type: 'f32' },
+      uFlowBox: { value: new Float32Array([0, 0, 1, 1]), type: 'vec4<f32>' },
       uLakeSelLevel: { value: -30000, type: 'f32' },
       uPickedKind: { value: 0, type: 'f32' },
       uPickedRect: { value: new Float32Array([0, 0, 1, 1]), type: 'vec4<f32>' },

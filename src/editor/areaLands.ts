@@ -1,7 +1,7 @@
 import { uid } from '../core/math';
 import { t } from '../i18n';
 import { brushLeast, brushRange } from '../terrain/brushes';
-import { AREA_MIN_KM, AUTO_PLACE_CELLS, AUTO_PLACE_KM, checkArea, gridOf, nextAreaName, rectAround, relinkAreas, type Rect } from '../model/areas';
+import { AREA_MIN_KM, AUTO_PLACE_KM, checkArea, gridOf, latticeAt, nextAreaName, onLattice, rectAround, relinkAreas, type Rect } from '../model/areas';
 import { history } from '../model/history';
 import type { AreaLake, DetailArea } from '../model/types';
 import { areaTileBytes, dropOrphanAreaTiles, loadAreaBiomeTiles, loadAreaLakeTiles, loadAreaTiles, saveAreaBiomeTiles, saveAreaLakeTiles, saveAreaTiles } from '../persistence/areaTiles';
@@ -272,6 +272,8 @@ class AreaLands {
       let rect: Rect | null = null;
       let fine = false;
       const outer = holding[0];
+      // (the place lies on the world's lattice: a cell of about a metre, its frame on whole tiles)
+      const lattice = latticeAt(geo, y);
       // (about the point; or, where that would lie across a place beside it, moved off so that the
       // point is by one of its sides or in a corner of it: a stroke begun by a place's edge gets a
       // place that lies against that place)
@@ -286,9 +288,10 @@ class AreaLands {
             r.x = outer.x + Math.min(Math.max(0, geo.deltaX(outer.x, r.x)), outer.w - r.w);
             r.y = Math.min(Math.max(outer.y, r.y), outer.y + outer.h - r.h);
           }
-          const c = checkArea(geo, world, areas, r, AUTO_PLACE_CELLS);
+          const on = onLattice(geo, world, r, lattice);
+          const c = checkArea(geo, world, areas, on, Math.round(Math.max(on.w, on.h) * lattice));
           if (!c.problem) {
-            rect = r;
+            rect = on;
             break search;
           }
           // (a place of this size would be no finer than what it lies in, wherever it is put: a smaller one is tried)
@@ -300,7 +303,7 @@ class AreaLands {
       }
       if (rect) {
         id = 'area-' + crypto.randomUUID().slice(0, 8);
-        const area: DetailArea = { id, name: nextAreaName(areas, t('Detail area')), kind: 'relief', x: rect.x, y: rect.y, w: rect.w, h: rect.h, cells: AUTO_PLACE_CELLS, createdAt: Date.now() };
+        const area: DetailArea = { id, name: nextAreaName(areas, t('Detail area')), kind: 'relief', x: rect.x, y: rect.y, w: rect.w, h: rect.h, cells: Math.round(Math.max(rect.w, rect.h) * lattice), lattice, createdAt: Date.now() };
         before = areas;
         setAreas(relinkAreas(geo, { ...areas, [id]: area }));
       }
@@ -356,7 +359,8 @@ class AreaLands {
   shownAt(x: number, y: number): AreaLand | null {
     for (const land of this.lands.values()) {
       const r = land.rect;
-      if (x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h && this.layer?.has(land.id)) return land;
+      // (a place on the lattice shows its own land only in the tiles it draws now: elsewhere the land seen is the world's)
+      if (x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h && this.layer?.drawsAt(land.id, ...land.toArea(x, y))) return land;
     }
     return null;
   }
@@ -431,18 +435,22 @@ class AreaLands {
       if (kept && kept.size) {
         // (an area kept by builds before 13 Nov 2026 holds whole heights: kept as detail from now on)
         const whole = !area.baked?.detail;
-        land.load(kept, paths, whole);
+        land.load(land.fromStore(kept), paths, whole);
         if (whole && area.baked) useDoc.getState().amend((doc) => (doc.areas[id] ? { areas: { ...doc.areas, [id]: { ...doc.areas[id], baked: { ...area.baked!, detail: true } } } } : {}));
-      } else land.bake(paths);
+      } else {
+        land.bake(paths);
+        // (a place on the lattice keeps only the tiles worked on: with none of heights kept it is still a place kept)
+        if (land.sparse && area.baked) land.fresh = false;
+      }
       // (the lakes made in it, kept with it)
       if (area.baked) {
         const lakes = await loadAreaLakeTiles(this.projectId, id);
         if (this.world !== world) return null;
-        land.loadLakes(lakes);
+        land.loadLakes(land.fromStore(lakes));
         // (and the biomes painted in it)
         const biomes = await loadAreaBiomeTiles(this.projectId, id);
         if (this.world !== world) return null;
-        land.loadBiomes(biomes);
+        land.loadBiomes(land.fromStore(biomes));
       }
       // (rivers first: the wide ones' water stands in the lakes' layer, which deriving lays out)
       land.syncRivers(paths, false);
@@ -554,6 +562,9 @@ class AreaLands {
    */
   edited(land: AreaLand, changes: TileChange[], own: OwnLakes | null, label: string, biomes: OwnBiomes | null = null, extra: { undo(): void; redo(): void } | null = null) {
     if (!changes.length && !own && !biomes && !extra) return;
+    // (a place on the lattice: the hand detail of the tiles the edit wrote to is told from them now,
+    // while the world under the place is as it was when the edit was made; and after each undo and redo)
+    if (land.sparse) land.settle();
     const kept = this.keptFromNow(land);
     let bytes = 0;
     for (const c of changes) for (const v of [...c.before.values(), ...c.after.values()]) bytes += v?.byteLength ?? 0;
@@ -566,6 +577,7 @@ class AreaLands {
         for (const c of changes.slice().reverse()) land.model.applyTiles(c, 'before');
         if (own) land.setOwnLakes(own.before);
         if (biomes) land.setOwnBiomes(biomes.before);
+        if (land.sparse) land.settle();
         extra?.undo();
         kept.undo();
       },
@@ -573,6 +585,7 @@ class AreaLands {
         for (const c of changes) land.model.applyTiles(c, 'after');
         if (own) land.setOwnLakes(own.after);
         if (biomes) land.setOwnBiomes(biomes.after);
+        if (land.sparse) land.settle();
         extra?.redo();
         kept.redo();
       },
@@ -595,7 +608,8 @@ class AreaLands {
     const areasBefore = made ?? now;
     let areasAfter = now;
     land.fresh = false;
-    for (const k of land.model.height.tiles.keys()) land.model.persistDirty.height.add(k);
+    // (an area held whole is kept whole from its first edit; a place on the lattice, by the tiles worked on alone)
+    if (!land.sparse) for (const k of land.model.height.tiles.keys()) land.model.persistDirty.height.add(k);
     const seed = (useDoc.getState().meta?.seed ?? 1) >>> 0;
     const a = now[land.id];
     if (a) areasAfter = { ...now, [land.id]: { ...a, baked: { seed, kernel: KERNEL_VERSION, detail: true } } };
@@ -664,14 +678,14 @@ class AreaLands {
   async save(projectId: string) {
     for (const land of this.lands.values()) {
       if (land.fresh) continue;
-      if (land.model.persistDirty.height.size) await saveAreaTiles(projectId, land.id, land.model, (k) => land.detailTile(k));
+      if (land.model.persistDirty.height.size) await saveAreaTiles(projectId, land.id, land.model, (k) => land.detailTile(k), false, (k) => land.storeIndex(k));
       if (land.lakesDirty.size) {
-        const tiles = new Map([...land.lakesDirty].map((k) => [k, land.ownLakeTile(k)] as const));
+        const tiles = new Map([...land.lakesDirty].map((k) => [land.storeIndex(k), land.ownLakeTile(k)] as const));
         land.lakesDirty.clear();
         await saveAreaLakeTiles(projectId, land.id, tiles);
       }
       if (land.biomesDirty.size) {
-        const tiles = new Map([...land.biomesDirty].map((k) => [k, land.ownBiomeTile(k)] as const));
+        const tiles = new Map([...land.biomesDirty].map((k) => [land.storeIndex(k), land.ownBiomeTile(k)] as const));
         land.biomesDirty.clear();
         await saveAreaBiomeTiles(projectId, land.id, tiles);
       }
