@@ -317,14 +317,14 @@ class AreaLands {
   private static readonly TILT_LIFT = 1;
 
   /**
-   * The tilted view, a trial: while its switch is on and a place on the lattice is being worked
-   * in, that place alone is drawn, at a slant (see AreaTerrainLayer.tilt), the rest of the map
-   * left out: nothing else of the map knows of the slant yet.
+   * The tilted view, a trial: while its switch is on and an area is being worked in, that area
+   * alone is drawn, at a slant (see AreaTerrainLayer.tilt), the rest of the map left out:
+   * nothing else of the map knows of the slant yet.
    */
   private syncTilt() {
     if (!this.layer || !this.renderer) return;
     const land = this.inside;
-    const on = useDrawProbes.getState().tilt && !!land?.sparse;
+    const on = useDrawProbes.getState().tilt && !!land;
     this.layer.tilt = on ? { id: land!.id, angle: (AreaLands.TILT_DEG * Math.PI) / 180, lift: AreaLands.TILT_LIFT } : null;
     this.renderer.only = on ? this.layer.container : null;
     this.renderer.requestRender();

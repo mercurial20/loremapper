@@ -210,7 +210,7 @@ export class MapRenderer {
       defs[k] = { value: val instanceof Float32Array ? val.slice() : val, type: v.type };
     }
     const uniforms = new UniformGroup(defs as never);
-    return { layer: new RasterTileLayer(model, 'terrain', uniforms, this.ramp, this.picked, null, this.ground, this.ground2), uniforms };
+    return { layer: new RasterTileLayer(model, 'terrain', uniforms, this.ramp, this.picked, null, this.ground, this.ground2, true), uniforms };
   }
 
   /**

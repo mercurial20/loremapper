@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import type { SystemLayerId } from '../model/types';
 import { TASK_TOOLS, UNIVERSAL_TOOLS, taskOf, type TaskId, type ToolId } from '../store/tools';
 import { useEditor } from '../store/editorStore';
-import { useDoc } from '../store/docStore';
 import { useDrawProbes } from '../store/viewInfo';
 import { Segmented, Toggle } from './controls/controls';
 import { AreasList } from './panels/AreasPanel';
@@ -136,10 +135,6 @@ function DisplayPart() {
   const set = useEditor((s) => s.set);
   const look = useDrawProbes((s) => s.coverSet);
   const current = useDrawProbes((s) => s.waterFlow);
-  const tilt = useDrawProbes((s) => s.tilt);
-  // (the tilted view is of a detail place being worked in: one on the world's lattice)
-  const inside = useEditor((s) => s.insideArea);
-  const place = useDoc((s) => (inside ? s.doc.areas[inside] : undefined));
   return (
     <>
       <Toggle label={t('Player view')} checked={!fogPreview} onChange={(v) => set({ fogPreview: !v })} hint={t('Show content hidden by fog (editor only)')} />
@@ -158,16 +153,6 @@ function DisplayPart() {
         checked={current}
         onChange={(v) => useDrawProbes.setState({ waterFlow: v })}
         hint={t('Close up, a river’s current runs downstream. The map is then drawn again and again while a river is in view.')}
-      />
-      <Toggle
-        label={t('Tilted view (trial)')}
-        checked={tilt}
-        onChange={(v) => useDrawProbes.setState({ tilt: v })}
-        hint={
-          place?.lattice
-            ? t('The place you are in is seen at a slant, from the south, its relief standing up. A trial, to look at only: the rest of the map is left out, and tools do not follow the slant.')
-            : t('Enter a detail place first (its row in the list of areas, on the World tab): the tilted view is of the place you are in.')
-        }
       />
       <div className="task-actions">
         <button className="btn primary" onClick={() => set({ dialog: 'export' })}>

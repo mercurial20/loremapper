@@ -125,10 +125,12 @@ export class RasterTileLayer {
    * back those no longer wanted.
    */
   private readonly sparse: boolean;
+  /** Its tiles are drawn as lattices of points, so that it can be seen at a slant (see tileLattice): a detail area's layer. */
+  private readonly lattice: boolean;
   private wanted = new Set<number>();
   private frame = 0;
 
-  constructor(model: TerrainModel, kind: Kind, styleUniforms: UniformGroup, ramp: TextureSource | null, picked: TextureSource | null = null, fine: TextureSource | null = null, ground: TextureSource | null = null, ground2: TextureSource | null = null) {
+  constructor(model: TerrainModel, kind: Kind, styleUniforms: UniformGroup, ramp: TextureSource | null, picked: TextureSource | null = null, fine: TextureSource | null = null, ground: TextureSource | null = null, ground2: TextureSource | null = null, lattice = false) {
     this.model = model;
     this.kind = kind;
     this.styleUniforms = styleUniforms;
@@ -146,6 +148,7 @@ export class RasterTileLayer {
     this.buildDefaults();
     const g = model.height;
     this.sparse = kind === 'terrain' && !!g.source;
+    this.lattice = kind === 'terrain' && (this.sparse || lattice);
     if (!this.sparse) for (let ty = 0; ty < g.NY; ty++) for (let tx = 0; tx < g.NX; tx++) this.createTile(tx, ty);
   }
 
@@ -236,7 +239,7 @@ export class RasterTileLayer {
     const x1 = x0 + TS;
     const y1 = Math.min(this.model.H, y0 + TS);
     // (a layer that makes its tiles when wanted: the lattice its tiles share, see tileLattice)
-    const geometry = this.sparse
+    const geometry = this.lattice
       ? tileLattice(TS)
       : new Geometry({
           attributes: { aPosition: { buffer: new Float32Array([x0, y0, x1, y0, x1, y1, x0, y1]), format: 'float32x2' } },
@@ -258,7 +261,7 @@ export class RasterTileLayer {
             uWatSize: { value: this.Sw, type: 'f32' },
             uLakeOn: { value: 0, type: 'f32' },
             uRiverOn: { value: 0, type: 'f32' },
-            uGridLocal: { value: this.sparse ? 1 : 0, type: 'f32' },
+            uGridLocal: { value: this.lattice ? 1 : 0, type: 'f32' },
           })
         : new UniformGroup({
             uTexOrigin: { value: halfOrigin, type: 'vec2<f32>' },
@@ -283,7 +286,7 @@ export class RasterTileLayer {
     };
     entry.mesh.visible = this.kind === 'terrain' && !this.sparse;
     // (drawn from north to south, so that at a slant nearer ground is drawn over farther)
-    if (this.sparse) entry.mesh.zIndex = key;
+    if (this.lattice) entry.mesh.zIndex = key;
     this.tiles.set(key, entry);
     this.container.addChild(entry.mesh);
   }
