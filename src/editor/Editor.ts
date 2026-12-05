@@ -4,7 +4,9 @@ import { refreshGeographyIfShown, resetGeography } from './geography/current';
 import { brushRange } from '../terrain/brushes';
 import { history } from '../model/history';
 import { normalizeDoc, normalizeMeta } from '../persistence/serialization';
-import { emptyDocument, type MapDocument, type ProjectMeta } from '../model/types';
+import { groupStyle, mapLong, nameGroup } from '../model/names';
+import { settlementsOf } from '../model/settlements';
+import { emptyDocument, NAME_GROUP, type MapDocument, type ProjectMeta } from '../model/types';
 import { getSetting, requestPersistentStorage, setSetting } from '../persistence/db';
 import { listProjects, loadProject, putProjectRecord } from '../persistence/projects';
 import { ensureFonts } from '../render/fonts';
@@ -251,6 +253,7 @@ class Editor {
     if (!L || !this.renderer) return;
     if (!prev || doc.objects !== prev.objects || doc.objectLayers !== prev.objectLayers) L.objects.sync(doc);
     if (!prev || doc.areas !== prev.areas) L.buildings.sync(doc.areas);
+    if (!prev || doc.areas !== prev.areas || doc.nameGroups !== prev.nameGroups || doc.view.settlements !== prev.view.settlements) this.markSettlements();
     if (!prev || doc.paths !== prev.paths) {
       L.paths.sync(doc);
       L.borders.sync(doc);
@@ -285,6 +288,18 @@ class Editor {
     this.renderer.requestRender();
   }
 
+  /** The settlements of the map, marked as the view asks (see render/SettlementLayer.ts): their names written as the names of places are. */
+  private markSettlements() {
+    const L = this.layers;
+    const model = this.model;
+    const { doc } = useDoc.getState();
+    if (!L || !model) return;
+    const scale = (y: number) => ({ mx: Math.abs(model.geo.kmPerCellX(y)) * 1000, my: model.geo.kmPerCellY * 1000 });
+    const group = nameGroup(doc, undefined, NAME_GROUP.places);
+    L.settlements.set(settlementsOf(doc.areas, scale), group.visible ? (doc.view.settlements ?? 'symbol') : 'off', groupStyle(group, mapLong(model.W, model.H)));
+    this.renderer?.requestRender();
+  }
+
   private applyView() {
     const r = this.renderer;
     const L = this.layers;
@@ -304,6 +319,7 @@ class Editor {
     L.labels.setStyle(style);
     L.names.setStyle(style);
     L.peaks.setStyle(style);
+    L.settlements.setStyle(style);
     // names of objects, rivers and roads are map text: shown with the labels, and with what they name
     L.names.setShown(doc.systemLayers.objects.visible, doc.systemLayers.paths.visible, doc.systemLayers.roads.visible);
     L.names.container.visible = doc.systemLayers.labels.visible;

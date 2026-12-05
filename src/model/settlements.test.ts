@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest';
+import { withBuildings, type Building } from './buildings';
+import { settlementsOf, settlementSize } from './settlements';
+import type { DetailArea } from './types';
+
+const s = { mx: 250, my: 250 };
+const house = (id: string, xM: number, yM: number, over: Partial<Building> = {}): Building => ({ id, x: 100 + xM / s.mx, y: 100 + yM / s.my, w: 9, d: 6, rot: 0, storeys: 1, roof: 'gable', cover: 'thatch', ...over });
+const place = (id: string, name: string, bs: Building[]): DetailArea => withBuildings({ id, name, kind: 'village', x: 96, y: 96, w: 8, h: 8, cells: 2048, lattice: 256, createdAt: 0 } as DetailArea, Object.fromEntries(bs.map((b) => [b.id, b])));
+
+describe('the settlements of a map', () => {
+  it('are the groups of buildings standing together: a village and a hut apart from it are two', () => {
+    const village = Array.from({ length: 20 }, (_, i) => house(`h${i}`, (i % 5) * 60, Math.floor(i / 5) * 60));
+    const church = house('church', 120, 90, { w: 24, d: 9, kind: 'church' });
+    const hut = house('hut', 1500, 1500);
+    const found = settlementsOf({ a: place('a', 'Oakham', [...village, church, hut]) }, () => s);
+    expect(found.length).toBe(2);
+    expect(found[0]).toMatchObject({ id: 'a', name: 'Oakham', size: 'village', count: 21 });
+    // (its mark stands at its church)
+    expect(found[0].chief.id).toBe('church');
+    expect(found[0].x).toBe(church.x);
+    expect(found[0].reachM).toBeGreaterThan(100);
+    expect(found[1]).toMatchObject({ id: 'a#1', name: '', size: 'building', count: 1 });
+  });
+
+  it('are none where a place holds no building, and sized by their buildings', () => {
+    expect(settlementsOf({ a: place('a', 'Empty', []) }, () => s)).toEqual([]);
+    expect([1, 2, 3, 11, 12, 149, 150].map(settlementSize)).toEqual(['building', 'building', 'hamlet', 'hamlet', 'village', 'village', 'town']);
+  });
+});

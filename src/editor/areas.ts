@@ -3,6 +3,7 @@ import { editor } from './Editor';
 import { areaLands } from './areaLands';
 import { formatNumber, t } from '../i18n';
 import { AREA_CELLS_FINE, AREA_MIN_KM, PLACE_MAX_KM, checkArea, checkPlace, largestSideKm, placeWeight, rectKm, relinkAreas, type AreaCheck, type Rect } from '../model/areas';
+import type { Settlement } from '../model/settlements';
 import type { DetailArea } from '../model/types';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
@@ -70,6 +71,15 @@ export function flyTo(r: Rect, share = 0.6) {
   const zoom = (Math.min(cam.viewW, cam.viewH) * share) / Math.max(r.w, r.h);
   cam.centerOn(model().geo.wrapX(r.x + r.w / 2), r.y + r.h / 2, zoom);
   editor.renderer!.viewChanged();
+}
+
+/** The view brought to a settlement: its buildings fill most of the view, seen for themselves. */
+export function flyToSettlement(s: Settlement) {
+  const geo = model().geo;
+  const half = Math.max(60, s.reachM + 40);
+  const w = (2 * half) / (Math.abs(geo.kmPerCellX(s.y)) * 1000);
+  const h = (2 * half) / (geo.kmPerCellY * 1000);
+  flyTo({ x: s.x - w / 2, y: s.y - h / 2, w, h }, 0.8);
 }
 
 /**

@@ -5,6 +5,7 @@ import { editor } from '../editor/Editor';
 import { pickRegionAt } from '../editor/geography/inspect';
 import { areaLakeAt, selectAreaLake } from '../editor/areaLakes';
 import { areaLands } from '../editor/areaLands';
+import { flyToSettlement } from '../editor/areas';
 import { pickLake } from '../editor/lakes';
 import { fixedOutline } from '../model/curves';
 import { pathLayerOf, pathShown } from '../model/layers';
@@ -104,6 +105,13 @@ export function selectTool(s: Session, look: PointerLook) {
       }
     }
     // (a name on the map stands for what it names)
+    // (a settlement's mark: a click on it brings the view to the settlement; the mark is there only
+    // while its houses and streets are too small to see, so it comes before what lies under it)
+    const town = editor.layers!.settlements.hit(x, y);
+    if (town) {
+      flyToSettlement(town);
+      return;
+    }
     const hit = hitAny(ctx, x, y) ?? editor.layers!.names.hit(x, y);
     if (!hit) {
       if (!e.shiftKey) st.select([]);

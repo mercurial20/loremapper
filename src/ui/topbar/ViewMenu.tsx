@@ -77,6 +77,7 @@ export function ViewMenu() {
         {chip(t('Contours'), view.contours, () => setView({ contours: !view.contours }), t('Contour lines'))}
         {chip(t('Height colours'), view.heightOverlay, () => setView({ heightOverlay: !view.heightOverlay }), t('Hypsometric tints by elevation'))}
         {chip(t('Peaks'), view.showPeaks, () => setView({ showPeaks: !view.showPeaks }), t('Peak markers with their heights'))}
+        {chip(t('Settlements'), view.settlements !== 'off', () => setView({ settlements: view.settlements === 'off' ? 'symbol' : 'off' }), t('A mark where a village, a hamlet or a lone building stands, when its houses are too small to see'))}
         {chip(t('Coastal ripples'), view.coastRipples, () => setView({ coastRipples: !view.coastRipples }))}
         {chip(flat ? t('Distance grid') : t('Lat / long grid'), view.graticule, () => setView({ graticule: !view.graticule }))}
         {!flat && chip(t('Repeat sideways'), view.repeat !== false, () => setView({ repeat: view.repeat === false }), t('Only changes how the planet is shown: it stays round and continuous'))}
@@ -90,6 +91,17 @@ export function ViewMenu() {
             label: units === 'imperial' ? formatHeight(Number(v), units) : `${Number(v) >= 1000 ? Number(v) / 1000 + 'k' : v}`,
           }))}
           onChange={(v) => setView({ contourInterval: Number(v) })}
+        />
+      )}
+      {view.settlements !== 'off' && (
+        <Segmented
+          label={t('Settlements shown as')}
+          value={view.settlements ?? 'symbol'}
+          options={[
+            { value: 'symbol', label: t('Symbol') },
+            { value: 'building', label: t('Chief building') },
+          ]}
+          onChange={(v) => setView({ settlements: v as 'symbol' | 'building' })}
         />
       )}
       {view.showPeaks && (

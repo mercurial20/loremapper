@@ -348,6 +348,8 @@ export interface ViewSettings {
   coastRipples: boolean;
   /** Planets: repeat the map east–west in the view (presentation only; the planet still wraps). */
   repeat: boolean;
+  /** How settlements are marked from afar, where their houses are too small to see: by a symbol of their size (the default), by their chief building drawn large, or not at all. */
+  settlements?: 'off' | 'symbol' | 'building';
 }
 
 /** A name given to a landmass or body of water, pinned to a point inside it. */

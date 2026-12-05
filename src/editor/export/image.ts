@@ -62,10 +62,11 @@ async function renderToPng(x0: number, y0: number, x1: number, y1: number, outW:
   cam.x = (x0 + x1) / 2;
   cam.y = (y0 + y1) / 2;
   L.peaks.cameraOverride = cam;
+  L.settlements.cameraOverride = cam;
   L.names.cameraOverride = cam;
   L.labels.cameraOverride = cam;
   // names as the screen shows them: the picture is as many times wider than the screen's view
-  L.peaks.screenScale = L.names.screenScale = L.labels.screenScale = o.shrinkNames ? 1 : outW / r.camera.viewW;
+  L.peaks.screenScale = L.settlements.screenScale = L.names.screenScale = L.labels.screenScale = o.shrinkNames ? 1 : outW / r.camera.viewW;
 
   const band = new Uint8Array(outW * BAND * 4);
   let bandY = -1;
@@ -117,9 +118,10 @@ async function renderToPng(x0: number, y0: number, x1: number, y1: number, outW:
   } finally {
     rt.destroy(true);
     L.peaks.cameraOverride = null;
+    L.settlements.cameraOverride = null;
     L.names.cameraOverride = null;
     L.labels.cameraOverride = null;
-    L.peaks.screenScale = L.names.screenScale = L.labels.screenScale = 1;
+    L.peaks.screenScale = L.settlements.screenScale = L.names.screenScale = L.labels.screenScale = 1;
     r.showPicked(true);
     L.overlay.container.visible = overlayVisible;
     r.fog.container.visible = fogVisible;

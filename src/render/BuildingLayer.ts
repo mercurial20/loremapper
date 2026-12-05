@@ -202,7 +202,7 @@ const SHOWN_FROM_PX_PER_M = 0.18;
 const PLOTS_FROM_PX_PER_M = 0.035;
 
 /** One of the layer's meshes: triangles with a colour to a corner, made again whole when what it shows changes. */
-class Part {
+export class Part {
   readonly mesh: Mesh<Geometry, Shader>;
   private readonly uniforms = new UniformGroup({ uAlpha: { value: 1, type: 'f32' } });
 

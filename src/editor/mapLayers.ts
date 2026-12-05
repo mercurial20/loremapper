@@ -7,6 +7,7 @@ import { ObjectLayer } from '../render/ObjectLayer';
 import { OverlayLayer } from '../render/OverlayLayer';
 import { PathLayer } from '../render/PathLayer';
 import { PeakLayer } from '../render/PeakLayer';
+import { SettlementLayer } from '../render/SettlementLayer';
 import { ReferenceLayer } from '../render/ReferenceLayer';
 import { LabelLayer, TerritoryLayer } from '../render/TerritoryLayer';
 import { useEditor } from '../store/editorStore';
@@ -26,6 +27,7 @@ export interface Layers {
   labels: LabelLayer;
   names: NameLayer;
   peaks: PeakLayer;
+  settlements: SettlementLayer;
   overlay: OverlayLayer;
   reference: ReferenceLayer;
 }
@@ -77,6 +79,9 @@ export function buildLayers(renderer: MapRenderer, model: TerrainModel): Layers 
     (y) => ({ mx: Math.abs(model.geo.kmPerCellX(y)) * 1000, my: model.geo.kmPerCellY * 1000 }),
     () => renderer.requestRender(),
   );
-  renderer.addLayers([reference, territories, borders, paths, buildings, objects, names, labels, peaks], overlay);
-  return { objects, paths, buildings, borders, territories, labels, names, peaks, overlay, reference };
+  // the marks of settlements: over the buildings they stand for, under the map's names
+  const scale = (y: number) => ({ mx: Math.abs(model.geo.kmPerCellX(y)) * 1000, my: model.geo.kmPerCellY * 1000 });
+  const settlements = new SettlementLayer(renderer.camera, model.W, scale);
+  renderer.addLayers([reference, territories, borders, paths, buildings, objects, settlements, names, labels, peaks], overlay);
+  return { objects, paths, buildings, borders, territories, labels, names, peaks, settlements, overlay, reference };
 }
