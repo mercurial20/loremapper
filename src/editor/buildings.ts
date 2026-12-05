@@ -1,7 +1,7 @@
 import { uid } from '../core/math';
 import { t } from '../i18n';
-import { BUILDING_MAX_M, BUILDING_MIN_M, buildingsOf, fitShape, groundUnder, holds, withBuildings, type Building, type BuildingShape, type Scale } from '../model/buildings';
-import { GAP_M, besideRoad, pointAlong, refusal, roadLength, type Refusal, type RoadLine } from '../model/buildingRules';
+import { buildingsOf, fitShape, groundUnder, holds, withBuildings, type Building, type BuildingShape, type Scale } from '../model/buildings';
+import { refusal, rowAlong, runOf, type Refusal, type RoadLine } from '../model/buildingRules';
 import { sampleSpline } from '../model/curves';
 import { roadWidthM } from '../model/roads';
 import type { AreaKind, DetailArea, MapDocument } from '../model/types';
@@ -109,66 +109,32 @@ export function refusalText(r: Refusal): string {
   return t('A building does not stand on a road.');
 }
 
-/** A number in 0 … 1 after another, the same run for the same seed. */
-function runOf(seed: string): () => number {
-  let h = 2166136261;
-  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
-  return () => {
-    h = Math.imul(h ^ (h >>> 15), 2246822507);
-    h = Math.imul(h ^ (h >>> 13), 3266489909);
-    h ^= h >>> 16;
-    return (h >>> 0) / 4294967296;
-  };
-}
-
-/** The most buildings one filling of a road places. */
-const FILL_MOST = 600;
-
 /**
- * A road built along: buildings of about the given shape set in a row on each side of it, each
- * a step back from the road, their sizes and gaps a little uneven, some turned gable to the
- * road. Only where a building may stand (see whyNot) and where the road runs in a place; what is
- * already built stays. One step of the history. Returns how many were placed.
+ * A road built along: buildings of about the given shape set in a row on each side of it (see
+ * rowAlong). Only where a building may stand (see whyNot) and where the road runs in a place;
+ * what is already built stays. One step of the history. Returns how many were placed.
  */
 export function buildAlongRoad(road: RoadLine, shape: BuildingShape): number {
   const s = scaleAt(road.pts[0][1]);
-  const length = roadLength(road, s);
-  const rnd = runOf(road.id);
-  const side = (m: number) => Math.min(BUILDING_MAX_M, Math.max(BUILDING_MIN_M, m));
-  const made: { area: string; b: Building }[] = [];
-  for (const sideOf of [1, -1] as const) {
-    let pos = 2 + rnd() * 6;
-    while (pos < length && made.length < FILL_MOST) {
-      const w = side(shape.w * (0.8 + 0.45 * rnd()));
-      const d = side(shape.d * (0.85 + 0.3 * rnd()));
-      // (some stand gable to the road: the plan turned a quarter, its depth along the road)
-      const turned = rnd() < 0.18;
-      const front = turned ? d : w;
-      const at = pointAlong(road, s, pos + front / 2);
-      if (!at) break;
-      const storeys = Math.max(1, shape.storeys + (rnd() < 0.15 ? 1 : 0));
-      const lying = besideRoad({ id: uid('bld-'), x: 0, y: 0, ...shape, storeys, w: front, d: turned ? w : d }, road, s, at, sideOf, rnd() * 2);
-      const b: Building = turned ? { ...lying, w, d, rot: lying.rot + Math.PI / 2 } : lying;
-      const place = placeAt(b.x, b.y);
-      if (!place) {
-        pos += 4;
-        continue;
-      }
-      if (whyNot(b, made.map((m) => m.b))) {
-        pos += 2;
-        continue;
-      }
-      made.push({ area: place.id, b });
-      pos += front + GAP_M + 1 + rnd() * 5;
-    }
+  const row = rowAlong(road, shape, s, runOf(road.id), () => uid('bld-'), (b, set) => !!placeAt(b.x, b.y) && !whyNot(b, set));
+  if (!row.length) return 0;
+  placeBuildings(t('Build along a road'), row);
+  return row.length;
+}
+
+/** Buildings placed, each in the place it stands in, as one step of the history (those that stand in no place are left out). */
+export function placeBuildings(label: string, buildings: Building[]) {
+  useDoc.getState().commit(label, (doc) => ({ areas: withAll(doc.areas, buildings) }));
+}
+
+/** The map's areas with buildings added, each to the place it stands in. */
+export function withAll(areas: MapDocument['areas'], buildings: Building[]): MapDocument['areas'] {
+  const out = { ...areas };
+  for (const b of buildings) {
+    const place = placeAt(b.x, b.y);
+    if (place && out[place.id]) out[place.id] = withBuildings(out[place.id], { ...buildingsOf(out[place.id]), [b.id]: b });
   }
-  if (!made.length) return 0;
-  useDoc.getState().commit(t('Build along a road'), (doc) => {
-    const areas = { ...doc.areas };
-    for (const { area, b } of made) if (areas[area]) areas[area] = withBuildings(areas[area], { ...buildingsOf(areas[area]), [b.id]: b });
-    return { areas };
-  });
-  return made.length;
+  return out;
 }
 
 /** The building picked with the Building tool, if it is still there. */

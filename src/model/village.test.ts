@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest';
+import type { Building } from './buildings';
+import { nearestOnRoad, onRoad, overlaps, type RoadLine } from './buildingRules';
+import { lineOf, planVillage, type VillageEnv } from './village';
+
+/*
+ * A village is planned from the lie of the land: a street that keeps to level ground and stops
+ * at water, lanes off it, houses in rows that stand nowhere they may not.
+ */
+
+const s = { mx: 244, my: 244 };
+/** Metres east and south of the village's middle, of a point of the world. */
+const m = (x: number, y: number): [number, number] => [(x - 500) * s.mx, (y - 500) * s.my];
+
+function env(over: Partial<VillageEnv> = {}): VillageEnv {
+  let n = 0;
+  return {
+    centre: [500, 500],
+    scale: s,
+    seed: 'village-1',
+    groundAt: () => 100,
+    wetAt: () => false,
+    inPlace: (x, y) => Math.abs(m(x, y)[0]) < 900 && Math.abs(m(x, y)[1]) < 900,
+    roads: [],
+    buildings: [],
+    newId: () => `id-${n++}`,
+    ...over,
+  };
+}
+
+const clean = (bs: Building[], roads: RoadLine[]) => {
+  let bad = 0;
+  for (let i = 0; i < bs.length; i++) {
+    for (let j = i + 1; j < bs.length; j++) if (overlaps(bs[i], bs[j], s)) bad++;
+    if (onRoad(bs[i], roads, s)) bad++;
+  }
+  return bad;
+};
+
+describe('a village planned', () => {
+  it('on level ground: a main street of a few hundred metres, lanes off it, some forty houses and a larger one, none into another or on a street', () => {
+    const plan = planVillage(env())!;
+    expect(plan).not.toBeNull();
+    const main = plan.streets.filter((st) => st.main);
+    expect(main.length).toBe(1);
+    expect(plan.streets.length).toBeGreaterThanOrEqual(2);
+    const first = main[0].points[0];
+    const last = main[0].points[main[0].points.length - 1];
+    const span = Math.hypot(m(...last)[0] - m(...first)[0], m(...last)[1] - m(...first)[1]);
+    expect(span).toBeGreaterThan(150);
+    expect(span).toBeLessThan(340);
+    expect(plan.buildings.length).toBeGreaterThan(25);
+    expect(plan.buildings.length).toBeLessThan(90);
+    expect(plan.buildings.filter((b) => b.storeys === 2 && b.cover === 'tile').length).toBe(1);
+    const lines: RoadLine[] = plan.streets.map((st) => lineOf(st, s));
+    expect(clean(plan.buildings, lines)).toBe(0);
+    // (the fields reach past the farthest house)
+    const far = Math.max(...plan.buildings.map((b) => Math.hypot(...m(b.x, b.y))));
+    expect(plan.fields.rM).toBeGreaterThan(Math.min(far, 500));
+  });
+
+  it('is the same village for the same seed, another for another', () => {
+    const a = planVillage(env())!;
+    const b = planVillage(env())!;
+    expect(a.buildings.map((x) => [x.x, x.y, x.w])).toEqual(b.buildings.map((x) => [x.x, x.y, x.w]));
+    const c = planVillage(env({ seed: 'village-2' }))!;
+    expect(c.buildings.map((x) => x.x)).not.toEqual(a.buildings.map((x) => x.x));
+  });
+
+  it('on a slope lays its street along the slope, not up it', () => {
+    // (ground rising a metre in ten eastwards: the level way runs north to south)
+    const plan = planVillage(env({ groundAt: (x) => 100 + m(x, 500)[0] * 0.1 }))!;
+    const main = plan.streets.find((st) => st.main)!;
+    const a = m(...main.points[0]);
+    const b = m(...main.points[main.points.length - 1]);
+    expect(Math.abs(b[1] - a[1])).toBeGreaterThan(3 * Math.abs(b[0] - a[0]));
+    // (so it climbs little from end to end)
+    expect(Math.abs(b[0] - a[0]) * 0.1).toBeLessThan(12);
+  });
+
+  it('stops its street at water and stands no house in it', () => {
+    // (a river running north to south 60 m east of the middle, 40 m broad; level ground, the street begun eastwards by the seed or not)
+    const wetAt = (x: number, y: number) => {
+      const [mx] = m(x, y);
+      return mx > 60 && mx < 100;
+    };
+    for (const seed of ['a', 'b', 'c', 'd']) {
+      const plan = planVillage(env({ seed, wetAt }));
+      if (!plan) continue;
+      for (const st of plan.streets) for (const p of st.points) expect(wetAt(...p)).toBe(false);
+      for (const b of plan.buildings) expect(wetAt(b.x, b.y)).toBe(false);
+    }
+  });
+
+  it('takes a road that is there for its main street, and builds along it', () => {
+    // (a road running east to west 40 m north of the middle)
+    const road: RoadLine = { id: 'old', pts: [[500 - 600 / s.mx, 500 - 40 / s.my], [500 + 600 / s.mx, 500 - 40 / s.my]], halfM: 3 };
+    const plan = planVillage(env({ roads: [road] }))!;
+    expect(plan.streets.every((st) => !st.main)).toBe(true);
+    // (most houses stand by the old road, within its breadth, the step back and a house's depth)
+    const by = plan.buildings.filter((b) => nearestOnRoad(road, s, b.x, b.y)!.d < 3 + 1.5 + 2 + 12);
+    expect(by.length).toBeGreaterThan(plan.buildings.length * 0.5);
+    expect(clean(plan.buildings, [road, ...plan.streets.map((st) => lineOf(st, s))])).toBe(0);
+  });
+
+  it('is not planned in water, or where there is no room', () => {
+    expect(planVillage(env({ wetAt: () => true }))).toBeNull();
+    expect(planVillage(env({ inPlace: (x, y) => Math.hypot(...m(x, y)) < 30 }))).toBeNull();
+  });
+});

@@ -67,6 +67,33 @@ export class History {
     this.emit('push');
   }
 
+  /** How many steps can be undone now. */
+  get depth(): number {
+    return this.undoStack.length;
+  }
+
+  /**
+   * The last `n` steps made one, under a name of its own: undone together (the last first), done
+   * again together (the first first). For one act that is made of steps of different kinds (a
+   * village generated: its streets and houses a step of the document, its fields a step of the
+   * place's land).
+   */
+  joinTop(n: number, label: string) {
+    if (n < 2 || this.undoStack.length < n) return;
+    const parts = this.undoStack.splice(this.undoStack.length - n, n);
+    this.undoStack.push({
+      label,
+      cost: parts.reduce((s, e) => s + (e.cost ?? 0), 0),
+      undo: () => {
+        for (const e of parts.slice().reverse()) e.undo();
+      },
+      redo: () => {
+        for (const e of parts) e.redo();
+      },
+    });
+    this.emit('push');
+  }
+
   /** The last step takes in what has changed since it was made. */
   refreshTop() {
     this.undoStack.at(-1)?.refresh?.();

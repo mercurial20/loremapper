@@ -1,4 +1,4 @@
-import { groundUnder, toPlan, toWorld, type Building, type Scale } from './buildings';
+import { BUILDING_MAX_M, BUILDING_MIN_M, groundUnder, toPlan, toWorld, type Building, type BuildingShape, type Scale } from './buildings';
 
 /*
  * Where a building may stand, and how it takes its place by a road. A building is drawn to a road
@@ -197,4 +197,62 @@ export function settleBeside(
       if (free(c)) return c;
     }
   return null;
+}
+
+/** A number in 0 … 1 after another, the same run for the same seed. */
+export function runOf(seed: string): () => number {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
+  return () => {
+    h = Math.imul(h ^ (h >>> 15), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    h ^= h >>> 16;
+    return (h >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Buildings in a row along each side of a road, from `from` to `to` metres along it: of about
+ * the given shape, their sizes and the gaps between them a little uneven, each a step back from
+ * the road and some a little more, some turned gable to the road. `free`: whether a building may
+ * stand as it is (asked of each, those of the row already set among the rest); `most`: no more
+ * than this many; `loose`: the most a gap between two is wider than the least, metres (a town's
+ * street is built close, a village's houses stand apart, each in its yard).
+ */
+export function rowAlong(
+  road: RoadLine,
+  shape: BuildingShape,
+  s: Scale,
+  rnd: () => number,
+  newId: () => string,
+  free: (b: Building, row: Building[]) => boolean,
+  from = 0,
+  to = roadLength(road, s),
+  most = 600,
+  loose = 5,
+): Building[] {
+  const side = (m: number) => Math.min(BUILDING_MAX_M, Math.max(BUILDING_MIN_M, m));
+  const row: Building[] = [];
+  for (const sideOf of [1, -1] as const) {
+    let pos = from + 2 + rnd() * 6;
+    while (pos < to && row.length < most) {
+      const w = side(shape.w * (0.8 + 0.45 * rnd()));
+      const d = side(shape.d * (0.85 + 0.3 * rnd()));
+      // (some stand gable to the road: the plan turned a quarter, its depth along the road)
+      const turned = rnd() < 0.18;
+      const front = turned ? d : w;
+      const at = pointAlong(road, s, pos + front / 2);
+      if (!at || pos + front > to) break;
+      const storeys = Math.max(1, shape.storeys + (rnd() < 0.15 ? 1 : 0));
+      const lying = besideRoad({ id: newId(), x: 0, y: 0, ...shape, storeys, w: front, d: turned ? w : d }, road, s, at, sideOf, rnd() * 2);
+      const b: Building = turned ? { ...lying, w, d, rot: lying.rot + Math.PI / 2 } : lying;
+      if (!free(b, row)) {
+        pos += 2;
+        continue;
+      }
+      row.push(b);
+      pos += front + GAP_M + 1 + rnd() * loose;
+    }
+  }
+  return row;
 }
