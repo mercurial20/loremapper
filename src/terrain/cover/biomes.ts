@@ -1,4 +1,3 @@
-import { farmTile } from './farms';
 import { riverTile } from './rivers';
 import { COVER_TILE_M, forestTile, hash, KIND, type CoverObject, type CoverWorld } from './forest';
 
@@ -102,5 +101,5 @@ export function biomeTile(world: CoverWorld, tx: number, ty: number): CoverObjec
 
 /** All the things of one tile: the forest's, the other biomes', farmland's and the rivers'. */
 export function coverTile(world: CoverWorld, tx: number, ty: number): CoverObject[] {
-  return [...forestTile(world, tx, ty), ...biomeTile(world, tx, ty), ...farmTile(world, tx, ty), ...riverTile(world, tx, ty)];
+  return [...forestTile(world, tx, ty), ...biomeTile(world, tx, ty), ...riverTile(world, tx, ty)];
 }

@@ -156,10 +156,12 @@ describe('the things of farmland', () => {
       expect(Math.floor((o.x * w.cellM) / COVER_TILE_M)).toBe(40);
       expect(Math.floor((o.y * w.cellM) / COVER_TILE_M)).toBe(40);
     }
-    // (a tile's things hold farmland's among them)
+    // (the map's own things hold none of them any more: the biome is fertile land, which draws no
+    // fields of its own; fields come with a settlement, as its plots)
     const t = (c: number) => Math.floor((c * w.cellM) / COVER_TILE_M);
     let held = 0;
     for (let ty = t(8); ty <= t(14); ty++) for (let tx = t(8); tx <= t(14); tx++) held += coverTile(w, tx, ty).length;
-    expect(held).toBe(a.length);
+    expect(a.length).toBeGreaterThan(0);
+    expect(held).toBe(0);
   });
 });

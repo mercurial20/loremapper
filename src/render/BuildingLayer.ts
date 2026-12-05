@@ -67,9 +67,15 @@ void main() {
       vec2 c = fract(p / 5.0) - 0.5;
       float crown = 1.0 - smoothstep(0.24, 0.34, length(c + 0.08 * (hash(floor(p / 5.0)) - 0.5)));
       rgb = mix(rgb * (0.95 + 0.1 * hash(floor(p / 0.8))), vec3(0.24, 0.4, 0.2) * (0.85 + 0.3 * hash(floor(p / 5.0) + 7.0)), crown);
-    } else {
+    } else if (vPat.z < 8.5) {
       // a pen: earth trodden bare, darker by the fence where the beasts stand
       k = 0.86 + 0.22 * hash(floor(p / 0.9));
+    } else if (vPat.z < 9.5) {
+      // a strip of the common fields: furrows along it, a little uneven from one to the next
+      k = (0.93 + 0.1 * hash(vec2(floor(p.y / 0.9), 5.0))) * (0.96 + 0.06 * hash(floor(p / vec2(6.0, 0.9))));
+    } else {
+      // the green: grass worn by feet and beasts
+      k = 0.9 + 0.16 * hash(floor(p / 1.3));
     }
     // (from afar, where a course is under a pixel, the pattern goes: it would only flicker)
     rgb *= mix(1.0, k, clamp(1.0 - fwidth(p.y) / 0.25, 0.0, 1.0));

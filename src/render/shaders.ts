@@ -944,25 +944,16 @@ void main() {
   // nothing else. The same rule as wholeFields in terrain/cover/farms.ts.)
   float fineGrid = 1.0 - step(50.0, uCellKm * 2000.0);
   float fsnap = uGroundOn * smoothstep(0.0, 0.6, lodLevel(26.0) - flMost) * (1.0 - fineGrid);
-  if (bA.b > 0.003 || (fsnap > 0.0 && uCellKm * 2000.0 < 250.0)) {
-    float fl = min(lodLevel(26.0), flMost);
-    float f0 = floor(fl);
-    float s0 = exp2(f0);
-    float fieldM = patM / (1.6 * s0);
-    float fclose = uGroundOn * (1.0 - smoothstep(2.5, 8.0, patM / zp));
-    vec3 fgrass = biomeColor(0.0) * grassDetail;
-    vec3 fdet = vec3(e2, mix(1.0, 0.8 + 0.4 * gd.g, gk), grassDetail);
-    float fwhole;
-    float fnone;
-    vec3 fa = fields(wp * s0, W * s0, s0, biomeColor(2.0), lod, fieldM, patM / zp, fclose, fsnap, fgrass, fdet, fwhole);
-    // (the next finer pattern, while the view is between the two: once the fields are true fields there is none, and it is not worked out)
-    float ffiner = smoothstep(0.25, 0.75, fl - f0);
-    vec3 fcol = fa;
-    if (ffiner > 0.0) fcol = mix(fa, fields(wp * s0 * 2.0, W * s0 * 2.0, s0 * 2.0, biomeColor(2.0), lod, fieldM * 0.5, patM / zp, fclose, 0.0, fgrass, fdet, fnone), ffiner);
-    // (on a fine grid: the verge along the painted edge, some metres in from where the share is a half)
-    float fedgeM = (bA.b - 0.5) / farmStep * (patM / zp);
-    fcol = mix(fcol, fgrass * 0.86, fineGrid * fclose * (1.0 - smoothstep(1.2, 2.6, fedgeM)));
-    land = mix(land, fcol, mix(mix(bA.b, edged(bA.b, 0.5, ek), fineGrid), fwhole * uBiomeOpacity, fsnap));
+  if (bA.b > 0.003) {
+    // Fertile land, black earth: dark rich soil under thick grass, with patches of bare earth
+    // tens of metres across. It draws no fields of its own: fields are made by people, and come
+    // with a settlement, as its plots and the strips of its common fields (see model/plots.ts),
+    // which lie on this ground.
+    vec3 soil = vec3(0.27, 0.215, 0.165);
+    vec3 herb = mix(biomeColor(0.0), biomeColor(2.0), 0.35) * grassDetail * 0.92;
+    float bare = smoothstep(0.5, 0.7, fbmW(wp, patM / 60.0, 41.0, 2));
+    vec3 fcol = mix(herb, soil * (0.9 + 0.2 * fbmW(wp, patM / 6.0, 43.0, 2)), 0.3 + 0.45 * bare);
+    land = mix(land, fcol, mix(bA.b, edged(bA.b, 0.5, ek), fineGrid) * uBiomeOpacity);
   }
   // desert with dune ridges
   vec3 sand = biomeColor(3.0);

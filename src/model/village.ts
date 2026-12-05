@@ -1,4 +1,4 @@
-import { COVER_TONES, kindOf, type Building, type BuildingShape, type RoofCover, type Scale } from './buildings';
+import { COVER_TONES, groundUnder, kindOf, type Building, type BuildingShape, type RoofCover, type Scale } from './buildings';
 import { inWater, nearestOnRoad, onRoad, overlaps, pointAlong, refusal, roadLength, rowAlong, runOf, settleBeside, type RoadLine } from './buildingRules';
 import { planOf, type Plot, type PlotUse } from './plots';
 import { sampleSpline } from './curves';
@@ -228,8 +228,79 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
     }
   }
 
+  // ---- what a village has beside houses: a smithy at the street's end, an inn by its middle, a mill by the water
+  const houses = made.filter((b) => !b.kind);
+  const alongMain = (b: Building) => nearestOnRoad(main!, s, b.x, b.y)?.along ?? 0;
+  const byEnd = houses.slice().sort((a, b) => Math.abs(alongMain(b) - mid) - Math.abs(alongMain(a) - mid))[0];
+  if (byEnd) byEnd.kind = 'smithy';
+  const byMid = houses.filter((b) => b !== byEnd).sort((a, b) => Math.abs(alongMain(a) - mid) - Math.abs(alongMain(b) - mid))[0];
+  if (byMid && houses.length > 12) byMid.kind = 'inn';
+  // (the mill: on dry ground with water a dozen metres off, the nearest such place to the village's middle)
+  mill: for (let r = 40; r <= 320; r += 20)
+    for (let k = 0; k < 24; k++) {
+      const a = (k / 24) * 2 * Math.PI;
+      const at = (m: number): [number, number] => [cx + (Math.cos(a) * m) / s.mx, cy + (Math.sin(a) * m) / s.my];
+      if (env.wetAt(...at(r)) || !env.wetAt(...at(r + 14))) continue;
+      const b: Building = { id: env.newId(), x: at(r)[0], y: at(r)[1], ...kindOf('mill')!.shape, rot: a + Math.PI / 2, kind: 'mill' };
+      if (!free(b)) continue;
+      made.push(b);
+      break mill;
+    }
+
+  // ---- the green: open ground by the church, the village's own
+  const church = made.find((b) => b.kind === 'church');
+  if (church) {
+    const n = nearestOnRoad(main, s, church.x, church.y);
+    if (n) {
+      // (across the street from the church)
+      const ox = ((n.x - church.x) * s.mx) / (n.d || 1);
+      const oy = ((n.y - church.y) * s.my) / (n.d || 1);
+      const off = main.halfM + 2 + 14;
+      const green: Plot = { id: env.newId(), x: n.x + (ox * off) / s.mx, y: n.y + (oy * off) / s.my, w: 44, d: 28, rot: Math.atan2(n.ty, n.tx), use: 'green' };
+      const plan = planOf(green);
+      if (env.inPlace(green.x, green.y) && !inWater(plan, s, env.wetAt) && !plots.some((o) => overlaps(plan, planOf(o), s, 0))) {
+        // (the houses that stood there give way to it)
+        for (let i = made.length - 1; i >= 0; i--) if (!made[i].kind && overlaps(plan, made[i], s, 0)) made.splice(i, 1);
+        for (let i = plots.length - 1; i >= 0; i--) if (!made.some((b) => b.id === plots[i].house)) plots.splice(i, 1);
+        if (!made.some((b) => overlaps(plan, b, s, 0))) plots.push(green);
+      }
+    }
+  }
+
+  // ---- the common fields: furlongs of long strips about the village, each furlong's strips side by side, furlong by furlong turned the other way
+  let reachM = 0;
+  for (const b of made) reachM = Math.max(reachM, Math.hypot((b.x - cx) * s.mx, (b.y - cy) * s.my));
+  // (a village's fields reach well past its houses: some 400 to 700 m from its middle)
+  const fieldsR = Math.min(700, Math.max(420, reachM * 2.2));
+  const turn = Math.atan2(pointAlong(main, s, mid)?.ty ?? 0, pointAlong(main, s, mid)?.tx ?? 1);
+  const FURLONG = 200;
+  const STRIP = 20;
+  const cells = Math.ceil(fieldsR / FURLONG) + 1;
+  for (let j = -cells; j <= cells; j++)
+    for (let i = -cells; i <= cells; i++) {
+      // (the furlong's middle, on a lattice laid along the main street)
+      const fu = i * (FURLONG + 6);
+      const fv = j * (FURLONG + 6);
+      if (Math.hypot(fu, fv) > fieldsR + FURLONG / 2) continue;
+      const fx = cx + (fu * Math.cos(turn) - fv * Math.sin(turn)) / s.mx;
+      const fy = cy + (fu * Math.sin(turn) + fv * Math.cos(turn)) / s.my;
+      const rot = turn + ((i + j) & 1 ? Math.PI / 2 : 0);
+      const crop = Math.floor(rnd() * 3);
+      const count = FURLONG / STRIP;
+      for (let k = 0; k < count; k++) {
+        const v = (k + 0.5) * STRIP - FURLONG / 2;
+        const strip: Plot = { id: env.newId(), x: fx - (v * Math.sin(rot)) / s.mx, y: fy + (v * Math.cos(rot)) / s.my, w: FURLONG, d: STRIP - 1.5, rot, use: 'strip', crop };
+        const plan = planOf(strip);
+        if (Math.hypot((strip.x - cx) * s.mx, (strip.y - cy) * s.my) > fieldsR) continue;
+        if (![[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([a, b]) => env.inPlace(strip.x + ((a * FURLONG) / 2 / s.mx) * Math.cos(rot), strip.y + ((b * FURLONG) / 2 / s.my) * Math.sin(rot)))) continue;
+        if (inWater(plan, s, env.wetAt) || onRoad(plan, roads, s) || groundUnder(plan, s, env.groundAt).drop > 30) continue;
+        if (made.some((o) => overlaps(plan, o, s, 6)) || plots.some((o) => o.use !== 'strip' && overlaps(plan, planOf(o), s, 2))) continue;
+        plots.push(strip);
+      }
+    }
+
   // ---- the fields: a round about the houses, half as far again as the farthest of them
   let reach = 0;
   for (const b of made) reach = Math.max(reach, Math.hypot((b.x - cx) * s.mx, (b.y - cy) * s.my));
-  return { streets, buildings: made, plots, fields: { x: cx, y: cy, rM: Math.min(520, Math.max(260, reach * 1.5)) } };
+  return { streets, buildings: made, plots, fields: { x: cx, y: cy, rM: fieldsR + 20 } };
 }

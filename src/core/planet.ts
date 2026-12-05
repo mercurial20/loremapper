@@ -87,7 +87,8 @@ export function surfaceAreaKm2(p: PlanetSettings): number {
 export const BIOMES = [
   { id: 'grass', name: N_('Grassland'), key: '1' },
   { id: 'forest', name: N_('Forest'), key: '2' },
-  { id: 'farm', name: N_('Farmland'), key: '3' },
+  // (fertile land, black earth: once "farmland", which drew fields by itself; fields now come with settlements. Its id is kept: maps made before hold it)
+  { id: 'farm', name: N_('Fertile land'), key: '3' },
   { id: 'desert', name: N_('Desert'), key: '4' },
   { id: 'swamp', name: N_('Swamp'), key: '5' },
   { id: 'snow', name: N_('Snow & ice'), key: '6' },

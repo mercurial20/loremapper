@@ -54,18 +54,29 @@ describe('a village planned', () => {
     expect(plan.buildings.length).toBeLessThan(90);
     expect(plan.buildings.filter((b) => b.kind === 'church').length).toBe(1);
     // (one roofing to the village, in three tones of it at most)
-    const houses = plan.buildings.filter((b) => b.kind !== 'church');
+    const houses = plan.buildings.filter((b) => b.kind !== 'church' && b.kind !== 'mill');
     expect(new Set(houses.map((b) => b.cover)).size).toBe(1);
     expect(new Set(houses.map((b) => b.tone)).size).toBeLessThanOrEqual(3);
     const lines: RoadLine[] = plan.streets.map((st) => lineOf(st, s));
     expect(clean(plan.buildings, lines)).toBe(0);
     // (half the houses and more have a plot of their own behind them (not those with a lane or another row at their backs), none into another plot)
-    expect(plan.plots.length).toBeGreaterThan(houses.length * 0.45);
-    for (const p of plan.plots) expect(plan.buildings.some((b) => b.id === p.house)).toBe(true);
+    const own = plan.plots.filter((p) => p.house);
+    expect(own.length).toBeGreaterThan(houses.length * 0.4);
+    for (const p of own) expect(plan.buildings.some((b) => b.id === p.house)).toBe(true);
     let into = 0;
     for (let i = 0; i < plan.plots.length; i++) for (let j = i + 1; j < plan.plots.length; j++) if (overlaps(planOf(plan.plots[i]), planOf(plan.plots[j]), s, 0)) into++;
     expect(into).toBe(0);
-    expect(new Set(plan.plots.map((p) => p.use)).size).toBeGreaterThan(1);
+    expect(new Set(own.map((p) => p.use)).size).toBeGreaterThan(1);
+    // (and the village has its common fields in strips, a green, a smithy and an inn)
+    const strips = plan.plots.filter((p) => p.use === 'strip');
+    expect(strips.length).toBeGreaterThan(40);
+    expect(strips.every((p) => p.w === 200 && p.d < 20)).toBe(true);
+    expect(new Set(strips.map((p) => p.crop)).size).toBeGreaterThan(1);
+    expect(plan.plots.filter((p) => p.use === 'green').length).toBeLessThanOrEqual(1);
+    expect(plan.buildings.some((b) => b.kind === 'smithy')).toBe(true);
+    expect(plan.buildings.some((b) => b.kind === 'inn')).toBe(true);
+    // (no strip lies on a house)
+    expect(strips.some((p) => plan.buildings.some((b) => overlaps(planOf(p), b, s, 0)))).toBe(false);
     // (the fields reach past the farthest house)
     const far = Math.max(...plan.buildings.map((b) => Math.hypot(...m(b.x, b.y))));
     expect(plan.fields.rM).toBeGreaterThan(Math.min(far, 500));

@@ -146,7 +146,11 @@ const PLOT: Record<PlotUse, { rgb: [number, number, number]; pattern: number }> 
   garden: { rgb: [0.53, 0.5, 0.3], pattern: 6 },
   orchard: { rgb: [0.5, 0.57, 0.33], pattern: 7 },
   pen: { rgb: [0.58, 0.5, 0.36], pattern: 8 },
+  strip: { rgb: [0.72, 0.62, 0.3], pattern: 9 },
+  green: { rgb: [0.52, 0.6, 0.34], pattern: 10 },
 };
+/** A strip of the common fields by what stands on it: grain, ploughland, fallow under grass. */
+const CROP: [number, number, number][] = [[0.76, 0.66, 0.3], [0.45, 0.33, 0.22], [0.5, 0.55, 0.32]];
 /** A fence's breadth, metres, and its colour. */
 const FENCE_M = 0.45;
 const FENCE: [number, number, number, number] = [0.3, 0.23, 0.16, 1];
@@ -159,11 +163,13 @@ export function plotMeshes(plots: Iterable<Plot>, scale: (y: number) => Scale): 
     const b = planOf(p);
     const hw = p.w / 2;
     const hd = p.d / 2;
-    const look = PLOT[p.use];
+    const look = p.use === 'strip' ? { rgb: CROP[(p.crop ?? 0) % CROP.length], pattern: 9 } : PLOT[p.use];
+    // (the common fields and the green have no fence: a strip is bounded by the balk of grass between it and the next)
+    const fenced = p.use !== 'strip' && p.use !== 'green';
     const ring: [number, number][] = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]];
     fan(mesh, ring.map(([u, v]) => toWorld(b, s, u, v)), [...look.rgb, 1], ring.map(([u, v]): [number, number, number] => [u + hw, v + hd, look.pattern]));
     const inner: [number, number][] = [[-hw + FENCE_M, -hd + FENCE_M], [hw - FENCE_M, -hd + FENCE_M], [hw - FENCE_M, hd - FENCE_M], [-hw + FENCE_M, hd - FENCE_M]];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; fenced && i < 4; i++) {
       const j = (i + 1) % 4;
       fan(mesh, [toWorld(b, s, ...ring[i]), toWorld(b, s, ...ring[j]), toWorld(b, s, ...inner[j]), toWorld(b, s, ...inner[i])], FENCE);
     }
