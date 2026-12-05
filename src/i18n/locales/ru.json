@@ -1,4 +1,6 @@
 {
+  "“{name}” grew to {size} to take the stroke in": "«{name}» выросло до {size}, чтобы вместить мазок",
+  "“{name}” grew to {size}, a heavy place: worked over whole it takes {memory} of memory. Watch the memory yourself.": "«{name}» выросло до {size}, это тяжёлое место: проработанное целиком, оно займёт {memory} памяти. За памятью следите сами.",
   "“{name}” is a detail place already": "«{name}» уже детальное место",
   "“{name}” is a heavy place now: worked over whole it takes {memory} of memory. Watch the memory yourself; for many such places on a map, keep each to {km} or less.": "«{name}» теперь тяжёлое место: проработанное целиком, оно займёт {memory} памяти. За памятью следите сами; если таких мест на карте много, делайте каждое не больше {km}.",
   "(locked)": "(заблокирован)",

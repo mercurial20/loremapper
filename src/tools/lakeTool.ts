@@ -19,8 +19,10 @@ export function lakeTool() {
   function lakeClick(x: number, y: number, remove: boolean) {
     const model = editor.model!;
     const st = useEditor.getState();
-    // (inside a detail area the water fills hollows of the area's own ground, and the lake is the area's)
-    const land = areaLands.inside;
+    // (inside a detail area the water fills hollows of the area's own ground, and the lake is the
+    // area's; so too where a place on the lattice shows its own land at the click, entered or not:
+    // the ground seen there is the place's)
+    const land = areaLands.inside ?? areaLands.placeShownAt(x, y);
     if (land && land.holds(x, y) && lakeClickInArea(land, x, y, remove)) return;
     const wx = model.geo.wrapX(x);
     const at: Vec2 = [Math.floor(wx), Math.floor(y)];

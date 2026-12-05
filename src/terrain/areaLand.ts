@@ -106,6 +106,12 @@ export class AreaLand {
    * with the edit when undone; a stroke that changes nothing leaves no place behind.
    */
   auto: Record<string, DetailArea> | null = null;
+  /**
+   * Grown by itself to take a stroke in (see areaLands.auto), the stroke not ended yet: its frame
+   * as it was before. The stroke's step of the history takes the growth back with the stroke when
+   * undone; a stroke that changes nothing leaves the frame as it was.
+   */
+  grown: { x: number; y: number; w: number; h: number; cells: number } | null = null;
   private world: TerrainModel;
   /**
    * On the world's lattice (see model/areas.ts): a grid of a metre a cell over kilometres, never

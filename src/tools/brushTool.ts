@@ -1,9 +1,11 @@
 import { track } from '../analytics';
 import { areaLands } from '../editor/areaLands';
+import { HEAVY_KM, formatBytes } from '../editor/areas';
 import { finerThanWorld } from '../editor/brushSize';
 import { editor } from '../editor/Editor';
 import { pushTileChange, pushTileChanges } from '../editor/rasterHistory';
 import { history } from '../model/history';
+import { placeWeight, rectKm } from '../model/areas';
 import { pathOpen } from '../model/layers';
 import type { MapDocument, Vec2 } from '../model/types';
 import { useDoc } from '../store/docStore';
@@ -89,7 +91,8 @@ export function brushTool(s: Session, lake: LakeTool) {
     // Lake tool paints a lake's shape on it too; and biomes are painted and rubbed out on it, as
     // fine as it is (the world's biomes lie on a grid too coarse for a field or a clearing)
     const biomes = tool === 'paint' || (tool === 'erase' && st.eraseTargets.biomes);
-    const inside = g === 'terrain' || tool === 'lake' || biomes ? areaLands.inside : null;
+    // (the Lake tool paints a lake in a place on the lattice that shows its own land at the press, entered or not)
+    const inside = g === 'terrain' || tool === 'lake' || biomes ? (areaLands.inside ?? (tool === 'lake' ? areaLands.placeShownAt(x, y) : null)) : null;
     // A relief or biome brush finer than the world's grid holds is painted in a detail place: the
     // one at the pointer, or one made by itself about it. No one has to mark a place out first.
     if (!inside && (g === 'terrain' || biomes) && finerThanWorld(g, st.brushes[g].radiusKm)) {
@@ -123,6 +126,18 @@ export function brushTool(s: Session, lake: LakeTool) {
       if (got.land && got.made) {
         const km = got.land.rect.h * editor.model!.geo.kmPerCellY;
         useEditor.getState().notify(t('A detail place of {size} was made here: fine brushes shape its own grid', { size: formatLength(km, useEditor.getState().units) }));
+      }
+      if (got.land && got.grew) {
+        // (the place grew to take the stroke in: said, and, of a place now heavy, what it weighs)
+        const st = useEditor.getState();
+        const name = useDoc.getState().doc.areas[got.land.id]?.name ?? '';
+        const { wKm, hKm } = rectKm(editor.model!.geo, got.land.rect);
+        const size = `${formatLength(wKm, st.units)} × ${formatLength(hKm, st.units)}`;
+        if (Math.max(wKm, hKm) > HEAVY_KM)
+          st.notify(
+            t('“{name}” grew to {size}, a heavy place: worked over whole it takes {memory} of memory. Watch the memory yourself.', { name, size, memory: formatBytes(placeWeight(wKm, hKm, got.land.cellKm * 1000).memory) }),
+          );
+        else st.notify(t('“{name}” grew to {size} to take the stroke in', { name, size }));
       }
       const d = startStroke(tool, x, y, got.land, !!got.land);
       if (!d) {

@@ -1,7 +1,7 @@
 import { uid } from '../core/math';
 import { t } from '../i18n';
 import { brushLeast, brushRange } from '../terrain/brushes';
-import { AREA_MIN_KM, AUTO_PLACE_KM, checkArea, gridOf, latticeAt, nextAreaName, onLattice, rectAround, relinkAreas, type Rect } from '../model/areas';
+import { AREA_MIN_KM, AUTO_PLACE_KM, checkArea, checkPlace, gridOf, latticeAt, nextAreaName, onLattice, rectAround, relinkAreas, type Rect } from '../model/areas';
 import { history } from '../model/history';
 import type { AreaLake, DetailArea } from '../model/types';
 import { areaTileBytes, dropOrphanAreaTiles, loadAreaBiomeTiles, loadAreaLakeTiles, loadAreaTiles, saveAreaBiomeTiles, saveAreaDetailTiles, saveAreaLakeTiles, saveAreaTiles } from '../persistence/areaTiles';
@@ -309,7 +309,7 @@ class AreaLands {
    * undone. Held until `release`. Null: no place can be had here (`why` says it), and the stroke
    * is the world's.
    */
-  async auto(x: number, y: number, group: string, radiusKm: number): Promise<{ land: AreaLand; made: boolean } | { land: null; why: 'fine' | 'room' }> {
+  async auto(x: number, y: number, group: string, radiusKm: number): Promise<{ land: AreaLand; made: boolean; grew: boolean } | { land: null; why: 'fine' | 'room' }> {
     const world = this.world;
     if (!world || !this.layer) return { land: null, why: 'room' };
     const geo = world.geo;
@@ -325,6 +325,19 @@ class AreaLands {
     const have = holding.find((a) => radiusKm >= brushLeast(gridOf(geo, a).cellKm, group) * (1 - 1e-9)) ?? null;
     let id = have?.id ?? null;
     let before: Record<string, DetailArea> | null = null;
+    // (a place on the lattice grows to take the stroke in: the one the stroke begins in, when it
+    // begins by its edge; or, begun on open ground, the nearest one within a place's breadth)
+    let grew: { x: number; y: number; w: number; h: number; cells: number } | null = null;
+    const near = have?.lattice ? have : !holding.length ? this.placeBeside(areas, x, y) : null;
+    if (near) {
+      const to = this.grownFrame(areas, near, x, y);
+      if (to) {
+        grew = { x: near.x, y: near.y, w: near.w, h: near.h, cells: near.cells };
+        id = near.id;
+        // (its land, if open, is laid in the new frame at once: see `reframe`)
+        setAreas(relinkAreas(geo, { ...areas, [near.id]: { ...near, ...to, cells: Math.round(Math.max(to.w, to.h) * near.lattice!) } }));
+      }
+    }
     if (!id) {
       // (a place of a kilometre about the point, moved to lie on the map, and within the place
       // that holds the point if there is one; beside another area, a smaller one)
@@ -379,14 +392,74 @@ class AreaLands {
       return { land: null, why: 'room' };
     }
     if (before) land.auto = before;
+    if (grew) land.grown = grew;
     this.layer?.add(land);
     this.tellShown();
-    return { land, made: !!before };
+    return { land, made: !!before, grew: !!grew };
+  }
+
+  /** How near a place on the lattice a stroke on open ground must begin for the place to grow over it instead of another being made (km from its frame). */
+  private static readonly BESIDE_KM = AUTO_PLACE_KM;
+
+  /** The place on the lattice nearest a point that lies outside every area, if one is within BESIDE_KM of it. */
+  private placeBeside(areas: Record<string, DetailArea>, x: number, y: number): DetailArea | null {
+    const geo = this.world!.geo;
+    let best: DetailArea | null = null;
+    let least = AreaLands.BESIDE_KM;
+    for (const a of Object.values(areas)) {
+      if (!a.lattice) continue;
+      const dx = geo.deltaX(a.x, x);
+      const offX = Math.max(0, -dx, dx - a.w) * Math.abs(geo.kmPerCellX(y));
+      const offY = Math.max(0, a.y - y, y - a.y - a.h) * geo.kmPerCellY;
+      const far = Math.hypot(offX, offY);
+      if (far < least) {
+        least = far;
+        best = a;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * The frame a place on the lattice grows to so that a stroke begun at a point has room: its
+   * own frame and a square about the point (AUTO_PLACE_KM across; half that where the larger
+   * will not do), as one. Null: the point has that room already, or the place cannot grow there
+   * (it would be over the limit, or run into another area).
+   */
+  private grownFrame(areas: Record<string, DetailArea>, place: DetailArea, x: number, y: number): Rect | null {
+    const world = this.world!;
+    const geo = world.geo;
+    for (const km of [AUTO_PLACE_KM, AUTO_PLACE_KM / 2]) {
+      const about = onLattice(geo, world, rectAround(geo, x, y, km, km), place.lattice!);
+      // (on a planet: the square as it lies beside the place, not a turn of the world away)
+      const ax = place.x + geo.deltaX(place.x, about.x);
+      const x0 = Math.min(place.x, ax);
+      const y0 = Math.min(place.y, about.y);
+      const to: Rect = { x: x0, y: y0, w: Math.max(place.x + place.w, ax + about.w) - x0, h: Math.max(place.y + place.h, about.y + about.h) - y0 };
+      if (to.x === place.x && to.y === place.y && to.w === place.w && to.h === place.h) return null;
+      const c = checkPlace(geo, world, areas, to, place.id);
+      if (!c.problem && c.rect) return c.rect;
+    }
+    return null;
+  }
+
+  /** An area's frame put back as it was (a place grown for a stroke that came to nothing, or whose stroke is undone). */
+  private setFrame(id: string, f: { x: number; y: number; w: number; h: number; cells: number }) {
+    const areas = useDoc.getState().doc.areas;
+    const a = areas[id];
+    if (!a || !this.world) return;
+    setAreas(relinkAreas(this.world.geo, { ...areas, [id]: { ...a, x: f.x, y: f.y, w: f.w, h: f.h, cells: f.cells } }));
   }
 
   /** A stroke in a place painted in without being entered has ended: a place made for it that it left unchanged goes. */
   release(land: AreaLand) {
     this.held.delete(land.id);
+    // (grown for a stroke that changed nothing: its frame is as it was)
+    if (land.grown) {
+      const was = land.grown;
+      land.grown = null;
+      this.setFrame(land.id, was);
+    }
     if (land.auto && land.fresh) {
       setAreas(land.auto);
       land.auto = null;
@@ -422,6 +495,12 @@ class AreaLands {
       if (x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h && this.layer?.drawsAt(land.id, ...land.toArea(x, y))) return land;
     }
     return null;
+  }
+
+  /** The place on the lattice that shows its own land at a place of the world, if any (see `shownAt`). */
+  placeShownAt(x: number, y: number): AreaLand | null {
+    const land = this.shownAt(x, y);
+    return land?.sparse ? land : null;
   }
 
   /** Whether a rect of world cells meets an area's frame. */
@@ -613,6 +692,11 @@ class AreaLands {
     // (a place on the lattice: the hand detail of the tiles the edit wrote to is told from them now,
     // while the world under the place is as it was when the edit was made; and after each undo and redo)
     if (land.sparse) land.settle();
+    // (the place grew to take this stroke in: the growth is the stroke's own, taken back and done again with it)
+    const was = land.grown;
+    land.grown = null;
+    const now = useDoc.getState().doc.areas[land.id];
+    const grown = was && now ? { was, now: { x: now.x, y: now.y, w: now.w, h: now.h, cells: now.cells } } : null;
     const kept = this.keptFromNow(land);
     let bytes = 0;
     for (const c of changes) for (const v of [...c.before.values(), ...c.after.values()]) bytes += v?.byteLength ?? 0;
@@ -628,8 +712,11 @@ class AreaLands {
         if (land.sparse) land.settle();
         extra?.undo();
         kept.undo();
+        // (last: the stroke's tiles are undone in the frame they were made in)
+        if (grown) this.setFrame(land.id, grown.was);
       },
       redo: () => {
+        if (grown) this.setFrame(land.id, grown.now);
         for (const c of changes) land.model.applyTiles(c, 'after');
         if (own) land.setOwnLakes(own.after);
         if (biomes) land.setOwnBiomes(biomes.after);
