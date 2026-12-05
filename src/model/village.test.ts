@@ -51,7 +51,11 @@ describe('a village planned', () => {
     expect(span).toBeLessThan(340);
     expect(plan.buildings.length).toBeGreaterThan(25);
     expect(plan.buildings.length).toBeLessThan(90);
-    expect(plan.buildings.filter((b) => b.storeys === 2 && b.cover === 'tile').length).toBe(1);
+    expect(plan.buildings.filter((b) => b.kind === 'church').length).toBe(1);
+    // (one roofing to the village, in three tones of it at most)
+    const houses = plan.buildings.filter((b) => b.kind !== 'church');
+    expect(new Set(houses.map((b) => b.cover)).size).toBe(1);
+    expect(new Set(houses.map((b) => b.tone)).size).toBeLessThanOrEqual(3);
     const lines: RoadLine[] = plan.streets.map((st) => lineOf(st, s));
     expect(clean(plan.buildings, lines)).toBe(0);
     // (the fields reach past the farthest house)

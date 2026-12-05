@@ -1,4 +1,4 @@
-import type { Building, BuildingShape, Scale } from './buildings';
+import { COVER_TONES, kindOf, type Building, type BuildingShape, type RoofCover, type Scale } from './buildings';
 import { nearestOnRoad, pointAlong, refusal, roadLength, rowAlong, runOf, settleBeside, type RoadLine } from './buildingRules';
 import { sampleSpline } from './curves';
 
@@ -64,7 +64,9 @@ const LANE_WIDTH_M = 3;
 
 /** A village house, and the larger house by the middle of the street. */
 export const VILLAGE_HOUSE: BuildingShape = { w: 9, d: 6, rot: 0, storeys: 1, roof: 'gable', cover: 'thatch' };
-export const VILLAGE_HALL: BuildingShape = { w: 15, d: 8, rot: 0, storeys: 2, roof: 'gable', cover: 'tile' };
+export const VILLAGE_HALL: BuildingShape = { ...kindOf('church')!.shape, kind: 'church' };
+/** What a village roofs its houses with, and how likely each is: one roofing to a village, in a few of its tones, so the roofs are alike and not the same. */
+const VILLAGE_COVERS: [RoofCover, number][] = [['thatch', 0.55], ['shingle', 0.25], ['turf', 0.1], ['tile', 0.1]];
 
 /** Which way the ground rises at a point: metres up per metre east and south (over a span of 60 m). */
 function slopeAt(env: VillageEnv, x: number, y: number): [number, number] {
@@ -179,6 +181,17 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
   made.push(...rowAlong(main, VILLAGE_HOUSE, s, rnd, env.newId, free, from, to, 600, YARD_M));
   for (const line of lines) if (line.id !== main.id) made.push(...rowAlong(line, VILLAGE_HOUSE, s, rnd, env.newId, free, main.halfM + 4, undefined, 600, YARD_M));
   if (made.length < 3) return null;
+  // ---- the village's look: one roofing, most roofs of one tone of it, the rest of two more; a few long houses and barns among them
+  let pick = rnd();
+  const cover = VILLAGE_COVERS.find(([, share]) => (pick -= share) < 0)?.[0] ?? 'thatch';
+  const tones = [0, 1, 2].map(() => Math.floor(rnd() * COVER_TONES));
+  for (const b of made) {
+    if (b.kind) continue;
+    const r = rnd();
+    b.cover = cover;
+    b.tone = tones[r < 0.6 ? 0 : r < 0.85 ? 1 : 2];
+    if (b.w > 11.5 && rnd() < 0.5) b.kind = rnd() < 0.5 ? 'longhouse' : 'barn';
+  }
 
   // ---- the fields: a round about the houses, half as far again as the farthest of them
   let reach = 0;

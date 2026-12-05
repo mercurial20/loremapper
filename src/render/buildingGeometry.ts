@@ -1,4 +1,4 @@
-import { corners, eavesM, roofFaces, roofRiseM, toWorld, type Building, type RoofCover, type Scale } from '../model/buildings';
+import { COVER_TONES, corners, eavesM, partsOf, roofFaces, roofRiseM, toWorld, type Building, type RoofCover, type Scale } from '../model/buildings';
 
 /*
  * Buildings as they are drawn from above: for each, the dark line of its eaves, the faces of its
@@ -11,6 +11,8 @@ export interface ColourMesh {
   pos: number[];
   col: number[];
   idx: number[];
+  /** To each corner, what the surface there is patterned with: metres along the eaves, metres down the slope, and the pattern (0: none; see PATTERN). */
+  pat?: number[];
 }
 
 /** Whence the sun shines: a unit vector towards it, east, south and up (from the north-west, as the map's relief is lit). */
@@ -27,12 +29,16 @@ export const SHADOW_ALPHA = 0.3;
 /** How far the eaves stand out past the walls, metres: the dark line about a roof. */
 const EAVES_M = 0.35;
 
-/** What a roof is covered with: its colour in the light. */
-const COVER: Record<RoofCover, [number, number, number]> = {
-  tile: [0.68, 0.37, 0.27],
-  thatch: [0.64, 0.55, 0.35],
-  slate: [0.45, 0.48, 0.53],
+/** What a roof is covered with: its colours in the light, a tone to a variant (see COVER_TONES). */
+const COVER: Record<RoofCover, [number, number, number][]> = {
+  tile: [[0.68, 0.37, 0.27], [0.74, 0.44, 0.28], [0.6, 0.33, 0.26], [0.55, 0.38, 0.3], [0.7, 0.5, 0.36], [0.52, 0.3, 0.24]],
+  thatch: [[0.64, 0.55, 0.35], [0.58, 0.5, 0.34], [0.7, 0.62, 0.42], [0.5, 0.46, 0.36], [0.6, 0.52, 0.3], [0.46, 0.42, 0.32]],
+  slate: [[0.45, 0.48, 0.53], [0.38, 0.41, 0.47], [0.5, 0.52, 0.52], [0.42, 0.46, 0.44], [0.34, 0.36, 0.4], [0.55, 0.56, 0.6]],
+  shingle: [[0.52, 0.42, 0.32], [0.45, 0.38, 0.3], [0.6, 0.5, 0.38], [0.4, 0.35, 0.3], [0.55, 0.48, 0.4], [0.48, 0.4, 0.28]],
+  turf: [[0.42, 0.5, 0.3], [0.46, 0.52, 0.28], [0.38, 0.46, 0.3], [0.5, 0.54, 0.34], [0.36, 0.44, 0.26], [0.44, 0.48, 0.36]],
 };
+/** The pattern each roofing is drawn with close up (see the fragment shader of BuildingLayer): courses of tile, streaks of thatch, and so on. */
+export const PATTERN: Record<RoofCover, number> = { tile: 1, thatch: 2, slate: 3, shingle: 4, turf: 5 };
 
 /** A number in 0 … 1 told by a building's id: each has a tint of its own, the same every time. */
 function tintOf(id: string): number {
@@ -41,12 +47,13 @@ function tintOf(id: string): number {
   return ((h >>> 0) % 1000) / 999;
 }
 
-function fan(mesh: ColourMesh, pts: [number, number][], rgba: [number, number, number, number]) {
+function fan(mesh: ColourMesh, pts: [number, number][], rgba: [number, number, number, number], pat?: [number, number, number][]) {
   const base = mesh.pos.length / 2;
-  for (const [x, y] of pts) {
+  pts.forEach(([x, y], i) => {
     mesh.pos.push(x, y);
     mesh.col.push(rgba[0], rgba[1], rgba[2], rgba[3]);
-  }
+    if (mesh.pat) mesh.pat.push(...(pat ? pat[i] : [0, 0, 0]));
+  });
   for (let i = 1; i + 1 < pts.length; i++) mesh.idx.push(base, base + i, base + i + 1);
 }
 
@@ -87,24 +94,32 @@ export function shadowOf(b: Building, s: Scale): [number, number][] {
 
 /** The roofs of buildings, and their shadows (drawn under all the roofs), as meshes. `scale`: metres to a cell where a building stands. */
 export function buildingMeshes(buildings: Iterable<Building>, scale: (b: Building) => Scale): { roofs: ColourMesh; shadows: ColourMesh } {
-  const roofs: ColourMesh = { pos: [], col: [], idx: [] };
+  const roofs: ColourMesh = { pos: [], col: [], idx: [], pat: [] };
   const shadows: ColourMesh = { pos: [], col: [], idx: [] };
-  for (const b of buildings) {
-    const s = scale(b);
-    fan(shadows, shadowOf(b, s), [0, 0, 0, SHADOW_ALPHA]);
-    const base = COVER[b.cover];
-    const tint = 0.93 + 0.14 * tintOf(b.id);
+  for (const whole of buildings) {
+    const s = scale(whole);
+    const base = COVER[whole.cover][(whole.tone ?? 0) % COVER_TONES];
+    const tint = 0.95 + 0.1 * tintOf(whole.id);
     const rgb = (k: number): [number, number, number, number] => [Math.min(1, base[0] * tint * k), Math.min(1, base[1] * tint * k), Math.min(1, base[2] * tint * k), 1];
-    // (the eaves: the plan and a little more, dark, under the roof's faces)
-    const hw = b.w / 2 + EAVES_M;
-    const hd = b.d / 2 + EAVES_M;
-    fan(roofs, [toWorld(b, s, -hw, -hd), toWorld(b, s, hw, -hd), toWorld(b, s, hw, hd), toWorld(b, s, -hw, hd)], rgb(0.42));
-    for (const f of roofFaces(b)) fan(roofs, f.points.map(([u, v]) => toWorld(b, s, u, v)), rgb(faceLight(f.normal, b.rot)));
-    // (a flat roof has a parapet: its middle a little lower in tone)
-    if (b.roof === 'flat') {
-      const iw = Math.max(0.3, b.w / 2 - 0.6);
-      const id = Math.max(0.3, b.d / 2 - 0.6);
-      fan(roofs, [toWorld(b, s, -iw, -id), toWorld(b, s, iw, -id), toWorld(b, s, iw, id), toWorld(b, s, -iw, id)], rgb(faceLight([0, 0, 1], b.rot) * 0.9));
+    const pattern = PATTERN[whole.cover];
+    // (a building of several parts: the lower parts first, so a tower stands over a nave)
+    for (const b of partsOf(whole, s).sort((a, c) => a.storeys - c.storeys)) {
+      fan(shadows, shadowOf(b, s), [0, 0, 0, SHADOW_ALPHA]);
+      // (the eaves: the plan and a little more, dark, under the roof's faces)
+      const hw = b.w / 2 + EAVES_M;
+      const hd = b.d / 2 + EAVES_M;
+      fan(roofs, [toWorld(b, s, -hw, -hd), toWorld(b, s, hw, -hd), toWorld(b, s, hw, hd), toWorld(b, s, -hw, hd)], rgb(0.42));
+      for (const f of roofFaces(b)) {
+        // (the pattern runs along the eaves and down the slope: a face that slopes along the ridge has them the other way about)
+        const end = Math.abs(f.normal[0]) > Math.abs(f.normal[1]);
+        fan(roofs, f.points.map(([u, v]) => toWorld(b, s, u, v)), rgb(faceLight(f.normal, b.rot)), f.points.map(([u, v]): [number, number, number] => (end ? [v, u, pattern] : [u, v, pattern])));
+      }
+      // (a flat roof has a parapet: its middle a little lower in tone)
+      if (b.roof === 'flat') {
+        const iw = Math.max(0.3, b.w / 2 - 0.6);
+        const id = Math.max(0.3, b.d / 2 - 0.6);
+        fan(roofs, [toWorld(b, s, -iw, -id), toWorld(b, s, iw, -id), toWorld(b, s, iw, id), toWorld(b, s, -iw, id)], rgb(faceLight([0, 0, 1], b.rot) * 0.9));
+      }
     }
   }
   return { roofs, shadows };

@@ -2,10 +2,10 @@ import { Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatNumber } from '../../../i18n';
 import { groundOf, pickedBuilding, removeBuilding, updateBuilding } from '../../../editor/buildings';
-import { BUILDING_MAX_M, BUILDING_MIN_M, STOREYS_MAX, ridgeM, type BuildingShape, type RoofCover, type RoofKind } from '../../../model/buildings';
+import { BUILDING_MAX_M, BUILDING_MIN_M, BUILDING_PACK, COVER_TONES, STOREYS_MAX, kindOf, ridgeM, type BuildingShape, type RoofCover, type RoofKind } from '../../../model/buildings';
 import { useDoc } from '../../../store/docStore';
 import { useEditor } from '../../../store/editorStore';
-import { Hint, Segmented, Slider } from '../../controls/controls';
+import { Hint, Segmented, Select, Slider } from '../../controls/controls';
 
 /**
  * The Building tool's settings: the shape of a building (its length along the ridge, its depth,
@@ -33,6 +33,16 @@ export function BuildingOptions() {
   return (
     <>
       <Hint>{mine ? t('The picked building: what you set here changes it.') : t('The shape of the next building.')}</Hint>
+      <Select
+        label={t('Kind')}
+        value={cur.kind ?? 'house'}
+        options={BUILDING_PACK.map((k) => ({ value: k.id, label: t(k.name) }))}
+        onChange={(id) => {
+          // (a kind is placed with its own shape: its size, storeys and roof; the turn stays)
+          const k = kindOf(id);
+          if (k) change({ ...k.shape, rot: cur.rot, tone: cur.tone, kind: id === 'house' ? undefined : id }, 'kind');
+        }}
+      />
       <Slider label={t('Length')} value={cur.w} min={BUILDING_MIN_M} max={BUILDING_MAX_M} step={0.5} log format={m} onChange={(w) => change({ w }, 'w')} />
       <Slider label={t('Depth')} value={cur.d} min={BUILDING_MIN_M} max={BUILDING_MAX_M} step={0.5} log format={m} onChange={(d) => change({ d }, 'd')} />
       <Slider label={t('Turn')} value={deg} min={0} max={179} step={1} format={(v) => `${Math.round(v)}°`} onChange={(v) => change({ rot: (v * Math.PI) / 180 }, 'rot')} />
@@ -54,9 +64,12 @@ export function BuildingOptions() {
           { value: 'tile', label: t('Tile') },
           { value: 'thatch', label: t('Thatch') },
           { value: 'slate', label: t('Slate') },
+          { value: 'shingle', label: t('Shingle') },
+          { value: 'turf', label: t('Turf') },
         ]}
         onChange={(cover) => change({ cover }, 'cover')}
       />
+      <Slider label={t('Roofing tone')} value={(cur.tone ?? 0) + 1} min={1} max={COVER_TONES} step={1} format={(v) => String(Math.round(v))} onChange={(v) => change({ tone: Math.round(v) - 1 }, 'tone')} />
       <div className="planet-stats">
         <div>
           <span>{t('Height to the ridge')}</span>

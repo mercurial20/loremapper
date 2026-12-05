@@ -8,7 +8,9 @@ import type { ViewRect } from './vectorGeometry';
 const VERTEX = /* glsl */ `#version 300 es
 in vec2 aPosition;
 in vec4 aColor;
+in vec3 aPattern;
 out vec4 vColor;
+out vec3 vPat;
 
 uniform mat3 uProjectionMatrix;
 uniform mat3 uWorldTransformMatrix;
@@ -18,18 +20,48 @@ void main() {
   mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
   gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
   vColor = aColor;
+  vPat = aPattern;
 }
 `;
 
 const FRAGMENT = /* glsl */ `#version 300 es
 precision highp float;
 in vec4 vColor;
+// metres along the eaves and down the slope, and the roofing's pattern (0: none)
+in vec3 vPat;
 out vec4 fragColor;
 uniform float uAlpha;
 
+float hash(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
 void main() {
+  vec3 rgb = vColor.rgb;
+  if (vPat.z > 0.5) {
+    // a roofing close up: courses of tile or slate, streaks of thatch, boards of shingle, tufts of turf
+    vec2 p = vPat.xy;
+    float k = 1.0;
+    if (vPat.z < 1.5) {
+      float row = floor(p.y / 0.45);
+      k = (0.9 + 0.12 * smoothstep(0.0, 0.3, fract(p.y / 0.45))) * (0.95 + 0.1 * hash(vec2(floor(p.x / 0.3 + 0.5 * mod(row, 2.0)), row)));
+    } else if (vPat.z < 2.5) {
+      k = (0.9 + 0.16 * hash(vec2(floor(p.x / 0.22), floor(p.y / 1.7)))) * (0.96 + 0.06 * fract(p.y / 2.3));
+    } else if (vPat.z < 3.5) {
+      float row = floor(p.y / 0.35);
+      k = (0.94 + 0.08 * smoothstep(0.0, 0.3, fract(p.y / 0.35))) * (0.93 + 0.12 * hash(vec2(floor(p.x / 0.42 + 0.5 * mod(row, 2.0)), row)));
+    } else if (vPat.z < 4.5) {
+      k = 0.88 + 0.2 * hash(vec2(floor(p.x / 0.24), floor(p.y / 0.6)));
+    } else {
+      k = 0.84 + 0.3 * hash(floor(p / 0.7));
+    }
+    // (from afar, where a course is under a pixel, the pattern goes: it would only flicker)
+    rgb *= mix(1.0, k, clamp(1.0 - fwidth(p.y) / 0.25, 0.0, 1.0));
+  }
   float a = vColor.a * uAlpha;
-  fragColor = vec4(vColor.rgb * a, a);
+  fragColor = vec4(rgb * a, a);
 }
 `;
 
@@ -51,7 +83,12 @@ class Part {
 
   private static geometry(m: ColourMesh): Geometry {
     return new Geometry({
-      attributes: { aPosition: { buffer: new Float32Array(m.pos), format: 'float32x2' }, aColor: { buffer: new Float32Array(m.col), format: 'float32x4' } },
+      attributes: {
+        aPosition: { buffer: new Float32Array(m.pos), format: 'float32x2' },
+        aColor: { buffer: new Float32Array(m.col), format: 'float32x4' },
+        // (a mesh with no pattern of its own: none at every corner)
+        aPattern: { buffer: m.pat?.length ? new Float32Array(m.pat) : new Float32Array((m.pos.length / 2) * 3), format: 'float32x3' },
+      },
       indexBuffer: new Uint32Array(m.idx),
     });
   }

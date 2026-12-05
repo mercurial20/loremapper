@@ -1,3 +1,4 @@
+import { N_ } from '../i18n/mark';
 import type { DetailArea } from './types';
 
 /*
@@ -12,7 +13,9 @@ import type { DetailArea } from './types';
  */
 
 export type RoofKind = 'gable' | 'hip' | 'flat';
-export type RoofCover = 'tile' | 'thatch' | 'slate';
+export type RoofCover = 'tile' | 'thatch' | 'slate' | 'shingle' | 'turf';
+/** How many tones each roofing has: a village's roofs are of a few of them, alike and not the same. */
+export const COVER_TONES = 6;
 
 export interface Building {
   id: string;
@@ -27,6 +30,10 @@ export interface Building {
   storeys: number;
   roof: RoofKind;
   cover: RoofCover;
+  /** Which tone of its roofing (0 … COVER_TONES - 1; none: the first). */
+  tone?: number;
+  /** What it is, of the pack of buildings (see BUILDING_PACK): a kind may be made of several parts. None: a plain house. */
+  kind?: string;
 }
 
 /** The shape a building is placed with: all of a building but its id and its place. */
@@ -168,4 +175,120 @@ export function withBuildings(area: DetailArea, buildings: Record<string, Buildi
 export function fitShape(s: BuildingShape): BuildingShape {
   const side = (m: number) => Math.min(BUILDING_MAX_M, Math.max(BUILDING_MIN_M, m));
   return { ...s, w: side(s.w), d: side(s.d), storeys: Math.min(STOREYS_MAX, Math.max(1, Math.round(s.storeys))) };
+}
+
+/**
+ * A part of a building of the pack: a rectangle of the building's plan (its middle and its size
+ * as shares of the plan's length and depth), with storeys and a roof of its own (`across`: its
+ * ridge runs across the building's, as a wing's or a transept's does).
+ */
+export interface BuildingPart {
+  u: number;
+  v: number;
+  w: number;
+  d: number;
+  storeys: number;
+  roof: RoofKind;
+  across?: boolean;
+}
+
+/** A kind of building: what it is called, the shape it is placed with, and the parts it is made of (none: one part, the plan itself). */
+export interface BuildingKind {
+  id: string;
+  name: string;
+  shape: BuildingShape;
+  parts?: BuildingPart[];
+}
+
+/**
+ * The pack of buildings: the kinds a village or a town is made of. Each is data (a plan and its
+ * parts), so a kind can be redrawn or replaced by a model made elsewhere without the map's
+ * buildings changing. The names are English; the interface translates them.
+ */
+export const BUILDING_PACK: BuildingKind[] = [
+  { id: 'house', name: N_('House'), shape: { w: 9, d: 6, rot: 0, storeys: 1, roof: 'gable', cover: 'thatch' } },
+  { id: 'longhouse', name: N_('Longhouse'), shape: { w: 18, d: 6.5, rot: 0, storeys: 1, roof: 'hip', cover: 'thatch' } },
+  { id: 'barn', name: N_('Barn'), shape: { w: 14, d: 8, rot: 0, storeys: 2, roof: 'gable', cover: 'shingle' } },
+  { id: 'shed', name: N_('Shed'), shape: { w: 5, d: 3.5, rot: 0, storeys: 1, roof: 'gable', cover: 'shingle' } },
+  { id: 'townhouse', name: N_('Townhouse'), shape: { w: 6, d: 10, rot: 0, storeys: 3, roof: 'gable', cover: 'tile' } },
+  { id: 'hall', name: N_('Hall'), shape: { w: 16, d: 9, rot: 0, storeys: 2, roof: 'gable', cover: 'tile' } },
+  {
+    id: 'inn',
+    name: N_('Inn'),
+    shape: { w: 16, d: 14, rot: 0, storeys: 2, roof: 'gable', cover: 'tile' },
+    parts: [
+      { u: 0, v: -0.25, w: 1, d: 0.5, storeys: 2, roof: 'gable' },
+      { u: -0.3, v: 0.25, w: 0.4, d: 0.5, storeys: 2, roof: 'gable', across: true },
+    ],
+  },
+  {
+    id: 'smithy',
+    name: N_('Smithy'),
+    shape: { w: 10, d: 8, rot: 0, storeys: 1, roof: 'gable', cover: 'shingle' },
+    parts: [
+      { u: 0, v: -0.15, w: 1, d: 0.7, storeys: 1, roof: 'gable' },
+      { u: 0.2, v: 0.35, w: 0.6, d: 0.3, storeys: 1, roof: 'flat' },
+    ],
+  },
+  {
+    id: 'mill',
+    name: N_('Mill'),
+    shape: { w: 12, d: 9, rot: 0, storeys: 2, roof: 'gable', cover: 'shingle' },
+    parts: [
+      { u: -0.12, v: 0, w: 0.76, d: 1, storeys: 2, roof: 'gable' },
+      { u: 0.38, v: 0.1, w: 0.24, d: 0.5, storeys: 1, roof: 'flat' },
+    ],
+  },
+  {
+    id: 'church',
+    name: N_('Church'),
+    shape: { w: 26, d: 12, rot: 0, storeys: 3, roof: 'gable', cover: 'slate' },
+    parts: [
+      { u: 0.02, v: 0, w: 0.56, d: 0.75, storeys: 3, roof: 'gable' },
+      { u: 0.4, v: 0, w: 0.2, d: 0.5, storeys: 2, roof: 'gable' },
+      { u: -0.38, v: 0, w: 0.24, d: 0.55, storeys: 6, roof: 'hip' },
+    ],
+  },
+  { id: 'chapel', name: N_('Chapel'), shape: { w: 11, d: 6, rot: 0, storeys: 2, roof: 'gable', cover: 'slate' } },
+  { id: 'tower', name: N_('Tower'), shape: { w: 7, d: 7, rot: 0, storeys: 5, roof: 'hip', cover: 'slate' } },
+  {
+    id: 'manor',
+    name: N_('Manor'),
+    shape: { w: 24, d: 16, rot: 0, storeys: 2, roof: 'hip', cover: 'tile' },
+    parts: [
+      { u: 0, v: -0.2, w: 1, d: 0.6, storeys: 2, roof: 'hip' },
+      { u: -0.35, v: 0.3, w: 0.3, d: 0.4, storeys: 2, roof: 'gable', across: true },
+      { u: 0.35, v: 0.3, w: 0.3, d: 0.4, storeys: 2, roof: 'gable', across: true },
+    ],
+  },
+  { id: 'granary', name: N_('Granary'), shape: { w: 7, d: 5, rot: 0, storeys: 2, roof: 'hip', cover: 'thatch' } },
+  { id: 'well', name: N_('Well'), shape: { w: 2.5, d: 2.5, rot: 0, storeys: 1, roof: 'hip', cover: 'shingle' } },
+  {
+    id: 'gatehouse',
+    name: N_('Gatehouse'),
+    shape: { w: 14, d: 7, rot: 0, storeys: 3, roof: 'flat', cover: 'slate' },
+    parts: [
+      { u: -0.36, v: 0, w: 0.28, d: 1, storeys: 4, roof: 'flat' },
+      { u: 0, v: 0, w: 0.44, d: 0.7, storeys: 2, roof: 'gable' },
+      { u: 0.36, v: 0, w: 0.28, d: 1, storeys: 4, roof: 'flat' },
+    ],
+  },
+];
+
+export const kindOf = (id: string | undefined): BuildingKind | undefined => BUILDING_PACK.find((k) => k.id === id);
+
+/**
+ * The parts a building is made of, each a building in itself (a rectangle of the world with its
+ * own storeys and roof, of the building's roofing and tone): what is drawn. A plain building is
+ * its own one part.
+ */
+export function partsOf(b: Building, s: Scale): Building[] {
+  const parts = kindOf(b.kind)?.parts;
+  if (!parts) return [b];
+  return parts.map((p, i) => {
+    const [x, y] = toWorld(b, s, p.u * b.w, p.v * b.d);
+    const w = p.w * b.w;
+    const d = p.d * b.d;
+    return { ...b, id: `${b.id}.${i}`, kind: undefined, x, y, w: p.across ? d : w, d: p.across ? w : d, rot: p.across ? b.rot + Math.PI / 2 : b.rot, storeys: p.storeys, roof: p.roof };
+  });
 }
