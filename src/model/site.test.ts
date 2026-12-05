@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+import { BIOMES } from '../core/planet';
+import type { Building } from './buildings';
+import { chooseSite, survey, surroundings, type SiteEnv, type Water } from './site';
+
+/*
+ * A place is surveyed and a site chosen as a village's builders chose: level, dry, by water but
+ * above it, apart from the next village.
+ */
+
+const s = { mx: 250, my: 250 };
+/** Metres east and south of the place's corner. */
+const m = (x: number, y: number): [number, number] => [(x - 100) * s.mx, (y - 100) * s.my];
+const biome = (id: string) => BIOMES.findIndex((b) => b.id === id);
+
+function env(over: Partial<SiteEnv> = {}): SiteEnv {
+  return { frame: { x: 100, y: 100, w: 12, h: 12 }, scale: s, groundAt: () => 100, waterAt: () => 'dry', biomeAt: () => biome('grass'), rivers: [], roads: [], buildings: [], ...over };
+}
+
+describe('the site of a settlement', () => {
+  it('is on level ground, not on the hillside', () => {
+    // (the western half of the place rises a metre in five; the eastern is level)
+    const sv = survey(env({ groundAt: (x, y) => 100 + Math.max(0, 1500 - m(x, y)[0]) * 0.2 }));
+    const site = chooseSite(sv)!;
+    expect(m(site.x, site.y)[0]).toBeGreaterThan(1600);
+    expect(site.parts.level).toBeGreaterThan(-0.05);
+  });
+
+  it('is by the water, a few minutes off and above the flood; on a dead level plain it keeps back from the river', () => {
+    // (a river 60 m broad running north to south 2 km east of the corner; the ground rising 3 m in 100 away from it)
+    const river = (x: number, y: number): Water => (Math.abs(m(x, y)[0] - 2000) < 30 ? 'river' : 'dry');
+    const rising = survey(env({ waterAt: river, groundAt: (x, y) => 100 + Math.abs(m(x, y)[0] - 2000) * 0.03 }));
+    const site = chooseSite(rising)!;
+    const off = Math.abs(m(site.x, site.y)[0] - 2000);
+    expect(off).toBeGreaterThan(60);
+    expect(off).toBeLessThan(330);
+    expect(site.parts.flood).toBeGreaterThan(0);
+    const level = chooseSite(survey(env({ waterAt: river })))!;
+    expect(Math.abs(m(level.x, level.y)[0] - 2000)).toBeGreaterThan(400);
+    // (and never in the water)
+    expect(river(site.x, site.y)).toBe('dry');
+  });
+
+  it('keeps apart from a settlement that is there, and is none where the place is water', () => {
+    const first = chooseSite(survey(env()))!;
+    const there: Building = { id: 'b', x: first.x, y: first.y, w: 9, d: 6, rot: 0, storeys: 1, roof: 'gable', cover: 'thatch' };
+    const second = chooseSite(survey(env({ buildings: [there] })))!;
+    expect(Math.hypot(...m(second.x, second.y).map((v, i) => v - m(first.x, first.y)[i]))).toBeGreaterThanOrEqual(700);
+    expect(chooseSite(survey(env({ waterAt: () => 'still' })))).toBeNull();
+  });
+
+  it('is by a road where there is one', () => {
+    const road = { id: 'r', pts: [[100, 103], [112, 103]] as [number, number][], halfM: 3 };
+    const site = chooseSite(survey(env({ roads: [road] })))!;
+    expect(Math.abs(m(site.x, site.y)[1] - 750)).toBeLessThan(130);
+  });
+
+  it('tells what lies about a site: forest to the west, a lake to the east', () => {
+    const sv = survey(env({ biomeAt: (x) => biome(m(x, 0)[0] < 1500 ? 'forest' : 'steppe'), waterAt: (x, y) => (m(x, y)[0] > 2100 ? 'still' : 'dry') }));
+    const about = surroundings(sv, 100 + 1500 / s.mx, 106, 800);
+    expect(about.land.forest).toBeGreaterThan(0.4);
+    expect(about.land.steppe).toBeGreaterThan(0.2);
+    expect(about.land.forest + about.land.steppe).toBeCloseTo(1, 5);
+    expect(about.stillM).toBeGreaterThan(550);
+    expect(about.stillM).toBeLessThan(650);
+    expect(about.riverM).toBe(Infinity);
+    expect(about.wet).toBeGreaterThan(0.02);
+  });
+});

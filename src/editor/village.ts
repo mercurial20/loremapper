@@ -16,9 +16,13 @@ import type { AreaLand } from '../terrain/areaLand';
 import type { TileChange } from '../terrain/TerrainModel';
 import type { RasterArray } from '../terrain/TileGrid';
 import { areaLands } from './areaLands';
+import { settlementsOf } from '../model/settlements';
 import { planOf } from '../model/plots';
+import { chooseSite, VILLAGE_NEED } from '../model/site';
 import { allBuildings, groundAt, roadLines, scaleAt, wetAt, withAll, withAllPlots } from './buildings';
 import { editor } from './Editor';
+import { flyToSettlement } from './areas';
+import { surveyPlace } from './site';
 
 /*
  * A village generated in a place: the plan (model/village.ts) made into the map's own things.
@@ -207,23 +211,32 @@ function paintFields(land: AreaLand, plan: VillagePlan, reach: (x: number, y: nu
 }
 
 /**
- * A village generated in a place, about a point of it (see model/village.ts for the plan): its
- * streets, its houses and its fields, as one step of the history. Returns how many houses it
- * has; 0: there was no room for a village there (and it is said why).
+ * A village generated in a place (see model/village.ts for the plan): its streets, its houses
+ * and its fields, as one step of the history. Where it stands is chosen from the lie of the
+ * place (see model/site.ts): level dry ground with water at hand, apart from the settlements
+ * that are there; `at`: or about this point, for whoever knows better. Returns how many houses
+ * it has; 0: there was no room for a village (and it is said why).
  */
-export async function generateVillage(areaId: string, centre: [number, number]): Promise<number> {
+export async function generateVillage(areaId: string, at?: [number, number]): Promise<number> {
   const st = useEditor.getState();
   const area = useDoc.getState().doc.areas[areaId];
   if (!area || !editor.model) return 0;
-  // (its fine land is read for the lie of the ground and painted with the fields: opened first)
-  const land = await areaLands.open(areaId);
-  if (!land) return 0;
+  // (the place is surveyed; its fine land is read for the lie of the ground and painted with the fields)
+  const read = await surveyPlace(areaId);
+  if (!read) return 0;
+  const { sv, land } = read;
+  const count = Object.values(useDoc.getState().doc.areas).reduce((sum, a) => sum + (a.kind === 'village' ? 1 : 0), 0);
+  const site = at ? { x: at[0], y: at[1] } : chooseSite(sv, VILLAGE_NEED, `${areaId}-${count}`);
+  if (!site) {
+    st.notify(t('No room for a village in this place: it needs level dry ground some hundreds of metres across, apart from the settlements that are there.'), 'error');
+    return 0;
+  }
+  const centre: [number, number] = [site.x, site.y];
   const s = scaleAt(centre[1]);
   // (a house or a street keeps a little off the place's edge, where its land fades into the world's)
   const off = 12 / s.mx;
   const inPlace = (x: number, y: number) => x >= area.x + off && y >= area.y + off && x <= area.x + area.w - off && y <= area.y + area.h - off;
   const roads = roadLines();
-  const count = Object.values(useDoc.getState().doc.areas).reduce((sum, a) => sum + (a.kind === 'village' ? 1 : 0), 0);
   const env: VillageEnv = {
     centre,
     scale: s,
@@ -261,5 +274,10 @@ export async function generateVillage(areaId: string, centre: [number, number]):
       ? t('A village of {n} houses was made, joined by road to {m} of its neighbours: all of it can be changed by hand', { n: plan.buildings.length, m: links.length })
       : t('A village of {n} houses was made: its streets, houses and fields can be changed by hand', { n: plan.buildings.length }),
   );
+  // (the view is brought to the village: it stands where the land said, not where the view was)
+  if (!at) {
+    const made = settlementsOf({ [areaId]: useDoc.getState().doc.areas[areaId] }, scaleAt).find((v) => plan.buildings.some((b) => b.id === v.chief.id));
+    if (made) flyToSettlement(made);
+  }
   return plan.buildings.length;
 }
