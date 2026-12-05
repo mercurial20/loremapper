@@ -4,7 +4,7 @@ import { brushLeast, brushRange } from '../terrain/brushes';
 import { AREA_MIN_KM, AUTO_PLACE_KM, checkArea, gridOf, latticeAt, nextAreaName, onLattice, rectAround, relinkAreas, type Rect } from '../model/areas';
 import { history } from '../model/history';
 import type { AreaLake, DetailArea } from '../model/types';
-import { areaTileBytes, dropOrphanAreaTiles, loadAreaBiomeTiles, loadAreaLakeTiles, loadAreaTiles, saveAreaBiomeTiles, saveAreaLakeTiles, saveAreaTiles } from '../persistence/areaTiles';
+import { areaTileBytes, dropOrphanAreaTiles, loadAreaBiomeTiles, loadAreaLakeTiles, loadAreaTiles, saveAreaBiomeTiles, saveAreaDetailTiles, saveAreaLakeTiles, saveAreaTiles } from '../persistence/areaTiles';
 import { AreaLakeLayer } from '../render/AreaLakeLayer';
 import { AreaTerrainLayer } from '../render/AreaTerrainLayer';
 import type { MapRenderer } from '../render/MapRenderer';
@@ -207,6 +207,13 @@ class AreaLands {
               this.stale.add(land.id);
               this.scheduleRebase();
             }
+        // (an area's frame changed, by hand or by an undo: its land is laid in the new frame at once,
+        // before anything else is done to it)
+        if (s.doc.areas !== prev.doc.areas)
+          for (const land of [...this.lands.values()]) {
+            const a = s.doc.areas[land.id];
+            if (a && (a.x !== land.rect.x || a.y !== land.rect.y || a.w !== land.rect.w || a.h !== land.rect.h)) this.reframe(land, a);
+          }
         if (s.doc.areas !== prev.doc.areas) this.schedule(0);
         if (s.doc.areas !== prev.doc.areas || s.doc.view.style !== prev.doc.view.style) this.drawLakes();
       }),
@@ -222,6 +229,8 @@ class AreaLands {
     this.lakeTimers.clear();
     for (const u of this.unsubs) u();
     this.unsubs = [];
+    for (const stop of this.watching.values()) stop();
+    this.watching.clear();
     for (const land of this.lands.values()) land.dispose();
     this.lands.clear();
     this.loading.clear();
@@ -236,6 +245,56 @@ class AreaLands {
     this.insideId = null;
     this.worldBrushes = null;
     this.seen = [];
+  }
+
+  /** How each open land's model is watched (see `watch`): stopped when the land goes or takes another model. */
+  private watching = new Map<string, () => void>();
+
+  /** An open land's model is watched: the project is kept after a change, its lakes follow its ground. */
+  private watch(land: AreaLand) {
+    this.watching.get(land.id)?.();
+    this.watching.set(
+      land.id,
+      land.model.subscribe((layer) => {
+        this.onChange?.();
+        this.tellShown();
+        // (its ground changed: its lakes' shores go by it, made again once the brush rests)
+        if (layer === 'height') this.lakesSoon(land);
+        // (its lakes, or the ground under them, changed: what shows a selected lake's figures is worked out again, once)
+        if ((layer === 'lake' || layer === 'height') && !this.lakeBump) {
+          this.lakeBump = true;
+          queueMicrotask(() => {
+            this.lakeBump = false;
+            useEditor.getState().set({ lakeRev: useEditor.getState().lakeRev + 1 });
+          });
+        }
+      }),
+    );
+  }
+
+  /**
+   * An open area's frame changed. A place on the lattice is laid in the new frame as the same
+   * place (see AreaLand.reframe): what shows it and watches it takes its new model. An area with
+   * a grid of its own changes its frame only while it has no relief: its land, made for the old
+   * frame and not kept, goes.
+   */
+  private reframe(land: AreaLand, area: DetailArea) {
+    if (!land.sparse) {
+      if (land.fresh && land.id !== this.insideId) this.close(land.id);
+      return;
+    }
+    const shown = !!this.layer?.has(land.id);
+    this.layer?.remove(land.id);
+    clearTimeout(this.lakeTimers.get(land.id));
+    this.lakeTimers.delete(land.id);
+    land.reframe(area);
+    this.watch(land);
+    if (shown) this.layer?.add(land);
+    if (land.id === this.insideId) this.renderer?.camera.setBounds(area);
+    this.drawLakes();
+    this.tellShown();
+    this.onChange?.();
+    this.renderer?.requestRender();
   }
 
   /** Places being painted in without having been entered: not let go of while the brush is down, though nothing is kept of them yet. */
@@ -413,6 +472,8 @@ class AreaLands {
     this.layer?.remove(id);
     this.drawLakes();
     this.tellShown();
+    this.watching.get(id)?.();
+    this.watching.delete(id);
     this.lands.get(id)?.dispose();
     this.lands.delete(id);
     this.seen = this.seen.filter((x) => x !== id);
@@ -435,7 +496,7 @@ class AreaLands {
       if (kept && kept.size) {
         // (an area kept by builds before 13 Nov 2026 holds whole heights: kept as detail from now on)
         const whole = !area.baked?.detail;
-        land.load(land.fromStore(kept), paths, whole);
+        land.load(land.fromStore(kept, 'detail'), paths, whole);
         if (whole && area.baked) useDoc.getState().amend((doc) => (doc.areas[id] ? { areas: { ...doc.areas, [id]: { ...doc.areas[id], baked: { ...area.baked!, detail: true } } } } : {}));
       } else {
         land.bake(paths);
@@ -446,29 +507,16 @@ class AreaLands {
       if (area.baked) {
         const lakes = await loadAreaLakeTiles(this.projectId, id);
         if (this.world !== world) return null;
-        land.loadLakes(land.fromStore(lakes));
+        land.loadLakes(land.fromStore(lakes, 'lakes'));
         // (and the biomes painted in it)
         const biomes = await loadAreaBiomeTiles(this.projectId, id);
         if (this.world !== world) return null;
-        land.loadBiomes(land.fromStore(biomes));
+        land.loadBiomes(land.fromStore(biomes, 'biomes'));
       }
       // (rivers first: the wide ones' water stands in the lakes' layer, which deriving lays out)
       land.syncRivers(paths, false);
       land.derive();
-      land.model.subscribe((layer) => {
-        this.onChange?.();
-        this.tellShown();
-        // (its ground changed: its lakes' shores go by it, made again once the brush rests)
-        if (layer === 'height') this.lakesSoon(land);
-        // (its lakes, or the ground under them, changed: what shows a selected lake's figures is worked out again, once)
-        if ((layer === 'lake' || layer === 'height') && !this.lakeBump) {
-          this.lakeBump = true;
-          queueMicrotask(() => {
-            this.lakeBump = false;
-            useEditor.getState().set({ lakeRev: useEditor.getState().lakeRev + 1 });
-          });
-        }
-      });
+      this.watch(land);
       this.lands.set(id, land);
       if (useDoc.getState().doc.areas[id]) this.layer?.add(land);
       // (what the world keeps of its lakes: made again now, and whenever they change)
@@ -670,7 +718,7 @@ class AreaLands {
 
   /** Whether an area's land has changes not kept yet. */
   dirty(): boolean {
-    for (const land of this.lands.values()) if (!land.fresh && (land.model.persistDirty.height.size || land.lakesDirty.size || land.biomesDirty.size)) return true;
+    for (const land of this.lands.values()) if (!land.fresh && (land.model.persistDirty.height.size || land.lakesDirty.size || land.biomesDirty.size || land.beyondIsDirty)) return true;
     return false;
   }
 
@@ -688,6 +736,13 @@ class AreaLands {
         const tiles = new Map([...land.biomesDirty].map((k) => [land.storeIndex(k), land.ownBiomeTile(k)] as const));
         land.biomesDirty.clear();
         await saveAreaBiomeTiles(projectId, land.id, tiles);
+      }
+      // (work hidden outside a place's frame, changed before the frame was drawn in over it)
+      if (land.beyondIsDirty) {
+        const hidden = land.takeBeyondDirty();
+        await saveAreaDetailTiles(projectId, land.id, hidden.detail);
+        await saveAreaLakeTiles(projectId, land.id, hidden.lakes);
+        await saveAreaBiomeTiles(projectId, land.id, hidden.biomes);
       }
     }
   }

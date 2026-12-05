@@ -1,7 +1,8 @@
 import { formatLength, type Units } from '../core/units';
 import { editor } from './Editor';
+import { areaLands } from './areaLands';
 import { formatNumber, t } from '../i18n';
-import { AREA_CELLS_FINE, AREA_MIN_KM, PLACE_MAX_KM, checkArea, checkPlace, largestSideKm, relinkAreas, type AreaCheck, type Rect } from '../model/areas';
+import { AREA_CELLS_FINE, AREA_MIN_KM, PLACE_MAX_KM, checkArea, checkPlace, largestSideKm, placeWeight, rectKm, relinkAreas, type AreaCheck, type Rect } from '../model/areas';
 import type { DetailArea } from '../model/types';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
@@ -90,22 +91,50 @@ export function createArea(r: Rect, name: string, cells?: number): string | null
   return id;
 }
 
-export function resizeArea(id: string, r: Rect) {
+/** From this size (km a side) a place is called heavy: see AreaDialog. */
+export const HEAVY_KM = 5;
+/** The sizes whose weight is told as examples, and that a place is quickly made (km a side). */
+export const EXAMPLES_KM = [2, 3, HEAVY_KM, PLACE_MAX_KM];
+
+/**
+ * An area's frame changed. A place on the lattice may have its frame changed whatever was made
+ * in it: the work stays where it is in the world, and what the new frame leaves outside is hidden,
+ * not removed (see AreaLand.reframe); a place grown to a heavy one is told so, with its weight. An
+ * area with a grid of its own keeps its frame once it has relief. True: the frame was changed.
+ */
+export function resizeArea(id: string, r: Rect): boolean {
   const a = useDoc.getState().doc.areas[id];
-  if (!a) return;
-  if (a.baked) {
-    useEditor.getState().notify(t('An area with relief keeps its frame'), 'error');
-    return;
+  if (!a) return false;
+  const st = useEditor.getState();
+  if (a.baked && !a.lattice) {
+    st.notify(t('An area with relief keeps its frame'), 'error');
+    return false;
   }
   const c = check(r, id, a.lattice ? undefined : a.cells);
   if (c.problem) {
-    useEditor.getState().notify(problemText(c, r), 'error');
-    return;
+    st.notify(problemText(c, r), 'error');
+    return false;
   }
   // (a place on the lattice: its frame on whole tiles, its longer side in cells told anew)
   const f = c.rect ?? r;
+  if (f.x === a.x && f.y === a.y && f.w === a.w && f.h === a.h) return false;
   const cells = a.lattice ? Math.round(Math.max(f.w, f.h) * a.lattice) : a.cells;
-  useDoc.getState().commit(t('Resize detail area'), (doc) => ({ areas: relinkAreas(model().geo, { ...doc.areas, [id]: { ...doc.areas[id], x: f.x, y: f.y, w: f.w, h: f.h, cells } }) }));
+  const geo = model().geo;
+  const was = rectKm(geo, a);
+  const hidden = areaLands.get(id)?.hiddenTiles ?? 0;
+  useDoc.getState().commit(t('Resize detail area'), (doc) => ({ areas: relinkAreas(geo, { ...doc.areas, [id]: { ...doc.areas[id], x: f.x, y: f.y, w: f.w, h: f.h, cells } }) }));
+  if (!a.lattice) return true;
+  const now = rectKm(geo, f);
+  if ((areaLands.get(id)?.hiddenTiles ?? 0) > hidden) st.notify(t('What was made outside the new frame is hidden, not removed: it comes back when the frame is drawn over it again.'));
+  else if (Math.max(now.wKm, now.hKm) > HEAVY_KM && Math.max(now.wKm, now.hKm) > Math.max(was.wKm, was.hKm))
+    st.notify(
+      t('“{name}” is a heavy place now: worked over whole it takes {memory} of memory. Watch the memory yourself; for many such places on a map, keep each to {km} or less.', {
+        name: a.name,
+        memory: formatBytes(placeWeight(now.wKm, now.hKm, c.cellKm * 1000).memory),
+        km: formatLength(HEAVY_KM, st.units),
+      }),
+    );
+  return true;
 }
 
 export function renameArea(id: string, name: string) {

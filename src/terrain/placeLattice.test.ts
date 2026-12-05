@@ -226,4 +226,67 @@ describe('a place on the lattice', () => {
     expect(a.edgeWeight(30, 300)).toBe(1);
     a.dispose();
   });
+
+  it('is laid in another frame as the same place: work left outside is hidden, not lost, and shown again when the frame takes it in', () => {
+    const { a, w, place } = pair();
+    const stroke = new Stroke(a.model, 'raise', { radiusKm: 0.5, strength: 1, falloff: 0.5, opacity: 1 });
+    // (in the place's tile (1, 1): the world's cells 56 … 64 east, 64 … 72 south)
+    stroke.dab(400.5, 400.5);
+    const change = stroke.finish()!;
+    a.settle();
+    const [wx, wy] = a.toWorld(400.5, 400.5);
+    const raised = a.model.height.get(400, 400);
+    const index = a.storeIndex(a.model.height.key(1, 1));
+    const was = a.model;
+    // (drawn in to its eastern tile: the world's cells 64 … 72 east)
+    a.reframe({ ...place, x: 64, w: 8, cells: 16 * LATTICE });
+    expect(a.model).not.toBe(was);
+    expect([a.nx, a.ny]).toEqual([256, 512]);
+    expect(a.hiddenTiles).toBe(1);
+    expect(a.workTiles()).toEqual([]);
+    // (the work was not kept yet: it is still to be kept, under the lattice's tile it lies in)
+    expect(a.beyondIsDirty).toBe(true);
+    // (the land it shows now is the kernel's there, as a place made for that frame shows it)
+    const fresh = new AreaLand(w, { ...place, id: 'n', x: 64, w: 8, cells: 16 * LATTICE });
+    fresh.bake(paths);
+    expect(differing(a.model, fresh.model, 'height')).toBe(0);
+    const taken = a.takeBeyondDirty();
+    expect([...taken.detail.keys()]).toEqual([index]);
+    expect(a.beyondIsDirty).toBe(false);
+    // (drawn out again, and farther west than it was: the work is where it lay in the world)
+    a.reframe({ ...place, x: 40, w: 32, cells: 32 * LATTICE });
+    expect(a.hiddenTiles).toBe(0);
+    const [bx, by] = a.toArea(wx, wy);
+    expect(a.model.height.get(Math.floor(bx), Math.floor(by))).toBeCloseTo(raised, 3);
+    expect(a.storeIndex(a.model.height.key(Math.floor(bx / 256), Math.floor(by / 256)))).toBe(index);
+    // (back in the frame it was sculpted in, the stroke is undone by its own record)
+    a.reframe(place);
+    expect(a.model.height.get(400, 400)).toBeCloseTo(raised, 3);
+    a.model.applyTiles(change, 'before');
+    a.settle();
+    expect(a.workTiles()).toEqual([]);
+    expect(a.detailTile(a.model.height.key(1, 1))).toBeNull();
+    a.dispose();
+    fresh.dispose();
+  });
+
+  it('holds work kept outside its frame as hidden when it is opened', () => {
+    const { a, w, place } = pair();
+    const stroke = new Stroke(a.model, 'raise', { radiusKm: 0.5, strength: 1, falloff: 0.5, opacity: 1 });
+    stroke.dab(400.5, 400.5);
+    const change = stroke.finish()!;
+    a.settle();
+    const kept = new Map([...change.after.keys()].map((k) => [a.storeIndex(k), a.detailTile(k)!] as const));
+    const raised = a.model.height.get(400, 400);
+    // (opened with a frame that leaves the work outside, then drawn out over it)
+    const b = new AreaLand(w, { ...place, x: 64, w: 8, cells: 16 * LATTICE });
+    b.load(b.fromStore(kept, 'detail'), paths);
+    expect(b.hiddenTiles).toBe(kept.size);
+    expect(b.beyondIsDirty).toBe(false);
+    b.reframe(place);
+    expect(b.hiddenTiles).toBe(0);
+    expect(b.model.height.get(400, 400)).toBeCloseTo(raised, 3);
+    a.dispose();
+    b.dispose();
+  });
 });

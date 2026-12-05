@@ -56,8 +56,8 @@ export function areaTool(s: Session) {
   function cornerAt(x: number, y: number): { id: string; fixed: [number, number] } | null {
     const st = useEditor.getState();
     const a = st.activeArea ? useDoc.getState().doc.areas[st.activeArea] : null;
-    // (an area with relief keeps its frame)
-    if (!a || a.baked || Math.max(a.w, a.h) * editor.zoom < AREA_DOT_PX) return null;
+    // (an area with relief and a grid of its own keeps its frame; a place on the lattice does not)
+    if (!a || (a.baked && !a.lattice) || Math.max(a.w, a.h) * editor.zoom < AREA_DOT_PX) return null;
     const geo = editor.model!.geo;
     const reach = CORNER_PX / editor.zoom;
     const corners: [number, number][] = [

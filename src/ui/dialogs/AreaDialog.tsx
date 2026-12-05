@@ -2,16 +2,12 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatLength } from '../../core/units';
 import { editor } from '../../editor/Editor';
-import { PLACE_MAX_KM, nextAreaName, placeWeight, rectKm } from '../../model/areas';
+import { nextAreaName, placeWeight, rectKm } from '../../model/areas';
 import { useDoc } from '../../store/docStore';
 import { useEditor } from '../../store/editorStore';
-import { check, createArea, formatBytes, formatCell, problemText } from '../../editor/areas';
+import { EXAMPLES_KM, HEAVY_KM, check, createArea, formatBytes, formatCell, problemText } from '../../editor/areas';
 import { TextField } from '../controls/controls';
 import { Modal } from './Modal';
-
-/** The sizes whose weight is told as examples (km a side), and the size from which a place is called heavy. */
-const EXAMPLES_KM = [2, 3, 5, PLACE_MAX_KM];
-const HEAVY_KM = 5;
 
 /**
  * Confirming a frame placed with the area tool: its name, its size, its cell, and what it will

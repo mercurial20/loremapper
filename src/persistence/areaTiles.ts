@@ -52,6 +52,20 @@ export async function saveAreaTiles(
   return keys.length;
 }
 
+/** Keep tiles of the area's hand detail given by what they are kept under (null: the tile holds none any more, and goes). */
+export async function saveAreaDetailTiles(projectId: string, id: string, tiles: Map<number, Float32Array | null>): Promise<void> {
+  if (!tiles.size) return;
+  const layer = areaLayer(id);
+  const recs: (TileRecord | number)[] = [...tiles].map(([k, t]) => {
+    if (!t) return k;
+    const { enc, data } = encodeTile(t, 'cm');
+    return { projectId, layer, index: k, data, enc };
+  });
+  const tx = (await db()).transaction('tiles', 'readwrite');
+  await Promise.all(recs.map((r) => (typeof r === 'number' ? tx.store.delete([projectId, layer, r]) : tx.store.put(r))));
+  await tx.done;
+}
+
 /** The area's kept height tiles, by tile key (none: the area has no relief kept). */
 export async function loadAreaTiles(projectId: string, id: string): Promise<Map<number, Float32Array>> {
   const rows = await (await db()).getAll('tiles', range(projectId, id));

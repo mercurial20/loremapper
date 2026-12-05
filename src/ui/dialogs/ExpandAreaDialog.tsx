@@ -7,14 +7,22 @@ import { AREA_CELLS, AREA_CELLS_FINE, GROW_TO_KM, areaWeight, gridOf, grownRect,
 import { useDoc } from '../../store/docStore';
 import { useEditor } from '../../store/editorStore';
 import { MeasureField, Row, Segmented } from '../controls/controls';
+import { ResizePlaceDialog } from './ResizePlaceDialog';
 import { Modal } from './Modal';
 
+/** The size of a place changed: a place on the lattice has its own frame changed; an area made before is grown by a larger place about it. */
+export function ExpandAreaDialog() {
+  const id = useEditor((s) => s.areaExpand);
+  const lattice = useDoc((s) => (id ? s.doc.areas[id]?.lattice : undefined));
+  return lattice ? <ResizePlaceDialog /> : <ExpandOldAreaDialog />;
+}
+
 /**
- * Growing a place: a larger place is made about it, with a coarser cell, and the place itself
+ * Growing an area made before: a larger place is made about it, with a coarser cell, and the place itself
  * stays within, its fine grid and all that was made on it as they are. The size is chosen from a
  * few at hand or typed; the cell it comes to and what it will weigh are told before it is made.
  */
-export function ExpandAreaDialog() {
+function ExpandOldAreaDialog() {
   const { t } = useTranslation();
   const set = useEditor((s) => s.set);
   const id = useEditor((s) => s.areaExpand);

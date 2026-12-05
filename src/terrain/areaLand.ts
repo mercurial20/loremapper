@@ -60,18 +60,22 @@ const sameFieldRiver = (a: PathFeature, b: PathFeature) =>
  */
 export class AreaLand {
   readonly id: string;
-  /** The frame it was made for (an area with relief is not moved or resized). */
-  readonly rect: { x: number; y: number; w: number; h: number };
-  readonly model: TerrainModel;
+  /**
+   * The frame it lies in, its grid and its model (an area with a grid of its own keeps the frame
+   * it was made for; a place on the lattice may be laid in another: see `reframe`, which alone
+   * changes these).
+   */
+  rect!: { x: number; y: number; w: number; h: number };
+  model!: TerrainModel;
   /** Cells of its own along each side (its model's grid is rounded up to whole tiles). */
-  readonly nx: number;
-  readonly ny: number;
+  nx!: number;
+  ny!: number;
   /** Area cells per world cell, east–west and north–south. */
-  readonly sx: number;
-  readonly sy: number;
-  readonly cellKm: number;
+  sx!: number;
+  sy!: number;
+  cellKm!: number;
   /** Its rivers as the terrain shader draws them, on its grid. */
-  readonly rivers: RiverField;
+  rivers!: RiverField;
   /**
    * The lakes made in the area itself: their levels cell by cell of its grid, in tiles as the
    * model's lake layer has them (NO_WATER where there is none); and the marks of dry land under
@@ -124,9 +128,15 @@ export class AreaLand {
   constructor(world: TerrainModel, area: DetailArea) {
     this.world = world;
     this.id = area.id;
+    this.sparse = !!area.lattice;
+    this.lay(area);
+  }
+
+  /** Its frame, grid and model laid out for an area's frame. */
+  private lay(area: DetailArea) {
+    const world = this.world;
     this.rect = { x: area.x, y: area.y, w: area.w, h: area.h };
     const g = gridOf(world.geo, area);
-    this.sparse = !!area.lattice;
     this.nx = g.nx;
     this.ny = g.ny;
     this.cellKm = g.cellKm;
@@ -154,6 +164,103 @@ export class AreaLand {
           for (let tx = Math.max(0, Math.floor(rect.x0 / TS)); tx <= Math.min(hg.NX - 1, Math.floor(rect.x1 / TS)); tx++) this.loose.add(hg.key(tx, ty));
       });
     }
+  }
+
+  // ---------------------------------------------------------------- on the lattice: the frame changed
+
+  /**
+   * (On the lattice.) What was made in the place under tiles of the lattice that lie outside its
+   * frame now, by the lattice's tile (see `storeIndex`): its hand detail, its lakes, its biomes.
+   * A frame drawn in over work does not lose it: it is hidden, kept with the place, and shown
+   * again when the frame is laid over it once more. And those of them changed and not kept yet.
+   */
+  private beyond = { detail: new Map<number, Float32Array>(), lakes: new Map<number, Float32Array>(), biomes: new Map<number, Uint8Array>() };
+  private beyondDirty = { detail: new Set<number>(), lakes: new Set<number>(), biomes: new Set<number>() };
+
+  /** (On the lattice.) How many of the lattice's tiles hold work hidden outside the frame. */
+  get hiddenTiles(): number {
+    return new Set([...this.beyond.detail.keys(), ...this.beyond.lakes.keys(), ...this.beyond.biomes.keys()]).size;
+  }
+
+  /** (On the lattice.) The hidden tiles changed and not kept yet, by the lattice's tile (null: the tile holds none any more); they count as kept from now on. */
+  takeBeyondDirty(): { detail: Map<number, Float32Array | null>; lakes: Map<number, Float32Array | null>; biomes: Map<number, Uint8Array | null> } {
+    const out = {
+      detail: new Map([...this.beyondDirty.detail].map((i) => [i, this.beyond.detail.get(i) ?? null] as const)),
+      lakes: new Map([...this.beyondDirty.lakes].map((i) => [i, this.beyond.lakes.get(i) ?? null] as const)),
+      biomes: new Map([...this.beyondDirty.biomes].map((i) => [i, this.beyond.biomes.get(i) ?? null] as const)),
+    };
+    for (const set of Object.values(this.beyondDirty)) set.clear();
+    return out;
+  }
+
+  /** (On the lattice.) Whether hidden tiles are changed and not kept yet. */
+  get beyondIsDirty(): boolean {
+    return this.beyondDirty.detail.size + this.beyondDirty.lakes.size + this.beyondDirty.biomes.size > 0;
+  }
+
+  /**
+   * (On the lattice.) The place laid in another frame (the same area with its frame changed: its
+   * lattice is the same). It is the same place: what was made in it stays where it is in the
+   * world, under the lattice's tiles; what the new frame leaves outside is hidden (see `beyond`),
+   * what it takes in again is shown. Its model is another (the grid is the frame's): whatever
+   * holds the old one must take the new. Nothing of its land is made until it is looked at.
+   */
+  reframe(area: DetailArea) {
+    if (!this.sparse) return;
+    this.settle();
+    const out = (k: number) => this.storeIndex(k);
+    const carry = {
+      detail: new Map([...this.beyond.detail, ...[...this.detail].map(([k, t]) => [out(k), t] as const)]),
+      lakes: new Map([...this.beyond.lakes, ...[...this.own].map(([k, t]) => [out(k), t] as const)]),
+      biomes: new Map([...this.beyond.biomes, ...[...this.ownBiome].map(([k, t]) => [out(k), t] as const)]),
+    };
+    const dirty = {
+      detail: new Set([...this.beyondDirty.detail, ...[...this.model.persistDirty.height].map(out)]),
+      lakes: new Set([...this.beyondDirty.lakes, ...[...this.lakesDirty].map(out)]),
+      biomes: new Set([...this.beyondDirty.biomes, ...[...this.biomesDirty].map(out)]),
+    };
+    this.rivers.dispose();
+    this.lay(area);
+    this.detail.clear();
+    this.own.clear();
+    this.ownBiome.clear();
+    this.lakesDirty.clear();
+    this.biomesDirty.clear();
+    this.loose.clear();
+    this.bases.clear();
+    this.riverCache = null;
+    this.drawnField = null;
+    this.lakeReach = null;
+    for (const kind of ['detail', 'lakes', 'biomes'] as const) {
+      this.beyond[kind].clear();
+      this.beyondDirty[kind].clear();
+    }
+    const here = { detail: this.detail, lakes: this.own, biomes: this.ownBiome } as const;
+    const hereDirty = { detail: this.model.persistDirty.height, lakes: this.lakesDirty, biomes: this.biomesDirty } as const;
+    for (const kind of ['detail', 'lakes', 'biomes'] as const) {
+      for (const [i, t] of carry[kind]) {
+        const k = this.localKey(i);
+        if (k >= 0) (here[kind] as Map<number, Float32Array | Uint8Array>).set(k, t);
+        else (this.beyond[kind] as Map<number, Float32Array | Uint8Array>).set(i, t);
+      }
+      for (const i of dirty[kind]) {
+        const k = this.localKey(i);
+        if (k >= 0) hereDirty[kind].add(k);
+        else this.beyondDirty[kind].add(i);
+      }
+    }
+    this.riverPieces(this.paths);
+    this.onLakes?.();
+  }
+
+  /** (On the lattice.) The tile of its grid that a tile of the lattice is (see `storeIndex`); -1: it lies outside its frame. */
+  private localKey(index: number): number {
+    const g = this.model.height;
+    const round = this.latticeRound;
+    const ty = Math.floor(index / round) - Math.round((this.rect.y * this.sy) / AREA_TS);
+    let tx = (index % round) - Math.round((this.rect.x * this.sx) / AREA_TS);
+    if (this.world.geo.wraps) tx = ((tx % round) + round) % round;
+    return tx >= 0 && ty >= 0 && tx < g.NX && ty < g.NY ? g.key(tx, ty) : -1;
   }
 
   // ---------------------------------------------------------------- on the lattice: tiles made when asked for
@@ -276,19 +383,17 @@ export class AreaLand {
     return (Math.round((this.rect.y * this.sy) / AREA_TS) + ty) * round + (((gx % round) + round) % round);
   }
 
-  /** Tiles as they were kept (by `storeIndex`), by the tiles of its grid; those that lie outside its frame are left out. */
-  fromStore<T>(tiles: Map<number, T>): Map<number, T> {
+  /**
+   * Tiles as they were kept (by `storeIndex`), by the tiles of its grid. Those that lie outside
+   * its frame are left out; with `kind` (what they are) they are held as hidden work (see `beyond`).
+   */
+  fromStore<T extends Float32Array | Uint8Array>(tiles: Map<number, T>, kind?: 'detail' | 'lakes' | 'biomes'): Map<number, T> {
     if (!this.sparse) return tiles;
-    const g = this.model.height;
-    const round = this.latticeRound;
-    const x0 = Math.round((this.rect.x * this.sx) / AREA_TS);
-    const y0 = Math.round((this.rect.y * this.sy) / AREA_TS);
     const out = new Map<number, T>();
     for (const [index, t] of tiles) {
-      const ty = Math.floor(index / round) - y0;
-      let tx = (index % round) - x0;
-      if (this.world.geo.wraps) tx = ((tx % round) + round) % round;
-      if (tx >= 0 && ty >= 0 && tx < g.NX && ty < g.NY) out.set(g.key(tx, ty), t);
+      const k = this.localKey(index);
+      if (k >= 0) out.set(k, t);
+      else if (kind) (this.beyond[kind] as Map<number, Float32Array | Uint8Array>).set(index, t);
     }
     return out;
   }
