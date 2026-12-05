@@ -1,7 +1,7 @@
 import { formatLength, type Units } from '../core/units';
 import { editor } from './Editor';
 import { formatNumber, t } from '../i18n';
-import { AREA_CELLS_FINE, AREA_MIN_KM, checkArea, largestSideKm, relinkAreas, type AreaCheck, type Rect } from '../model/areas';
+import { AREA_CELLS_FINE, AREA_MIN_KM, PLACE_MAX_KM, checkArea, checkPlace, largestSideKm, relinkAreas, type AreaCheck, type Rect } from '../model/areas';
 import type { DetailArea } from '../model/types';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
@@ -27,10 +27,15 @@ export function formatBytes(n: number): string {
   return t('{n} GB', { n: formatNumber(n / 1e9, 1) });
 }
 
-/** A rectangle checked as an area, with the loosest grid (the finer one may pass where the coarser does not). */
-export function check(r: Rect, self?: string, cells = AREA_CELLS_FINE): AreaCheck {
+/**
+ * A rectangle checked as a place to be made: on the world's lattice (see model/areas.ts), where it
+ * would lie on whole tiles (`rect`). With `cells`: as an area made before, with a grid of its own
+ * (such an area's frame being changed).
+ */
+export function check(r: Rect, self?: string, cells?: number): AreaCheck {
   const m = model();
-  return checkArea(m.geo, m, useDoc.getState().doc.areas, r, cells, self);
+  const areas = useDoc.getState().doc.areas;
+  return cells ? checkArea(m.geo, m, areas, r, cells, self) : checkPlace(m.geo, m, areas, r, self);
 }
 
 /** What is wrong with a rectangle as an area, in words (`short`: beside the frame on the map). */
@@ -43,11 +48,15 @@ export function problemText(c: AreaCheck, r: Rect, short = false): string {
     case 'small':
       return t('An area is at least {km} across', { km: formatLength(AREA_MIN_KM, useEditor.getState().units) });
     case 'coarse':
+      // (a place on the lattice within another: their cells are the same)
+      if (c.lattice && c.parent?.lattice) return t('“{name}” is a detail place already', { name: c.parent.name });
       return c.parent
         ? t('Too big for an area inside “{name}”', { name: c.parent.name })
         : t('Too big: here an area is at most {km} across', { km: formatLength(largestSideKm(model().geo, r.y + r.h / 2, AREA_CELLS_FINE), useEditor.getState().units) });
     case 'holds':
       return t('An area inside it would be no finer than it');
+    case 'big':
+      return t('A detail place is at most {km} across', { km: formatLength(PLACE_MAX_KM, useEditor.getState().units) });
     default:
       return '';
   }
@@ -62,15 +71,20 @@ export function flyTo(r: Rect, share = 0.6) {
   editor.renderer!.viewChanged();
 }
 
-/** A new area from a confirmed rectangle. */
-export function createArea(r: Rect, name: string, cells: number): string | null {
+/**
+ * A new place from a confirmed rectangle: on the world's lattice, its frame laid on whole tiles.
+ * With `cells`: an area with a grid of its own, as they were made before (a larger place about a
+ * place made before: see ExpandAreaDialog).
+ */
+export function createArea(r: Rect, name: string, cells?: number): string | null {
   const c = check(r, undefined, cells);
   if (c.problem) {
     useEditor.getState().notify(problemText(c, r), 'error');
     return null;
   }
   const id = 'area-' + crypto.randomUUID().slice(0, 8);
-  const area: DetailArea = { id, name, kind: 'relief', x: r.x, y: r.y, w: r.w, h: r.h, cells, createdAt: Date.now() };
+  const f = c.rect ?? r;
+  const area: DetailArea = { id, name, kind: 'relief', x: f.x, y: f.y, w: f.w, h: f.h, cells: cells ?? Math.round(Math.max(f.w, f.h) * c.lattice!), ...(cells ? {} : { lattice: c.lattice }), createdAt: Date.now() };
   useDoc.getState().commit(t('Add detail area'), (doc) => ({ areas: relinkAreas(model().geo, { ...doc.areas, [id]: area }) }));
   useEditor.getState().set({ activeArea: id });
   return id;
@@ -83,12 +97,15 @@ export function resizeArea(id: string, r: Rect) {
     useEditor.getState().notify(t('An area with relief keeps its frame'), 'error');
     return;
   }
-  const c = check(r, id, a.cells);
+  const c = check(r, id, a.lattice ? undefined : a.cells);
   if (c.problem) {
     useEditor.getState().notify(problemText(c, r), 'error');
     return;
   }
-  useDoc.getState().commit(t('Resize detail area'), (doc) => ({ areas: relinkAreas(model().geo, { ...doc.areas, [id]: { ...doc.areas[id], x: r.x, y: r.y, w: r.w, h: r.h } }) }));
+  // (a place on the lattice: its frame on whole tiles, its longer side in cells told anew)
+  const f = c.rect ?? r;
+  const cells = a.lattice ? Math.round(Math.max(f.w, f.h) * a.lattice) : a.cells;
+  useDoc.getState().commit(t('Resize detail area'), (doc) => ({ areas: relinkAreas(model().geo, { ...doc.areas, [id]: { ...doc.areas[id], x: f.x, y: f.y, w: f.w, h: f.h, cells } }) }));
 }
 
 export function renameArea(id: string, name: string) {

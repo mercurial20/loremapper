@@ -46,15 +46,15 @@ export function latticeStep(lattice: number): number {
 }
 
 /**
- * A rectangle laid on whole tiles of the lattice: its edges moved outwards to the nearest tile
- * edges (a tile at least either way), then kept on the map.
+ * A rectangle laid on whole tiles of the lattice: the whole number of tiles nearest its size (a
+ * tile at least either way), about its middle (which stays within it), then kept on the map.
  */
 export function onLattice(geo: Geo, map: { W: number; H: number }, r: Rect, lattice: number): Rect {
   const step = latticeStep(lattice);
-  let x0 = Math.floor(r.x / step + 1e-9) * step;
-  let y0 = Math.floor(r.y / step + 1e-9) * step;
-  let w = Math.max(step, Math.ceil((r.x + r.w) / step - 1e-9) * step - x0);
-  let h = Math.max(step, Math.ceil((r.y + r.h) / step - 1e-9) * step - y0);
+  let w = Math.max(1, Math.round(r.w / step)) * step;
+  let h = Math.max(1, Math.round(r.h / step)) * step;
+  let x0 = Math.round((r.x + r.w / 2 - w / 2) / step) * step;
+  let y0 = Math.round((r.y + r.h / 2 - h / 2) / step) * step;
   h = Math.min(h, Math.floor(map.H / step) * step);
   y0 = Math.min(Math.max(0, y0), Math.floor((map.H - h) / step + 1e-9) * step);
   if (!geo.wraps) {
@@ -172,7 +172,7 @@ export function apart(geo: Geo, a: Rect, b: Rect): boolean {
   return a.x + a.w <= c.x + e || c.x + c.w <= a.x + e || a.y + a.h <= c.y + e || c.y + c.h <= a.y + e;
 }
 
-export type AreaProblem = 'edge' | 'cross' | 'small' | 'coarse' | 'holds';
+export type AreaProblem = 'edge' | 'cross' | 'small' | 'coarse' | 'holds' | 'big';
 
 export interface AreaCheck {
   /** What is wrong with the rectangle as an area, if anything. */
@@ -184,6 +184,9 @@ export interface AreaCheck {
   nx: number;
   ny: number;
   cellKm: number;
+  /** (A place on the lattice: see checkPlace.) The frame as it would lie on the lattice's tiles, and the lattice there. */
+  rect?: Rect;
+  lattice?: number;
 }
 
 /**
@@ -210,6 +213,29 @@ export function checkArea(geo: Geo, map: { W: number; H: number }, areas: Record
   const outerCell = out.parent ? gridOf(geo, out.parent).cellKm : worldCellKm(geo, centreY(r));
   if (grid.cellKm > outerCell / AREA_FINER + 1e-12) out.problem = 'coarse';
   else if (out.children.some((c) => gridOf(geo, c).cellKm > grid.cellKm / AREA_FINER + 1e-12)) out.problem = 'holds';
+  return out;
+}
+
+/**
+ * Whether a rectangle can be a place on the lattice among `areas` (leaving out `self`): laid on
+ * the lattice's whole tiles (`rect`: where it would lie), it must be no more than PLACE_MAX_KM
+ * across (`big`), and pass what any area must (see checkArea: on the map, across no other area's
+ * edge; within an area made before only where that one's cell is AREA_FINER times its own, and
+ * never within another place on the lattice or about one, their cells being the same).
+ */
+export function checkPlace(geo: Geo, map: { W: number; H: number }, areas: Record<string, DetailArea>, r: Rect, self?: string): AreaCheck {
+  // (a place being changed keeps the lattice it was made on)
+  const lattice = (self && areas[self]?.lattice) || latticeAt(geo, centreY(r));
+  const step = latticeStep(lattice);
+  const rect = onLattice(geo, map, r, lattice);
+  // (no narrower than an area may be: a tile more where a tile alone is)
+  const kmX = Math.max(1e-9, Math.abs(geo.kmPerCellX(centreY(rect))));
+  while (rect.w * kmX < AREA_MIN_KM - 1e-9) rect.w += step;
+  while (rect.h * geo.kmPerCellY < AREA_MIN_KM - 1e-9) rect.h += step;
+  const out: AreaCheck = { ...checkArea(geo, map, areas, rect, Math.round(Math.max(rect.w, rect.h) * lattice), self), ...gridOf(geo, { ...rect, cells: 0, lattice }), rect, lattice };
+  const { wKm, hKm } = rectKm(geo, rect);
+  // (a tile over the limit is let be: the frame is laid on whole tiles)
+  if (!out.problem && Math.max(wKm, hKm) > PLACE_MAX_KM + step * Math.max(kmX, geo.kmPerCellY)) out.problem = 'big';
   return out;
 }
 

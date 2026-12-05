@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Geo } from '../core/geo';
 import { defaultPlanet, flatMap } from '../core/planet';
-import { AREA_CELLS, AREA_CELLS_FINE, AUTO_PLACE_CELLS, AUTO_PLACE_KM, PLACE_TS, areaGrid, areaWeight, checkArea, gridOf, grownRect, largestSideKm, latticeAt, latticeStep, onLattice, placeWeight, rectAround, rectBetween, rectKm, relinkAreas, nextAreaName } from './areas';
+import { AREA_CELLS, AREA_CELLS_FINE, AUTO_PLACE_CELLS, AUTO_PLACE_KM, PLACE_TS, areaGrid, areaWeight, checkArea, checkPlace, gridOf, grownRect, largestSideKm, latticeAt, latticeStep, onLattice, placeWeight, rectAround, rectBetween, rectKm, relinkAreas, nextAreaName } from './areas';
 import type { DetailArea } from './types';
 
 const flat = flatMap(10000, 10000);
@@ -174,15 +174,15 @@ describe('the lattice of places', () => {
     expect(latticeAt(new Geo({ ...flatMap(2, 2), gridWidth: 1024, gridHeight: 1024, cellKm: 2 / 1024 }), 100)).toBe(4);
   });
 
-  it('lays a frame on whole tiles, outwards, and keeps it on the map', () => {
-    expect(onLattice(geo, map, { x: 100.3, y: 200.7, w: 4.1, h: 3.9 }, 256)).toEqual({ x: 100, y: 200, w: 5, h: 5 });
+  it('lays a frame on whole tiles, about its middle, and keeps it on the map', () => {
+    expect(onLattice(geo, map, { x: 100.3, y: 200.7, w: 4.1, h: 3.9 }, 256)).toEqual({ x: 100, y: 201, w: 4, h: 4 });
     expect(onLattice(geo, map, { x: 100, y: 200, w: 4, h: 4 }, 256)).toEqual({ x: 100, y: 200, w: 4, h: 4 });
     // (smaller than a tile: a tile)
     expect(onLattice(geo, map, { x: 100.4, y: 200.4, w: 0.2, h: 0.2 }, 256)).toEqual({ x: 100, y: 200, w: 1, h: 1 });
     // (past the map's edge: moved back onto it)
-    expect(onLattice(geo, map, { x: 4094.5, y: -2, w: 4, h: 4 }, 256)).toEqual({ x: 4091, y: 0, w: 5, h: 4 });
+    expect(onLattice(geo, map, { x: 4094.5, y: -2, w: 4, h: 4 }, 256)).toEqual({ x: 4092, y: 0, w: 4, h: 4 });
     // (a lattice whose tile is two of the world's cells)
-    expect(onLattice(geo, map, { x: 101, y: 201, w: 2.5, h: 1 }, 128)).toEqual({ x: 100, y: 200, w: 4, h: 2 });
+    expect(onLattice(geo, map, { x: 101, y: 201, w: 2.5, h: 1 }, 128)).toEqual({ x: 102, y: 200, w: 2, h: 2 });
     expect(latticeStep(128) * 128).toBe(PLACE_TS);
   });
 
@@ -199,5 +199,33 @@ describe('the lattice of places', () => {
     const mb = (km: number) => Math.round(placeWeight(km, km).memory / 1e6);
     expect([mb(2), mb(3), mb(5), mb(10)]).toEqual([24, 54, 150, 600]);
     expect(placeWeight(10, 10).disk).toBeLessThan(placeWeight(10, 10).memory / 10);
+  });
+
+  it('checks a frame as a place: laid on whole tiles, ten kilometres at most, in no other place and about none', () => {
+    const c = checkPlace(geo, map, {}, { x: 100.3, y: 200.7, w: 8.2, h: 8.2 });
+    expect(c.problem).toBeNull();
+    expect(c.rect).toEqual({ x: 100, y: 201, w: 8, h: 8 });
+    expect(c.lattice).toBe(256);
+    expect([c.nx, c.ny]).toEqual([8 * 256, 8 * 256]);
+    // (10 km is 40.96 cells: on whole tiles it is 41, which is let be, wherever it is put; 11 km is too much)
+    expect(checkPlace(geo, map, {}, { x: 579.52, y: 579.52, w: 40.96, h: 40.96 }).rect).toEqual({ x: 580, y: 580, w: 41, h: 41 });
+    expect(checkPlace(geo, map, {}, { x: 100, y: 200, w: 40.96, h: 40.96 }).problem).toBeNull();
+    expect(checkPlace(geo, map, {}, { x: 100, y: 200, w: 45, h: 20 }).problem).toBe('big');
+    // (a frame of a few metres is a place of two tiles: an area is 250 m across at least)
+    expect(checkPlace(geo, map, {}, { x: 100.4, y: 200.4, w: 0.01, h: 0.01 }).rect).toEqual({ x: 100, y: 200, w: 2, h: 2 });
+    const place: DetailArea = { id: 'p', name: 'p', kind: 'relief', x: 300, y: 300, w: 20, h: 20, cells: 20 * 256, lattice: 256, createdAt: 0 };
+    const areas = { p: place };
+    // (within another place, and about one: their cells are the same; across its edge; beside it)
+    expect(checkPlace(geo, map, areas, { x: 305, y: 305, w: 4, h: 4 }).problem).toBe('coarse');
+    expect(checkPlace(geo, map, areas, { x: 295, y: 295, w: 30, h: 30 }).problem).toBe('holds');
+    expect(checkPlace(geo, map, areas, { x: 310, y: 310, w: 20, h: 4 }).problem).toBe('cross');
+    expect(checkPlace(geo, map, areas, { x: 320, y: 300, w: 10, h: 10 }).problem).toBeNull();
+    // (its own frame changed: checked without itself)
+    expect(checkPlace(geo, map, areas, { x: 300, y: 300, w: 30, h: 30 }, 'p').problem).toBeNull();
+    // (within an area made before whose cell is coarse enough: 20 km at 1024 cells, a cell of 19.5 m)
+    const old: DetailArea = { id: 'o', name: 'o', kind: 'relief', x: 1000, y: 1000, w: 81.92, h: 81.92, cells: 1024, createdAt: 0 };
+    const inOld = checkPlace(geo, map, { o: old }, { x: 1010, y: 1010, w: 8, h: 8 });
+    expect(inOld.problem).toBeNull();
+    expect(inOld.parent?.id).toBe('o');
   });
 });

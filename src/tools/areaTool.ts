@@ -2,7 +2,7 @@ import { clamp } from '../core/math';
 import { formatLength } from '../core/units';
 import { editor } from '../editor/Editor';
 import { t } from '../i18n';
-import { AREA_CELLS, AREA_CELLS_FINE, AREA_MIN_KM, largestSideKm, rectAround, rectBetween, rectKm, type AreaCheck, type Rect } from '../model/areas';
+import { AREA_MIN_KM, PLACE_MAX_KM, rectAround, rectBetween, rectKm, type AreaCheck, type Rect } from '../model/areas';
 import type { DetailArea } from '../model/types';
 import { AREA_DOT_PX } from '../render/OverlayLayer';
 import { useDoc } from '../store/docStore';
@@ -44,10 +44,12 @@ export function areaTool(s: Session) {
       s.overlay().set({ areaDraft: null });
       return;
     }
-    const c = check(r, self);
-    // (the size of a cell as the area would be made: the usual grid where it will do)
-    const usual = c.problem ? c : check(r, self, AREA_CELLS);
-    s.overlay().set({ areaDraft: { ...r, ok: !c.problem, text: c.problem ? problemText(c, r, true) : sizeText(r, usual.problem ? c : usual) } });
+    // (a place lies on the world's lattice, on whole tiles: the frame is shown where it would lie;
+    // an area made before, whose frame is being changed, has its own grid)
+    const a = self ? useDoc.getState().doc.areas[self] : null;
+    const c = check(r, self, a && !a.lattice ? a.cells : undefined);
+    const f = c.rect ?? r;
+    s.overlay().set({ areaDraft: { ...f, ok: !c.problem, text: c.problem ? problemText(c, r, true) : sizeText(f, c) } });
   }
 
   /** The corner of the active area under the pointer, if any: the opposite corner stays put. */
@@ -140,14 +142,14 @@ export function areaTool(s: Session) {
       useEditor.getState().set({ areaSize: { wKm, hKm } });
     }
     show(null);
-    useEditor.getState().set({ areaPending: r, dialog: 'area' });
+    useEditor.getState().set({ areaPending: c.rect ?? r, dialog: 'area' });
   }
 
   /** Alt + the mouse wheel: a bigger or smaller frame. */
   function areaWheel(dy: number) {
     const st = useEditor.getState();
     const k = Math.exp(-dy * 0.002);
-    const most = largestSideKm(editor.model!.geo, st.cursor?.y ?? editor.model!.H / 2, AREA_CELLS_FINE);
+    const most = PLACE_MAX_KM;
     const long = Math.max(st.areaSize.wKm, st.areaSize.hKm);
     const f = clamp(long * k, AREA_MIN_KM, most) / long;
     st.set({ areaSize: { wKm: Math.max(AREA_MIN_KM, st.areaSize.wKm * f), hKm: Math.max(AREA_MIN_KM, st.areaSize.hKm * f) } });

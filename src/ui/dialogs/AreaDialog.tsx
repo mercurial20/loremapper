@@ -2,14 +2,23 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatLength } from '../../core/units';
 import { editor } from '../../editor/Editor';
-import { AREA_CELLS, AREA_CELLS_FINE, areaWeight, nextAreaName, rectKm } from '../../model/areas';
+import { PLACE_MAX_KM, nextAreaName, placeWeight, rectKm } from '../../model/areas';
 import { useDoc } from '../../store/docStore';
 import { useEditor } from '../../store/editorStore';
 import { check, createArea, formatBytes, formatCell, problemText } from '../../editor/areas';
-import { Segmented, TextField } from '../controls/controls';
+import { TextField } from '../controls/controls';
 import { Modal } from './Modal';
 
-/** Confirming a frame placed with the area tool: its name, its detail, its size and what it will weigh. */
+/** The sizes whose weight is told as examples (km a side), and the size from which a place is called heavy. */
+const EXAMPLES_KM = [2, 3, 5, PLACE_MAX_KM];
+const HEAVY_KM = 5;
+
+/**
+ * Confirming a frame placed with the area tool: its name, its size, its cell, and what it will
+ * weigh. A place has a cell of about a metre whatever its size, and weighs by what is made in it:
+ * a large one worked over whole is hundreds of megabytes, which is said here, plainly, before it
+ * is made, with what smaller ones weigh.
+ */
 export function AreaDialog() {
   const { t } = useTranslation();
   const set = useEditor((s) => s.set);
@@ -17,16 +26,16 @@ export function AreaDialog() {
   const units = useEditor((s) => s.units);
   const areas = useDoc((s) => s.doc.areas);
   const [name, setName] = useState(() => nextAreaName(areas, t('Detail area')));
-  const ok = (cells: number) => (r ? !check(r, undefined, cells).problem : false);
-  // (an area too big for the usual grid can still be one with the finer grid)
-  const [cells, setCells] = useState(() => (ok(AREA_CELLS) ? AREA_CELLS : AREA_CELLS_FINE));
   const close = () => set({ dialog: null, areaPending: null });
   if (!r || !editor.model) return null;
-  const c = check(r, undefined, cells);
-  const { wKm, hKm } = rectKm(editor.model.geo, r);
-  const w = areaWeight(c.nx, c.ny);
+  const c = check(r);
+  const f = c.rect ?? r;
+  const { wKm, hKm } = rectKm(editor.model.geo, f);
+  const cellM = c.cellKm * 1000;
+  const w = placeWeight(wKm, hKm, cellM);
+  const heavy = Math.max(wKm, hKm) > HEAVY_KM;
   const create = () => {
-    if (createArea(r, name.trim() || nextAreaName(areas, t('Detail area')), cells)) close();
+    if (createArea(r, name.trim() || nextAreaName(areas, t('Detail area')))) close();
   };
   return (
     <Modal
@@ -51,15 +60,6 @@ export function AreaDialog() {
       >
         <TextField label={t('Name')} value={name} onChange={setName} autoFocus />
       </form>
-      <Segmented
-        label={t('Detail')}
-        value={String(cells)}
-        options={[
-          { value: String(AREA_CELLS), label: t('Usual'), title: ok(AREA_CELLS) ? undefined : problemText(check(r, undefined, AREA_CELLS), r) },
-          { value: String(AREA_CELLS_FINE), label: t('Fine') },
-        ]}
-        onChange={(v) => setCells(Number(v))}
-      />
       <div className="planet-stats">
         <div>
           <span>{t('Size')}</span>
@@ -71,12 +71,6 @@ export function AreaDialog() {
           <span>{t('Cell')}</span>
           <b>{formatCell(c.cellKm, units)}</b>
         </div>
-        <div>
-          <span>{t('Grid')}</span>
-          <b>
-            {c.nx} × {c.ny}
-          </b>
-        </div>
         {c.parent && (
           <div>
             <span>{t('Lies in')}</span>
@@ -84,16 +78,29 @@ export function AreaDialog() {
           </div>
         )}
         <div>
-          <span>{t('On disk')}</span>
-          <b>{t('nothing until its relief is made, then about {size}', { size: formatBytes(w.disk) })}</b>
+          <span>{t('Weighs now')}</span>
+          <b>{t('nothing: only what is made in it is kept')}</b>
         </div>
         <div>
-          <span>{t('In memory')}</span>
-          <b>{t('{size} while it is open', { size: formatBytes(w.memory) })}</b>
+          <span>{t('Worked over whole')}</span>
+          <b>{t('{memory} in memory, about {disk} on disk', { memory: formatBytes(w.memory), disk: formatBytes(w.disk) })}</b>
         </div>
       </div>
       {c.problem && <p className="error-text">{problemText(c, r)}</p>}
-      <p className="muted">{t('Its relief is made on the first edit inside it. Areas can lie apart or one inside another.')}</p>
+      {heavy && !c.problem && (
+        <p className="error-text">
+          {t('This is a heavy place. Worked over whole it takes {memory} of memory, and nothing stops you: watch the memory yourself. If you want many such places on one map (cities, say), keep each to {km} or less.', {
+            memory: formatBytes(w.memory),
+            km: formatLength(HEAVY_KM, units),
+          })}
+        </p>
+      )}
+      <p className="muted">
+        {t('A place worked over whole weighs: {list}.', {
+          list: EXAMPLES_KM.map((km) => t('{size} — {memory}', { size: `${formatLength(km, units)} × ${formatLength(km, units)}`, memory: formatBytes(placeWeight(km, km, cellM).memory) })).join(', '),
+        })}
+      </p>
+      <p className="muted">{t('Every place has the same fine cell, whatever its size. Its land is made where you look and kept where you work.')}</p>
     </Modal>
   );
 }
