@@ -238,7 +238,7 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
     }
   }
 
-  // ---- the fields: a round about the houses, well past the farthest of them (some 400 to 700 m from the middle)
+  // ---- the fields: a round about the houses, well past the farthest of them (some 600 to 900 m from the middle, less where the village ploughs little)
   // ---- its houses are not one house many times: of several plans, by their size and by chance
   for (const b of made) {
     if (b.kind) continue;
@@ -251,9 +251,16 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
   // (its houses: what stands out in the forest or by the water is not counted)
   const reachM = reachOut;
   const at = pointAlong(main, s, mid);
-  return { streets, buildings: made, plots, economy: eco, form, fields: { x: cx, y: cy, rM: Math.min(700, Math.max(420, reachM * 2.2)) * fieldsReach(eco) + 20, turn: Math.atan2(at?.ty ?? 0, at?.tx ?? 1) } };
+  return { streets, buildings: made, plots, economy: eco, form, fields: { x: cx, y: cy, rM: Math.min(FIELDS_MOST_M, Math.max(FIELDS_LEAST_M, reachM * 3.2)) * fieldsReach(eco) + 20, turn: Math.atan2(at?.ty ?? 0, at?.tx ?? 1) } };
 }
 
+/**
+ * How far a ploughing village's fields reach from its middle, metres: the least and the most. A
+ * real village's reach a kilometre and more (some ten hectares of ploughland to a household);
+ * here they are held to what a place of a couple of kilometres has room for.
+ */
+const FIELDS_LEAST_M = 620;
+const FIELDS_MOST_M = 900;
 /** A furlong's side and a strip's breadth, metres; a strip is cut where it meets what it may not lie on, and a piece shorter than this is left out. */
 const FURLONG_M = 200;
 const STRIP_M = 20;
