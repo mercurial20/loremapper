@@ -207,6 +207,54 @@ export interface BuildingKind {
  */
 export const BUILDING_PACK: BuildingKind[] = [
   { id: 'house', name: N_('House'), shape: { w: 9, d: 6, rot: 0, storeys: 1, roof: 'gable', cover: 'thatch' } },
+  // (houses of other plans: the same walls and roofing, another shape, so a row of houses is not one house many times)
+  {
+    id: 'house-wing',
+    name: N_('House with a wing'),
+    shape: { w: 10, d: 8, rot: 0, storeys: 1, roof: 'gable', cover: 'thatch' },
+    parts: [
+      { u: 0, v: -0.18, w: 1, d: 0.64, storeys: 1, roof: 'gable' },
+      { u: 0.29, v: 0.28, w: 0.42, d: 0.44, storeys: 1, roof: 'gable', across: true },
+    ],
+  },
+  {
+    id: 'house-outshot',
+    name: N_('House with an outshot'),
+    shape: { w: 9, d: 7.5, rot: 0, storeys: 1, roof: 'gable', cover: 'thatch' },
+    parts: [
+      { u: 0, v: -0.14, w: 1, d: 0.72, storeys: 1, roof: 'gable' },
+      { u: -0.12, v: 0.36, w: 0.66, d: 0.28, storeys: 1, roof: 'flat' },
+    ],
+  },
+  {
+    id: 'house-porch',
+    name: N_('House with a porch'),
+    shape: { w: 9, d: 7.5, rot: 0, storeys: 1, roof: 'gable', cover: 'thatch' },
+    parts: [
+      { u: 0, v: 0.12, w: 1, d: 0.76, storeys: 1, roof: 'gable' },
+      { u: 0.08, v: -0.36, w: 0.3, d: 0.28, storeys: 1, roof: 'gable', across: true },
+    ],
+  },
+  {
+    id: 'house-two',
+    name: N_('House of two parts'),
+    shape: { w: 12, d: 6.5, rot: 0, storeys: 2, roof: 'gable', cover: 'thatch' },
+    parts: [
+      { u: -0.2, v: 0, w: 0.6, d: 1, storeys: 2, roof: 'gable' },
+      { u: 0.3, v: 0.04, w: 0.4, d: 0.86, storeys: 1, roof: 'gable' },
+    ],
+  },
+  {
+    id: 'house-cross',
+    name: N_('House with a cross wing'),
+    shape: { w: 12, d: 9, rot: 0, storeys: 1, roof: 'gable', cover: 'thatch' },
+    parts: [
+      { u: 0.14, v: 0, w: 0.72, d: 0.66, storeys: 1, roof: 'gable' },
+      { u: -0.33, v: 0, w: 0.34, d: 1, storeys: 2, roof: 'gable', across: true },
+    ],
+  },
+  { id: 'cottage', name: N_('Cottage'), shape: { w: 7, d: 5, rot: 0, storeys: 1, roof: 'hip', cover: 'thatch' } },
+  { id: 'farmhouse', name: N_('Farmhouse'), shape: { w: 12, d: 7.5, rot: 0, storeys: 2, roof: 'hip', cover: 'thatch' } },
   { id: 'longhouse', name: N_('Longhouse'), shape: { w: 18, d: 6.5, rot: 0, storeys: 1, roof: 'hip', cover: 'thatch' } },
   { id: 'barn', name: N_('Barn'), shape: { w: 14, d: 8, rot: 0, storeys: 2, roof: 'gable', cover: 'shingle' } },
   { id: 'shed', name: N_('Shed'), shape: { w: 5, d: 3.5, rot: 0, storeys: 1, roof: 'gable', cover: 'shingle' } },

@@ -186,6 +186,9 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
     const granary = about(kind('granary'), 25, 90, () => true);
     if (granary) made.push(granary);
   }
+  // (a well in the middle of the village, by its church)
+  const well = about(kind('well'), 8, 60, () => true);
+  if (well) made.push(well);
   if (eco.arable >= 0.5 && !made.some((b) => b.kind === 'mill')) {
     // (no water to turn a wheel: a windmill, on the highest ground by the village)
     let best: Building | null = null;
@@ -236,6 +239,15 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
   }
 
   // ---- the fields: a round about the houses, well past the farthest of them (some 400 to 700 m from the middle)
+  // ---- its houses are not one house many times: of several plans, by their size and by chance
+  for (const b of made) {
+    if (b.kind) continue;
+    const long = Math.max(b.w, b.d);
+    const plan = pick<string | null>([[null, 0.38], ['house-wing', 0.16], ['house-outshot', 0.16], ['house-porch', 0.1], ['house-two', long >= 9.4 ? 0.14 : 0], ['house-cross', long >= 10.4 ? 0.1 : 0]], rnd());
+    // (the plans are drawn along the building's length: a house standing gable to the road keeps its own)
+    if (plan && b.w >= b.d) b.kind = plan;
+    else if (rnd() < 0.3) b.roof = 'hip';
+  }
   // (its houses: what stands out in the forest or by the water is not counted)
   const reachM = reachOut;
   const at = pointAlong(main, s, mid);
