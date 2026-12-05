@@ -1,7 +1,8 @@
 import { Container, Geometry, GlProgram, Mesh, Shader, UniformGroup } from 'pixi.js';
 import { buildingsOf, type Building, type Scale } from '../model/buildings';
 import type { DetailArea } from '../model/types';
-import { buildingMeshes, outlineMesh, type ColourMesh } from './buildingGeometry';
+import { plotsOf, type Plot } from '../model/plots';
+import { buildingMeshes, outlineMesh, plotMeshes, type ColourMesh } from './buildingGeometry';
 import type { WorldLayer } from './MapRenderer';
 import type { ViewRect } from './vectorGeometry';
 
@@ -54,8 +55,21 @@ void main() {
       k = (0.94 + 0.08 * smoothstep(0.0, 0.3, fract(p.y / 0.35))) * (0.93 + 0.12 * hash(vec2(floor(p.x / 0.42 + 0.5 * mod(row, 2.0)), row)));
     } else if (vPat.z < 4.5) {
       k = 0.88 + 0.2 * hash(vec2(floor(p.x / 0.24), floor(p.y / 0.6)));
-    } else {
+    } else if (vPat.z < 5.5) {
       k = 0.84 + 0.3 * hash(floor(p / 0.7));
+    } else if (vPat.z < 6.5) {
+      // a kitchen garden: beds in rows across the plot, each of its own green, paths between
+      float bed = floor(p.y / 2.4);
+      float in_ = smoothstep(0.12, 0.3, fract(p.y / 2.4)) * (1.0 - smoothstep(0.8, 0.95, fract(p.y / 2.4)));
+      rgb = mix(rgb * 0.9, mix(vec3(0.36, 0.5, 0.24), vec3(0.5, 0.56, 0.28), hash(vec2(bed, 3.0))) * (0.9 + 0.2 * hash(floor(p / 0.5))), in_);
+    } else if (vPat.z < 7.5) {
+      // an orchard: trees in rows, each a round crown
+      vec2 c = fract(p / 5.0) - 0.5;
+      float crown = 1.0 - smoothstep(0.24, 0.34, length(c + 0.08 * (hash(floor(p / 5.0)) - 0.5)));
+      rgb = mix(rgb * (0.95 + 0.1 * hash(floor(p / 0.8))), vec3(0.24, 0.4, 0.2) * (0.85 + 0.3 * hash(floor(p / 5.0) + 7.0)), crown);
+    } else {
+      // a pen: earth trodden bare, darker by the fence where the beasts stand
+      k = 0.86 + 0.22 * hash(floor(p / 0.9));
     }
     // (from afar, where a course is under a pixel, the pattern goes: it would only flicker)
     rgb *= mix(1.0, k, clamp(1.0 - fwidth(p.y) / 0.25, 0.0, 1.0));
@@ -113,6 +127,7 @@ class Part {
  */
 export class BuildingLayer implements WorldLayer {
   readonly container = new Container();
+  private plots = new Part();
   private shadows = new Part();
   private roofs = new Part();
   private ghost = new Part();
@@ -128,7 +143,7 @@ export class BuildingLayer implements WorldLayer {
   constructor(scale: (y: number) => Scale, redraw: () => void) {
     this.scale = scale;
     this.redraw = redraw;
-    this.container.addChild(this.shadows.mesh, this.ghostShadow.mesh, this.roofs.mesh, this.ghost.mesh, this.mark.mesh);
+    this.container.addChild(this.plots.mesh, this.shadows.mesh, this.ghostShadow.mesh, this.roofs.mesh, this.ghost.mesh, this.mark.mesh);
   }
 
   /** The places' buildings changed: drawn again (nothing to do while no place's content is another). */
@@ -142,7 +157,12 @@ export class BuildingLayer implements WorldLayer {
       if (same) return;
     }
     const all: Building[] = [];
-    for (const a of Object.values(areas)) all.push(...Object.values(buildingsOf(a)));
+    const plots: Plot[] = [];
+    for (const a of Object.values(areas)) {
+      all.push(...Object.values(buildingsOf(a)));
+      plots.push(...Object.values(plotsOf(a)));
+    }
+    this.plots.set(plotMeshes(plots, this.scale));
     const { roofs, shadows } = buildingMeshes(all, (b) => this.scale(b.y));
     this.roofs.set(roofs);
     this.shadows.set(shadows);
@@ -178,6 +198,7 @@ export class BuildingLayer implements WorldLayer {
     const k = Math.min(1, Math.max(0, (pxPerM - SHOWN_FROM_PX_PER_M) / SHOWN_FROM_PX_PER_M));
     this.container.visible = k > 0;
     this.roofs.alpha(k);
+    this.plots.alpha(k);
     this.shadows.alpha(k);
     this.ghost.alpha(0.75 * k);
     this.ghostShadow.alpha(0.6 * k);

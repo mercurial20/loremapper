@@ -1,3 +1,4 @@
+import { planOf, type Plot, type PlotUse } from '../model/plots';
 import { COVER_TONES, corners, eavesM, partsOf, roofFaces, roofRiseM, toWorld, type Building, type RoofCover, type Scale } from '../model/buildings';
 
 /*
@@ -136,6 +137,36 @@ export function outlineMesh(b: Building, s: Scale, width: number, pad: number, r
   for (let i = 0; i < 4; i++) {
     const j = (i + 1) % 4;
     fan(mesh, [toWorld(b, s, ...ring[i]), toWorld(b, s, ...ring[j]), toWorld(b, s, ...outer[j]), toWorld(b, s, ...outer[i])], rgba);
+  }
+  return mesh;
+}
+
+/** What a plot is drawn with: its ground's colour, and its pattern (beds in rows, an orchard's trees, a pen's trodden earth). */
+const PLOT: Record<PlotUse, { rgb: [number, number, number]; pattern: number }> = {
+  garden: { rgb: [0.53, 0.5, 0.3], pattern: 6 },
+  orchard: { rgb: [0.5, 0.57, 0.33], pattern: 7 },
+  pen: { rgb: [0.58, 0.5, 0.36], pattern: 8 },
+};
+/** A fence's breadth, metres, and its colour. */
+const FENCE_M = 0.45;
+const FENCE: [number, number, number, number] = [0.3, 0.23, 0.16, 1];
+
+/** The plots of a place as a mesh: each one's ground with its pattern, and a fence about it. */
+export function plotMeshes(plots: Iterable<Plot>, scale: (y: number) => Scale): ColourMesh {
+  const mesh: ColourMesh = { pos: [], col: [], idx: [], pat: [] };
+  for (const p of plots) {
+    const s = scale(p.y);
+    const b = planOf(p);
+    const hw = p.w / 2;
+    const hd = p.d / 2;
+    const look = PLOT[p.use];
+    const ring: [number, number][] = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]];
+    fan(mesh, ring.map(([u, v]) => toWorld(b, s, u, v)), [...look.rgb, 1], ring.map(([u, v]): [number, number, number] => [u + hw, v + hd, look.pattern]));
+    const inner: [number, number][] = [[-hw + FENCE_M, -hd + FENCE_M], [hw - FENCE_M, -hd + FENCE_M], [hw - FENCE_M, hd - FENCE_M], [-hw + FENCE_M, hd - FENCE_M]];
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4;
+      fan(mesh, [toWorld(b, s, ...ring[i]), toWorld(b, s, ...ring[j]), toWorld(b, s, ...inner[j]), toWorld(b, s, ...inner[i])], FENCE);
+    }
   }
   return mesh;
 }

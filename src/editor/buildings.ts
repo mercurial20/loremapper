@@ -3,6 +3,7 @@ import { t } from '../i18n';
 import { buildingsOf, fitShape, groundUnder, holds, withBuildings, type Building, type BuildingShape, type Scale } from '../model/buildings';
 import { refusal, rowAlong, runOf, type Refusal, type RoadLine } from '../model/buildingRules';
 import { sampleSpline } from '../model/curves';
+import { plotsOf, withPlots, type Plot } from '../model/plots';
 import { roadWidthM } from '../model/roads';
 import type { AreaKind, DetailArea, MapDocument } from '../model/types';
 import { useDoc } from '../store/docStore';
@@ -125,6 +126,16 @@ export function buildAlongRoad(road: RoadLine, shape: BuildingShape): number {
 /** Buildings placed, each in the place it stands in, as one step of the history (those that stand in no place are left out). */
 export function placeBuildings(label: string, buildings: Building[]) {
   useDoc.getState().commit(label, (doc) => ({ areas: withAll(doc.areas, buildings) }));
+}
+
+/** The map's areas with plots added, each to the place it lies in. */
+export function withAllPlots(areas: MapDocument['areas'], plots: Plot[]): MapDocument['areas'] {
+  const out = { ...areas };
+  for (const p of plots) {
+    const place = placeAt(p.x, p.y);
+    if (place && out[place.id]) out[place.id] = withPlots(out[place.id], { ...plotsOf(out[place.id]), [p.id]: p });
+  }
+  return out;
 }
 
 /** The map's areas with buildings added, each to the place it stands in. */

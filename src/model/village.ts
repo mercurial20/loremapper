@@ -1,5 +1,6 @@
 import { COVER_TONES, kindOf, type Building, type BuildingShape, type RoofCover, type Scale } from './buildings';
-import { nearestOnRoad, pointAlong, refusal, roadLength, rowAlong, runOf, settleBeside, type RoadLine } from './buildingRules';
+import { inWater, nearestOnRoad, onRoad, overlaps, pointAlong, refusal, roadLength, rowAlong, runOf, settleBeside, type RoadLine } from './buildingRules';
+import { planOf, type Plot, type PlotUse } from './plots';
 import { sampleSpline } from './curves';
 
 /*
@@ -42,6 +43,8 @@ export interface PlannedStreet {
 export interface VillagePlan {
   streets: PlannedStreet[];
   buildings: Building[];
+  /** Every house's own plot behind it (see model/plots.ts). */
+  plots: Plot[];
   /** The round of fields about the village: its middle (the world's cells) and its radius, metres. */
   fields: { x: number; y: number; rM: number };
 }
@@ -193,8 +196,40 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
     if (b.w > 11.5 && rnd() < 0.5) b.kind = rnd() < 0.5 ? 'longhouse' : 'barn';
   }
 
+  // ---- every house's own plot: behind it, at right angles to its street, as deep as there is room for, fenced
+  const plots: Plot[] = [];
+  for (const b of made) {
+    if (b.kind === 'church') continue;
+    let near: { line: RoadLine; n: NonNullable<ReturnType<typeof nearestOnRoad>> } | null = null;
+    for (const line of roads) {
+      const n = nearestOnRoad(line, s, b.x, b.y);
+      if (n && (!near || n.d < near.n.d)) near = { line, n };
+    }
+    if (!near) continue;
+    // (away from the street: from the nearest point of its line to the house)
+    const ox = (b.x - near.n.x) * s.mx;
+    const oy = (b.y - near.n.y) * s.my;
+    const len = Math.hypot(ox, oy) || 1;
+    const rot = Math.atan2(near.n.ty, near.n.tx);
+    // (how much of the street the house takes, and how far back it reaches: by which way it is turned)
+    const along = Math.abs(Math.cos(b.rot - rot)) > 0.7;
+    const front = (along ? b.w : b.d) + 4;
+    const back = (along ? b.d : b.w) / 2;
+    const r = rnd();
+    const use: PlotUse = r < 0.5 ? 'garden' : r < 0.72 ? 'orchard' : 'pen';
+    for (const depth of use === 'pen' ? [26, 18] : [75, 55, 38, 24]) {
+      const off = back + 1 + depth / 2;
+      const plot: Plot = { id: env.newId(), x: b.x + ((ox / len) * off) / s.mx, y: b.y + ((oy / len) * off) / s.my, w: front, d: depth, rot, use, house: b.id };
+      const plan = planOf(plot);
+      if (!env.inPlace(plot.x, plot.y) || inWater(plan, s, env.wetAt) || onRoad(plan, roads, s)) continue;
+      if ([...env.buildings, ...made].some((o) => o.id !== b.id && overlaps(plan, o, s, 0)) || plots.some((o) => overlaps(plan, planOf(o), s, 0))) continue;
+      plots.push(plot);
+      break;
+    }
+  }
+
   // ---- the fields: a round about the houses, half as far again as the farthest of them
   let reach = 0;
   for (const b of made) reach = Math.max(reach, Math.hypot((b.x - cx) * s.mx, (b.y - cy) * s.my));
-  return { streets, buildings: made, fields: { x: cx, y: cy, rM: Math.min(520, Math.max(260, reach * 1.5)) } };
+  return { streets, buildings: made, plots, fields: { x: cx, y: cy, rM: Math.min(520, Math.max(260, reach * 1.5)) } };
 }

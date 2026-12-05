@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Building } from './buildings';
 import { nearestOnRoad, onRoad, overlaps, type RoadLine } from './buildingRules';
+import { planOf } from './plots';
 import { lineOf, planVillage, type VillageEnv } from './village';
 
 /*
@@ -58,6 +59,13 @@ describe('a village planned', () => {
     expect(new Set(houses.map((b) => b.tone)).size).toBeLessThanOrEqual(3);
     const lines: RoadLine[] = plan.streets.map((st) => lineOf(st, s));
     expect(clean(plan.buildings, lines)).toBe(0);
+    // (half the houses and more have a plot of their own behind them (not those with a lane or another row at their backs), none into another plot)
+    expect(plan.plots.length).toBeGreaterThan(houses.length * 0.45);
+    for (const p of plan.plots) expect(plan.buildings.some((b) => b.id === p.house)).toBe(true);
+    let into = 0;
+    for (let i = 0; i < plan.plots.length; i++) for (let j = i + 1; j < plan.plots.length; j++) if (overlaps(planOf(plan.plots[i]), planOf(plan.plots[j]), s, 0)) into++;
+    expect(into).toBe(0);
+    expect(new Set(plan.plots.map((p) => p.use)).size).toBeGreaterThan(1);
     // (the fields reach past the farthest house)
     const far = Math.max(...plan.buildings.map((b) => Math.hypot(...m(b.x, b.y))));
     expect(plan.fields.rM).toBeGreaterThan(Math.min(far, 500));

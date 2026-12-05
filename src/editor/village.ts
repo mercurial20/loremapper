@@ -13,7 +13,8 @@ import type { AreaLand } from '../terrain/areaLand';
 import type { TileChange } from '../terrain/TerrainModel';
 import type { RasterArray } from '../terrain/TileGrid';
 import { areaLands } from './areaLands';
-import { allBuildings, groundAt, roadLines, scaleAt, wetAt, withAll } from './buildings';
+import { planOf } from '../model/plots';
+import { allBuildings, groundAt, roadLines, scaleAt, wetAt, withAll, withAllPlots } from './buildings';
 import { editor } from './Editor';
 
 /*
@@ -170,11 +171,11 @@ export async function generateVillage(areaId: string, centre: [number, number]):
   // ---- the streets and the houses: the document's
   const streets = Object.fromEntries(plan.streets.map((p) => [p.id, roadOf(p)]));
   useDoc.getState().commit(t('Generate a village'), (doc) => {
-    const areas = withAll(doc.areas, plan.buildings);
+    const areas = withAllPlots(withAll(doc.areas, plan.buildings), plan.plots);
     return { paths: { ...doc.paths, ...streets }, areas: { ...areas, [areaId]: { ...areas[areaId], kind: areas[areaId].kind === 'relief' ? 'village' : areas[areaId].kind } } };
   });
   // ---- the fields: the place's own land
-  const change = paintFields(land, plan, [...roads, ...plan.streets.map((p) => lineOf(p, s))], [...allBuildings()]);
+  const change = paintFields(land, plan, [...roads, ...plan.streets.map((p) => lineOf(p, s))], [...allBuildings(), ...plan.plots.map(planOf)]);
   if (change) areaLands.strokeEnded(land, change, t('Generate a village'));
   // (the two are one act: undone and done again together)
   if (history.depth === depth + 2) history.joinTop(2, t('Generate a village'));
