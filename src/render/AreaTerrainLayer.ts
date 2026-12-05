@@ -1,5 +1,5 @@
 import { BufferImageSource, Container, type UniformGroup } from 'pixi.js';
-import { EDGE_CELLS, type AreaLand } from '../terrain/areaLand';
+import type { AreaLand } from '../terrain/areaLand';
 import type { MapRenderer, WorldLayer } from './MapRenderer';
 import type { RasterTileLayer } from './RasterTileLayer';
 import type { ViewRect } from './vectorGeometry';
@@ -32,6 +32,15 @@ const CLOSE_TILES = 120;
 const FAR_TILES = 400;
 /** From so far off that a tile is narrower than this on the screen, px, none is shown: the world's own land alone. */
 const TILE_LEAST_PX = 6;
+/**
+ * A place with a middle level (see AreaLand.middle) shows all of its fine land in view while a
+ * fine cell is this wide on the screen, px, and the view holds this many tiles at most; from
+ * farther off its middle level shows it, with the tiles where something was made on the fine
+ * grid over that while such a tile is WORK_TILE_PX wide.
+ */
+const CLOSE_PX = 0.5;
+const CLOSE_MOST = 400;
+const WORK_TILE_PX = 64;
 
 /**
  * The relief of the detail areas that are open, each drawn by the terrain shader on its own grid,
@@ -55,6 +64,8 @@ export class AreaTerrainLayer implements WorldLayer {
 
   add(land: AreaLand) {
     if (this.entries.has(land.id)) return;
+    // (a place's middle level, which shows it from afar, lies under its fine grid)
+    if (land.middle) this.add(land.middle);
     const { layer, uniforms } = this.renderer.createAreaTerrain(land.model);
     const holder = new Container();
     holder.addChild(layer.container);
@@ -79,6 +90,7 @@ export class AreaTerrainLayer implements WorldLayer {
   remove(id: string) {
     const e = this.entries.get(id);
     if (!e) return;
+    if (e.land.middle) this.remove(e.land.middle.id);
     e.unsub();
     e.land.rivers.onDrawn = null;
     this.container.removeChild(e.holder);
@@ -113,36 +125,58 @@ export class AreaTerrainLayer implements WorldLayer {
     this.renderer.requestRender();
   }
 
-  /**
-   * The tiles of a place on the lattice to show in a view (see CLOSE_TILES), by key; and the
-   * place lets go of the tiles it holds far from them.
-   */
-  private tilesInView(land: AreaLand, view: ViewRect, zoom: number): Set<number> {
-    const keys = new Set<number>();
+  /** The tiles of a land's grid a view lies over (none: `tx0 > tx1`), and the view in its cells. */
+  private range(land: AreaLand, view: ViewRect) {
     const g = land.model.height;
     const TS = g.TS;
     const r = land.rect;
-    if ((zoom * TS) / land.sx < TILE_LEAST_PX) return keys;
     // (on a planet: the copy of the view that lies over the place)
     const turn = view.wrapW ? Math.round((r.x + r.w / 2 - (view.x0 + view.x1) / 2) / view.wrapW) * view.wrapW : 0;
     const x0 = (view.x0 + turn - r.x) * land.sx;
     const x1 = (view.x1 + turn - r.x) * land.sx;
     const y0 = (view.y0 - r.y) * land.sy;
     const y1 = (view.y1 - r.y) * land.sy;
-    const tx0 = Math.max(0, Math.floor(x0 / TS));
-    const tx1 = Math.min(g.NX - 1, Math.floor(x1 / TS));
-    const ty0 = Math.max(0, Math.floor(y0 / TS));
-    const ty1 = Math.min(g.NY - 1, Math.floor(y1 / TS));
-    if (tx0 <= tx1 && ty0 <= ty1) {
-      if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) <= CLOSE_TILES) {
-        for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) keys.add(g.key(tx, ty));
-      } else {
-        const cx = (x0 + x1) / 2 / TS - 0.5;
-        const cy = (y0 + y1) / 2 / TS - 0.5;
-        const work = land.workTiles().filter(([tx, ty]) => tx >= tx0 && tx <= tx1 && ty >= ty0 && ty <= ty1);
-        if (work.length > FAR_TILES) work.sort((a, b) => Math.hypot(a[0] - cx, a[1] - cy) - Math.hypot(b[0] - cx, b[1] - cy));
-        for (const [tx, ty] of work.slice(0, FAR_TILES)) keys.add(g.key(tx, ty));
-      }
+    return { x0, y0, x1, y1, tx0: Math.max(0, Math.floor(x0 / TS)), tx1: Math.min(g.NX - 1, Math.floor(x1 / TS)), ty0: Math.max(0, Math.floor(y0 / TS)), ty1: Math.min(g.NY - 1, Math.floor(y1 / TS)) };
+  }
+
+  /**
+   * Whether a place on the lattice is seen close enough for all of its fine land in view to be
+   * shown: with a middle level, while a fine cell is CLOSE_PX on the screen and the view holds
+   * no more than CLOSE_MOST tiles (farther off the middle level shows the place); without one,
+   * while the view holds CLOSE_TILES at most.
+   */
+  private close(land: AreaLand, view: ViewRect, zoom: number): boolean {
+    const v = this.range(land, view);
+    const n = Math.max(0, v.tx1 - v.tx0 + 1) * Math.max(0, v.ty1 - v.ty0 + 1);
+    return land.middle ? zoom / land.sx >= CLOSE_PX && n <= CLOSE_MOST : n <= CLOSE_TILES;
+  }
+
+  /**
+   * The tiles of a place on the lattice to show in a view, by key. Its fine grid: close up, all
+   * in view; from farther off, only the tiles where something was made in it (over its middle
+   * level, or the world's land), while they are not too small on the screen. Its middle level:
+   * all in view, whenever the fine grid does not show all of the place. And the place lets go of
+   * the tiles it holds far from those shown.
+   */
+  private tilesInView(land: AreaLand, view: ViewRect, zoom: number): Set<number> {
+    const keys = new Set<number>();
+    const g = land.model.height;
+    const TS = g.TS;
+    const v = this.range(land, view);
+    if (v.tx0 > v.tx1 || v.ty0 > v.ty1) return keys;
+    if (land.owner) {
+      if (!this.close(land.owner, view, zoom)) for (let ty = v.ty0; ty <= v.ty1; ty++) for (let tx = v.tx0; tx <= v.tx1; tx++) keys.add(g.key(tx, ty));
+      return keys;
+    }
+    const tilePx = (zoom * TS) / land.sx;
+    if (this.close(land, view, zoom)) {
+      if (tilePx >= TILE_LEAST_PX) for (let ty = v.ty0; ty <= v.ty1; ty++) for (let tx = v.tx0; tx <= v.tx1; tx++) keys.add(g.key(tx, ty));
+    } else if (tilePx >= (land.middle ? WORK_TILE_PX : TILE_LEAST_PX)) {
+      const cx = (v.x0 + v.x1) / 2 / TS - 0.5;
+      const cy = (v.y0 + v.y1) / 2 / TS - 0.5;
+      const work = land.workTiles().filter(([tx, ty]) => tx >= v.tx0 && tx <= v.tx1 && ty >= v.ty0 && ty <= v.ty1);
+      if (work.length > FAR_TILES) work.sort((a, b) => Math.hypot(a[0] - cx, a[1] - cy) - Math.hypot(b[0] - cx, b[1] - cy));
+      for (const [tx, ty] of work.slice(0, FAR_TILES)) keys.add(g.key(tx, ty));
     }
     // (what it holds beyond the tiles shown and those about them goes: made again when looked at)
     if (land.heldTiles > keys.size * 4 + 64) {
@@ -173,8 +207,11 @@ export class AreaTerrainLayer implements WorldLayer {
       u.uPatOrigin = new Float32Array([land.rect.x, land.rect.y]);
       // its frame: the shader fades it out over the frame's outer part (a mask laid over it would be
       // a surface as great as the area on the screen, which close up no graphics card holds)
-      u.uFrame = new Float32Array([land.nx, land.ny]);
-      u.uFrameEdge = land.sparse ? EDGE_CELLS : 0;
+      // (a middle level's frame is the place's, a part of its own grid)
+      const frame = land.frame;
+      u.uFrameOrigin = new Float32Array([frame.x0, frame.y0]);
+      u.uFrame = new Float32Array([frame.x1, frame.y1]);
+      u.uFrameEdge = land.edgeCells;
       let box = { x: 0, y: 0, w: land.nx, h: land.ny };
       if (land.sparse) {
         e.shown = this.tilesInView(land, view, zoom);

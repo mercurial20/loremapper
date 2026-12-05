@@ -13,9 +13,16 @@ import { decodeTile, encodeTile } from './tileCodec';
 export const areaLayer = (id: string): `area:${string}` => `area:${id}`;
 export const areaLakeLayer = (id: string): `arealake:${string}` => `arealake:${id}`;
 export const areaBiomeLayer = (id: string): `areabiome:${string}` => `areabiome:${id}`;
-/** The area a tile layer is of, if it is an area's (its heights, its lakes, or its biomes). */
-export const areaOfLayer = (layer: string): string | null =>
-  layer.startsWith('area:') ? layer.slice(5) : layer.startsWith('arealake:') ? layer.slice(9) : layer.startsWith('areabiome:') ? layer.slice(10) : null;
+/**
+ * The area a tile layer is of, if it is an area's (its heights, its lakes, or its biomes). The
+ * hand detail of a place's middle level (see AreaLand.middle) is kept as the heights of an area
+ * named after the place with MIDDLE_SUFFIX: it is the place's.
+ */
+export const MIDDLE_SUFFIX = '~m';
+export const areaOfLayer = (layer: string): string | null => {
+  const id = layer.startsWith('area:') ? layer.slice(5) : layer.startsWith('arealake:') ? layer.slice(9) : layer.startsWith('areabiome:') ? layer.slice(10) : null;
+  return id?.endsWith(MIDDLE_SUFFIX) ? id.slice(0, -MIDDLE_SUFFIX.length) : id;
+};
 export const isAreaLayer = (layer: string) => areaOfLayer(layer) !== null;
 
 const range = (projectId: string, id: string) => IDBKeyRange.bound([projectId, areaLayer(id), -Infinity], [projectId, areaLayer(id), Infinity]);

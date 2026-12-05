@@ -1,10 +1,10 @@
 import { uid } from '../core/math';
 import { t } from '../i18n';
 import { brushLeast, brushRange } from '../terrain/brushes';
-import { AREA_MIN_KM, AUTO_PLACE_KM, checkArea, checkPlace, gridOf, latticeAt, nextAreaName, onLattice, rectAround, relinkAreas, type Rect } from '../model/areas';
+import { AREA_MIN_KM, AUTO_PLACE_KM, checkArea, checkPlace, gridOf, latticeAt, nextAreaName, onLattice, rectAround, rectKm, relinkAreas, type Rect } from '../model/areas';
 import { history } from '../model/history';
 import type { AreaLake, DetailArea } from '../model/types';
-import { areaTileBytes, dropOrphanAreaTiles, loadAreaBiomeTiles, loadAreaLakeTiles, loadAreaTiles, saveAreaBiomeTiles, saveAreaDetailTiles, saveAreaLakeTiles, saveAreaTiles } from '../persistence/areaTiles';
+import { MIDDLE_SUFFIX, areaTileBytes, dropOrphanAreaTiles, loadAreaBiomeTiles, loadAreaLakeTiles, loadAreaTiles, saveAreaBiomeTiles, saveAreaDetailTiles, saveAreaLakeTiles, saveAreaTiles } from '../persistence/areaTiles';
 import { AreaLakeLayer } from '../render/AreaLakeLayer';
 import { AreaTerrainLayer } from '../render/AreaTerrainLayer';
 import type { MapRenderer } from '../render/MapRenderer';
@@ -12,7 +12,7 @@ import { STYLE_PRESETS } from '../render/styles';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import type { CellRect, TerrainModel, TileChange } from '../terrain/TerrainModel';
-import { AreaLand, joinOwnLakes, KERNEL_VERSION, type OwnBiomes, type OwnLakes } from '../terrain/areaLand';
+import { AreaLand, joinOwnLakes, KERNEL_VERSION, MIDDLE_RATIO, type OwnBiomes, type OwnLakes } from '../terrain/areaLand';
 import { lakeShapes } from '../terrain/areaLakeShapes';
 
 /** An area is shown with its relief once it is this wide on screen (px); narrower, the world's cells under it show what it holds. */
@@ -253,8 +253,20 @@ class AreaLands {
   /** An open land's model is watched: the project is kept after a change, its lakes follow its ground. */
   private watch(land: AreaLand) {
     this.watching.get(land.id)?.();
-    this.watching.set(
-      land.id,
+    // (its middle level's ground is sculpted too: the project is kept, what shows the land is told)
+    const mid = land.middle?.model.subscribe(() => {
+      this.onChange?.();
+      this.tellShown();
+    });
+    const own = this.watchModel(land);
+    this.watching.set(land.id, () => {
+      own();
+      mid?.();
+    });
+  }
+
+  private watchModel(land: AreaLand): () => void {
+    return (
       land.model.subscribe((layer) => {
         this.onChange?.();
         this.tellShown();
@@ -268,7 +280,7 @@ class AreaLands {
             useEditor.getState().set({ lakeRev: useEditor.getState().lakeRev + 1 });
           });
         }
-      }),
+      })
     );
   }
 
@@ -395,7 +407,32 @@ class AreaLands {
     if (grew) land.grown = grew;
     this.layer?.add(land);
     this.tellShown();
-    return { land, made: !!before, grew: !!grew };
+    // (a broad relief stroke is sculpted on the place's middle level, a fine one on its fine grid)
+    const level = land.middle && group === 'terrain' && radiusKm >= AreaLands.BROAD_CELLS * land.middle.cellKm * (1 - 1e-9) ? land.middle : land;
+    return { land: level, made: !!before, grew: !!grew };
+  }
+
+  /** A relief brush of this radius or more, in cells of a place's middle level, is sculpted on that level: finer ones on the fine grid. */
+  private static readonly BROAD_CELLS = 4;
+
+  /**
+   * Whether a relief stroke of a brush as coarse as the world's grid holds, begun at a point, is
+   * a place's all the same, sculpted on its middle level: the point lies in a place on the
+   * lattice that has such a level and is seen on the screen, and the brush is no more than a
+   * quarter of the place across. (Finer strokes are a place's always; broader ones, the world's.)
+   */
+  broadInPlace(x: number, y: number, radiusKm: number): boolean {
+    const world = this.world;
+    if (!world) return false;
+    const geo = world.geo;
+    for (const a of Object.values(useDoc.getState().doc.areas)) {
+      if (!a.lattice || a.lattice < MIDDLE_RATIO * 4) continue;
+      const dx = geo.deltaX(a.x, x);
+      if (dx < 0 || dx >= a.w || y < a.y || y >= a.y + a.h || !this.wanted(a)) continue;
+      const { wKm, hKm } = rectKm(geo, a);
+      return radiusKm * 2 <= Math.min(wKm, hKm) / 4;
+    }
+    return false;
   }
 
   /** How near a place on the lattice a stroke on open ground must begin for the place to grow over it instead of another being made (km from its frame). */
@@ -452,7 +489,9 @@ class AreaLands {
   }
 
   /** A stroke in a place painted in without being entered has ended: a place made for it that it left unchanged goes. */
-  release(land: AreaLand) {
+  release(level: AreaLand) {
+    // (the stroke may have been on the place's middle level)
+    const land = level.owner ?? level;
     this.held.delete(land.id);
     // (grown for a stroke that changed nothing: its frame is as it was)
     if (land.grown) {
@@ -492,7 +531,10 @@ class AreaLands {
     for (const land of this.lands.values()) {
       const r = land.rect;
       // (a place on the lattice shows its own land only in the tiles it draws now: elsewhere the land seen is the world's)
-      if (x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h && this.layer?.drawsAt(land.id, ...land.toArea(x, y))) return land;
+      if (x < r.x || y < r.y || x >= r.x + r.w || y >= r.y + r.h) continue;
+      if (this.layer?.drawsAt(land.id, ...land.toArea(x, y))) return land;
+      // (from afar the place shows its middle level there: that is the land seen)
+      if (land.middle && this.layer?.drawsAt(land.middle.id, ...land.middle.toArea(x, y))) return land.middle;
     }
     return null;
   }
@@ -500,7 +542,7 @@ class AreaLands {
   /** The place on the lattice that shows its own land at a place of the world, if any (see `shownAt`). */
   placeShownAt(x: number, y: number): AreaLand | null {
     const land = this.shownAt(x, y);
-    return land?.sparse ? land : null;
+    return land?.sparse && !land.owner ? land : null;
   }
 
   /** Whether a rect of world cells meets an area's frame. */
@@ -581,6 +623,12 @@ class AreaLands {
         land.bake(paths);
         // (a place on the lattice keeps only the tiles worked on: with none of heights kept it is still a place kept)
         if (land.sparse && area.baked) land.fresh = false;
+      }
+      // (what was sculpted on its middle level, kept as its own)
+      if (land.middle && area.baked) {
+        const mid = await loadAreaTiles(this.projectId, land.middle.id);
+        if (this.world !== world) return null;
+        if (mid.size) land.middle.load(land.middle.fromStore(mid, 'detail'), paths);
       }
       // (the lakes made in it, kept with it)
       if (area.baked) {
@@ -673,7 +721,8 @@ class AreaLands {
     }
     // (`marks`: ground the stroke took under the sea's level was left to the water or marked dry
     // while it was painted, see dryLand.ts; the marks are the area's own)
-    const dry = marks ? land.adoptLakes(marks) : null;
+    // (a middle level has no lakes or marks of its own: they are the place's fine level's)
+    const dry = marks && !land.owner ? land.adoptLakes(marks) : null;
     // (the lakes made in the area follow its new ground, in the stroke's own step; and all its
     // lakes are made again by that ground here, so not once more when the brush has rested)
     const own = joinOwnLakes(dry, land.ownLakesFollow(change));
@@ -693,11 +742,13 @@ class AreaLands {
     // while the world under the place is as it was when the edit was made; and after each undo and redo)
     if (land.sparse) land.settle();
     // (the place grew to take this stroke in: the growth is the stroke's own, taken back and done again with it)
-    const was = land.grown;
-    land.grown = null;
-    const now = useDoc.getState().doc.areas[land.id];
+    // (`land` may be a place's middle level, a broad stroke's: the place is the one kept and framed)
+    const place = land.owner ?? land;
+    const was = place.grown;
+    place.grown = null;
+    const now = useDoc.getState().doc.areas[place.id];
     const grown = was && now ? { was, now: { x: now.x, y: now.y, w: now.w, h: now.h, cells: now.cells } } : null;
-    const kept = this.keptFromNow(land);
+    const kept = this.keptFromNow(place);
     let bytes = 0;
     for (const c of changes) for (const v of [...c.before.values(), ...c.after.values()]) bytes += v?.byteLength ?? 0;
     if (own) for (const v of [...own.before.values(), ...own.after.values()]) bytes += v?.byteLength ?? 0;
@@ -713,10 +764,10 @@ class AreaLands {
         extra?.undo();
         kept.undo();
         // (last: the stroke's tiles are undone in the frame they were made in)
-        if (grown) this.setFrame(land.id, grown.was);
+        if (grown) this.setFrame(place.id, grown.was);
       },
       redo: () => {
-        if (grown) this.setFrame(land.id, grown.now);
+        if (grown) this.setFrame(place.id, grown.now);
         for (const c of changes) land.model.applyTiles(c, 'after');
         if (own) land.setOwnLakes(own.after);
         if (biomes) land.setOwnBiomes(biomes.after);
@@ -805,7 +856,8 @@ class AreaLands {
 
   /** Whether an area's land has changes not kept yet. */
   dirty(): boolean {
-    for (const land of this.lands.values()) if (!land.fresh && (land.model.persistDirty.height.size || land.lakesDirty.size || land.biomesDirty.size || land.beyondIsDirty)) return true;
+    for (const land of this.lands.values())
+      if (!land.fresh && (land.model.persistDirty.height.size || land.lakesDirty.size || land.biomesDirty.size || land.beyondIsDirty || land.middle?.model.persistDirty.height.size || land.middle?.beyondIsDirty)) return true;
     return false;
   }
 
@@ -824,6 +876,10 @@ class AreaLands {
         land.biomesDirty.clear();
         await saveAreaBiomeTiles(projectId, land.id, tiles);
       }
+      // (what was sculpted on its middle level)
+      const mid = land.middle;
+      if (mid?.model.persistDirty.height.size) await saveAreaTiles(projectId, mid.id, mid.model, (k) => mid.detailTile(k), false, (k) => mid.storeIndex(k));
+      if (mid?.beyondIsDirty) await saveAreaDetailTiles(projectId, mid.id, mid.takeBeyondDirty().detail);
       // (work hidden outside a place's frame, changed before the frame was drawn in over it)
       if (land.beyondIsDirty) {
         const hidden = land.takeBeyondDirty();
@@ -836,7 +892,9 @@ class AreaLands {
 
   /** What an area's relief takes on disk, as kept. */
   bytes(id: string): Promise<number> {
-    return this.projectId ? areaTileBytes(this.projectId, id) : Promise.resolve(0);
+    const p = this.projectId;
+    if (!p) return Promise.resolve(0);
+    return Promise.all([areaTileBytes(p, id), areaTileBytes(p, id + MIDDLE_SUFFIX)]).then(([a, b]) => a + b);
   }
 }
 

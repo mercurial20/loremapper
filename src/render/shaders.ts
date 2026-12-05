@@ -185,6 +185,8 @@ uniform vec2 uPatOrigin;
 // a detail area's own grid, in its cells: it fades out over the outer part of its frame, so its fine
 // relief meets the world's smooth relief without a hard edge (the world: 0, no fade)
 uniform vec2 uFrame;
+// (the frame's near corner on the grid, cells; uFrame is its far corner: a place's middle level lies over more than the place)
+uniform vec2 uFrameOrigin;
 // (the breadth of that outer part, in the grid's cells; 0: a thirty-second of the frame)
 uniform float uFrameEdge;
 // the part of a detail area's grid the picture of its rivers' flow lies over (uFlow): its corner and its size, in the grid's cells
@@ -1441,8 +1443,8 @@ void main() {
   // ---------- a detail area's edge ----------
   float shown = 1.0;
   if (uFrame.x > 0.0) {
-    vec2 band = uFrameEdge > 0.0 ? vec2(uFrameEdge) : uFrame / 32.0;
-    vec2 e = clamp(min(vWorld, uFrame - vWorld) / band, 0.0, 1.0);
+    vec2 band = uFrameEdge > 0.0 ? vec2(uFrameEdge) : (uFrame - uFrameOrigin) / 32.0;
+    vec2 e = clamp(min(vWorld - uFrameOrigin, uFrame - vWorld) / band, 0.0, 1.0);
     e = e * e * (3.0 - 2.0 * e);
     shown = e.x * e.y;
   }

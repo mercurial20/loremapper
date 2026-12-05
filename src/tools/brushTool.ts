@@ -95,7 +95,8 @@ export function brushTool(s: Session, lake: LakeTool) {
     const inside = g === 'terrain' || tool === 'lake' || biomes ? (areaLands.inside ?? (tool === 'lake' ? areaLands.placeShownAt(x, y) : null)) : null;
     // A relief or biome brush finer than the world's grid holds is painted in a detail place: the
     // one at the pointer, or one made by itself about it. No one has to mark a place out first.
-    if (!inside && (g === 'terrain' || biomes) && finerThanWorld(g, st.brushes[g].radiusKm)) {
+    // And a broader relief brush in a place is the place's too, on its middle level (see areaLands.broadInPlace).
+    if (!inside && (g === 'terrain' || biomes) && (finerThanWorld(g, st.brushes[g].radiusKm) || (g === 'terrain' && areaLands.broadInPlace(x, y, st.brushes[g].radiusKm)))) {
       strokeInPlace(tool, x, y);
       return;
     }
