@@ -51,12 +51,6 @@ const WORK_TILE_PX = 64;
  */
 export class AreaTerrainLayer implements WorldLayer {
   readonly container = new Container();
-  /**
-   * A trial: the place of this id (and its middle level) is drawn at a slant, seen from the
-   * south at `angle` from straight down (radians), with heights `lift` times their true size.
-   * See TERRAIN_VERTEX. Null: flat, as a map is.
-   */
-  tilt: { id: string; angle: number; lift: number } | null = null;
   private entries = new Map<string, Entry>();
   private renderer: MapRenderer;
 
@@ -131,22 +125,6 @@ export class AreaTerrainLayer implements WorldLayer {
     this.renderer.requestRender();
   }
 
-  /** How much higher or lower than the middle of the view the ground seen at a slant is allowed for, metres: rows that far up or down are still asked for. */
-  private static readonly TILT_RELIEF_M = 400;
-
-  /**
-   * The rows of a land's grid a view shows, given the rows it would show flat: seen at a slant
-   * (see `tilt`) the grid is drawn in from north to south about the view's middle row, so more
-   * rows are in view, and ground higher or lower than the middle is lifted into it or out of it.
-   */
-  private slanted(land: AreaLand, y0: number, y1: number): [number, number] {
-    if (!this.tilt || (land.owner ?? land).id !== this.tilt.id) return [y0, y1];
-    const cos = Math.cos(this.tilt.angle);
-    const mid = (y0 + y1) / 2;
-    const half = ((y1 - y0) / 2 + (AreaTerrainLayer.TILT_RELIEF_M * Math.sin(this.tilt.angle) * this.tilt.lift) / (land.cellKm * 1000)) / cos;
-    return [mid - half, mid + half];
-  }
-
   /** The tiles of a land's grid a view lies over (none: `tx0 > tx1`), and the view in its cells. */
   private range(land: AreaLand, view: ViewRect) {
     const g = land.model.height;
@@ -156,7 +134,8 @@ export class AreaTerrainLayer implements WorldLayer {
     const turn = view.wrapW ? Math.round((r.x + r.w / 2 - (view.x0 + view.x1) / 2) / view.wrapW) * view.wrapW : 0;
     const x0 = (view.x0 + turn - r.x) * land.sx;
     const x1 = (view.x1 + turn - r.x) * land.sx;
-    const [y0, y1] = this.slanted(land, (view.y0 - r.y) * land.sy, (view.y1 - r.y) * land.sy);
+    const y0 = (view.y0 - r.y) * land.sy;
+    const y1 = (view.y1 - r.y) * land.sy;
     return { x0, y0, x1, y1, tx0: Math.max(0, Math.floor(x0 / TS)), tx1: Math.min(g.NX - 1, Math.floor(x1 / TS)), ty0: Math.max(0, Math.floor(y0 / TS)), ty1: Math.min(g.NY - 1, Math.floor(y1 / TS)) };
   }
 
@@ -228,17 +207,6 @@ export class AreaTerrainLayer implements WorldLayer {
       u.uPatOrigin = new Float32Array([land.rect.x, land.rect.y]);
       // its frame: the shader fades it out over the frame's outer part (a mask laid over it would be
       // a surface as great as the area on the screen, which close up no graphics card holds)
-      // (the slant, for the place being looked at so: the row at the middle of the view stays put,
-      // and the ground under it is not lifted, so the middle of the view is the same place as flat)
-      const place = land.owner ?? land;
-      if (this.tilt && place.id === this.tilt.id) {
-        const mx = (view.x0 + view.x1) / 2;
-        const my = (view.y0 + view.y1) / 2;
-        const [px, py] = place.toArea(mx, my);
-        const ground = place.model.height.get(Math.min(place.nx - 1, Math.max(0, Math.floor(px))), Math.min(place.ny - 1, Math.max(0, Math.floor(py))));
-        u.uTilt = new Float32Array([1, Math.cos(this.tilt.angle), (Math.sin(this.tilt.angle) * this.tilt.lift) / (land.cellKm * 1000), 0]);
-        u.uTiltPivot = new Float32Array([land.toArea(mx, my)[1], ground]);
-      } else u.uTilt = new Float32Array([0, 1, 0, 0]);
       // (a middle level's frame is the place's, a part of its own grid)
       const frame = land.frame;
       u.uFrameOrigin = new Float32Array([frame.x0, frame.y0]);
@@ -316,9 +284,7 @@ export class AreaTerrainLayer implements WorldLayer {
       const r = land.rect;
       const on = x1 > r.x && x0 < r.x + r.w && y1 > r.y && y0 < r.y + r.h;
       e.holder.visible = on;
-      if (!on) continue;
-      const [cy0, cy1] = this.slanted(land, (y0 - r.y) * land.sy, (y1 - r.y) * land.sy);
-      e.layer.cull((x0 - r.x) * land.sx, cy0, (x1 - r.x) * land.sx, cy1);
+      if (on) e.layer.cull((x0 - r.x) * land.sx, (y0 - r.y) * land.sy, (x1 - r.x) * land.sx, (y1 - r.y) * land.sy);
     }
   }
 

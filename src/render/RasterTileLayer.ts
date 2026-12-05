@@ -2,7 +2,7 @@ import { BufferImageSource, Container, Geometry, GlProgram, Mesh, Shader, Unifor
 import type { TextureSource } from 'pixi.js';
 import type { CellRect, RasterLayer, TerrainModel } from '../terrain/TerrainModel';
 import type { RasterArray, TileGrid } from '../terrain/TileGrid';
-import { FOG_FRAGMENT, TERRAIN_FRAGMENT, TERRAIN_VERTEX, TILE_VERTEX } from './shaders';
+import { FOG_FRAGMENT, TERRAIN_FRAGMENT, TILE_VERTEX } from './shaders';
 
 /** Cells of neighbour data copied around each tile texture (keeps shading seamless). */
 export const APRON = 4;
@@ -33,41 +33,6 @@ interface TileEntry {
 const MAKE_MS = 12;
 /** A tile not wanted for this many frames gives its textures back. */
 const KEEP_FRAMES = 240;
-/**
- * A tile of a layer that makes its tiles when wanted is drawn as a lattice of this many squares
- * a side, so that it can be seen at a slant (see TERRAIN_VERTEX): a point every four cells of a
- * tile of 256. Flat, the lattice is the tile's square all the same.
- */
-const TILT_MESH = 64;
-
-let lattice: { ts: number; geometry: Geometry } | null = null;
-/** The lattice all the tiles of such layers share: its points told from the tile's corner, its squares row by row from north to south. */
-function tileLattice(TS: number): Geometry {
-  if (lattice?.ts === TS) return lattice.geometry;
-  const N = TILT_MESH;
-  const step = TS / N;
-  const pos = new Float32Array((N + 1) * (N + 1) * 2);
-  for (let j = 0; j <= N; j++)
-    for (let i = 0; i <= N; i++) {
-      pos[(j * (N + 1) + i) * 2] = i * step;
-      pos[(j * (N + 1) + i) * 2 + 1] = j * step;
-    }
-  const index = new Uint32Array(N * N * 6);
-  let o = 0;
-  for (let j = 0; j < N; j++)
-    for (let i = 0; i < N; i++) {
-      const a = j * (N + 1) + i;
-      index[o++] = a;
-      index[o++] = a + 1;
-      index[o++] = a + N + 2;
-      index[o++] = a;
-      index[o++] = a + N + 2;
-      index[o++] = a + N + 1;
-    }
-  const geometry = new Geometry({ attributes: { aPosition: { buffer: pos, format: 'float32x2' } }, indexBuffer: index });
-  lattice = { ts: TS, geometry };
-  return geometry;
-}
 
 interface Segment {
   out: RasterArray;
@@ -125,12 +90,10 @@ export class RasterTileLayer {
    * back those no longer wanted.
    */
   private readonly sparse: boolean;
-  /** Its tiles are drawn as lattices of points, so that it can be seen at a slant (see tileLattice): a detail area's layer. */
-  private readonly lattice: boolean;
   private wanted = new Set<number>();
   private frame = 0;
 
-  constructor(model: TerrainModel, kind: Kind, styleUniforms: UniformGroup, ramp: TextureSource | null, picked: TextureSource | null = null, fine: TextureSource | null = null, ground: TextureSource | null = null, ground2: TextureSource | null = null, lattice = false) {
+  constructor(model: TerrainModel, kind: Kind, styleUniforms: UniformGroup, ramp: TextureSource | null, picked: TextureSource | null = null, fine: TextureSource | null = null, ground: TextureSource | null = null, ground2: TextureSource | null = null) {
     this.model = model;
     this.kind = kind;
     this.styleUniforms = styleUniforms;
@@ -143,12 +106,11 @@ export class RasterTileLayer {
     this.Sh = model.biome.TS + APRON * 2;
     this.Sw = model.water.TS + APRON * 2;
     if (model.W % model.TS !== 0) throw new Error('Grid width must be a multiple of the tile size');
-    if (kind === 'terrain' && !terrainProgram) terrainProgram = GlProgram.from({ vertex: TERRAIN_VERTEX, fragment: TERRAIN_FRAGMENT, name: 'terrain' });
+    if (kind === 'terrain' && !terrainProgram) terrainProgram = GlProgram.from({ vertex: TILE_VERTEX, fragment: TERRAIN_FRAGMENT, name: 'terrain' });
     if (kind === 'fog' && !fogProgram) fogProgram = GlProgram.from({ vertex: TILE_VERTEX, fragment: FOG_FRAGMENT, name: 'fog' });
     this.buildDefaults();
     const g = model.height;
     this.sparse = kind === 'terrain' && !!g.source;
-    this.lattice = kind === 'terrain' && (this.sparse || lattice);
     if (!this.sparse) for (let ty = 0; ty < g.NY; ty++) for (let tx = 0; tx < g.NX; tx++) this.createTile(tx, ty);
   }
 
@@ -238,13 +200,10 @@ export class RasterTileLayer {
     const y0 = ty * TS;
     const x1 = x0 + TS;
     const y1 = Math.min(this.model.H, y0 + TS);
-    // (a layer that makes its tiles when wanted: the lattice its tiles share, see tileLattice)
-    const geometry = this.lattice
-      ? tileLattice(TS)
-      : new Geometry({
-          attributes: { aPosition: { buffer: new Float32Array([x0, y0, x1, y0, x1, y1, x0, y1]), format: 'float32x2' } },
-          indexBuffer: new Uint32Array([0, 1, 2, 0, 2, 3]),
-        });
+    const geometry = new Geometry({
+      attributes: { aPosition: { buffer: new Float32Array([x0, y0, x1, y0, x1, y1, x0, y1]), format: 'float32x2' } },
+      indexBuffer: new Uint32Array([0, 1, 2, 0, 2, 3]),
+    });
     const key = ty * this.model.height.NX + tx;
     const hTS = this.model.biome.TS;
     // half-res texture origin, in half-res grid cells
@@ -261,7 +220,6 @@ export class RasterTileLayer {
             uWatSize: { value: this.Sw, type: 'f32' },
             uLakeOn: { value: 0, type: 'f32' },
             uRiverOn: { value: 0, type: 'f32' },
-            uGridLocal: { value: this.lattice ? 1 : 0, type: 'f32' },
           })
         : new UniformGroup({
             uTexOrigin: { value: halfOrigin, type: 'vec2<f32>' },
@@ -285,8 +243,6 @@ export class RasterTileLayer {
       seen: this.frame,
     };
     entry.mesh.visible = this.kind === 'terrain' && !this.sparse;
-    // (drawn from north to south, so that at a slant nearer ground is drawn over farther)
-    if (this.lattice) entry.mesh.zIndex = key;
     this.tiles.set(key, entry);
     this.container.addChild(entry.mesh);
   }
@@ -298,8 +254,6 @@ export class RasterTileLayer {
         glProgram: terrainProgram!,
         resources: {
           uHeight: (own.height ?? this.defaults.height)!,
-          uHeightV: (own.height ?? this.defaults.height)!,
-          uLakeV: (own.lake ?? this.defaults.lake)!,
           uBiomeA: (own.biomeA ?? this.defaults.biome)!,
           uBiomeB: (own.biomeB ?? this.defaults.biome)!,
           uWater: (own.water ?? this.defaults.water)!,

@@ -11,7 +11,6 @@ import type { MapRenderer } from '../render/MapRenderer';
 import { STYLE_PRESETS } from '../render/styles';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
-import { useDrawProbes } from '../store/viewInfo';
 import type { CellRect, TerrainModel, TileChange } from '../terrain/TerrainModel';
 import { AreaLand, joinOwnLakes, KERNEL_VERSION, MIDDLE_RATIO, type OwnBiomes, type OwnLakes } from '../terrain/areaLand';
 import { lakeShapes } from '../terrain/areaLakeShapes';
@@ -219,7 +218,6 @@ class AreaLands {
         if (s.doc.areas !== prev.doc.areas || s.doc.view.style !== prev.doc.view.style) this.drawLakes();
       }),
     );
-    this.unsubs.push(useDrawProbes.subscribe((s, was) => s.tilt !== was.tilt && this.syncTilt()));
     // tiles of areas deleted in an earlier session go
     void dropOrphanAreaTiles(projectId, new Set(Object.keys(useDoc.getState().doc.areas))).catch((e) => console.warn('Could not tidy the areas’ tiles', e));
     this.schedule(0);
@@ -242,7 +240,6 @@ class AreaLands {
     this.lakeRecordTimers.clear();
     this.lakeLayer?.destroy();
     this.lakeLayer = null;
-    if (this.renderer) this.renderer.only = null;
     this.renderer = null;
     this.world = null;
     this.insideId = null;
@@ -310,24 +307,6 @@ class AreaLands {
     this.tellShown();
     this.onChange?.();
     this.renderer?.requestRender();
-  }
-
-  /** The slant the trial view looks at, from straight down (degrees), and how many times their true size heights are drawn. */
-  private static readonly TILT_DEG = 50;
-  private static readonly TILT_LIFT = 1;
-
-  /**
-   * The tilted view, a trial: while its switch is on and an area is being worked in, that area
-   * alone is drawn, at a slant (see AreaTerrainLayer.tilt), the rest of the map left out:
-   * nothing else of the map knows of the slant yet.
-   */
-  private syncTilt() {
-    if (!this.layer || !this.renderer) return;
-    const land = this.inside;
-    const on = useDrawProbes.getState().tilt && !!land;
-    this.layer.tilt = on ? { id: land!.id, angle: (AreaLands.TILT_DEG * Math.PI) / 180, lift: AreaLands.TILT_LIFT } : null;
-    this.renderer.only = on ? this.layer.container : null;
-    this.renderer.requestRender();
   }
 
   /** Places being painted in without having been entered: not let go of while the brush is down, though nothing is kept of them yet. */
@@ -708,7 +687,6 @@ class AreaLands {
       st.setBrush(g, { radiusKm: Math.min(r.max, Math.max(r.min, longKm / 12)) });
     }
     st.notify(t('Inside “{name}”: brushes shape its own fine grid. Esc leaves it.', { name: area.name }));
-    this.syncTilt();
   }
 
   /** Leave the area being worked in: the view is free again, the brushes as they were. */
@@ -716,7 +694,6 @@ class AreaLands {
     const id = this.insideId;
     if (!id) return;
     this.insideId = null;
-    this.syncTilt();
     this.renderer?.camera.setBounds(null);
     this.renderer?.viewChanged();
     if (this.worldBrushes) {
