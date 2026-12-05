@@ -36,6 +36,8 @@ export interface DrawProbes {
   coverSet: 'gouache' | 'ink';
   /** The rivers' current runs: close up, the strokes of the current are carried downstream (the map is then drawn again and again while a river is in view). */
   waterFlow: boolean;
+  /** A trial: inside a detail place, its relief is seen at a slant (see areaLands.syncTilt). To look at only: nothing else of the map, and no tool, knows of the slant yet. Not kept between sessions. */
+  tilt: boolean;
 }
 /** Where the two of them a person chooses are kept between sessions (the close-up look and the rivers' current: see the Display panel). */
 const LOOK_KEY = 'loremapper.closeUpLook';
@@ -47,7 +49,7 @@ const kept = (key: string): string | null => {
     return null;
   }
 };
-export const useDrawProbes = create<DrawProbes>(() => ({ coverRelief: true, coverDetail: true, coverSet: kept(LOOK_KEY) === 'ink' ? 'ink' : 'gouache', waterFlow: kept(FLOW_KEY) !== 'off' }));
+export const useDrawProbes = create<DrawProbes>(() => ({ coverRelief: true, coverDetail: true, coverSet: kept(LOOK_KEY) === 'ink' ? 'ink' : 'gouache', waterFlow: kept(FLOW_KEY) !== 'off', tilt: false }));
 useDrawProbes.subscribe((s, was) => {
   try {
     if (s.coverSet !== was.coverSet) localStorage.setItem(LOOK_KEY, s.coverSet);

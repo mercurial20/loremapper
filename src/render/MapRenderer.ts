@@ -131,6 +131,8 @@ export class MapRenderer {
       uFrame: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
       uFrameEdge: { value: 0, type: 'f32' },
       uFrameOrigin: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
+      uTilt: { value: new Float32Array([0, 1, 0, 0]), type: 'vec4<f32>' },
+      uTiltPivot: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
       uFlowBox: { value: new Float32Array([0, 0, 1, 1]), type: 'vec4<f32>' },
       uLakeSelLevel: { value: -30000, type: 'f32' },
       uPickedKind: { value: 0, type: 'f32' },
@@ -210,6 +212,12 @@ export class MapRenderer {
     const uniforms = new UniformGroup(defs as never);
     return { layer: new RasterTileLayer(model, 'terrain', uniforms, this.ramp, this.picked, null, this.ground, this.ground2), uniforms };
   }
+
+  /**
+   * Set: this layer alone is drawn, the rest of the map left out (the tilted view of a detail
+   * place, a trial: nothing else of the map knows of the slant yet).
+   */
+  only: Container | null = null;
 
   /** The mask the picked land's shore is lit by, of the world's cells (a detail area's layer goes back to it when it has none of its own). */
   get pickedMask(): TextureSource {
@@ -597,6 +605,8 @@ export class MapRenderer {
     let first = true;
     for (const root of this.roots) {
       if (!root.container.visible) continue;
+      // (a trial view of one layer alone: see `only`)
+      if (this.only && root.container !== this.only) continue;
       for (const { m, ox } of copies) {
         root.cull?.(x0 - ox, y0, x1 - ox, y1);
         this.renderer.render({ container: root.container, transform: m, clear: first, target });

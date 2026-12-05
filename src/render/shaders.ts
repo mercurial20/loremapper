@@ -17,6 +17,55 @@ void main() {
 `;
 
 /**
+ * The terrain's tiles. Flat, a tile is a square of the grid as it lies. Tilted (a trial: a detail
+ * place seen at a slant, see AreaTerrainLayer.tilt), a tile is a lattice of points, each lifted
+ * up the screen by the height of the ground under it (or of the water standing over that
+ * ground), and the grid drawn in from north to south about a row that stays put: an oblique
+ * view from the south, with no perspective. The points of a tile run north to south and the
+ * tiles are drawn in that order, so nearer ground is drawn over farther. What a pixel shows is
+ * still worked out by its place on the grid (vWorld), as flat.
+ */
+export const TERRAIN_VERTEX = /* glsl */ `#version 300 es
+in vec2 aPosition;
+out vec2 vWorld;
+
+uniform mat3 uProjectionMatrix;
+uniform mat3 uWorldTransformMatrix;
+uniform mat3 uTransformMatrix;
+// (the tile's heights and lakes, as the fragment shader has them, under names of their own: a
+// sampler shared by both shaders must have one precision in both)
+uniform highp sampler2D uHeightV;
+uniform highp sampler2D uLakeV;
+uniform float uLakeOn;
+uniform vec2 uTexOrigin;
+// 1: aPosition is told from the tile's corner (a lattice shared by all the tiles of a layer)
+uniform float uGridLocal;
+uniform float uSea;
+// the slant: whether on; how much a step north to south is drawn in; cells up the screen to a metre of height
+uniform vec4 uTilt;
+// the row of the grid that stays where it is, and the height that is not lifted
+uniform vec2 uTiltPivot;
+
+void main() {
+  vec2 pos = aPosition + uGridLocal * (uTexOrigin + 4.0);
+  vWorld = pos;
+  if (uTilt.x > 0.5) {
+    ivec2 size = textureSize(uHeightV, 0);
+    ivec2 c = clamp(ivec2(floor(pos - uTexOrigin)), ivec2(0), size - 1);
+    float h = texelFetch(uHeightV, c, 0).r;
+    if (uLakeOn > 0.5) {
+      float l = texelFetch(uLakeV, c, 0).r;
+      if (l > -20000.0 && l < 25000.0) h = max(h, l);
+    }
+    h = max(h, uSea);
+    pos.y = uTiltPivot.x + (pos.y - uTiltPivot.x) * uTilt.y - (h - uTiltPivot.y) * uTilt.z;
+  }
+  mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
+  gl_Position = vec4((mvp * vec3(pos, 1.0)).xy, 0.0, 1.0);
+}
+`;
+
+/**
  * Noise library. Every world-anchored noise lattice wraps exactly once
  * around the planet (its frequency is snapped so the circumference holds an
  * integer number of cells), so nothing shows a seam at the antimeridian.
