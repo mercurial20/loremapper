@@ -268,7 +268,7 @@ export class RoadStrip {
     this.geometry = this.makeGeometry(mesh.positions, mesh.road, mesh.indices);
     this.verge.geometry = this.geometry;
     this.paving.geometry = this.geometry;
-    old.destroy();
+    old.destroy(true);
     for (const g of this.uniforms) {
       const u = g.uniforms as Record<string, unknown>;
       u.uHalf = look.half;
@@ -301,6 +301,6 @@ export class RoadStrip {
   destroy() {
     this.verge.destroy();
     this.paving.destroy();
-    this.geometry.destroy();
+    this.geometry.destroy(true);
   }
 }

@@ -280,6 +280,9 @@ export class Part {
     program ??= GlProgram.from({ vertex: VERTEX, fragment: FRAGMENT, name: 'buildings' });
     this.mesh = new Mesh({ geometry: Part.geometry({ pos: [], col: [], idx: [] }), shader: new Shader({ glProgram: program, resources: { part: this.uniforms } }) });
     this.mesh.visible = false;
+    // (a mesh destroyed leaves its geometry and the geometry's buffers to the renderer, which lets
+    // them go only after a minute unused: they go with the mesh, at once)
+    this.mesh.once('destroyed', () => this.mesh.geometry.destroy(true));
   }
 
   private static geometry(m: ColourMesh): Geometry {
@@ -298,7 +301,9 @@ export class Part {
   set(m: ColourMesh | null) {
     const old = this.mesh.geometry;
     this.mesh.geometry = Part.geometry(m ?? { pos: [], col: [], idx: [] });
-    old.destroy();
+    // (with its buffers: a geometry destroyed without them leaves them held for a minute more,
+    // and a city's roofs are megabytes each time they are made again)
+    old.destroy(true);
     this.mesh.visible = !!m && m.idx.length > 0;
   }
 

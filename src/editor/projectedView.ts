@@ -302,7 +302,9 @@ export class ProjectedView {
 
   destroy() {
     this.overlay.remove();
+    const geometry = this.mesh.geometry;
     this.container.destroy({ children: true });
+    geometry.destroy(true);
     this.rt.destroy(true);
   }
 }

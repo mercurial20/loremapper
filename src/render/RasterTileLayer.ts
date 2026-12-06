@@ -44,6 +44,13 @@ interface Segment {
 let terrainProgram: GlProgram | null = null;
 let fogProgram: GlProgram | null = null;
 
+/** A tile's mesh destroyed with its geometry and the geometry's buffers (a mesh destroyed alone leaves them to the renderer, held a minute more). */
+function dropMesh(mesh: Mesh<Geometry, Shader>) {
+  const geometry = mesh.geometry;
+  mesh.destroy();
+  geometry.destroy(true);
+}
+
 /**
  * Draws a sparse raster layer as one quad per tile with a custom shader.
  * Brush edits re-upload only the tiles whose texture (incl. apron) was touched.
@@ -150,7 +157,7 @@ export class RasterTileLayer {
   private dropTile(key: number, t: TileEntry) {
     this.container.removeChild(t.mesh);
     t.mesh.shader?.destroy(false);
-    t.mesh.destroy();
+    dropMesh(t.mesh);
     for (const s of Object.values(t.own)) s?.destroy();
     this.tiles.delete(key);
     this.tileUniforms.delete(key);
@@ -651,7 +658,7 @@ export class RasterTileLayer {
     // shaders first, so no bind group still references a texture being destroyed
     for (const t of this.tiles.values()) {
       t.mesh.shader?.destroy(false);
-      t.mesh.destroy();
+      dropMesh(t.mesh);
       for (const s of Object.values(t.own)) s?.destroy();
     }
     for (const s of Object.values(this.defaults)) s?.destroy();
