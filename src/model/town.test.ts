@@ -28,6 +28,7 @@ function env(over: Partial<VillageEnv> = {}): VillageEnv {
     newId: () => `id-${n++}`,
     // (a market town about its square, unless a test asks for another form or for the form the ground asks for)
     form: 'market',
+    walls: false,
     ...over,
   };
 }
@@ -127,6 +128,44 @@ describe('a town planned', () => {
     expect(harbour.buildings.filter((b) => b.kind === 'warehouse').length).toBeGreaterThanOrEqual(3);
     expect(harbour.buildings.some((b) => b.kind === 'boathouse')).toBe(true);
     for (const b of harbour.buildings) expect(lake(b.x, b.y)).toBe(false);
+  });
+
+  it('has a wall about it: towers at its corners, a gatehouse where a street goes through, a castle; lanes end at it, houses stand within and a few without', () => {
+    const plan = planTown(env({ walls: true }))!;
+    const bs = plan.buildings;
+    const count = (kind: string) => bs.filter((b) => b.kind === kind).length;
+    expect(count('wall')).toBeGreaterThan(18);
+    expect(count('tower')).toBeGreaterThan(16);
+    expect(count('gatehouse')).toBeGreaterThanOrEqual(3);
+    expect(count('gatehouse')).toBeLessThanOrEqual(5);
+    expect(count('castle')).toBe(1);
+    // (the wall runs some 240 m from the middle, a kilometre and a half round)
+    const walls = bs.filter((b) => b.kind === 'wall');
+    for (const w of walls) expect(Math.abs(far(w) - 240)).toBeLessThan(60);
+    const round = walls.reduce((sum, w) => sum + w.w, 0);
+    expect(round).toBeGreaterThan(1100);
+    expect(round).toBeLessThan(1700);
+    // (a gatehouse stands on a street out of the square; no other building on a street, none into another)
+    const lines: RoadLine[] = plan.streets.map((st) => lineOf(st, s));
+    for (const g of bs.filter((b) => b.kind === 'gatehouse')) expect(onRoad(g, lines.filter((_, i) => plan.streets[i].main), s)).toBe(true);
+    let bad = 0;
+    for (let i = 0; i < bs.length; i++) {
+      for (let j = i + 1; j < bs.length; j++) if (Math.abs(far(bs[i]) - far(bs[j])) < 80 && overlaps(bs[i], bs[j], s, 0)) bad++;
+      if (bs[i].kind !== 'gatehouse' && onRoad(bs[i], lines, s)) bad++;
+    }
+    expect(bad).toBe(0);
+    // (a lane does not go through the wall: all of it lies within, or all without)
+    for (const st of plan.streets) if (!st.main) expect(st.points.some((p) => far({ x: p[0], y: p[1] }) < 222) && st.points.some((p) => far({ x: p[0], y: p[1] }) > 258)).toBe(false);
+    // (most houses stand within the wall, some without: its suburbs)
+    const houses = bs.filter((b) => !['wall', 'tower', 'gatehouse', 'castle'].includes(b.kind ?? ''));
+    const within = houses.filter((b) => far(b) < 240).length;
+    expect(within).toBeGreaterThan(houses.length * 0.6);
+    expect(houses.length - within).toBeGreaterThan(10);
+    // (by a river 60 m off, the wall is drawn in to the bank and none stands in the water)
+    const river = (x: number, y: number) => m(x, y)[1] > 160;
+    const by = planTown(env({ walls: true, wetAt: river }))!;
+    for (const b of by.buildings) expect(river(b.x, b.y)).toBe(false);
+    expect(by.buildings.filter((b) => b.kind === 'wall').length).toBeGreaterThan(14);
   });
 
   it('is the same town for the same seed, lies along a road that is there, and is not planned in water', () => {

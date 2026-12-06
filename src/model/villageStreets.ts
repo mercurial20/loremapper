@@ -69,6 +69,8 @@ export interface VillageEnv {
   about?: Surroundings;
   /** Which biome a point of the world is of, by its id: a hunter's lodge stands in the forest, a paddock on grass. Not given: anywhere will do. */
   biomeAt?(x: number, y: number): string | undefined;
+  /** A town: whether it has a wall about it; not given: by chance, six towns in ten. */
+  walls?: boolean;
   /** The form the settlement is to have; not given: the form its ground and its living ask for. */
   form?: VillageForm | TownForm;
 }

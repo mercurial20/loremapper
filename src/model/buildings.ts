@@ -352,6 +352,25 @@ export const BUILDING_PACK: BuildingKind[] = [
   { id: 'kiln', name: N_('Charcoal kiln'), shape: { w: 6, d: 6, rot: 0, storeys: 1, roof: 'hip', cover: 'turf' } },
   { id: 'windmill', name: N_('Windmill'), shape: { w: 7, d: 7, rot: 0, storeys: 4, roof: 'hip', cover: 'shingle' } },
   { id: 'boathouse', name: N_('Boathouse'), shape: { w: 10, d: 5, rot: 0, storeys: 1, roof: 'gable', cover: 'shingle' } },
+  // (a town's wall is built of these: lengths of wall between towers, a gatehouse where a street goes through; a castle on the height)
+  { id: 'wall', name: N_('Town wall'), shape: { w: 40, d: 2.6, rot: 0, storeys: 3, roof: 'flat', cover: 'slate' } },
+  {
+    id: 'castle',
+    name: N_('Castle'),
+    shape: { w: 34, d: 30, rot: 0, storeys: 3, roof: 'flat', cover: 'slate' },
+    parts: [
+      { u: 0, v: -0.46, w: 0.86, d: 0.08, storeys: 3, roof: 'flat' },
+      { u: 0, v: 0.46, w: 0.86, d: 0.08, storeys: 3, roof: 'flat' },
+      { u: -0.46, v: 0, w: 0.08, d: 0.86, storeys: 3, roof: 'flat' },
+      { u: 0.46, v: 0, w: 0.08, d: 0.86, storeys: 3, roof: 'flat' },
+      { u: 0.1, v: -0.22, w: 0.6, d: 0.3, storeys: 3, roof: 'gable' },
+      { u: -0.22, v: 0.16, w: 0.36, d: 0.4, storeys: 6, roof: 'hip' },
+      { u: -0.42, v: -0.42, w: 0.2, d: 0.22, storeys: 5, roof: 'hip' },
+      { u: 0.42, v: -0.42, w: 0.2, d: 0.22, storeys: 5, roof: 'hip' },
+      { u: 0.42, v: 0.42, w: 0.2, d: 0.22, storeys: 5, roof: 'hip' },
+      { u: -0.42, v: 0.42, w: 0.2, d: 0.22, storeys: 5, roof: 'hip' },
+    ],
+  },
   { id: 'granary', name: N_('Granary'), shape: { w: 7, d: 5, rot: 0, storeys: 2, roof: 'hip', cover: 'thatch' } },
   { id: 'well', name: N_('Well'), shape: { w: 2.5, d: 2.5, rot: 0, storeys: 1, roof: 'hip', cover: 'shingle' } },
   {
