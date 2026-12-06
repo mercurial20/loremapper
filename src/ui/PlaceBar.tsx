@@ -1,7 +1,7 @@
-import { SquareDashed, Wand2 } from 'lucide-react';
+import { MapPin, SquareDashed, Wand2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { setPlaceKind } from '../editor/buildings';
-import { generateCountry, generateTown, generateVillage } from '../editor/village';
+import { generateCountry, offerSites, pickSite } from '../editor/village';
 import type { AreaKind } from '../model/types';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
@@ -19,9 +19,26 @@ export function PlaceBar() {
   const name = useDoc((s) => (id ? s.doc.areas[id]?.name : undefined));
   const kind = useDoc((s) => (id ? s.doc.areas[id]?.kind : undefined));
   const set = useEditor((s) => s.set);
+  const pick = useEditor((s) => s.sitePick);
   if (!id || name === undefined) return null;
-  /** A village generated in the place: where it stands is chosen from the lie of the land (see editor/village.ts). */
-  const generate = () => void generateVillage(id);
+  // (a settlement's site is being chosen: the offers, each with what speaks for it; the map takes the click too)
+  if (pick && pick.area === id)
+    return (
+      <div className="projection-banner place-bar site-pick" role="status">
+        <MapPin size={14} /> <b>{pick.what === 'town' ? t('Where is the town to stand?') : t('Where is the village to stand?')}</b>
+        {pick.sites.map((site, i) => (
+          <button key={i} className={i === 0 ? 'btn small primary' : 'btn small'} onClick={() => void pickSite(site.x, site.y, i)} title={i === 0 ? t('The site the lie of the place suits best') : undefined}>
+            {i + 1} · {site.why.map((w) => t(w)).join(', ')}
+          </button>
+        ))}
+        <span className="site-pick-own">{t('or click any place of your own on the map')}</span>
+        <button className="btn small" onClick={() => set({ sitePick: null })} title={t('Give up (Esc)')}>
+          {t('Cancel')}
+        </button>
+      </div>
+    );
+  /** A village to be generated in the place: its best sites are offered, and the user chooses one or a place of their own (see editor/village.ts). */
+  const generate = () => void offerSites(id, 'village');
   return (
     <div className="projection-banner place-bar" role="status">
       <SquareDashed size={14} /> <b>{name}</b>
@@ -39,7 +56,7 @@ export function PlaceBar() {
         </button>
       )}
       {(kind === 'city' || kind === 'relief' || kind === undefined) && (
-        <button className="btn small" onClick={() => void generateTown(id)} title={t('A market town is made where the lie of the place suits one best: a market square with its hall, the church and the town hall by it, streets out of it to the roads, some hundreds of houses, close in the middle; and the villages about it are joined to it by road. One step to undo; everything can then be changed by hand.')}>
+        <button className="btn small" onClick={() => void offerSites(id, 'town')} title={t('A market town is made where the lie of the place suits one best: a market square with its hall, the church and the town hall by it, streets out of it to the roads, some hundreds of houses, close in the middle; and the villages about it are joined to it by road. One step to undo; everything can then be changed by hand.')}>
           <Wand2 size={13} /> {t('Generate a town')}
         </button>
       )}

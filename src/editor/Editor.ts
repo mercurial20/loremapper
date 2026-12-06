@@ -428,6 +428,7 @@ class Editor {
       this.applyProjection(a, !b || !a || a.id !== b.id || a.extent !== b.extent);
     }
     if (s.peaks !== prev.peaks) this.peaks.push();
+    if (s.sitePick !== prev.sitePick) this.layers?.sitePick.set(s.sitePick?.sites ?? []);
     if (s.units !== prev.units) {
       this.layers?.peaks.invalidate();
       renderer.requestRender();

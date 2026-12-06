@@ -1,6 +1,7 @@
 import { track } from '../analytics';
 import { clampRadius, fitBrushToView } from '../editor/brushSize';
 import { editor } from '../editor/Editor';
+import { pickSite } from '../editor/village';
 import { useDoc } from '../store/docStore';
 import { brushGroupOf, useEditor } from '../store/editorStore';
 import type { ToolId } from '../store/tools';
@@ -165,6 +166,11 @@ function toolController() {
     s.alt = e.altKey;
     const [x, y] = s.world(e);
     s.pointer = { ...s.pointer, x, y, inside: true };
+    // (a settlement's site is being chosen: this click chooses it, whatever tool is in hand)
+    if (e.button === 0 && useEditor.getState().sitePick) {
+      void pickSite(x, y);
+      return;
+    }
     if (e.button === 1 || e.button === 2 || s.tool === 'pan') {
       if (e.button === 0) track('tool_used', { tool: s.tool });
       s.drag = panning(s, e);

@@ -1,6 +1,7 @@
 import { smoothstep, uid } from '../core/math';
 import { BIOMES } from '../core/planet';
 import { t } from '../i18n';
+import { N_ } from '../i18n/mark';
 import type { Building, Scale } from '../model/buildings';
 import type { RoadLine } from '../model/buildingRules';
 import { history } from '../model/history';
@@ -18,7 +19,7 @@ import type { RasterArray } from '../terrain/TileGrid';
 import { areaLands } from './areaLands';
 import { settlementsOf } from '../model/settlements';
 import { planOf, type Plot } from '../model/plots';
-import { biomeIdAt, chooseSite, surroundings, TOWN_NEED, VILLAGE_NEED } from '../model/site';
+import { biomeIdAt, chooseSite, chooseSites, surroundings, TOWN_NEED, VILLAGE_NEED } from '../model/site';
 import { planTown } from '../model/town';
 import { allBuildings, groundAt, roadLines, scaleAt, wetAt, withAll, withAllPlots } from './buildings';
 import { editor } from './Editor';
@@ -259,7 +260,7 @@ function paintFields(land: AreaLand, plan: VillagePlan, reach: (x: number, y: nu
  * model/villageStreets.ts) and not the one its ground asks for. Returns how many houses
  * it has; 0: there was no room for a village (and it is said why).
  */
-export async function generateSettlement(areaId: string, what: 'village' | 'town', at?: [number, number], form?: VillageForm | TownForm, how: { apartM?: number; quiet?: boolean } = {}): Promise<number> {
+export async function generateSettlement(areaId: string, what: 'village' | 'town', at?: [number, number], form?: VillageForm | TownForm, how: { apartM?: number; quiet?: boolean; fly?: boolean } = {}): Promise<number> {
   const town = what === 'town';
   const label = town ? t('Generate a town') : t('Generate a village');
   const st = useEditor.getState();
@@ -332,7 +333,7 @@ export async function generateSettlement(areaId: string, what: 'village' | 'town
         : t('A village of {n} houses was made: its streets, houses and fields can be changed by hand', told),
   );
   // (the view is brought to the village: it stands where the land said, not where the view was)
-  if (!at && !how.quiet) {
+  if ((!at || how.fly) && !how.quiet) {
     const made = settlementsOf({ [areaId]: useDoc.getState().doc.areas[areaId] }, scaleAt).find((v) => plan.buildings.some((b) => b.id === v.chief.id));
     if (made) flyToSettlement(made);
   }
@@ -373,4 +374,71 @@ export async function generateCountry(areaId: string): Promise<number> {
   st.notify(t('A town and {m} villages about it were made, joined by roads: all of it can be changed by hand', { m: villages }));
   flyTo({ x: area.x, y: area.y, w: area.w, h: area.h }, 0.9);
   return villages;
+}
+
+/** How many sites are offered for a settlement, and how near an offered site's mark a click is its own, px. */
+const SITES_OFFERED = 4;
+const SITE_HIT_PX = 18;
+
+/**
+ * The choosing of a settlement's site begun: the place is surveyed and its best sites are
+ * offered, each with what speaks for it (see model/site.ts), marked on the map; the next click
+ * chooses one of them, or any point of the place (see pickSite). The view is brought to the
+ * whole place, so that the offers are all seen.
+ */
+export async function offerSites(areaId: string, what: 'village' | 'town'): Promise<void> {
+  const st = useEditor.getState();
+  const area = useDoc.getState().doc.areas[areaId];
+  const read = await surveyPlace(areaId);
+  if (!area || !read) return;
+  const { sv } = read;
+  const count = Object.values(useDoc.getState().doc.areas).reduce((sum, a) => sum + (a.kind === 'village' ? 1 : 0), 0);
+  const sites = chooseSites(sv, what === 'town' ? TOWN_NEED : VILLAGE_NEED, `${areaId}-${count}`, SITES_OFFERED).map((site) => {
+    const about = surroundings(sv, site.x, site.y);
+    const [i, j] = sv.at(site.x, site.y).map(Math.round);
+    const why: string[] = [];
+    const water = Math.min(about.stillM, about.riverM);
+    if (about.stillM < 400) why.push(N_('by the lake'));
+    else if (about.riverM < 350) why.push(N_('by the river'));
+    else why.push(water < 1100 ? N_('water a walk off') : N_('far from water'));
+    if (sv.toRoad[j * sv.cols + i] <= 150) why.push(N_('on the road'));
+    const land = Object.entries(about.land).sort((a, b) => b[1] - a[1])[0];
+    const ground: Record<string, string> = { forest: N_('in the forest'), steppe: N_('on the steppe'), farm: N_('on fertile land'), grass: N_('on open grass') };
+    if (land && land[1] >= 0.45 && ground[land[0]]) why.push(ground[land[0]]);
+    why.push(about.slope > 0.06 ? N_('on a slope') : N_('on level ground'));
+    return { x: site.x, y: site.y, why: why.slice(0, 3) };
+  });
+  if (!sites.length) {
+    st.notify(
+      what === 'town'
+        ? t('No room for a town in this place: it needs level dry ground some 600 m across with land about it, apart from the settlements that are there. A place of 3 km and more suits a town.')
+        : t('No room for a village in this place: it needs level dry ground some hundreds of metres across, apart from the settlements that are there.'),
+      'error',
+    );
+    return;
+  }
+  st.set({ sitePick: { area: areaId, what, sites } });
+  flyTo({ x: area.x, y: area.y, w: area.w, h: area.h }, 0.85);
+}
+
+/**
+ * A site chosen for the settlement being generated (see offerSites): the offered site whose mark
+ * the click fell on, or the point clicked itself where it lies in the place (a site of the
+ * user's own). `offer`: the site of that place in the offers, chosen from the bar and not on
+ * the map. The settlement is generated there and the view brought to it.
+ */
+export async function pickSite(x: number, y: number, offer?: number): Promise<void> {
+  const st = useEditor.getState();
+  const pick = st.sitePick;
+  if (!pick) return;
+  const area = useDoc.getState().doc.areas[pick.area];
+  const zoom = editor.renderer?.camera.zoom ?? 1;
+  const hit = offer !== undefined ? pick.sites[offer] : pick.sites.find((site) => Math.hypot(site.x - x, site.y - y) * zoom <= SITE_HIT_PX);
+  const at: [number, number] | null = hit ? [hit.x, hit.y] : area && x >= area.x && y >= area.y && x <= area.x + area.w && y <= area.y + area.h ? [x, y] : null;
+  if (!at) {
+    st.notify(t('Click within the place: a settlement is generated in the place you are in.'), 'error');
+    return;
+  }
+  st.set({ sitePick: null });
+  await generateSettlement(pick.area, pick.what, at, undefined, { fly: true });
 }

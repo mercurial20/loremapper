@@ -9,6 +9,7 @@ import { PathLayer } from '../render/PathLayer';
 import { PeakLayer } from '../render/PeakLayer';
 import { BuildingMarkLayer } from '../render/BuildingMarkLayer';
 import { SettlementLayer } from '../render/SettlementLayer';
+import { SitePickLayer } from '../render/SitePickLayer';
 import { ReferenceLayer } from '../render/ReferenceLayer';
 import { LabelLayer, TerritoryLayer } from '../render/TerritoryLayer';
 import { useEditor } from '../store/editorStore';
@@ -30,6 +31,7 @@ export interface Layers {
   peaks: PeakLayer;
   settlements: SettlementLayer;
   buildingMarks: BuildingMarkLayer;
+  sitePick: SitePickLayer;
   overlay: OverlayLayer;
   reference: ReferenceLayer;
 }
@@ -86,6 +88,8 @@ export function buildLayers(renderer: MapRenderer, model: TerrainModel): Layers 
   const settlements = new SettlementLayer(renderer.camera, model.W, scale);
   // (signs over the buildings that matter, at the middle distance: over the roofs, under the settlements' marks)
   const buildingMarks = new BuildingMarkLayer(renderer.camera, scale);
-  renderer.addLayers([reference, territories, borders, paths, buildings, objects, buildingMarks, settlements, names, labels, peaks], overlay);
-  return { objects, paths, buildings, borders, territories, labels, names, peaks, settlements, buildingMarks, overlay, reference };
+  // (the sites offered for a settlement about to be generated: over everything, for they are to be clicked)
+  const sitePick = new SitePickLayer(renderer.camera, () => renderer.requestRender());
+  renderer.addLayers([reference, territories, borders, paths, buildings, objects, buildingMarks, settlements, names, labels, peaks, sitePick], overlay);
+  return { objects, paths, buildings, borders, territories, labels, names, peaks, settlements, buildingMarks, sitePick, overlay, reference };
 }

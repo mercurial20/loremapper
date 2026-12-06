@@ -3184,3 +3184,7 @@ input[type='range']::-moz-range-thumb {
 .building-tile.active { border-color: #f0b84a; box-shadow: 0 0 0 1px #f0b84a inset; }
 .building-tile img { display: block; image-rendering: auto; }
 .building-tile span { font-size: 10px; line-height: 1.15; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A settlement's site being chosen: the offers in the bar over the map. */
+.place-bar.site-pick { flex-wrap: wrap; max-width: min(92%, 980px); row-gap: 6px; border-radius: 14px; padding: 8px 12px; }
+.place-bar .site-pick-own { font-size: 12px; opacity: 0.8; }

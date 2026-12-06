@@ -101,6 +101,8 @@ interface EditorState {
   buildingShape: BuildingShape;
   /** The detail area being worked inside (its relief brushes shape its own grid), if any. */
   insideArea: string | null;
+  /** A settlement is about to be generated and its site is being chosen: in which place, a village or a town, and the sites offered (the world's cells, the best first, each with what speaks for it). The next click on the map chooses: an offered site, or any point of the place. */
+  sitePick: { area: string; what: 'village' | 'town'; sites: { x: number; y: number; why: string[] }[] } | null;
   /**
    * When the world's relief changes under a detail area: its hand detail rides on the new land as it
    * was (`keep`), or goes where the land changed (`reset`).
@@ -286,6 +288,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   building: null,
   buildingShape: { w: 10, d: 7, rot: 0, storeys: 1, roof: 'gable', cover: 'tile' },
   insideArea: null,
+  sitePick: null,
   areaUnderWorld: 'keep',
   lowland: 'water',
   assetPanelOpen: false,

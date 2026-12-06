@@ -234,6 +234,15 @@ export interface Site {
  * there already. Null: the place has no site (it is water, or steep, or full).
  */
 export function chooseSite(sv: Survey, need: SiteNeed = VILLAGE_NEED, seed = ''): Site | null {
+  return chooseSites(sv, need, seed, 1)[0] ?? null;
+}
+
+/**
+ * The best sites for a settlement in a place surveyed (see chooseSite), the best first: `count`
+ * of them at most, no two nearer one another than a settlement and its fields are broad, so they
+ * are sites to choose among and not one site told several times.
+ */
+export function chooseSites(sv: Survey, need: SiteNeed = VILLAGE_NEED, seed = '', count = 4): Site[] {
   const { cols, rows, stepM } = sv;
   const n = cols * rows;
   const buildable = new Uint8Array(n);
@@ -251,7 +260,7 @@ export function chooseSite(sv: Survey, need: SiteNeed = VILLAGE_NEED, seed = '')
   const rb = Math.max(1, Math.round(need.buildM / stepM));
   const rl = Math.max(rb + 1, Math.round(need.landM / stepM));
   const rnd = runOf('site-' + seed);
-  let best: Site | null = null;
+  const all: Site[] = [];
   for (let j = 0; j < rows; j++)
     for (let i = 0; i < cols; i++) {
       const k = j * cols + i;
@@ -277,12 +286,18 @@ export function chooseSite(sv: Survey, need: SiteNeed = VILLAGE_NEED, seed = '')
       const edge = edgeM >= need.landM ? 0 : -1.5 * (1 - edgeM / need.landM);
       const parts = { room: 2 * room, land: 1.2 * land, level, water, flood, road, edge };
       const score = parts.room + parts.land + parts.level + parts.water + parts.flood + parts.road + parts.edge + 0.05 * chance;
-      if (!best || score > best.score) {
-        const [x, y] = sv.world(i, j);
-        best = { x, y, score, parts };
-      }
+      const [x, y] = sv.world(i, j);
+      all.push({ x, y, score, parts });
     }
-  return best;
+  all.sort((a, b) => b.score - a.score);
+  const apart = Math.max(need.landM * 1.2, need.buildM * 3);
+  const out: Site[] = [];
+  for (const site of all) {
+    if (out.length >= count) break;
+    if (out.some((o) => Math.hypot((o.x - site.x) * sv.env.scale.mx, (o.y - site.y) * sv.env.scale.my) < apart)) continue;
+    out.push(site);
+  }
+  return out;
 }
 
 /** What lies about a site: how the land within reach is shared among the biomes, how near water is and of which kind, how steep and how high the land is. */

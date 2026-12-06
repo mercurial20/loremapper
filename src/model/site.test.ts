@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BIOMES } from '../core/planet';
 import type { Building } from './buildings';
-import { chooseSite, survey, surroundings, type SiteEnv, type Water } from './site';
+import { chooseSite, chooseSites, survey, surroundings, type SiteEnv, type Water } from './site';
 
 /*
  * A place is surveyed and a site chosen as a village's builders chose: level, dry, by water but
@@ -63,6 +63,16 @@ describe('the site of a settlement', () => {
     const road = { id: 'r', pts: [[100, 103], [112, 103]] as [number, number][], halfM: 3 };
     const site = chooseSite(survey(env({ roads: [road] })))!;
     expect(Math.abs(m(site.x, site.y)[1] - 750)).toBeLessThan(130);
+  });
+
+  it('offers several sites to choose among, the best first, apart from one another', () => {
+    const river = (x: number, y: number): Water => (Math.abs(m(x, y)[0] - 2000) < 30 ? 'river' : 'dry');
+    const sv = survey(env({ waterAt: river, groundAt: (x, y) => 100 + Math.abs(m(x, y)[0] - 2000) * 0.03 }));
+    const sites = chooseSites(sv, undefined, '', 4);
+    expect(sites.length).toBeGreaterThanOrEqual(3);
+    expect(sites[0]).toEqual(chooseSite(sv));
+    for (let i = 1; i < sites.length; i++) expect(sites[i].score).toBeLessThanOrEqual(sites[i - 1].score);
+    for (let i = 0; i < sites.length; i++) for (let j = i + 1; j < sites.length; j++) expect(Math.hypot(...m(sites[i].x, sites[i].y).map((v, k) => v - m(sites[j].x, sites[j].y)[k]))).toBeGreaterThanOrEqual(700);
   });
 
   it('tells what lies about a site: forest to the west, a lake to the east', () => {

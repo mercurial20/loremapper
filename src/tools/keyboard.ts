@@ -101,6 +101,11 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
       st.set({ referenceEdit: false });
       return;
     }
+    // (a settlement's site being chosen: the choosing is given up)
+    if (st.sitePick) {
+      st.set({ sitePick: null });
+      return;
+    }
     if (st.tool === 'area') area.cancel();
     // (the Building tool: the building picked is let go of first)
     if (st.tool === 'building' && st.building) {
