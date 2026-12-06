@@ -1,9 +1,8 @@
 import type { Scale } from './buildings';
 
 /*
- * The roads led between settlements as one net (in a place; the roads of a whole generated
- * world are roadNet.ts's). A road led to a neighbour does not run beside a road that
- * is there already: it takes that road for as far as their ways agree and leaves it where they
+ * The roads led between settlements as one net (in a place). A road led to a neighbour does not
+ * run beside a road that is there already: it takes that road for as far as their ways agree and leaves it where they
  * part (see roadRoute.ts for how the way is found: a step along a road already there costs a
  * share of a step over open ground). Here the way found is told apart into the stretches that
  * are new road and the roads it runs along, and roads have a rank: a track between villages, a

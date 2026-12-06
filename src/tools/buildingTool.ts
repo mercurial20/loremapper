@@ -193,5 +193,3 @@ export function buildingTool(s: Session) {
 
   return { hover, down, leave };
 }
-
-export type BuildingTool = ReturnType<typeof buildingTool>;

@@ -57,9 +57,6 @@ export const FOREST_KINDS: CoverKind[] = [
   { name: 'fir-snow-01', metres: 8, tall: 9, tier: 2 },
   { name: 'stone-01', metres: 3, tall: 0.7, tier: 0 },
   { name: 'stone-02', metres: 3, tall: 0.7, tier: 0 },
-  // ---- farmland's things (see farms.ts)
-  { name: 'haystack-01', metres: 5, tall: 2.6, tier: 1 },
-  { name: 'haystack-02', metres: 5, tall: 2.6, tier: 1 },
 ];
 /** A kind's place in FOREST_KINDS, by its name. */
 export const KIND = Object.fromEntries(FOREST_KINDS.map((k, i) => [k.name, i])) as Record<string, number>;
@@ -96,12 +93,6 @@ export interface CoverWorld {
    * sea). Without it the rivers have no things.
    */
   bankAt?(x: number, y: number): number | null;
-  /**
-   * Whether farmland at a place goes by whole fields (a field is farmland if its middle is: so it
-   * is where the biomes' grid is coarser than a field) or by the place itself (where biomes are
-   * painted finer than a field: farmland is then just what is painted). Without it: by whole fields.
-   */
-  wholeFields?(x: number, y: number): boolean;
 }
 
 /** A tile's side, m: the things of the world are worked out in tiles of this size, tile (tx, ty) from (tx, ty) × COVER_TILE_M on. */

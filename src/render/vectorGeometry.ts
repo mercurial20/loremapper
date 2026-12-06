@@ -1,12 +1,6 @@
 import type { Graphics } from 'pixi.js';
 import type { Vec2 } from '../model/types';
 
-export function polylineLength(pts: Vec2[]): number {
-  let l = 0;
-  for (let i = 1; i < pts.length; i++) l += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-  return l;
-}
-
 /**
  * Split a polyline into dash segments. `offset`: how far along a longer line this piece of it starts,
  * so that the pieces of one line cut separately keep its rhythm of dashes.

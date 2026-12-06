@@ -25,20 +25,6 @@ export function crestCurve(points: Vec2[]): Vec2[] {
   return points.length < 2 ? points.slice() : sampleSpline(points, 1, false, STEP);
 }
 
-/** Where along a curve (0 … 1 of its length) a point lies, and the point itself. */
-export function pointAt(curve: Vec2[], t: number): Vec2 {
-  if (curve.length < 2) return curve[0];
-  const cum = [0];
-  for (let i = 1; i < curve.length; i++) cum.push(cum[i - 1] + Math.hypot(curve[i][0] - curve[i - 1][0], curve[i][1] - curve[i - 1][1]));
-  const target = clamp(t, 0, 1) * cum[cum.length - 1];
-  for (let i = 1; i < curve.length; i++)
-    if (cum[i] >= target) {
-      const f = (target - cum[i - 1]) / Math.max(1e-9, cum[i] - cum[i - 1]);
-      return [curve[i - 1][0] + f * (curve[i][0] - curve[i - 1][0]), curve[i - 1][1] + f * (curve[i][1] - curve[i - 1][1])];
-    }
-  return curve[curve.length - 1];
-}
-
 /** The nearest point of a curve to p, with how far along it lies (0 … 1) and the distance. */
 export function nearestOnCurve(curve: Vec2[], p: Vec2): { t: number; d: number; at: Vec2 } {
   let best = { t: 0, d: Infinity, at: curve[0] };

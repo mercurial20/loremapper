@@ -99,7 +99,7 @@ export function biomeTile(world: CoverWorld, tx: number, ty: number): CoverObjec
   return out;
 }
 
-/** All the things of one tile: the forest's, the other biomes', farmland's and the rivers'. */
+/** All the things of one tile: the forest's, the other biomes' and the rivers'. */
 export function coverTile(world: CoverWorld, tx: number, ty: number): CoverObject[] {
   return [...forestTile(world, tx, ty), ...biomeTile(world, tx, ty), ...riverTile(world, tx, ty)];
 }

@@ -9,13 +9,6 @@ import { RasterTileLayer } from './RasterTileLayer';
 import type { ViewRect } from './vectorGeometry';
 import { RAMP_ROWS, RAMP_W, STYLE_PRESETS, buildRamp, hexToVec3, type StylePreset } from './styles';
 
-export interface FrameInfo {
-  zoom: number;
-  /** World rect for the current wrap copy. */
-  view: { x0: number; x1: number; y0: number; y1: number };
-  copy: number;
-}
-
 /** A drawable layer living in world space. */
 export interface WorldLayer {
   readonly container: Container;

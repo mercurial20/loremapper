@@ -15,10 +15,8 @@ import { pushTileChanges } from './rasterHistory';
 
 const setRanges = (ranges: Record<string, MountainRange>) => useDoc.setState((s) => ({ doc: { ...s.doc, ranges }, revision: s.revision + 1 }));
 
-let carving = false;
-
 /** Whether ranges are being carved (new changes wait until it is done). */
-export const isCarving = () => carving;
+let carving = false;
 
 /** The ranges changed and their land carved again, as one undo step: lakes follow the new mountains in it. */
 function pushChange(label: string, before: Record<string, MountainRange>, after: Record<string, MountainRange>, changes: TileChange[]) {

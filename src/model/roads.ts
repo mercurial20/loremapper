@@ -7,9 +7,6 @@ import type { PathFeature, RoadClass, RoadSurface } from './types';
  * to the road itself, as wide as it is, paved as it is.
  */
 
-export const ROAD_CLASSES: RoadClass[] = ['trail', 'road', 'highway'];
-export const ROAD_SURFACES: RoadSurface[] = ['dirt', 'gravel', 'stone', 'asphalt'];
-
 /** How wide a road of each class is unless set otherwise, metres. */
 export const ROAD_CLASS_M: Record<RoadClass, number> = { trail: 3, road: 6, highway: 12 };
 /** The widest a road may be set, metres. */

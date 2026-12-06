@@ -1,6 +1,6 @@
 import { sampleSpline } from '../model/curves';
 import type { PathFeature, Vec2 } from '../model/types';
-import { isOpenWater, lakeAt } from './lakes';
+import { isOpenWater } from './lakes';
 import { isLake, type TerrainModel } from './TerrainModel';
 
 /*
@@ -82,8 +82,6 @@ export function lakeLinks(model: TerrainModel, paths: Record<string, PathFeature
   return { inflows, outflows, kind: outflows.length ? 'open' : inflows.length ? 'closed' : 'still' };
 }
 
-/** The lake a cell of it belongs to (its cells). */
-export const lakeCells = (model: TerrainModel, cell: number) => lakeAt(model, cell % model.W, (cell / model.W) | 0);
 
 /** Rivers that flow into a river, upstream first. */
 export function tributaries(paths: Record<string, PathFeature>, id: string): PathFeature[] {

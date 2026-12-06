@@ -136,7 +136,7 @@ export function riverPaths(model: TerrainModel, rivers: GenResult['rivers'], gre
 
 /**
  * A great map's rivers have names, the greatest of them (a third). (Roads between its towns are not
- * made yet: model/roadNet.ts finds them, to be joined in with the generator's rethink.)
+ * made yet.)
  */
 export function withNamesOfGreatest(rivers: PathFeature[], seed: number): PathFeature[] {
   const nameRnd = mulberry32(seed ^ 0x51f15e);

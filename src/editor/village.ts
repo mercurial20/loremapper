@@ -620,12 +620,6 @@ export async function generateSettlement(areaId: string, what: SettlementKind, a
   return how.quiet ? run() : working(0, run);
 }
 
-/** A village generated in a place (see generateSettlement). */
-export const generateVillage = (areaId: string, at?: [number, number], form?: VillageForm) => generateSettlement(areaId, 'village', at, form);
-
-/** A town generated in a place (see generateSettlement). */
-export const generateTown = (areaId: string, at?: [number, number], form?: TownForm) => generateSettlement(areaId, 'town', at, form);
-
 /** A town's villages stand this far apart at least, metres; and a place has one to so many square kilometres, six at most. */
 const COUNTRY_APART_M = 1500;
 const COUNTRY_KM2 = 6;

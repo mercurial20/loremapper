@@ -41,7 +41,6 @@ import { layOut, lineOf, slopeAt, thin, type PlannedStreet, type VillageEnv } fr
 export type SteadKind = 'farm' | 'fort' | 'castle' | 'monastery' | 'camp';
 /** What can be generated in a place: a village, a town, or what stands alone. */
 export type SettlementKind = 'village' | 'town' | SteadKind;
-export const STEAD_KINDS: readonly SteadKind[] = ['farm', 'fort', 'castle', 'monastery', 'camp'];
 export const isStead = (what: SettlementKind): what is SteadKind => what !== 'village' && what !== 'town';
 
 /** One of them planned about a point (see the file's head). Null: there is no room for it there. */

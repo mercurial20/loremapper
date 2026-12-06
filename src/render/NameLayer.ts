@@ -304,8 +304,3 @@ export function besidePath(p: PathFeature, at: { x: number; y: number; rotation:
   const off = half + size * 0.85;
   return { x: at.x + Math.sin(r) * off, y: at.y - Math.cos(r) * off, rotation: at.rotation };
 }
-
-/** Where a river's or road's name sits: `nameAt` of the way along it, turned with it, a little to one side. */
-export function alongPath(p: PathFeature, size: number): { x: number; y: number; rotation: number } {
-  return besidePath(p, pathAnchor(p), size);
-}

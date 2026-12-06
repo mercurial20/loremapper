@@ -252,7 +252,3 @@ export function Hint({ children }: { children: ReactNode }) {
 export function Row({ children }: { children: ReactNode }) {
   return <div className="row">{children}</div>;
 }
-
-export function Kbd({ children }: { children: ReactNode }) {
-  return <kbd>{children}</kbd>;
-}

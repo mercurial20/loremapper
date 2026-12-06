@@ -49,9 +49,6 @@ export interface Style {
   faith: Faith;
 }
 
-/** The style the planners lay out of themselves: nothing is dressed. */
-export const COMMON: Style = { culture: 'west', faith: 'church' };
-
 export const CULTURE_NAMES: Record<Culture, string> = { west: N_('Temperate lands'), desert: N_('Desert people'), highland: N_('Highlanders'), coast: N_('Warm coast'), nomad: N_('Nomads') };
 export const FAITH_NAMES: Record<Faith, string> = { church: N_('Church'), mosque: N_('Mosque'), temple: N_('Temple of the old gods'), sky: N_('The open sky') };
 

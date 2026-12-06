@@ -12,8 +12,6 @@ export interface Rect {
 /** Cells of an area's grid along its longer side: as made at first, and when asked for more detail. */
 export const AREA_CELLS = 1024;
 export const AREA_CELLS_FINE = 2048;
-/** The size an area is placed at unless the user draws another (km). */
-export const AREA_DEFAULT_KM = 1;
 /**
  * A place made by itself under a fine stroke (see areaLands.auto): its side, km, and the cells
  * of its grid along it. A kilometre at 2048 cells is a cell of half a metre.
