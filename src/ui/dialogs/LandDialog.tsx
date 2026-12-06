@@ -3,11 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { formatLength } from '../../core/units';
 import { formatBytes } from '../../editor/areas';
 import { editor } from '../../editor/Editor';
-import { costOf, countsOf, planLand, settle } from '../../editor/settleLand';
+import { costOf, countsOf, landStyle, planLand, settle } from '../../editor/settleLand';
 import { rectKm } from '../../model/areas';
 import { DENSITIES, type Density } from '../../model/settleLand';
+import { CULTURES, CULTURE_NAMES, FAITHS, FAITH_NAMES, FAITH_OF, type Culture, type Faith } from '../../model/styles';
 import { useEditor } from '../../store/editorStore';
-import { Segmented } from '../controls/controls';
+import { Segmented, Select } from '../controls/controls';
 import { Modal } from './Modal';
 
 /**
@@ -22,10 +23,14 @@ export function LandDialog() {
   const density = useEditor((s) => s.landDensity);
   const units = useEditor((s) => s.units);
   // (the plan is of the map as it is: its places, its settlements, its marks)
-  const plan = useMemo(() => (r ? planLand(r, density) : null), [r, density]);
+  const culture = useEditor((s) => s.settleCulture);
+  const faith = useEditor((s) => s.settleFaith);
+  const plan = useMemo(() => (r ? planLand(r, density, landStyle(r, culture, faith)) : null), [r, density, culture, faith]);
   const close = () => set({ dialog: null, landPending: null });
   if (!r || !editor.model) return null;
   const { wKm, hKm } = rectKm(editor.model.geo, r);
+  // (the people the land itself makes likeliest, named in the list beside the choice of leaving it to the land)
+  const byLand = landStyle(r, 'auto', 'auto').culture;
   const n = plan ? countsOf(plan) : null;
   const cost = plan ? costOf(plan) : null;
   const marked = plan?.settled.filter((o) => o.mark) ?? [];
@@ -57,6 +62,19 @@ export function LandDialog() {
     >
       <Segmented label={t('How thickly')} value={density} options={DENSITIES.map((d) => ({ value: d, label: labels[d] }))} onChange={(d) => set({ landDensity: d })} />
       <p className="muted">{about[density]}</p>
+      <Select<Culture | 'auto'>
+        label={t('People')}
+        value={culture}
+        options={[{ value: 'auto', label: t('By its land: {name}', { name: t(CULTURE_NAMES[byLand]) }) }, ...CULTURES.map((c) => ({ value: c, label: t(CULTURE_NAMES[c]) }))]}
+        onChange={(c) => set({ settleCulture: c })}
+      />
+      <Select<Faith | 'auto'>
+        label={t('Faith')}
+        value={faith}
+        options={[{ value: 'auto', label: t('By its people: {name}', { name: t(FAITH_NAMES[FAITH_OF[culture === 'auto' ? byLand : culture]]) }) }, ...FAITHS.map((f) => ({ value: f, label: t(FAITH_NAMES[f]) }))]}
+        onChange={(f) => set({ settleFaith: f })}
+      />
+      <p className="muted">{t('A land belongs to one people: all its towns and villages are built as that people builds and keep its faith. Nomads pitch camps and keep no castles; an abbey stands only where the faith has one.')}</p>
       <div className="planet-stats">
         <div>
           <span>{t('Size')}</span>

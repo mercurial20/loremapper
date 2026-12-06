@@ -13,7 +13,7 @@ import type { WorldLayer } from './MapRenderer';
  */
 
 /** The signs: which kinds bear which, and which come first where two would lie on each other. */
-type Sign = 'cross' | 'castle' | 'flag' | 'mug' | 'hammer' | 'sails' | 'stall' | 'crate' | 'shoe' | 'shield' | 'anchor' | 'gate' | 'crescent' | 'temple' | 'yurt' | 'cairn';
+type Sign = 'cross' | 'castle' | 'flag' | 'mug' | 'hammer' | 'sails' | 'stall' | 'crate' | 'shoe' | 'shield' | 'anchor' | 'gate' | 'crescent' | 'temple' | 'yurt' | 'cairn' | 'light';
 const SIGN_OF: Record<string, [Sign, number]> = {
   castle: ['castle', 10],
   church: ['cross', 9],
@@ -44,6 +44,7 @@ const SIGN_OF: Record<string, [Sign, number]> = {
   caravanserai: ['mug', 5],
   bazaar: ['stall', 6],
   'yurt-great': ['yurt', 8],
+  lighthouse: ['light', 6],
 };
 
 /** A sign is there while a metre is between these many pixels on the screen, in full between the inner two. */
@@ -72,6 +73,7 @@ function draw(g: Graphics, sign: Sign, ink: number) {
   else if (sign === 'temple') g.poly([-4.8, -1.6, 0, -4.6, 4.8, -1.6]).fill({ color: ink }).moveTo(-3.2, -1.2).lineTo(-3.2, 3.4).moveTo(0, -1.2).lineTo(0, 3.4).moveTo(3.2, -1.2).lineTo(3.2, 3.4).moveTo(-4.4, 4.2).lineTo(4.4, 4.2).stroke(line);
   else if (sign === 'yurt') g.poly([-4.3, 4, -4.3, 0.4, -2.4, -2.6, 0, -3.8, 2.4, -2.6, 4.3, 0.4, 4.3, 4, 1.2, 4, 1.2, 1, -1.2, 1, -1.2, 4]).fill({ color: ink });
   else if (sign === 'cairn') g.circle(-2.3, 2.5, 2.1).circle(2.3, 2.5, 2.1).circle(0, -1.2, 2.1).fill({ color: ink });
+  else if (sign === 'light') g.poly([-1.6, 4.4, -1, -1, 1, -1, 1.6, 4.4]).fill({ color: ink }).circle(0, -2.6, 1.3).fill({ color: ink }).moveTo(-4.6, -3.6).lineTo(-2.6, -3).moveTo(4.6, -3.6).lineTo(2.6, -3).moveTo(-4.4, -1).lineTo(-2.8, -1.6).moveTo(4.4, -1).lineTo(2.8, -1.6).stroke({ ...line, width: 1.1 });
   else if (sign === 'anchor') g.moveTo(0, -4.4).lineTo(0, 4).moveTo(-2, -2.4).lineTo(2, -2.4).stroke(line).arc(0, 0.6, 3.6, 0.15, Math.PI - 0.15).stroke(line);
   else g.poly([-4, 4.2, -4, -0.6, 0, -4.4, 4, -0.6, 4, 4.2, 1.4, 4.2, 1.4, 0.6, -1.4, 0.6, -1.4, 4.2]).fill({ color: ink });
 }

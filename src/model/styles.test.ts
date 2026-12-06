@@ -141,6 +141,45 @@ describe('a settlement built by a people of a faith', () => {
     expect(yurts(moslem.buildings)).toBeGreaterThan(yurts(orda.buildings) * 1.3);
   });
 
+  it('highlanders on a hillside build in terraces: street above street along the slope, a stepped lane up through them, houses on every level', () => {
+    // (a hillside rising to the north, 12 m in a hundred)
+    const hill = (_x: number, y: number) => 300 - m(0, y)[1] * 0.12;
+    const plan = planSettlement('village', env({ culture: 'highland', faith: 'church' }, { form: undefined, walls: undefined, groundAt: hill }))!;
+    expect(plan.form).toBe('terraces');
+    // (the terraces keep to the level: none climbs more than a few metres from end to end; the stepped lane climbs through them all)
+    const climb = (pts: [number, number][]) => Math.abs(hill(...pts[0]) - hill(...pts[pts.length - 1]));
+    const level = plan.streets.filter((st) => climb(st.points) < 5);
+    const stair = plan.streets.filter((st) => climb(st.points) >= 5);
+    expect(level.length).toBeGreaterThanOrEqual(3);
+    expect(stair.length).toBe(1);
+    const heights = level.map((st) => hill(...st.points[Math.floor(st.points.length / 2)])).sort((p, q) => p - q);
+    for (let k = 1; k < heights.length; k++) expect(heights[k] - heights[k - 1]).toBeGreaterThan(2.5);
+    // (houses stand on every level, in number)
+    const houses = plan.buildings.filter((b) => b.cover === 'slate' || b.cover === 'shingle');
+    expect(houses.length).toBeGreaterThan(25);
+    for (const h of heights) expect(count(houses, (b) => Math.abs(hill(b.x, b.y) - h) < 2.2), `at ${Math.round(h)} m`).toBeGreaterThan(3);
+    // (the same people on level ground builds as any village does)
+    expect(planSettlement('village', env({ culture: 'highland', faith: 'church' }, { form: undefined, walls: undefined }))!.form).not.toBe('terraces');
+  });
+
+  it('a coast\u2019s town by the sea has a light on the point: where a tongue of land runs out into the water, and none on a straight shore or inland', () => {
+    const about = { land: { grass: 1 }, wet: 0.3, riverM: 5000, stillM: 150, slope: 0.01, reliefM: 10 };
+    // (the sea to the south, 320 m off; a tongue of land 60 m broad runs 180 m out into it)
+    const cape = (x: number, y: number) => m(x, y)[1] > 320 && !(Math.abs(m(x, y)[0] - 150) < 30 && m(x, y)[1] < 500);
+    const town = planSettlement('town', env({ culture: 'coast', faith: 'church' }, { form: undefined, walls: false, wetAt: cape, about }))!;
+    const light = town.buildings.filter((b) => b.kind === 'lighthouse');
+    expect(light.length).toBe(1);
+    expect(Math.abs(m(light[0].x, light[0].y)[0] - 150)).toBeLessThan(30);
+    expect(m(light[0].x, light[0].y)[1]).toBeGreaterThan(380);
+    expect(light[0].cover).toBe('plaster');
+    // (a harbour town: it lies to the water)
+    expect(town.form).toBe('harbour');
+    const straight = planSettlement('town', env({ culture: 'coast', faith: 'church' }, { form: undefined, walls: false, wetAt: (x, y) => m(x, y)[1] > 320, about }))!;
+    expect(straight.buildings.some((b) => b.kind === 'lighthouse')).toBe(false);
+    const inland = planSettlement('town', env({ culture: 'coast', faith: 'church' }))!;
+    expect(inland.buildings.some((b) => b.kind === 'lighthouse')).toBe(false);
+  });
+
   it('the same plan for the same seed, and a plan with no style is what the planner lays out', () => {
     const a = planSettlement('town', env({ culture: 'desert', faith: 'mosque' }))!.buildings;
     const b = planSettlement('town', env({ culture: 'desert', faith: 'mosque' }))!.buildings;

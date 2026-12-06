@@ -27,11 +27,16 @@ import type { Surroundings } from './site';
  *              room for it, or by chance.
  *   hamlets    farmsteads apart from one another along tracks, a chapel in the midst: herding
  *              country and uplands, where each farm stands on its own ground.
+ *   terraces   a mountain people's village on a hillside (the auls of Dagestan, Svaneti, the hill
+ *              villages of the Himalaya): street above street along the slope, each on its own
+ *              level a house's depth or two above the last, the houses close in rows so that one
+ *              row looks over the roofs of the next, and a steep stepped lane up through them
+ *              all. The level ground below is kept for the fields.
  *
- * (A village on a hillside needs no form of its own: any street here keeps to the level, running
- * along the slope and not up it.)
+ * (A village of another people on a hillside needs no form of its own: any street here keeps to
+ * the level, running along the slope and not up it.)
  */
-export type VillageForm = 'street' | 'cluster' | 'green' | 'row' | 'waterside' | 'banks' | 'hamlets';
+export type VillageForm = 'street' | 'cluster' | 'green' | 'row' | 'waterside' | 'banks' | 'hamlets' | 'terraces';
 
 /**
  * The forms of a town (see model/town.ts):
@@ -48,7 +53,7 @@ export type VillageForm = 'street' | 'cluster' | 'green' | 'row' | 'waterside' |
  *            A lake, the sea or a broad river.
  */
 export type TownForm = 'market' | 'street' | 'grid' | 'bridge' | 'harbour';
-const VILLAGE_FORMS: readonly string[] = ['street', 'cluster', 'green', 'row', 'waterside', 'banks', 'hamlets'];
+const VILLAGE_FORMS: readonly string[] = ['street', 'cluster', 'green', 'row', 'waterside', 'banks', 'hamlets', 'terraces'];
 
 export interface VillageEnv {
   /** Where the village is to be, in the world's cells. */
@@ -107,7 +112,9 @@ const STREET_MORE_M = 50;
 const LANE_M = 80;
 const LANE_MORE_M = 40;
 /** How far apart a village's houses stand at most beyond the least gap, metres, by its form. */
-const LOOSE_M: Record<VillageForm, number> = { street: 16, cluster: 12, green: 10, row: 38, waterside: 16, banks: 14, hamlets: 130 };
+const LOOSE_M: Record<VillageForm, number> = { street: 16, cluster: 12, green: 10, row: 38, waterside: 16, banks: 14, hamlets: 130, terraces: 6 };
+/** A hillside steep enough for a mountain people to build in terraces: metres up per metre along. */
+const TERRACED_FROM = 0.05;
 /** A street is laid out in steps of this many metres; a slope steeper than this along it stops it. */
 const STEP_M = 20;
 const STEEP_ALONG = 0.14;
@@ -231,6 +238,8 @@ function lanesOff(env: VillageEnv, main: RoadLine, from: number, to: number, cou
 function formFor(env: VillageEnv, eco: Economy, rnd: () => number, water: { a: number; d: number; broad: number } | null, byRoad: boolean): VillageForm {
   const chance = rnd();
   if (byRoad) return 'street';
+  // (highlanders build up the hillside, street above street)
+  if (env.style?.culture === 'highland' && Math.hypot(...slopeAt(env, ...env.centre)) >= TERRACED_FROM) return 'terraces';
   if (water) {
     if (water.broad <= BRIDGE_MOST_M) {
       // (how much room this bank has, going back from the water: little, and the village takes both)
@@ -339,6 +348,32 @@ export function layStreets(env: VillageEnv, eco: Economy, rnd: () => number): La
     const green: Plot = { id: env.newId(), x: at.x, y: at.y, w: len * 0.66, d: 30, rot: Math.atan2(at.ty, at.tx), use: 'green' };
     const main = lineOf(streets[0], s);
     return done(streets, main, 0, roadLength(main, s), green);
+  }
+
+  if (form === 'terraces') {
+    // ---- street above street along the slope, the middle one the main; a stepped lane straight up through them
+    const street = through(env, [cx, cy], level, half * 0.9, rnd, true);
+    if (!street) return null;
+    const main = lineOf(street, s);
+    const streets = [street];
+    // (up the slope: across the level way)
+    const up: [number, number] = [-level[1], level[0]];
+    const ends: [number, number][] = [[cx, cy], [cx, cy]];
+    for (const [side, hand] of [1, -1].entries()) {
+      const levels = 1 + Math.floor(rnd() * 2);
+      let off = 0;
+      for (let k = 1; k <= levels; k++) {
+        off += 25 + rnd() * 8;
+        const at: [number, number] = [cx + (hand * up[0] * off) / s.mx, cy + (hand * up[1] * off) / s.my];
+        if (!env.inPlace(...at) || env.wetAt(...at)) break;
+        const terrace = through(env, at, level, half * (0.85 - 0.14 * k), rnd, false);
+        if (!terrace) break;
+        streets.push(terrace);
+        ends[side] = at;
+      }
+    }
+    if (streets.length > 1) streets.push({ id: env.newId(), points: [ends[1], [cx, cy], ends[0]], widthM: 2, main: false });
+    return done(streets, main, 0, roadLength(main, s));
   }
 
   // ---- one street through the middle; lanes off it by the form

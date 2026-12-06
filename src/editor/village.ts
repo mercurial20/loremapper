@@ -22,7 +22,7 @@ import type { RasterArray } from '../terrain/TileGrid';
 import { areaLands } from './areaLands';
 import { chiefOf, settlementsOf, withName } from '../model/settlements';
 import { planOf, type Plot } from '../model/plots';
-import { biomeIdAt, chooseSite, chooseSites, CITY_NEED, METROPOLIS_NEED, surroundings, TOWN_NEED, VILLAGE_NEED, withBuildings, type Survey } from '../model/site';
+import { biomeIdAt, chooseSite, chooseSites, CITY_NEED, METROPOLIS_NEED, surroundings, TOWN_NEED, VILLAGE_NEED, withBuildings, type SiteNeed, type Survey } from '../model/site';
 import { isStead, openGroundOf, type SettlementKind } from '../model/steads';
 import { planSettlement } from '../model/planSettlement';
 import { styleOf, type Culture, type Style } from '../model/styles';
@@ -428,6 +428,18 @@ export async function clearGround(areaId: string, at: { x: number; y: number }, 
   areaLands.edited(land, [], null, label, { before, after });
 }
 
+/**
+ * What a settlement's site needs (see model/site.ts), by what it is and whose: a mountain people
+ * builds on the height and the hillside, above the level ground it keeps for its fields, so to
+ * its village or town a height is worth something; `culture`: of this people and not the one
+ * set in the place bar.
+ */
+function needFor(what: SettlementKind, size: Prepared['size'], culture?: Culture): SiteNeed {
+  const need = isStead(what) ? STEADS[what].need : what === 'town' ? needOf(size) : VILLAGE_NEED;
+  const whose = culture ?? useEditor.getState().settleCulture;
+  return whose === 'highland' && !isStead(what) ? { ...need, high: 0.7 } : need;
+}
+
 /** What generating a settlement took last, ms by its step: survey, plan, roads, fields, commit, ground. For whoever asks where the time goes. */
 export const lastTimes: Record<string, number> = {};
 
@@ -484,7 +496,7 @@ async function prepareSettlement(areaId: string, what: SettlementKind, at?: [num
   lastTimes.survey = Math.round(performance.now() - t0);
   t0 = performance.now();
   const count = Object.values(useDoc.getState().doc.areas).reduce((sum, a) => sum + (a.kind === 'village' ? 1 : 0), 0);
-  const site = at ? { x: at[0], y: at[1] } : chooseSite(sv, { ...(stead ? stead.need : town ? needOf(size) : VILLAGE_NEED), ...(how.apartM ? { apartM: how.apartM } : {}) }, `${areaId}-${count}`);
+  const site = at ? { x: at[0], y: at[1] } : chooseSite(sv, { ...needFor(what, size, how.style?.culture), ...(how.apartM ? { apartM: how.apartM } : {}) }, `${areaId}-${count}`);
   if (!site) {
     if (!how.quiet) st.notify(noSite(what), 'error');
     return null;
@@ -674,7 +686,7 @@ export async function offerSites(areaId: string, what: SettlementKind): Promise<
   if (!area || !read) return;
   const { sv } = read;
   const count = Object.values(useDoc.getState().doc.areas).reduce((sum, a) => sum + (a.kind === 'village' ? 1 : 0), 0);
-  const sites = chooseSites(sv, isStead(what) ? STEADS[what].need : what === 'town' ? needOf(st.townSize) : VILLAGE_NEED, `${areaId}-${count}`, SITES_OFFERED).map((site) => {
+  const sites = chooseSites(sv, needFor(what, st.townSize), `${areaId}-${count}`, SITES_OFFERED).map((site) => {
     const about = surroundings(sv, site.x, site.y);
     const [i, j] = sv.at(site.x, site.y).map(Math.round);
     const why: string[] = [];

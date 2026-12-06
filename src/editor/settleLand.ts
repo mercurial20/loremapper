@@ -5,6 +5,7 @@ import { runOf } from '../model/buildingRules';
 import { history } from '../model/history';
 import { LAND_LEAST_KM, settleLand, type Density, type LandEnv, type LandKind, type LandPlan } from '../model/settleLand';
 import { settlementsOf } from '../model/settlements';
+import { styleOf, type Culture, type Faith, type Style } from '../model/styles';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import { check, createArea, deleteArea, flyTo } from './areas';
@@ -45,7 +46,7 @@ export function landProblem(r: Rect): string | null {
 }
 
 /** Where and what would be built in a land of the map (see settleLand), from the map as it is now. */
-export function planLand(r: Rect, density: Density): LandPlan | null {
+export function planLand(r: Rect, density: Density, style: Style = landStyle(r)): LandPlan | null {
   const world = editor.model;
   if (!world || landProblem(r)) return null;
   const doc = useDoc.getState().doc;
@@ -72,7 +73,34 @@ export function planLand(r: Rect, density: Density): LandPlan | null {
       .map((o) => ({ id: o.id, x: near(o.x), y: o.y, name: o.name!, ...MARKS[o.assetId] })),
     seed: `${Math.round(r.x)}-${Math.round(r.y)}-${Math.round(r.w)}-${Math.round(r.h)}`,
   };
-  return settleLand(env, density);
+  const plan = settleLand(env, density);
+  // (a land is one people's: a herding people keeps no castle, no abbey and no lone farm; an abbey is a church's or a temple's)
+  const kept = plan.settled.filter((o) => !(style.culture === 'nomad' && o.kind !== 'town' && o.kind !== 'village') && !(o.kind === 'monastery' && style.faith !== 'church' && style.faith !== 'temple'));
+  return kept.length === plan.settled.length ? plan : { ...plan, settled: kept };
+}
+
+/**
+ * Whose a land is (see model/styles.ts): the people and the faith chosen for it, or, of either
+ * left open, the people its dry land makes likeliest, taken over the whole frame so that a land
+ * is one people's and not a patchwork, and the faith that people mostly keeps. `culture`,
+ * `faith`: the choice, auto for left open; not given: as set in the place bar.
+ */
+export function landStyle(r: Rect, culture: Culture | 'auto' = useEditor.getState().settleCulture, faith: Faith | 'auto' = useEditor.getState().settleFaith): Style {
+  const world = editor.model;
+  const land: Record<string, number> = {};
+  let n = 0;
+  if (world)
+    for (let j = 0; j < 24; j++)
+      for (let i = 0; i < 24; i++) {
+        const x = r.x + ((i + 0.5) / 24) * r.w;
+        const y = r.y + ((j + 0.5) / 24) * r.h;
+        const id = BIOMES[world.biomeAt(x, y)]?.id;
+        if (!id || waterAt(null, x, y) !== 'dry') continue;
+        land[id] = (land[id] ?? 0) + 1;
+        n++;
+      }
+  for (const id of Object.keys(land)) land[id] /= n;
+  return styleOf({ land, wet: 0, riverM: 1e9, stillM: 1e9, slope: 0, reliefM: 0 }, culture === 'auto' ? undefined : culture, faith === 'auto' ? undefined : faith);
 }
 
 /** How many of each kind a plan holds. */
@@ -144,6 +172,7 @@ export async function settle(r: Rect, density: Density): Promise<number> {
     const stop = stoppable();
     const geo = editor.model!.geo;
     const label = t('Settle the land');
+    const style = landStyle(r);
     const rnd = runOf(`${r.x}-${r.y}-names`);
     const active = st.activeArea;
     const taken = new Set(Object.values(useDoc.getState().doc.areas).map((a) => a.name));
@@ -159,7 +188,7 @@ export async function settle(r: Rect, density: Density): Promise<number> {
       const depth = history.depth;
       const id = createArea(frame, o.name ?? nameOf(o.kind, rnd, taken));
       if (!id) continue;
-      const built = await generateSettlement(id, o.kind, undefined, undefined, { quiet: true, fly: false, size: o.great ? 'city' : 'town' });
+      const built = await generateSettlement(id, o.kind, undefined, undefined, { quiet: true, fly: false, size: o.great ? 'city' : 'town', style });
       if (!built) deleteArea(id);
       else {
         made[o.kind]++;
