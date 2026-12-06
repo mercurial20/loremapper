@@ -12,7 +12,7 @@ import { STYLE_PRESETS } from '../render/styles';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import type { CellRect, TerrainModel, TileChange } from '../terrain/TerrainModel';
-import { AreaLand, joinOwnLakes, KERNEL_VERSION, MIDDLE_RATIO, type OwnBiomes, type OwnLakes } from '../terrain/areaLand';
+import { AreaLand, joinOwnLakes, MIDDLE_RATIO, type OwnBiomes, type OwnLakes } from '../terrain/areaLand';
 import { lakeShapes } from '../terrain/areaLakeShapes';
 
 /** An area is shown with its relief once it is this wide on screen (px); narrower, the world's cells under it show what it holds. */
@@ -814,7 +814,7 @@ class AreaLands {
     if (!land.sparse) for (const k of land.model.height.tiles.keys()) land.model.persistDirty.height.add(k);
     const seed = (useDoc.getState().meta?.seed ?? 1) >>> 0;
     const a = now[land.id];
-    if (a) areasAfter = { ...now, [land.id]: { ...a, baked: { seed, kernel: KERNEL_VERSION, detail: true } } };
+    if (a) areasAfter = { ...now, [land.id]: { ...a, baked: { seed, kernel: land.kernelVersion, detail: true } } };
     setAreas(areasAfter);
     return {
       undo: () => {

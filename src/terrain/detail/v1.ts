@@ -33,6 +33,9 @@ export interface KernelRiver {
   cellM: number;
 }
 
+/** The weights of the four cells in a row around a point `f` of the way from the second's middle to the third's, written to `out` from `o`. */
+export type Weights = (f: number, out: Float64Array, o: number) => void;
+
 /** Catmull-Rom weights of the four cells around a point `f` of the way from the second to the third. */
 function weights(f: number, out: Float64Array, o: number) {
   const f2 = f * f;
@@ -51,6 +54,14 @@ function weights(f: number, out: Float64Array, o: number) {
  * either way).
  */
 export function enlarge(world: (ix: number, iy: number) => number, frame: AreaFrame, W: number, H: number, i0 = 0, j0 = 0): Float32Array {
+  return enlargeBy(weights, world, frame, W, H, i0, j0);
+}
+
+/**
+ * The enlarging itself, by the weights given for the four cells around a point each way (this
+ * version's are Catmull-Rom's; a later version enlarges by its own: see v2.ts).
+ */
+export function enlargeBy(weights: Weights, world: (ix: number, iy: number) => number, frame: AreaFrame, W: number, H: number, i0 = 0, j0 = 0): Float32Array {
   // the world cells the grid reaches, read once
   const wx0 = Math.floor(frame.x + (i0 + 0.5) / frame.sx - 0.5) - 1;
   const wy0 = Math.floor(frame.y + (j0 + 0.5) / frame.sy - 0.5) - 1;

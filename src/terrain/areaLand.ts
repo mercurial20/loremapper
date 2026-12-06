@@ -3,6 +3,7 @@ import { riverNet, riverShape } from '../model/rivers';
 import type { DetailArea, PathFeature, Vec2 } from '../model/types';
 import { RiverField } from './riverField';
 import { bedDepthM, cutBeds, enlarge, KERNEL_V1, type KernelRiver } from './detail/v1';
+import { enlargeDrawn, KERNEL_V2 } from './detail/v2';
 import { DRY_LAND, isLake, NO_WATER, TerrainModel, type CellRect, type RasterLayer, type TileChange } from './TerrainModel';
 import type { RasterArray } from './TileGrid';
 import { lakesOverArea } from './areaLakes';
@@ -30,7 +31,13 @@ export interface OwnBiomes {
 }
 
 /** The version of the detail kernel new areas are made with (see terrain/detail). */
-export const KERNEL_VERSION = KERNEL_V1;
+export const KERNEL_VERSION = KERNEL_V2;
+/**
+ * The world's heights enlarged as a version of the kernel does it: version 1 through the cells'
+ * own heights, later ones as the map draws the ground (a version this app does not know, of a map
+ * made by a later one, is taken as the latest it has).
+ */
+const enlargeOf = (kernel: number) => (kernel === KERNEL_V1 ? enlarge : enlargeDrawn);
 
 /** An area grid's tiles, cells (as the world's). */
 const AREA_TS = 256;
@@ -80,6 +87,11 @@ const sameFieldRiver = (a: PathFeature, b: PathFeature) =>
  */
 export class AreaLand {
   readonly id: string;
+  /**
+   * The version of the detail kernel its relief is made by: the one it was first worked in with
+   * (its hand detail is kept as what stands over that relief), or today's while nothing is made in it.
+   */
+  readonly kernelVersion: number;
   /**
    * The frame it lies in, its grid and its model (an area with a grid of its own keeps the frame
    * it was made for; a place on the lattice may be laid in another: see `reframe`, which alone
@@ -170,6 +182,7 @@ export class AreaLand {
   constructor(world: TerrainModel, area: DetailArea, owner: AreaLand | null = null) {
     this.world = world;
     this.id = area.id;
+    this.kernelVersion = owner ? owner.kernelVersion : (area.baked?.kernel ?? KERNEL_VERSION);
     this.sparse = !!area.lattice;
     this.owner = owner;
     this.lay(area);
@@ -574,7 +587,7 @@ export class AreaLand {
     }
     const w = this.world;
     const TS = AREA_TS;
-    const h = enlarge((ix, iy) => w.height.get(ix, iy), { x: this.rect.x, y: this.rect.y, sx: this.sx, sy: this.sy }, TS, TS, tx * TS, ty * TS);
+    const h = enlargeOf(this.kernelVersion)((ix, iy) => w.height.get(ix, iy), { x: this.rect.x, y: this.rect.y, sx: this.sx, sy: this.sy }, TS, TS, tx * TS, ty * TS);
     cutBeds(h, TS, TS, this.pieces().kernel, tx * TS, ty * TS);
     // (and what the other level holds of the place's ground: see `middle`)
     const other = this.owner ? this.owner.overMiddle(tx, ty) : (this.middle?.overFine(tx, ty) ?? null);
@@ -755,7 +768,7 @@ export class AreaLand {
   private kernel(paths: Record<string, PathFeature>): Float32Array {
     const w = this.world;
     const m = this.model;
-    const h = enlarge((ix, iy) => w.height.get(ix, iy), { x: this.rect.x, y: this.rect.y, sx: this.sx, sy: this.sy }, m.W, m.H);
+    const h = enlargeOf(this.kernelVersion)((ix, iy) => w.height.get(ix, iy), { x: this.rect.x, y: this.rect.y, sx: this.sx, sy: this.sy }, m.W, m.H);
     cutBeds(h, m.W, m.H, this.kernelRivers(paths));
     return h;
   }

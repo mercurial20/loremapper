@@ -126,6 +126,35 @@ describe('a detail area’s land', () => {
   });
 });
 
+describe('the kernel a detail area’s relief is made by', () => {
+  /** A world of land with a channel one cell wide under the sea’s level across it: the map draws no water there (see drawnHeight.ts). */
+  function channelWorld() {
+    const world = new TerrainModel(flatMap(500, 500));
+    const full = new Float32Array(world.W * world.H);
+    for (let y = 0; y < world.H; y++) for (let x = 0; x < world.W; x++) full[y * world.W + x] = y === 1004 ? -1.7 : 5;
+    world.height.loadFull(full);
+    return world;
+  }
+  const area: DetailArea = { id: 'a', name: 'a', kind: 'relief', x: 1000, y: 1000, w: 8, h: 8, cells: 256, createdAt: 0 };
+  const underSea = (land: AreaLand) => {
+    land.bake({});
+    let n = 0;
+    for (let j = 0; j < land.ny; j++) for (let i = 0; i < land.nx; i++) if (at(land, i, j) < 0) n++;
+    return n;
+  };
+
+  it('a new area stands on the ground the map draws: no water where the map shows none', () => {
+    const land = new AreaLand(channelWorld(), area);
+    expect(underSea(land)).toBe(0);
+  });
+
+  it('an area worked in before stays on the relief it was made by, as its hand detail stands over that', () => {
+    const land = new AreaLand(channelWorld(), { ...area, baked: { seed: 1, kernel: 1, detail: true } });
+    expect(land.kernelVersion).toBe(1);
+    expect(underSea(land)).toBeGreaterThan(land.nx * 8);
+  });
+});
+
 describe('biomes painted in a detail area', () => {
   /** How much of a place of the area is a biome, 0 … 255. */
   const share = (land: AreaLand, ax: number, ay: number, biome: number) => land.model.biome.sample(ax / land.model.biome.scale, ay / land.model.biome.scale, biome);
