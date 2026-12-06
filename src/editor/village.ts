@@ -68,6 +68,9 @@ function roadOf(st: PlannedStreet, paved = false): PathFeature {
  * within some ten kilometres, a ring of half a dozen about it), `gatherMost` of them at most;
  * and their roads run together on the way, so that three to five enter the town itself.
  */
+/** A road bridges a river no broader than twice this, metres: where a point of the river lies farther than this from its bank, no bridge is built. */
+const BRIDGE_HALF_M = 55;
+
 interface Links {
   most: number;
   farKm: number;
@@ -99,7 +102,12 @@ function linkRoads(plan: VillagePlan, centre: [number, number], s: Scale, roads:
   const m = (a: [number, number], b: [number, number]) => Math.hypot((a[0] - b[0]) * s.mx, (a[1] - b[1]) * s.my);
   const land = {
     heightAt: (x: number, y: number) => world.heightAt(x, y),
-    waterAt: (x: number, y: number) => (isOpenWater(world, x, y) ? ('open' as const) : editor.rivers && riverDistance(editor.rivers.grid, world.geo.wrapX(x), y) < 0 ? ('river' as const) : ('dry' as const)),
+    // (a river is bridged where it is narrow: one broader than a bridge spans is water a road goes round, as it goes round a lake)
+    waterAt: (x: number, y: number) => {
+      if (isOpenWater(world, x, y)) return 'open' as const;
+      const bank = editor.rivers ? riverDistance(editor.rivers.grid, world.geo.wrapX(x), y) * world.geo.kmPerCellY * 1000 : 1;
+      return bank < -BRIDGE_HALF_M ? ('open' as const) : bank < 0 ? ('river' as const) : ('dry' as const);
+    },
     mx: s.mx,
     my: s.my,
   };

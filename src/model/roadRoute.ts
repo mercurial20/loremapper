@@ -72,6 +72,21 @@ export function routeRoad(land: RouteLand, from: [number, number], to: [number, 
     }
     return top;
   };
+  /**
+   * What water a step from one point to the next goes through: asked along the step and not at
+   * its end alone, for a river narrower than a step lies between the lattice's points, and a
+   * road that did not see it there took it for dry land.
+   */
+  const waterOn = (k: number, n: number): 'dry' | 'river' | 'open' => {
+    let worst: 'dry' | 'river' = 'dry';
+    for (const f of [0.25, 0.5, 0.75, 1]) {
+      if (f === 1 && n === goal) continue;
+      const water = land.waterAt(px(k) + (px(n) - px(k)) * f, py(k) + (py(n) - py(k)) * f);
+      if (water === 'open') return 'open';
+      if (water === 'river') worst = 'river';
+    }
+    return worst;
+  };
   while (heap.length) {
     const [, k] = pop();
     if (k === goal) break;
@@ -81,7 +96,7 @@ export function routeRoad(land: RouteLand, from: [number, number], to: [number, 
       for (let dx = -1; dx <= 1; dx++) {
         if ((!dx && !dy) || kx + dx < 0 || ky + dy < 0 || kx + dx >= W || ky + dy >= H) continue;
         const n = k + dy * W + dx;
-        const water = n === goal ? 'dry' : land.waterAt(px(n), py(n));
+        const water = waterOn(k, n);
         if (water === 'open') continue;
         const len = Math.hypot(dx * step * land.mx, dy * step * land.my);
         const slope = (h(n) - h(k)) / len;

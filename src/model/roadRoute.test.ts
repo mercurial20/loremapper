@@ -34,4 +34,21 @@ describe('a road’s way', () => {
     // (shut in by open water on every side: no way)
     expect(routeRoad(land({ waterAt: (x) => (Math.abs(x - 20) < 1 ? 'open' : 'dry') }), [0, 0], [40, 0], 1)).toBeNull();
   });
+  it('sees a river narrower than a step: goes round its end where that is near, and pays for the bridge where it is not', () => {
+    // (a river a third of a step broad, lying between the lattice's points, from the north edge down to y = 3: the way round its end is short)
+    const brook = (x: number, y: number) => (x > 20.3 && x < 20.7 && y < 3 ? 'river' : 'dry');
+    const round = routeRoad(land({ waterAt: brook }), [0, 0], [40, 0], 1)!;
+    // (no step of the way goes through it)
+    for (let i = 1; i < round.length; i++) for (const f of [0.25, 0.5, 0.75]) expect(brook(round[i - 1][0] + (round[i][0] - round[i - 1][0]) * f, round[i - 1][1] + (round[i][1] - round[i - 1][1]) * f)).toBe('dry');
+    // (the same river right across the land: it must be crossed, and is crossed once)
+    const across = (x: number) => (x > 20.3 && x < 20.7 ? 'river' : 'dry');
+    const over = routeRoad(land({ waterAt: (x) => across(x) }), [0, 0], [40, 0], 1)!;
+    let crossings = 0;
+    for (let i = 1; i < over.length; i++) if ((over[i - 1][0] - 20.5) * (over[i][0] - 20.5) < 0) crossings++;
+    expect(crossings).toBe(1);
+    // (a broad water between the lattice's points, open: never crossed, however far the way round)
+    const lake = (x: number, y: number) => (x > 20.3 && x < 20.7 && y < 12 ? 'open' : 'dry');
+    const far = routeRoad(land({ waterAt: lake }), [0, 0], [40, 0], 1)!;
+    expect(Math.max(...far.map(([, y]) => y))).toBeGreaterThanOrEqual(12);
+  });
 });
