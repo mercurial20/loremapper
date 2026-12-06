@@ -128,6 +128,11 @@ describe('a town planned', () => {
     expect(harbour.buildings.filter((b) => b.kind === 'warehouse').length).toBeGreaterThanOrEqual(3);
     expect(harbour.buildings.some((b) => b.kind === 'boathouse')).toBe(true);
     for (const b of harbour.buildings) expect(lake(b.x, b.y)).toBe(false);
+    // (a city's harbour is as much longer: its quay and its warehouses)
+    const port = planTown(env({ form: undefined, size: 'city', wetAt: (x, y) => m(x, y)[1] > 260, about: about(260), inPlace: (x, y) => Math.abs(m(x, y)[0]) < 2600 && Math.abs(m(x, y)[1]) < 2600 }))!;
+    expect(port.form).toBe('harbour');
+    expect(port.buildings.filter((b) => b.kind === 'warehouse').length).toBeGreaterThanOrEqual(7);
+    for (const b of port.buildings) expect(m(b.x, b.y)[1]).toBeLessThan(260);
   });
 
   it('has a wall about it: towers at its corners, a gatehouse where a street goes through, a castle; lanes end at it, houses stand within and a few without', () => {
@@ -187,9 +192,16 @@ describe('a town planned', () => {
     expect(count(great, 'church') + count(great, 'chapel')).toBeGreaterThanOrEqual(5);
     expect(count(great, 'barracks')).toBeGreaterThanOrEqual(2);
     expect(great.plots.filter((p) => p.use === 'square').length).toBeGreaterThanOrEqual(4);
+    // (a great city has two walls, the old town's within the city's; and quarters: thatch among its tiles, slate over its merchants)
+    const walls = great.buildings.filter((b) => b.kind === 'wall').map(far);
+    expect(walls.filter((d) => d < 340).length).toBeGreaterThan(15);
+    expect(walls.filter((d) => d > 420).length).toBeGreaterThan(30);
+    const covers = new Set(great.buildings.filter((b) => !b.kind && far(b) > 150 && far(b) < 460).map((b) => b.cover));
+    expect(covers.size).toBeGreaterThanOrEqual(3);
+    expect(count(great, 'merchant')).toBeGreaterThan(count(town, 'merchant') + 5);
     // (its wall is as much longer)
     const round = (p: typeof city) => p.buildings.filter((b) => b.kind === 'wall').reduce((sum, w) => sum + w.w, 0);
-    expect(round(great)).toBeGreaterThan(round(town) * 1.8);
+    expect(round(great)).toBeGreaterThan(round(town) * 2.4);
     // (no building into another, in the great city either)
     const bs = great.buildings;
     let bad = 0;
