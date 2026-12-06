@@ -1,15 +1,46 @@
 import { Check, MapPin, Shuffle, SquareDashed, Wand2 } from 'lucide-react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { setPlaceKind } from '../editor/buildings';
+import { STEADS } from '../editor/steadKinds';
 import { buildPreviewed, dropPreview, generateCountry, offerSites, pickSite, previewSettlement } from '../editor/village';
+import { N_ } from '../i18n/mark';
+import { isStead, type SettlementKind } from '../model/steads';
 import type { AreaKind } from '../model/types';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import { PLACE_KINDS } from './placeKinds';
 
+/** What can be generated in a place: a settlement of a kind (see editor/village.ts), or a town with its villages. */
+type Generated = SettlementKind | 'country';
+/** They as the list names them, and what the button tells of each (what stands alone tells of itself: see editor/steadKinds.ts). */
+const GENERATED: { what: Generated; label: string; title?: string }[] = [
+  {
+    what: 'village',
+    label: N_('Village'),
+    title: N_('A village is made where the lie of the place suits one best: on level dry ground with water at hand, apart from the settlements that are there; with its streets, houses, plots and fields. One step to undo; everything can then be changed by hand.'),
+  },
+  {
+    what: 'town',
+    label: N_('Town'),
+    title: N_('A market town is made where the lie of the place suits one best: a market square with its hall, the church and the town hall by it, streets out of it to the roads, some hundreds of houses, close in the middle; and the villages about it are joined to it by road. One step to undo; everything can then be changed by hand.'),
+  },
+  {
+    what: 'country',
+    label: N_('Town and villages'),
+    title: N_('A town is made with its country: the town where the place suits one best, villages about it, as many as the place has room for, and roads joining them all. A place of 6 km and more has room for several villages. One step to undo.'),
+  },
+  { what: 'farm', label: N_('Farm') },
+  { what: 'fort', label: N_('Fort') },
+  { what: 'castle', label: N_('Castle') },
+  { what: 'monastery', label: N_('Monastery') },
+  { what: 'camp', label: N_('Two camps') },
+];
+
 /**
  * Shown over the map while a detail area is being worked in: which one, what it is (a city, a
- * village, a fort, a farm, a battle site, or a place of no kind), and the way out. Being inside
+ * village, a fort, a farm, a battle site, a castle, a monastery, or a place of no kind), what
+ * can be generated in it, and the way out. Being inside
  * a place is a state of its own (its tools shape the place, the view is kept to it), and this is
  * where it is seen and left.
  */
@@ -22,12 +53,14 @@ export function PlaceBar() {
   const pick = useEditor((s) => s.sitePick);
   const plan = useEditor((s) => s.planPreview);
   const townSize = useEditor((s) => s.townSize);
+  // (what the user chose to generate, kept while the place and its kind are the same)
+  const [chosen, setChosen] = useState<{ area: string; kind: AreaKind | undefined; what: Generated } | null>(null);
   if (!id || name === undefined) return null;
   // (a settlement's site is being chosen: the offers, each with what speaks for it; the map takes the click too)
   if (pick && pick.area === id)
     return (
       <div className="projection-banner place-bar site-pick" role="status">
-        <MapPin size={14} /> <b>{pick.what === 'town' ? t('Where is the town to stand?') : t('Where is the village to stand?')}</b>
+        <MapPin size={14} /> <b>{isStead(pick.what) ? t(STEADS[pick.what].where) : pick.what === 'town' ? t('Where is the town to stand?') : t('Where is the village to stand?')}</b>
         {pick.sites.map((site, i) => (
           <button key={i} className={i === 0 ? 'btn small primary' : 'btn small'} onClick={() => void pickSite(site.x, site.y, i)} title={i === 0 ? t('The site the lie of the place suits best') : undefined}>
             {i + 1} · {site.why.map((w) => t(w)).join(', ')}
@@ -44,7 +77,7 @@ export function PlaceBar() {
     return (
       <div className="projection-banner place-bar site-pick" role="status">
         <MapPin size={14} />{' '}
-        <b>{plan.what === 'town' ? t('The town as planned: {n} buildings', { n: plan.buildings }) : t('The village as planned: {n} buildings', { n: plan.buildings })}</b>
+        <b>{isStead(plan.what) ? t(STEADS[plan.what].planned, { n: plan.buildings }) : plan.what === 'town' ? t('The town as planned: {n} buildings', { n: plan.buildings }) : t('The village as planned: {n} buildings', { n: plan.buildings })}</b>
         <button className="btn small primary" onClick={() => void buildPreviewed()} title={t('Build it as it is planned')}>
           <Check size={13} /> {t('Build')}
         </button>
@@ -60,8 +93,12 @@ export function PlaceBar() {
         </button>
       </div>
     );
-  /** A village to be generated in the place: its best sites are offered, and the user chooses one or a place of their own (see editor/village.ts). */
-  const generate = () => void offerSites(id, 'village');
+  // (what the place is for is offered first: a village in a place of no kind, a town in a city, the camps of two armies on a battle site)
+  const own: Generated = kind === 'city' ? 'town' : kind === 'battle' ? 'camp' : kind === 'farm' || kind === 'fort' || kind === 'castle' || kind === 'monastery' ? kind : 'village';
+  const what: Generated = chosen && chosen.area === id && chosen.kind === kind ? chosen.what : own;
+  const title = what !== 'country' && isStead(what) ? t(STEADS[what].title) : t(GENERATED.find((g) => g.what === what)!.title!);
+  /** What is chosen, generated: its best sites are offered, and the user chooses one or a place of their own (see editor/village.ts); a town with its villages is made at once. */
+  const generate = () => void (what === 'country' ? generateCountry(id) : offerSites(id, what));
   return (
     <div className="projection-banner place-bar" role="status">
       <SquareDashed size={14} /> <b>{name}</b>
@@ -72,29 +109,23 @@ export function PlaceBar() {
           </option>
         ))}
       </select>
-      {/* (a village and a town can be generated: the other kinds are placed by hand for now) */}
-      {(kind === 'village' || kind === 'relief' || kind === undefined) && (
-        <button className="btn small" onClick={generate} title={t('A village is made where the lie of the place suits one best: on level dry ground with water at hand, apart from the settlements that are there; with its streets, houses, plots and fields. One step to undo; everything can then be changed by hand.')}>
-          <Wand2 size={13} /> {t('Generate a village')}
-        </button>
-      )}
-      {(kind === 'city' || kind === 'relief' || kind === undefined) && (
+      <select className="place-kind" value={what} onChange={(e) => setChosen({ area: id, kind, what: e.target.value as Generated })} aria-label={t('What to generate')} title={t('What to generate in this place: a village, a town, a town with its villages, or what stands alone (a farm, a fort, a castle with its hamlet, a monastery, the camps of two armies)')}>
+        {GENERATED.map((g) => (
+          <option key={g.what} value={g.what}>
+            {t(g.label)}
+          </option>
+        ))}
+      </select>
+      {(what === 'town' || what === 'country') && (
         <select className="place-kind" value={townSize} onChange={(e) => set({ townSize: e.target.value as 'town' | 'city' | 'metropolis' })} aria-label={t('How large the town is to be')} title={t('How large the town is to be: a market town of some 400 buildings, a city of about a thousand, a great city of two thousand and more. A city wants a place of 4 km and more, a great city 6 km.')}>
           <option value="town">{t('Market town')}</option>
           <option value="city">{t('City')}</option>
           <option value="metropolis">{t('Great city')}</option>
         </select>
       )}
-      {(kind === 'city' || kind === 'relief' || kind === undefined) && (
-        <button className="btn small" onClick={() => void offerSites(id, 'town')} title={t('A market town is made where the lie of the place suits one best: a market square with its hall, the church and the town hall by it, streets out of it to the roads, some hundreds of houses, close in the middle; and the villages about it are joined to it by road. One step to undo; everything can then be changed by hand.')}>
-          <Wand2 size={13} /> {t('Generate a town')}
-        </button>
-      )}
-      {(kind === 'city' || kind === 'relief' || kind === undefined) && (
-        <button className="btn small" onClick={() => void generateCountry(id)} title={t('A town is made with its country: the town where the place suits one best, villages about it, as many as the place has room for, and roads joining them all. A place of 6 km and more has room for several villages. One step to undo.')}>
-          <Wand2 size={13} /> {t('Town and villages')}
-        </button>
-      )}
+      <button className="btn small" onClick={generate} title={title}>
+        <Wand2 size={13} /> {t('Generate')}
+      </button>
       <button className="btn small" onClick={() => set({ insideArea: null })} title={t('Leave the area (Esc)')}>
         {t('Leave')}
       </button>

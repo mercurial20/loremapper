@@ -32,6 +32,7 @@ const SIGN_OF: Record<string, [Sign, number]> = {
   boathouse: ['anchor', 2],
   chapel: ['cross', 2],
   manor: ['castle', 2],
+  pavilion: ['flag', 6],
 };
 
 /** A sign is there while a metre is between these many pixels on the screen, in full between the inner two. */

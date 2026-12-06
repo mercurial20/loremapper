@@ -9,6 +9,7 @@ import type { BorderStyle, RoadStyle, SelectionRef, TerritoryType, Vec2 } from '
 import type { BorderFollow } from '../model/borderRoute';
 import type { BuildingShape } from '../model/buildings';
 import type { PlotUse } from '../model/plots';
+import type { SettlementKind } from '../model/steads';
 import { t } from '../i18n';
 import { TERRAIN_PRESETS, type TerrainPreset } from './terrainPresets';
 import { type BrushGroup, TASK_TOOLS, TERRAIN_TOOLS, type TaskId, type ToolId, UNIVERSAL_TOOLS, taskOf } from './tools';
@@ -107,11 +108,11 @@ interface EditorState {
   /** The detail area being worked inside (its relief brushes shape its own grid), if any. */
   insideArea: string | null;
   /** A settlement is about to be generated and its site is being chosen: in which place, a village or a town, and the sites offered (the world's cells, the best first, each with what speaks for it). The next click on the map chooses: an offered site, or any point of the place. */
-  sitePick: { area: string; what: 'village' | 'town'; sites: { x: number; y: number; why: string[] }[] } | null;
+  sitePick: { area: string; what: SettlementKind; sites: { x: number; y: number; why: string[] }[] } | null;
   /** How large the next town generated is to be: a market town, a city, a great city (see model/town.ts). */
   townSize: 'town' | 'city' | 'metropolis';
   /** A settlement's plan is shown and not yet built (see editor/village.ts, previewSettlement): in which place, what it is, where, which of the plans for that site it is, and how many buildings it has. */
-  planPreview: { area: string; what: 'village' | 'town'; at: [number, number]; shuffle: number; buildings: number } | null;
+  planPreview: { area: string; what: SettlementKind; at: [number, number]; shuffle: number; buildings: number } | null;
   /**
    * When the world's relief changes under a detail area: its hand detail rides on the new land as it
    * was (`keep`), or goes where the land changed (`reset`).

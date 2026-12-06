@@ -13,7 +13,7 @@ import type { DetailArea } from './types';
  */
 
 export type RoofKind = 'gable' | 'hip' | 'flat';
-export type RoofCover = 'tile' | 'thatch' | 'slate' | 'shingle' | 'turf';
+export type RoofCover = 'tile' | 'thatch' | 'slate' | 'shingle' | 'turf' | 'canvas';
 /** How many tones each roofing has: a village's roofs are of a few of them, alike and not the same. */
 export const COVER_TONES = 6;
 
@@ -520,6 +520,10 @@ export const BUILDING_PACK: BuildingKind[] = [
       { u: -0.42, v: 0.42, w: 0.2, d: 0.22, storeys: 5, roof: 'hip', figure: 'round' },
     ],
   },
+  // (an army in the field: the men's tents in rows, round or ridged, and the commander's pavilion among them; all of cloth)
+  { id: 'tent', name: N_('Tent'), shape: { w: 4.2, d: 4.2, rot: 0, storeys: 1, roof: 'hip', cover: 'canvas', figure: 'round' } },
+  { id: 'tent-ridge', name: N_('Ridge tent'), shape: { w: 5, d: 3.2, rot: 0, storeys: 1, roof: 'gable', cover: 'canvas' } },
+  { id: 'pavilion', name: N_('Pavilion'), shape: { w: 10, d: 7.5, rot: 0, storeys: 2, roof: 'hip', cover: 'canvas', figure: 'round' } },
   { id: 'granary', name: N_('Granary'), shape: { w: 7, d: 5, rot: 0, storeys: 2, roof: 'hip', cover: 'thatch' } },
   { id: 'well', name: N_('Well'), shape: { w: 2.5, d: 2.5, rot: 0, storeys: 1, roof: 'hip', cover: 'shingle', figure: 'round' } },
   {

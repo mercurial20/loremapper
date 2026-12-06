@@ -23,11 +23,13 @@ import { areaLands } from './areaLands';
 import { chiefOf, settlementsOf, withName } from '../model/settlements';
 import { planOf, type Plot } from '../model/plots';
 import { biomeIdAt, chooseSite, chooseSites, CITY_NEED, METROPOLIS_NEED, surroundings, TOWN_NEED, VILLAGE_NEED, withBuildings, type Survey } from '../model/site';
+import { isStead, openGroundOf, planStead, type SettlementKind } from '../model/steads';
 import { planTown } from '../model/town';
 import { allBuildings, groundAt, roadLines, scaleAt, wetAt, withAll, withAllPlots } from './buildings';
 import { editor } from './Editor';
 import { flyTo, flyToSettlement } from './areas';
 import { surveyPlace } from './site';
+import { STEADS } from './steadKinds';
 
 /*
  * A village generated in a place: the plan (model/village.ts) made into the map's own things.
@@ -75,7 +77,7 @@ function roadOf(st: PlannedStreet, paved = false): PathFeature {
 /** A road bridges a river no broader than twice this, metres: where a point of the river lies farther than this from its bank, no bridge is built. */
 const BRIDGE_HALF_M = 55;
 
-interface Links {
+export interface Links {
   most: number;
   farKm: number;
   gatherKm: number;
@@ -118,7 +120,7 @@ interface Linked {
 /**
  * The roads from a settlement just planned to its neighbours (see Links): each led over the land
  * from the end of one of its main streets, or from a road just led from it that passes nearer,
- * to the neighbour's nearest road (see routeRoad: round hills and houses, off open water, over a
+ * (or from its gates, where it has them) to the neighbour's nearest road (see routeRoad: round hills and houses, off open water, over a
  * river only where it must, and along the roads that are there, old or just led, for as far as
  * their ways agree; then drawn as a road is worn, see wornWay). Only where the way leaves the roads that are there is a new road made, and
  * it forks from them and joins them at their own points; a neighbour reached by old roads all
@@ -171,7 +173,8 @@ function linkRoads(plan: VillagePlan, centre: [number, number], s: Scale, roads:
     return bank < -BRIDGE_HALF_M ? ('open' as const) : bank < 0 ? ('river' as const) : ('dry' as const);
   };
   const mains = plan.streets.filter((st) => st.main);
-  const ends: [number, number][] = mains.length ? mains.flatMap((st) => [st.points[0], st.points[st.points.length - 1]]) : [centre];
+  // (from its gates, where it has them: a road does not begin within a wall)
+  const ends: [number, number][] = plan.gates?.length ? plan.gates : mains.length ? mains.flatMap((st) => [st.points[0], st.points[st.points.length - 1]]) : [centre];
   const led: RoadLine[] = [];
   const rnd = runOf(seed + '-roads');
   for (const n of take) {
@@ -445,10 +448,19 @@ async function working<T>(idle: T, work: () => Promise<T>): Promise<T> {
   }
 }
 
+/** What is said while a settlement of a kind is planned, and where a place has no site for one. */
+const planning = (what: SettlementKind): string => (isStead(what) ? t(STEADS[what].planning) : what === 'town' ? t('Planning the town…') : t('Planning the village…'));
+const noSite = (what: SettlementKind): string =>
+  isStead(what)
+    ? t(STEADS[what].none)
+    : what === 'town'
+      ? t('No room for a town in this place: it needs level dry ground some 600 m across with land about it, apart from the settlements that are there. A place of 3 km and more suits a town.')
+      : t('No room for a village in this place: it needs level dry ground some hundreds of metres across, apart from the settlements that are there.');
+
 /** A settlement planned and not yet built: where, of what kind, and its plan (see prepareSettlement, buildSettlement). */
 export interface Prepared {
   areaId: string;
-  what: 'village' | 'town';
+  what: SettlementKind;
   town: boolean;
   size: 'town' | 'city' | 'metropolis';
   label: string;
@@ -462,17 +474,19 @@ export interface Prepared {
 
 /**
  * A village or a town planned in a place (see model/village.ts and model/town.ts for the
- * plans), nothing of it built yet. Where it stands is chosen from the lie of the place (see
+ * plans), or what stands alone (a farm, a fort, a castle, a monastery, two armies' camps: see
+ * model/steads.ts), nothing of it built yet. Where it stands is chosen from the lie of the place (see
  * model/site.ts): level dry ground with water at hand, apart from the settlements that are
  * there; `at`: or about this point, for whoever knows better; `form`: of this form (see
  * model/villageStreets.ts) and not the one its ground asks for; `shuffle`: another plan for the
  * same site, by another run of chances; `known`: the place as surveyed already. Null: there was
  * no room (and it is said why, unless `quiet`).
  */
-async function prepareSettlement(areaId: string, what: 'village' | 'town', at?: [number, number], form?: VillageForm | TownForm, how: { apartM?: number; quiet?: boolean; shuffle?: number; known?: { sv: Survey; land: AreaLand } } = {}): Promise<Prepared | null> {
+async function prepareSettlement(areaId: string, what: SettlementKind, at?: [number, number], form?: VillageForm | TownForm, how: { apartM?: number; quiet?: boolean; shuffle?: number; known?: { sv: Survey; land: AreaLand } } = {}): Promise<Prepared | null> {
   const town = what === 'town';
+  const stead = isStead(what) ? STEADS[what] : null;
   const size = useEditor.getState().townSize;
-  const label = town ? t('Generate a town') : t('Generate a village');
+  const label = stead ? t(stead.button) : town ? t('Generate a town') : t('Generate a village');
   const st = useEditor.getState();
   const area = useDoc.getState().doc.areas[areaId];
   const shuffle = how.shuffle ?? 0;
@@ -485,14 +499,9 @@ async function prepareSettlement(areaId: string, what: 'village' | 'town', at?: 
   lastTimes.survey = Math.round(performance.now() - t0);
   t0 = performance.now();
   const count = Object.values(useDoc.getState().doc.areas).reduce((sum, a) => sum + (a.kind === 'village' ? 1 : 0), 0);
-  const site = at ? { x: at[0], y: at[1] } : chooseSite(sv, { ...(town ? needOf(size) : VILLAGE_NEED), ...(how.apartM ? { apartM: how.apartM } : {}) }, `${areaId}-${count}`);
+  const site = at ? { x: at[0], y: at[1] } : chooseSite(sv, { ...(stead ? stead.need : town ? needOf(size) : VILLAGE_NEED), ...(how.apartM ? { apartM: how.apartM } : {}) }, `${areaId}-${count}`);
   if (!site) {
-    if (!how.quiet) st.notify(
-      town
-        ? t('No room for a town in this place: it needs level dry ground some 600 m across with land about it, apart from the settlements that are there. A place of 3 km and more suits a town.')
-        : t('No room for a village in this place: it needs level dry ground some hundreds of metres across, apart from the settlements that are there.'),
-      'error',
-    );
+    if (!how.quiet) st.notify(noSite(what), 'error');
     return null;
   }
   const centre: [number, number] = [site.x, site.y];
@@ -516,10 +525,10 @@ async function prepareSettlement(areaId: string, what: 'village' | 'town', at?: 
     form,
     size: town ? size : undefined,
   };
-  const plan = town ? planTown(env) : planVillage(env);
+  const plan = isStead(what) ? planStead(what, env) : town ? planTown(env) : planVillage(env);
   lastTimes.plan = Math.round(performance.now() - t0);
   if (!plan) {
-    if (!how.quiet) st.notify(town ? t('No room for a town here: it needs dry ground that is not too steep, some hundreds of metres of it, inside the place.') : t('No room for a village here: it needs dry ground that is not too steep, some hundreds of metres of it, inside the place.'), 'error');
+    if (!how.quiet) st.notify(stead ? t(stead.none) : town ? t('No room for a town here: it needs dry ground that is not too steep, some hundreds of metres of it, inside the place.') : t('No room for a village here: it needs dry ground that is not too steep, some hundreds of metres of it, inside the place.'), 'error');
     return null;
   }
   return { areaId, what, town, size, label, land, env, plan, centre, s, roads };
@@ -532,6 +541,7 @@ async function prepareSettlement(areaId: string, what: 'village' | 'town', at?: 
  */
 async function buildSettlement(p: Prepared, how: { quiet?: boolean; fly?: boolean } = {}): Promise<number> {
   const { areaId, town, size, label, land, env, plan, centre, s, roads } = p;
+  const stead = isStead(p.what) ? STEADS[p.what] : null;
   const began = performance.now();
   const depth = history.depth;
   const named = Object.keys(buildingsOf(useDoc.getState().doc.areas[areaId])).length > 0;
@@ -541,7 +551,7 @@ async function buildSettlement(p: Prepared, how: { quiet?: boolean; fly?: boolea
     t0 = performance.now();
   };
   // ---- the streets and the houses: the document's
-  const linked = linkRoads(plan, centre, s, roads, town ? (size === 'town' ? TOWN_LINKS : CITY_LINKS) : VILLAGE_LINKS, town, env.seed);
+  const linked = linkRoads(plan, centre, s, roads, stead ? stead.links : town ? (size === 'town' ? TOWN_LINKS : CITY_LINKS) : VILLAGE_LINKS, town, env.seed);
   const links = linked.roads.map((r) => r.street);
   // (all that is made at this stroke bears one mark: the whole can be taken away or made anew: see editor/settlements.ts)
   const set = uid('set-');
@@ -560,13 +570,15 @@ async function buildSettlement(p: Prepared, how: { quiet?: boolean; fly?: boolea
   useDoc.getState().commit(label, (doc) => {
     let areas = withAllPlots(withAll(doc.areas, plan.buildings), [...plan.plots, ...fields.strips.map((q) => ({ ...q, set }))]);
     // (the first settlement of a place bears the place's name; one made beside it, a town's village, is given a name of its own)
-    const chief = named ? chiefOf(plan.buildings.filter((b) => b.kind !== 'castle')) : undefined;
+    // (an army's camp bears no name of its own: it is there for a week)
+    const chief = named && p.what !== 'camp' ? chiefOf(plan.buildings.filter((b) => b.kind !== 'castle')) : undefined;
     if (chief) areas = { ...areas, [areaId]: withName(areas[areaId], chief.id, makeName('town', runOf(env.seed + '-name'))) };
-    return { paths: { ...raiseRoads(doc.paths, linked.raised), ...streets }, areas: { ...areas, [areaId]: { ...areas[areaId], kind: areas[areaId].kind === 'relief' || (town && areas[areaId].kind === 'village') ? (town ? 'city' : 'village') : areas[areaId].kind } } };
+    return { paths: { ...raiseRoads(doc.paths, linked.raised), ...streets }, areas: { ...areas, [areaId]: { ...areas[areaId], kind: areas[areaId].kind === 'relief' || (town && areas[areaId].kind === 'village') ? (stead ? stead.place : town ? 'city' : 'village') : areas[areaId].kind } } };
   });
   lap('commit');
   // ---- the village's ground: the place's own land
-  const change = paintFields(land, plan, fields.reach, own, [...plan.buildings, ...plan.plots.filter((p) => p.use !== 'jetty').map(planOf)], fields.strips);
+  // (and the ground it keeps open beside: the field between two camps)
+  const change = paintFields(land, plan, fields.reach, own, [...plan.buildings, ...[...plan.plots.filter((p) => p.use !== 'jetty'), ...openGroundOf(plan.buildings, s)].map(planOf)], fields.strips);
   if (change) areaLands.strokeEnded(land, change, label);
   lap('ground');
   // (the two are one act: undone and done again together)
@@ -574,7 +586,9 @@ async function buildSettlement(p: Prepared, how: { quiet?: boolean; fly?: boolea
   const st = useEditor.getState();
   const told = { n: plan.buildings.length, m: linked.joined };
   if (!how.quiet) st.notify(
-    town
+    stead
+      ? t(stead.made, told)
+      : town
       ? linked.joined
         ? t('A town of {n} buildings was made, {m} roads led to it from its neighbours: all of it can be changed by hand', told)
         : t('A town of {n} buildings was made: its streets, houses and fields can be changed by hand', told)
@@ -596,9 +610,9 @@ async function buildSettlement(p: Prepared, how: { quiet?: boolean; fly?: boolea
  * buildSettlement) at once, shown as busy the while. Returns how many buildings it has; 0:
  * there was no room for one, or other work was going on.
  */
-export async function generateSettlement(areaId: string, what: 'village' | 'town', at?: [number, number], form?: VillageForm | TownForm, how: { apartM?: number; quiet?: boolean; fly?: boolean; known?: { sv: Survey; land: AreaLand } } = {}): Promise<number> {
+export async function generateSettlement(areaId: string, what: SettlementKind, at?: [number, number], form?: VillageForm | TownForm, how: { apartM?: number; quiet?: boolean; fly?: boolean; known?: { sv: Survey; land: AreaLand } } = {}): Promise<number> {
   const run = async () => {
-    if (!how.quiet) await shown(what === 'town' ? t('Planning the town…') : t('Planning the village…'));
+    if (!how.quiet) await shown(planning(what));
     const p = await prepareSettlement(areaId, what, at, form, how);
     return p ? buildSettlement(p, { quiet: how.quiet, fly: how.fly ?? !at }) : 0;
   };
@@ -664,7 +678,7 @@ const SITE_HIT_PX = 18;
  * chooses one of them, or any point of the place (see pickSite). The view is brought to the
  * whole place, so that the offers are all seen.
  */
-export async function offerSites(areaId: string, what: 'village' | 'town'): Promise<void> {
+export async function offerSites(areaId: string, what: SettlementKind): Promise<void> {
   const st = useEditor.getState();
   if (held) return;
   const area = useDoc.getState().doc.areas[areaId];
@@ -672,10 +686,11 @@ export async function offerSites(areaId: string, what: 'village' | 'town'): Prom
   if (!area || !read) return;
   const { sv } = read;
   const count = Object.values(useDoc.getState().doc.areas).reduce((sum, a) => sum + (a.kind === 'village' ? 1 : 0), 0);
-  const sites = chooseSites(sv, what === 'town' ? needOf(st.townSize) : VILLAGE_NEED, `${areaId}-${count}`, SITES_OFFERED).map((site) => {
+  const sites = chooseSites(sv, isStead(what) ? STEADS[what].need : what === 'town' ? needOf(st.townSize) : VILLAGE_NEED, `${areaId}-${count}`, SITES_OFFERED).map((site) => {
     const about = surroundings(sv, site.x, site.y);
     const [i, j] = sv.at(site.x, site.y).map(Math.round);
     const why: string[] = [];
+    if (site.parts.high > 0.6) why.push(N_('on a height'));
     const water = Math.min(about.stillM, about.riverM);
     if (about.stillM < 400) why.push(N_('by the lake'));
     else if (about.riverM < 350) why.push(N_('by the river'));
@@ -688,12 +703,7 @@ export async function offerSites(areaId: string, what: 'village' | 'town'): Prom
     return { x: site.x, y: site.y, why: why.slice(0, 3) };
   });
   if (!sites.length) {
-    st.notify(
-      what === 'town'
-        ? t('No room for a town in this place: it needs level dry ground some 600 m across with land about it, apart from the settlements that are there. A place of 3 km and more suits a town.')
-        : t('No room for a village in this place: it needs level dry ground some hundreds of metres across, apart from the settlements that are there.'),
-      'error',
-    );
+    st.notify(noSite(what), 'error');
     return;
   }
   st.set({ sitePick: { area: areaId, what, sites } });
@@ -709,9 +719,9 @@ export const previewedPlan = (): Prepared | null => previewed;
  * user looks at it, asks for another plan of the same site (`shuffle`: which), tries another
  * place, or has it built (see buildPreviewed). The view is brought to the plan.
  */
-export async function previewSettlement(areaId: string, what: 'village' | 'town', at: [number, number], shuffle = 0): Promise<void> {
+export async function previewSettlement(areaId: string, what: SettlementKind, at: [number, number], shuffle = 0): Promise<void> {
   await working(undefined, async () => {
-    await shown(what === 'town' ? t('Planning the town…') : t('Planning the village…'));
+    await shown(planning(what));
     const p = await prepareSettlement(areaId, what, at, undefined, { shuffle });
     const st = useEditor.getState();
     previewed = p;

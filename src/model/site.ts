@@ -212,6 +212,10 @@ export interface SiteNeed {
   apartM: number;
   /** Water is best no farther than this from the middle, metres: a village's a stone's throw off, a town's as far as the town itself reaches (its middle stands back from the bank, its streets come down to it). */
   waterM: number;
+  /** What ground that stands above the land about it is worth: so many points for every 15 m above the mean of its land (a castle is set on the height, a fort where it sees far). Not given: nothing. */
+  high?: number;
+  /** What open ground is worth: so many points where none of its land is wooded or marsh, as many taken off where all of it is (two armies meet on an open field). Not given: nothing. */
+  open?: number;
 }
 export const VILLAGE_NEED: SiteNeed = { buildM: 150, landM: 600, apartM: 700, waterM: 160 };
 /** A town's: far more ground to build on, and a village may stand a couple of kilometres off, not beside it. */
@@ -219,6 +223,18 @@ export const TOWN_NEED: SiteNeed = { buildM: 300, landM: 900, apartM: 1500, wate
 /** A city's and a great city's: as much more of everything as they are larger. */
 export const CITY_NEED: SiteNeed = { buildM: 430, landM: 1100, apartM: 2000, waterM: 400 };
 export const METROPOLIS_NEED: SiteNeed = { buildM: 580, landM: 1300, apartM: 2500, waterM: 540 };
+/**
+ * What stands alone (see model/steads.ts). A farm: a yard's room and its own fields about it. A
+ * fort: room for its walls, and a height if there is one. A castle: the height first of all,
+ * with land below for the hamlet at its foot. A monastery: apart from the world, with water at
+ * hand and land for its home farm. The camps of two armies: a broad open field between them.
+ */
+export const FARM_NEED: SiteNeed = { buildM: 70, landM: 330, apartM: 450, waterM: 120 };
+export const FORT_NEED: SiteNeed = { buildM: 120, landM: 320, apartM: 600, waterM: 220, high: 0.5 };
+export const CASTLE_NEED: SiteNeed = { buildM: 80, landM: 520, apartM: 700, waterM: 260, high: 1.6 };
+export const MONASTERY_NEED: SiteNeed = { buildM: 150, landM: 520, apartM: 1200, waterM: 170 };
+// (the camps stand some 350 m either side of the field's middle: so far and more from what is there)
+export const CAMP_NEED: SiteNeed = { buildM: 400, landM: 450, apartM: 900, waterM: 320, open: 2.5 };
 
 export interface Site {
   /** The site's middle, in the world's cells. */
@@ -226,7 +242,7 @@ export interface Site {
   y: number;
   score: number;
   /** What the score is made of, for whoever asks why here. */
-  parts: { room: number; land: number; level: number; water: number; flood: number; road: number; edge: number };
+  parts: { room: number; land: number; level: number; water: number; flood: number; road: number; edge: number; high: number; open: number };
 }
 
 /**
@@ -250,16 +266,21 @@ export function chooseSites(sv: Survey, need: SiteNeed = VILLAGE_NEED, seed = ''
   const n = cols * rows;
   const buildable = new Uint8Array(n);
   const farmable = new Uint8Array(n);
+  const clear = new Uint8Array(n);
   for (let k = 0; k < n; k++) {
     const dry = sv.water[k] === 0;
     buildable[k] = dry && sv.slope[k] < BUILD_STEEP ? 1 : 0;
     // (land to live off: what can be ploughed or grazed; not bare rock, ice or sand)
     const id = BIOMES[sv.biome[k]]?.id;
     farmable[k] = dry && sv.slope[k] < PLOUGH_STEEP && id !== 'snow' && id !== 'rock' && id !== 'desert' ? 1 : 0;
+    // (open ground: dry, and neither wood nor marsh)
+    clear[k] = dry && id !== 'forest' && id !== 'swamp' ? 1 : 0;
   }
   const roomOf = sums(buildable, cols, rows);
   const landOf = sums(farmable, cols, rows);
   const slopeOf = sums(sv.slope, cols, rows);
+  const heightOf = need.high ? sums(sv.height, cols, rows) : null;
+  const clearOf = need.open ? sums(clear, cols, rows) : null;
   const rb = Math.max(1, Math.round(need.buildM / stepM));
   const rl = Math.max(rb + 1, Math.round(need.landM / stepM));
   const rnd = runOf('site-' + seed);
@@ -287,8 +308,12 @@ export function chooseSites(sv: Survey, need: SiteNeed = VILLAGE_NEED, seed = ''
       const road = sv.toRoad[k] <= 120 ? 0.8 : sv.toRoad[k] <= 400 ? 0.3 : 0;
       const edgeM = Math.min(i, j, cols - 1 - i, rows - 1 - j) * stepM;
       const edge = edgeM >= need.landM ? 0 : -1.5 * (1 - edgeM / need.landM);
-      const parts = { room: 2 * room, land: 1.2 * land, level, water, flood, road, edge };
-      const score = parts.room + parts.land + parts.level + parts.water + parts.flood + parts.road + parts.edge + 0.05 * chance;
+      // (a height: how far the ground stands above the mean of the land about it, a castle's and a fort's worth)
+      const about = (Math.min(cols - 1, i + rl) - Math.max(0, i - rl) + 1) * (Math.min(rows - 1, j + rl) - Math.max(0, j - rl) + 1);
+      const high = heightOf ? need.high! * Math.max(-1, Math.min(2.5, (sv.height[k] - heightOf(i - rl, j - rl, i + rl, j + rl) / about) / 15)) : 0;
+      const open = clearOf ? need.open! * ((2 * clearOf(i - rl, j - rl, i + rl, j + rl)) / about - 1) : 0;
+      const parts = { room: 2 * room, land: 1.2 * land, level, water, flood, road, edge, high, open };
+      const score = parts.room + parts.land + parts.level + parts.water + parts.flood + parts.road + parts.edge + parts.high + parts.open + 0.05 * chance;
       const [x, y] = sv.world(i, j);
       all.push({ x, y, score, parts });
     }

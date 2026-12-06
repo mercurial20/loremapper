@@ -12,4 +12,5 @@ export const BUILDING_GROUPS: { title: string; kinds: string[] }[] = [
   { title: N_('Town'), kinds: ['townhouse', 'townhouse-wing', 'townhouse-shop', 'tenement', 'merchant', 'hall', 'townhall', 'guildhall', 'hospital', 'fountain'] },
   { title: N_('Church'), kinds: ['church', 'chapel', 'monastery'] },
   { title: N_('Defence'), kinds: ['wall', 'tower', 'roundtower', 'watchtower', 'gatehouse', 'castle', 'barracks', 'manor'] },
+  { title: N_('Camp'), kinds: ['tent', 'tent-ridge', 'pavilion'] },
 ];

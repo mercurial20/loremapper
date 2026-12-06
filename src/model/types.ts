@@ -385,10 +385,11 @@ export interface ReferenceImage {
 
 /**
  * What a detail area is: a place of no kind (`relief`: land worked on finely), or a city, a
- * village, a fort, a farm, a battle site. For now the kind is only told and shown; what each kind
- * holds and how it is shown from afar comes with the kinds' own tools.
+ * village, a fort, a farm, a battle site, a castle, a monastery. The kind is told and shown, and
+ * says what the place offers to generate (see editor/village.ts and editor/steadKinds.ts); a
+ * place of no kind takes the kind of what is first generated in it.
  */
-export type AreaKind = 'relief' | 'city' | 'village' | 'fort' | 'farm' | 'battle';
+export type AreaKind = 'relief' | 'city' | 'village' | 'fort' | 'farm' | 'battle' | 'castle' | 'monastery';
 
 /**
  * A detail area: a rectangle of the world, its sides along the map's, with a grid of its own much

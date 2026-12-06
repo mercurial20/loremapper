@@ -2,6 +2,7 @@ import { t } from '../i18n';
 import { buildingsOf, withBuildings, type Building } from '../model/buildings';
 import { plotsOf, withPlots } from '../model/plots';
 import { namesOf, settlementsOf, withName, type Settlement } from '../model/settlements';
+import { openGroundOf, steadOf } from '../model/steads';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import { history } from '../model/history';
@@ -33,10 +34,13 @@ export function wholeOf(areaId: string, buildingId: string): Whole | null {
   const all = settlementsOf({ [areaId]: area }, scaleAt);
   const settlement = all.find((v) => v.members.includes(buildingId));
   if (!settlement) return null;
-  const mine = new Set(settlement.members);
   const bs = buildingsOf(area);
+  // (a building that bears the mark of its making: the whole is what bears that mark, that and no more, though
+  // another settlement stand so near that the two are told as one, a farm by a camp, a village under a castle)
+  const own = bs[buildingId]?.set;
+  const mine = new Set(own ? [] : settlement.members);
   // (the marks of making among its buildings: what bears one of them is its own, wherever it lies)
-  const sets = new Set<string>();
+  const sets = new Set<string>(own ? [own] : []);
   for (const id of mine) if (bs[id]?.set) sets.add(bs[id].set!);
   for (const b of Object.values(bs)) if (b.set && sets.has(b.set)) mine.add(b.id);
   const s = scaleAt(settlement.y);
@@ -78,7 +82,8 @@ export async function removeSettlement(w: Whole): Promise<void> {
     return { areas: { ...doc.areas, [w.area]: next }, paths: Object.fromEntries(Object.entries(doc.paths).filter(([id]) => !roads.has(id))) };
   });
   useEditor.getState().set({ building: null });
-  await clearGround(w.area, w.settlement, buildings, plots, streets, label);
+  // (with the ground it kept open beside: the field between two camps)
+  await clearGround(w.area, w.settlement, buildings, [...plots, ...openGroundOf(buildings, scaleAt(w.settlement.y))], streets, label);
   // (the two are one act: undone and done again together)
   if (history.depth === depth + 2) history.joinTop(2, label);
 }
@@ -89,9 +94,12 @@ export async function removeSettlement(w: Whole): Promise<void> {
  * back with one step of undo.
  */
 export async function rebuildSettlement(w: Whole): Promise<void> {
-  const town = w.settlement.size === 'town' || w.settlement.size === 'city';
+  // (what stands alone is built anew as what it is: a farm as a farm, two camps as two camps; see model/steads.ts)
+  const all = buildingsOf(useDoc.getState().doc.areas[w.area]);
+  const stead = steadOf(w.buildings.map((id) => all[id]).filter(Boolean));
+  const town = !stead && (w.settlement.size === 'town' || w.settlement.size === 'city');
   if (town) useEditor.getState().set({ townSize: w.settlement.count > 1500 ? 'metropolis' : w.settlement.count > 700 ? 'city' : 'town' });
-  const at: [number, number] = [w.settlement.x, w.settlement.y];
+  const at: [number, number] = stead ? [stead.x, stead.y] : [w.settlement.x, w.settlement.y];
   await removeSettlement(w);
-  await previewSettlement(w.area, town ? 'town' : 'village', at, Math.floor(Math.random() * 1000) + 1);
+  await previewSettlement(w.area, stead ? stead.kind : town ? 'town' : 'village', at, Math.floor(Math.random() * 1000) + 1);
 }

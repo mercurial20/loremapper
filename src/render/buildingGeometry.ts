@@ -41,9 +41,11 @@ const COVER: Record<RoofCover, [number, number, number][]> = {
   slate: [[0.45, 0.48, 0.53], [0.38, 0.41, 0.47], [0.5, 0.52, 0.52], [0.42, 0.46, 0.44], [0.34, 0.36, 0.4], [0.55, 0.56, 0.6]],
   shingle: [[0.52, 0.42, 0.32], [0.45, 0.38, 0.3], [0.6, 0.5, 0.38], [0.4, 0.35, 0.3], [0.55, 0.48, 0.4], [0.48, 0.4, 0.28]],
   turf: [[0.42, 0.5, 0.3], [0.46, 0.52, 0.28], [0.38, 0.46, 0.3], [0.5, 0.54, 0.34], [0.36, 0.44, 0.26], [0.44, 0.48, 0.36]],
+  // (cloth: undyed linen in its shades, and a lord's colours: red, blue)
+  canvas: [[0.86, 0.82, 0.7], [0.8, 0.76, 0.64], [0.9, 0.87, 0.78], [0.74, 0.7, 0.58], [0.72, 0.3, 0.26], [0.3, 0.4, 0.6]],
 };
-/** The pattern each roofing is drawn with close up (see the fragment shader of BuildingLayer): courses of tile, streaks of thatch, and so on. */
-export const PATTERN: Record<RoofCover, number> = { tile: 1, thatch: 2, slate: 3, shingle: 4, turf: 5 };
+/** The pattern each roofing is drawn with close up (see the fragment shader of BuildingLayer): courses of tile, streaks of thatch, and so on; cloth has none. */
+export const PATTERN: Record<RoofCover, number> = { tile: 1, thatch: 2, slate: 3, shingle: 4, turf: 5, canvas: 0 };
 
 /** A number in 0 … 1 told by a building's id: each has a tint of its own, the same every time. */
 function tintOf(id: string): number {

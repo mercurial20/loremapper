@@ -7,6 +7,8 @@ export const PLACE_KINDS: { value: AreaKind; label: string }[] = [
   { value: 'city', label: N_('City') },
   { value: 'village', label: N_('Village') },
   { value: 'fort', label: N_('Fort') },
+  { value: 'castle', label: N_('Castle') },
+  { value: 'monastery', label: N_('Monastery') },
   { value: 'farm', label: N_('Farm') },
   { value: 'battle', label: N_('Battle site') },
 ];

@@ -28,6 +28,8 @@ export interface VillagePlan {
   form: VillageForm | TownForm;
   /** The round of fields about the village: its middle (the world's cells), its radius, metres, and which way its main street runs by its middle (the furlongs are laid along it); `innerM`: no field lies nearer the middle than this (a town's fields begin where its houses end, though there is open ground among them). */
   fields: { x: number; y: number; rM: number; turn: number; innerM?: number };
+  /** Where its roads to its neighbours begin (the world's cells): outside its gates. Not given: at the ends of its main streets. */
+  gates?: [number, number][];
 }
 
 /** A village house, and the larger house by the middle of the street. */

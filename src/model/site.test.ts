@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BIOMES } from '../core/planet';
 import type { Building } from './buildings';
-import { chooseSite, chooseSites, survey, surroundings, type SiteEnv, type Water } from './site';
+import { CAMP_NEED, CASTLE_NEED, chooseSite, chooseSites, survey, surroundings, type SiteEnv, type Water } from './site';
 
 /*
  * A place is surveyed and a site chosen as a village's builders chose: level, dry, by water but
@@ -85,5 +85,24 @@ describe('the site of a settlement', () => {
     expect(about.stillM).toBeLessThan(650);
     expect(about.riverM).toBe(Infinity);
     expect(about.wet).toBeGreaterThan(0.02);
+  });
+
+  it('of a castle is on the height, where the place has one', () => {
+    // (a hill 50 m high in the north-east of the place, falling a metre in ten)
+    const hill = (x: number, y: number) => 100 + Math.max(0, 50 - Math.hypot(m(x, y)[0] - 2200, m(x, y)[1] - 800) / 10);
+    const site = chooseSite(survey(env({ groundAt: hill })), CASTLE_NEED)!;
+    expect(Math.hypot(m(site.x, site.y)[0] - 2200, m(site.x, site.y)[1] - 800)).toBeLessThan(150);
+    expect(site.parts.high).toBeGreaterThan(1.5);
+    // (a village asked for in the same place keeps to the level ground below)
+    const village = chooseSite(survey(env({ groundAt: hill })))!;
+    expect(Math.hypot(m(village.x, village.y)[0] - 2200, m(village.x, village.y)[1] - 800)).toBeGreaterThan(400);
+  });
+
+  it('of two armies\u2019 camps is on open ground, not in the forest', () => {
+    // (the western half of the place is forest)
+    const sv = survey(env({ biomeAt: (x, y) => biome(m(x, y)[0] < 1500 ? 'forest' : 'grass') }));
+    const site = chooseSite(sv, CAMP_NEED)!;
+    expect(m(site.x, site.y)[0]).toBeGreaterThan(1700);
+    expect(site.parts.open).toBeGreaterThan(1);
   });
 });

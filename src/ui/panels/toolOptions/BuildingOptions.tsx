@@ -144,6 +144,7 @@ export function BuildingOptions() {
           { value: 'slate', label: t('Slate') },
           { value: 'shingle', label: t('Shingle') },
           { value: 'turf', label: t('Turf') },
+          { value: 'canvas', label: t('Canvas') },
         ]}
         onChange={(cover) => change({ cover }, 'cover')}
       />
