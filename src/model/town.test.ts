@@ -234,4 +234,47 @@ describe('a town planned', () => {
     expect(by.buildings.some((x) => onRoad(x, [road], s))).toBe(false);
     expect(planTown(env({ wetAt: () => true }))).toBeNull();
   });
+  it('has merchants\u2019 great houses in a city: two plots built as one about a court, clear of their neighbours', () => {
+    const plan = planTown(env({ size: 'city' }))!;
+    const merchants = plan.buildings.filter((b) => b.kind === 'merchant');
+    const great = merchants.filter((b) => b.w >= 11);
+    expect(merchants.length).toBeGreaterThan(8);
+    // (most found a neighbour to take in)
+    expect(great.length).toBeGreaterThan(merchants.length * 0.4);
+    for (const g of great) {
+      expect(g.w).toBeLessThan(26);
+      expect(g.d).toBeGreaterThanOrEqual(13);
+      expect(g.storeys).toBeGreaterThanOrEqual(3);
+    }
+    // (none stands into another building or on a street: the house taken in is gone)
+    const lines = plan.streets.map((st) => lineOf(st, s));
+    let into = 0;
+    for (const g of great) {
+      if (onRoad(g, lines, s)) into++;
+      for (const b of plan.buildings) if (b !== g && far(b) < 600 && overlaps(g, b, s, 0)) into++;
+    }
+    expect(into).toBe(0);
+  }, 60000);
+
+  it('on a hill: the castle stands on the height within the wall, above the town, and a lane leads up to it', () => {
+    // (a hill east and a little north of the square, 24 m high, some 300 m across)
+    const hill = (x: number, y: number) => 100 + 24 * Math.exp(-((m(x, y)[0] - 140) ** 2 + (m(x, y)[1] + 60) ** 2) / (2 * 95 ** 2));
+    const plan = planTown(env({ walls: true, groundAt: hill }))!;
+    const castle = plan.buildings.find((b) => b.kind === 'castle')!;
+    expect(castle).toBeDefined();
+    // (well above the square, and near the top)
+    expect(hill(castle.x, castle.y) - hill(500, 500)).toBeGreaterThan(10);
+    expect(Math.hypot(m(castle.x, castle.y)[0] - 140, m(castle.x, castle.y)[1] + 60)).toBeLessThan(80);
+    // (within the wall, clear of every street and building)
+    expect(plan.buildings.filter((b) => b.kind === 'gatehouse').length).toBeGreaterThanOrEqual(2);
+    const lines = plan.streets.map((st) => lineOf(st, s));
+    expect(onRoad(castle, lines, s)).toBe(false);
+    expect(plan.buildings.some((b) => b !== castle && overlaps(castle, b, s, 0))).toBe(false);
+    // (a street comes up to it)
+    expect(lines.some((l) => l.pts.some((p) => Math.hypot((p[0] - castle.x) * s.mx, (p[1] - castle.y) * s.my) < 34))).toBe(true);
+    // (on level ground it stands by the wall, as before)
+    const flat = planTown(env({ walls: true }))!;
+    const low = flat.buildings.find((b) => b.kind === 'castle');
+    if (low) expect(far(low)).toBeGreaterThan(150);
+  }, 60000);
 });

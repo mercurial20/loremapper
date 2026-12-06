@@ -114,9 +114,11 @@ export function trades(ctx: TradesOf): void {
   if (eco.fishing > 0) {
     // (by the water: boathouses end on to the shore, a jetty out from each, the nets on racks beside)
     let placed = 0;
-    shore: for (let r = 30; r <= 720 && placed < 1 + Math.round(3 * eco.fishing); r += 12)
-      for (let k = 0; k < 36; k++) {
-        const a = (k / 36) * 2 * Math.PI;
+    // (the shore is looked for closely, every few metres out and every five degrees round: by a town the shore at hand is
+    // built up, and a boathouse stands where there is still room, which a coarser search stepped over)
+    shore: for (let r = 30; r <= 720 && placed < 1 + Math.round(3 * eco.fishing); r += 8)
+      for (let k = 0; k < 72; k++) {
+        const a = (k / 72) * 2 * Math.PI;
         const at = (m: number): [number, number] => [cx + (Math.cos(a) * m) / s.mx, cy + (Math.sin(a) * m) / s.my];
         if (env.wetAt(...at(r)) || !env.wetAt(...at(r + 9)) || !env.wetAt(...at(r + 24))) continue;
         const boat: Building = { id: env.newId(), ...kind('boathouse'), x: at(r - 2)[0], y: at(r - 2)[1], rot: a };

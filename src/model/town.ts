@@ -62,6 +62,12 @@ const QUARTERS = ['merchant', 'craft', 'poor', 'craft', 'merchant'] as const;
 const WALL_OUT_M = 26;
 const WALL_STEP_M = 54;
 const WALL_LEAST_M = 95;
+/** A height within the wall is the castle's where it stands so far above the square, metres. */
+const CASTLE_RISE_M = 8;
+/** A lane that ends blind is led on to a street that lies before it no farther off than this, metres. */
+const LANE_JOIN_M = 85;
+/** A merchant's great house is this deep, metres: a front range and wings behind it about a court. */
+const GREAT_HOUSE_M = 15;
 /** What a town roofs its houses with, and how likely each is. */
 const TOWN_COVERS: [RoofCover, number][] = [['tile', 0.55], ['slate', 0.2], ['shingle', 0.25]];
 
@@ -223,21 +229,30 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   };
   const ruled = form === 'grid' ? 'straight' : 'no';
   const across = form === 'street' ? 0.7 : 1;
+  /**
+   * How loosely the town is laid, 0.2 … 1 (a planned town: 0). Towns differ in this as much as in size: one is a web,
+   * its streets out of the square at even turns and its lanes square to them, ring within ring (Nördlingen); another
+   * grew street by street, each leaving the square for its own road at its own turn, its lanes off at any slant and
+   * no two alike (most towns). The looser, the more its streets turn from the square's sides, the more its lanes
+   * slant and the less evenly they are set, and the more of its cross streets are wanting.
+   */
+  const loose = form === 'grid' ? 0 : 0.2 + 0.8 * rnd();
+  const turned = () => (rnd() - 0.5) * 0.7 * loose;
   // (by the water the street that goes down to it is as long as the way there)
   const down = water && Math.cos(rot + Math.PI / 2 - water.a) > 0 ? 2 : 3;
   const reachDown = water && (form === 'bridge' || form === 'harbour') ? water.d + 30 : 0;
   const arms = [
-    lay(at(hw, 0), rot, Math.max(out - hw, (form === 'grid' ? 215 : 200 + rnd() * 80) * grown), true, ruled),
-    lay(at(-hw, 0), rot + Math.PI, Math.max(out - hw, (form === 'grid' ? 215 : 200 + rnd() * 80) * grown), true, ruled),
+    lay(at(hw, 0), rot + turned(), Math.max(out - hw, (form === 'grid' ? 215 : 200 + rnd() * 80) * grown), true, ruled),
+    lay(at(-hw, 0), rot + Math.PI + turned(), Math.max(out - hw, (form === 'grid' ? 215 : 200 + rnd() * 80) * grown), true, ruled),
     // (the street down to the water goes straight to it: any other keeps to the level, and would turn along the bank)
-    lay(at(0, hd), rot + Math.PI / 2, Math.max(out - hd, form === 'grid' ? 190 * grown : Math.max(down === 2 ? reachDown : 0, (150 + rnd() * 70) * across * grown)), true, reachDown && down === 2 ? 'straight' : ruled),
-    lay(at(0, -hd), rot - Math.PI / 2, Math.max(out - hd, form === 'grid' ? 190 * grown : Math.max(down === 3 ? reachDown : 0, (150 + rnd() * 70) * across * grown)), true, reachDown && down === 3 ? 'straight' : ruled),
+    lay(at(0, hd), rot + Math.PI / 2 + (reachDown && down === 2 ? 0 : turned()), Math.max(out - hd, form === 'grid' ? 190 * grown : Math.max(down === 2 ? reachDown : 0, (150 + rnd() * 70) * across * grown)), true, reachDown && down === 2 ? 'straight' : ruled),
+    lay(at(0, -hd), rot - Math.PI / 2 + (reachDown && down === 3 ? 0 : turned()), Math.max(out - hd, form === 'grid' ? 190 * grown : Math.max(down === 3 ? reachDown : 0, (150 + rnd() * 70) * across * grown)), true, reachDown && down === 3 ? 'straight' : ruled),
   ];
   if (arms.filter(Boolean).length < 2) return null;
   // (a city has more ways out: streets from the square's corners, between the first four)
   for (let k = 0; k < size.arms - 4 && form !== 'grid'; k++) {
     const corner = [at(hw, hd), at(-hw, hd), at(-hw, -hd), at(hw, -hd)][k % 4];
-    arms.push(lay(corner, rot + Math.PI / 4 + (k * Math.PI) / 2 + (rnd() - 0.5) * 0.3, Math.max(out - Math.hypot(hw, hd), (190 + rnd() * 80) * grown), true));
+    arms.push(lay(corner, rot + Math.PI / 4 + (k * Math.PI) / 2 + (rnd() - 0.5) * (0.3 + 0.5 * loose), Math.max(out - Math.hypot(hw, hd), (190 + rnd() * 80) * grown), true));
   }
   // (the wall is there from now on: lanes end at it. Where a street out of the square goes through it there is a gate: the
   // corner nearest the crossing is moved to it, before any lane is laid, for a lane ends at the wall as it will stand)
@@ -288,8 +303,8 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     for (let d = first; d < len - 25; d += every()) {
       const p = pointAlong(line, s, d);
       // (not where a street round the town leaves this one: that is the lane there)
-      if (!p || roundAt.some((r) => Math.abs(farM(p.x, p.y) - r) < 26)) continue;
-      const lane = lay([p.x, p.y], Math.atan2(p.tx * side, -p.ty * side) + (rnd() - 0.5) * 0.4, length(), false);
+      if (!p || roundEnds.some(([u, v]) => Math.hypot((p.x - cx) * s.mx - u, (p.y - cy) * s.my - v) < 26)) continue;
+      const lane = lay([p.x, p.y], Math.atan2(p.tx * side, -p.ty * side) + (rnd() - 0.5) * (0.4 + 0.9 * loose), length(), false);
       if (lane) out.push(lane);
       side = -side;
     }
@@ -297,41 +312,56 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   };
   const lines: RoadLine[] = arms.filter((l): l is RoadLine => !!l);
   // ---- streets round the town, from one street out of the square to the next: with them the town is of blocks, each built
-  // round its edge, and a lane ends at a street and not blind (a planned town has its own, by a line)
-  const roundAt: number[] = [];
+  // round its edge, and a lane ends at a street and not blind (a planned town has its own, by a line). No town is an
+  // onion, ring within ring: its cross streets were made one at a time, each between two streets and where it was wanted.
+  // So between each two streets out of the square a cross street lies at its own distance from the middle and does not
+  // meet the next one across the street (they meet it a house or five apart, as cross streets do); here and there one is
+  // wanting, and the block is a large one; and each runs nearer the straight way from street to street than the round one.
+  /** Where streets round the town leave the streets out of the square, metres about the middle: no lane is laid off a street there. */
+  const roundEnds: [number, number][] = [];
   if (form !== 'grid') {
+    const armsNow = lines.slice();
+    const spokes = armsNow.map((arm) => arm.pts[Math.min(arm.pts.length - 1, 12)]).map((p) => Math.atan2((p[1] - cy) * s.my, (p[0] - cx) * s.mx));
+    const order = armsNow.map((_, k) => k).sort((p, q) => spokes[p] - spokes[q]);
     for (const share of size.rounds) {
-      const far = TOWN_M * share;
-      // (where each street out of the square is so far from the middle, and which way from the middle that is)
-      const hits: { x: number; y: number; a: number }[] = [];
-      for (const arm of lines) {
-        const hit = arm.pts.find((p) => farM(...p) >= far);
-        if (hit) hits.push({ x: hit[0], y: hit[1], a: Math.atan2((hit[1] - cy) * s.my, (hit[0] - cx) * s.mx) });
-      }
-      if (hits.length < 2) continue;
-      hits.sort((p, q) => p.a - q.a);
-      let laidAny = false;
-      for (let k = 0; k < hits.length; k++) {
-        const from = hits[k];
-        const to = hits[(k + 1) % hits.length];
-        const turn = (to.a - from.a + 2 * Math.PI) % (2 * Math.PI) || 2 * Math.PI;
+      for (let k = 0; k < order.length && order.length > 1; k++) {
+        const a = armsNow[order[k]];
+        const b = armsNow[order[(k + 1) % order.length]];
+        // (some are wanting, the more the looser the town is laid; fewer of the innermost: the middle of a town is of small blocks)
+        if (rnd() < (share === size.rounds[0] ? 0.2 + 0.35 * loose : 0.25 + 0.4 * loose)) continue;
+        // (each at its own distance, and at one street nearer the middle than at the other: it slants across its block)
+        const far = TOWN_M * share * (0.7 + rnd() * 0.6);
+        const from = a.pts.find((p) => farM(...p) >= far);
+        const to = b.pts.find((p) => farM(...p) >= far * (0.8 + rnd() * 0.4));
+        if (!from || !to) continue;
+        const a0 = Math.atan2((from[1] - cy) * s.my, (from[0] - cx) * s.mx);
+        const a1 = Math.atan2((to[1] - cy) * s.my, (to[0] - cx) * s.mx);
+        const turn = (a1 - a0 + 2 * Math.PI) % (2 * Math.PI) || 2 * Math.PI;
         if (turn > 2.6) continue;
-        const r0 = farM(from.x, from.y);
-        const r1 = farM(to.x, to.y);
+        const r0 = farM(...from);
+        const r1 = farM(...to);
         const steps = Math.max(2, Math.ceil((far * turn) / 24));
+        // (how round it runs: 0 the straight way from street to street, 1 the round one; and a little to this side or that)
+        // (the straight way between two streets far apart would cut through the middle of the town: the farther apart, the rounder)
+        const round = Math.min(1, Math.max(rnd() * 0.5, 1 - 0.2 / (1 - Math.cos(turn / 2) + 1e-6)));
         const sway = (rnd() - 0.5) * 0.12;
+        const [u0, v0] = mOf(...from);
+        const [u1, v1] = mOf(...to);
         const pts: [number, number][] = [];
         for (let i = 0; i <= steps; i++) {
           const f = i / steps;
           const r = (r0 + (r1 - r0) * f) * (1 + sway * Math.sin(Math.PI * f));
-          pts.push([cx + (Math.cos(from.a + turn * f) * r) / s.mx, cy + (Math.sin(from.a + turn * f) * r) / s.my]);
+          const u = (u0 + (u1 - u0) * f) * (1 - round) + Math.cos(a0 + turn * f) * r * round;
+          const v = (v0 + (v1 - v0) * f) * (1 - round) + Math.sin(a0 + turn * f) * r * round;
+          pts.push([cx + u / s.mx, cy + v / s.my]);
         }
         const zone = withinWall(...pts[0]);
         if (pts.some((p) => !env.inPlace(...p) || env.wetAt(...p) || withinWall(...p) !== zone || byWall(...p, 10) || overlaps({ id: '', x: p[0], y: p[1], w: 4, d: 4, rot: 0, storeys: 1, roof: 'flat', cover: 'tile' }, lot, s, 2))) continue;
+        // (not through a cross street that is there: of two that would cross, the first stands)
+        if (pts.slice(2, -2).some((p) => met(...p, 9))) continue;
         lines.push(push({ id: env.newId(), points: thin(pts), widthM: LANE_M + 1, main: false }));
-        laidAny = true;
+        roundEnds.push([u0, v0], [u1, v1]);
       }
-      if (laidAny) roundAt.push(far);
     }
   }
   if (form === 'grid') {
@@ -350,10 +380,48 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     }
   } else {
     // (lanes off the streets, alleys off the lanes; in a city the lanes are longer and have an alley every so often, and the alleys their own)
-    const lanes = lines.flatMap((arm) => lanesOff(arm, 50 + rnd() * 25, () => 78 + rnd() * 36, () => (90 + rnd() * 75) * Math.sqrt(grown)));
+    const lanes = lines.flatMap((arm) => lanesOff(arm, 50 + rnd() * (25 + 60 * loose), () => 78 + rnd() * (36 + 40 * loose), () => (90 + rnd() * 75) * Math.sqrt(grown)));
     const alleys = lanes.flatMap((lane) => (roadLength(lane, s) < 125 ? [] : lanesOff(lane, roadLength(lane, s) * (grown > 1 ? 0.3 : 0.45 + 0.2 * rnd()), () => (grown > 1 ? 80 + rnd() * 40 : 1e6), () => (60 + rnd() * 50) * Math.sqrt(grown))));
     const courts = grown > 1 ? alleys.flatMap((alley) => (roadLength(alley, s) < 110 ? [] : lanesOff(alley, roadLength(alley, s) * (0.4 + 0.2 * rnd()), () => 1e6, () => 55 + rnd() * 45))) : [];
     lines.push(...lanes, ...alleys, ...courts);
+    // (a lane that ends blind a little short of another street is led on to it: where a street was at hand a lane went
+    // through to it, and the blind ones are those with nothing before them)
+    for (const line of lines) {
+      const st = streets.find((o) => o.id === line.id);
+      if (!st || st.main || st.points.length < 2) continue;
+      const end = st.points[st.points.length - 1];
+      const before = st.points[st.points.length - 2];
+      const [eu, ev] = mOf(...end);
+      const heading = Math.atan2((end[1] - before[1]) * s.my, (end[0] - before[0]) * s.mx);
+      let to: [number, number] | null = null;
+      let least = LANE_JOIN_M;
+      let blind = true;
+      for (const other of lines) {
+        if (other === line) continue;
+        for (const q of other.pts) {
+          const [u, v] = mOf(...q);
+          const d = Math.hypot(u - eu, v - ev);
+          if (d < 14) blind = false;
+          if (d >= least || Math.cos(Math.atan2(v - ev, u - eu) - heading) < 0.45) continue;
+          least = d;
+          to = q;
+        }
+        if (!blind) break;
+      }
+      if (!blind || !to) continue;
+      const zone = withinWall(...end);
+      const steps = Math.ceil(least / 6);
+      let clear = true;
+      for (let i = 1; i <= steps && clear; i++) {
+        const x = end[0] + ((to[0] - end[0]) * i) / steps;
+        const y = end[1] + ((to[1] - end[1]) * i) / steps;
+        clear = env.inPlace(x, y) && !env.wetAt(x, y) && withinWall(x, y) === zone && !byWall(x, y, 8) && !overlaps({ id: '', x, y, w: 4, d: 4, rot: 0, storeys: 1, roof: 'flat', cover: 'tile' }, lot, s, 2);
+      }
+      if (!clear) continue;
+      st.points = [...st.points, to];
+      line.pts = lineOf(st, s).pts;
+      for (const q of line.pts) laid.push(mOf(...q));
+    }
   }
   // ---- by the water: the street that goes down to it ends at the bank; a bridge and a suburb beyond, or a street along the shore
   const quays: RoadLine[] = [];
@@ -435,8 +503,39 @@ export function planTown(env: VillageEnv): VillagePlan | null {
         made.push({ id: env.newId(), x: mx, y: my, ...kindOf('wall')!.shape, kind: 'wall', w: (to - from) / pieces, rot: Math.atan2(next[1] - ring[j][1], next[0] - ring[j][0]), ...stone });
       }
     }
-    // (the castle: within the outer wall by its highest corner; on level ground, by the corner farthest from the gates; where there is room)
+    // (the castle: on the height within the outer wall, if the town has one; else by the wall's highest corner; on level
+    // ground, by the corner farthest from the gates; where there is room)
     if (ri < rings.length - 1) continue;
+    // (a hill within the wall that stands well above the square is the castle's: a castle was set on the height that
+    // commands a town, and the town lay under it. It looks down on the town, and a lane leads down from its gate)
+    const top: { x: number; y: number; h: number }[] = [];
+    const h0 = env.groundAt(cx, cy);
+    for (let v = -WALL_M; v <= WALL_M; v += 24)
+      for (let u = -WALL_M; u <= WALL_M; u += 24) {
+        const x = cx + u / s.mx;
+        const y = cy + v / s.my;
+        if (Math.hypot(u, v) < 90 || !insideOf(ring, x, y) || byWall(x, y, 36) || env.wetAt(x, y)) continue;
+        const h = env.groundAt(x, y);
+        if (h - h0 >= CASTLE_RISE_M) top.push({ x, y, h });
+      }
+    top.sort((p, q) => q.h - p.h);
+    let onHill = false;
+    for (const t of top.slice(0, 12)) {
+      const down = Math.atan2((cy - t.y) * s.my, (cx - t.x) * s.mx);
+      const castle: Building = { id: env.newId(), ...kindOf('castle')!.shape, kind: 'castle', x: t.x, y: t.y, rot: down + Math.PI, ...stone };
+      if (!free(castle)) continue;
+      made.push(castle);
+      const gate: [number, number] = [t.x + (Math.cos(down) * (castle.w / 2 + 5)) / s.mx, t.y + (Math.sin(down) * (castle.w / 2 + 5)) / s.my];
+      // (straight down to the town: left to itself a lane turns along the slope, and would run round the hill)
+      const lane = lay(gate, down, 260, false, 'straight');
+      if (lane) {
+        lines.push(lane);
+        roads.push(lane);
+      }
+      onHill = true;
+      break;
+    }
+    if (onHill) continue;
     const gateAt = gates.flatMap((g, j) => (g === undefined ? [] : [j]));
     const fromGate = (j: number) => Math.min(...[...gateAt, -1e6].map((g) => Math.min(Math.abs(g - j), ring.length - Math.abs(g - j))));
     const order = ring.map((_, j) => j).filter((j) => gates[j] === undefined).sort((p, q) => Math.round(env.groundAt(...world(ring[q])) - env.groundAt(...world(ring[p]))) || fromGate(q) - fromGate(p));
@@ -571,22 +670,57 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     else if (rnd() < 0.08) b.figure = 'skew';
   }
   // ---- a city's quarters: between its streets out of the square the city is of one kind or another, and is roofed and built by it
+  const fronts = [...edges, ...roads];
+  /** Houses taken into a great house beside them (see `great`): no longer buildings of their own. */
+  const gone = new Set<Building>();
   if (size.parishes > 0) {
     const sectors = Math.max(4, size.arms);
     const turn = rnd() * QUARTERS.length;
     const house = (b: Building) => !b.kind || b.kind.startsWith('house-') || b.kind.startsWith('townhouse') || b.kind === 'tenement';
+    /**
+     * A merchant's great house: a rich man bought the house next his own and built the two plots as one, a front on the
+     * street the breadth of both and wings behind it about a court (the merchants' and patricians' houses of a trading
+     * city: a block of the rich is of a few such, not of many narrow ones). The house takes its neighbour in the row,
+     * if it has one and there is room behind; else it is a merchant's house on its own narrow plot.
+     */
+    const great = (b: Building): void => {
+      b.kind = 'merchant';
+      const back = behind(b, fronts, s);
+      if (!back || Math.abs(Math.cos(b.rot - back.rot)) < 0.7) return;
+      const ux = Math.cos(back.rot);
+      const uy = Math.sin(back.rot);
+      let beside: { o: Building; along: number } | null = null;
+      for (const o of near.about(b, made)) {
+        if (o === b || gone.has(o) || !house(o) || Math.abs(Math.cos(o.rot - b.rot)) < 0.97) continue;
+        const du = (o.x - b.x) * s.mx;
+        const dv = (o.y - b.y) * s.my;
+        const along = du * ux + dv * uy;
+        if (Math.abs(-du * uy + dv * ux) > 2.5 || Math.abs(along) > (b.w + o.w) / 2 + 2) continue;
+        if (!beside || Math.abs(along) < Math.abs(beside.along)) beside = { o, along };
+      }
+      if (!beside) return;
+      const lo = Math.min(-b.w / 2, beside.along - beside.o.w / 2);
+      const hi = Math.max(b.w / 2, beside.along + beside.o.w / 2);
+      const d = Math.max(b.d, GREAT_HOUSE_M);
+      const mid = (lo + hi) / 2;
+      const shift = (d - b.d) / 2;
+      const merged: Building = { ...b, w: hi - lo, d, storeys: Math.max(3, b.storeys), x: b.x + (ux * mid + (back.ox / back.len) * shift) / s.mx, y: b.y + (uy * mid + (back.oy / back.len) * shift) / s.my };
+      if (onRoad(merged, roads, s) || near.about(merged, made).some((o) => o !== b && o !== beside!.o && !gone.has(o) && overlaps(merged, o, s, 0.2))) return;
+      Object.assign(b, merged);
+      gone.add(beside.o);
+    };
     for (const b of made) {
       const [u, v] = mOf(b.x, b.y);
       const d = Math.hypot(u, v);
       // (the middle is the whole city's, and the suburbs are suburbs)
-      if (!house(b) || d < CORE_M * 0.6 || d > TOWN_M) continue;
+      if (gone.has(b) || !house(b) || d < CORE_M * 0.6 || d > TOWN_M) continue;
       const sector = Math.floor(((((Math.atan2(v, u) - rot) / (2 * Math.PI)) % 1) + 1) * sectors) % sectors;
       // (a quarter is not all of one kind: one house in four is as the next quarter's are)
       const quarter = QUARTERS[Math.floor(sector + turn + (rnd() < 0.25 ? 1 : 0)) % QUARTERS.length];
       if (quarter === 'merchant') {
         // (merchants: tall houses under slate, here and there a great one about its court)
         if (b.kind?.startsWith('townhouse') || b.kind === 'tenement') {
-          if (rnd() < 0.18) b.kind = 'merchant';
+          if (rnd() < 0.3 && !gone.has(b)) great(b);
         } else if (!b.kind) b.storeys = Math.max(2, b.storeys);
         if (rnd() < 0.45) b.cover = 'slate';
       } else if (quarter === 'craft') {
@@ -603,7 +737,7 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     }
   }
   // ---- what a town has among its houses: bakers, a brewer, a bathhouse (houses of the middle ring given to them)
-  const middle = made.filter((b) => !b.kind && zoneAt(b.x, b.y) === 1 && b.w >= b.d);
+  const middle = made.filter((b) => !b.kind && !gone.has(b) && zoneAt(b.x, b.y) === 1 && b.w >= b.d);
   for (const [k, id] of ['bakery', 'bakery', 'brewery', 'bathhouse', 'bakery'].entries()) {
     const b = middle[Math.floor(((k + rnd()) / 5) * middle.length)];
     if (b && !b.kind) b.kind = id;
@@ -615,9 +749,8 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   const lots = new Near(s);
   const taken: Building[] = [];
   const chances = plotChances(eco);
-  const fronts = [...edges, ...roads];
   for (const b of made.slice()) {
-    if (b.kind && !b.kind.startsWith('townhouse') && b.kind !== 'tenement' && !b.kind.startsWith('house-')) continue;
+    if (gone.has(b) || (b.kind && !b.kind.startsWith('townhouse') && b.kind !== 'tenement' && !b.kind.startsWith('house-'))) continue;
     const back = behind(b, fronts, s);
     if (!back) continue;
     const z = zoneAt(b.x, b.y);
@@ -680,5 +813,5 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     }
   trades({ env, eco, rnd, made, plots, free: (b) => free(b), cover, tone: tones[0], reach });
 
-  return { streets, buildings: made, plots, economy: eco, form, fields: { x: cx, y: cy, rM: Math.min(size.fieldsM, Math.max(620, reach * 1.4 + 260)) * fieldsReach(eco) + 20, turn: rot, innerM: (rings.length ? WALL_M : TOWN_M) + 20 } };
+  return { streets, buildings: gone.size ? made.filter((b) => !gone.has(b)) : made, plots, economy: eco, form, fields: { x: cx, y: cy, rM: Math.min(size.fieldsM, Math.max(620, reach * 1.4 + 260)) * fieldsReach(eco) + 20, turn: rot, innerM: (rings.length ? WALL_M : TOWN_M) + 20 } };
 }
