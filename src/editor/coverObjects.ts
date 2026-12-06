@@ -1,7 +1,5 @@
 import { smoothstep } from '../core/math';
-import { buildingsOf, inTurned } from '../model/buildings';
 import { sampleSpline } from '../model/curves';
-import { plotsOf } from '../model/plots';
 import { roadWidthM } from '../model/roads';
 import { CoverLayer } from '../render/CoverLayer';
 import type { MapRenderer } from '../render/MapRenderer';
@@ -9,6 +7,7 @@ import { useDoc } from '../store/docStore';
 import { useDrawProbes } from '../store/viewInfo';
 import { coverTile } from '../terrain/cover/biomes';
 import { COVER_TILE_M, type CoverWorld } from '../terrain/cover/forest';
+import { Lots } from '../terrain/cover/lots';
 import { isOpenWater } from '../terrain/lakes';
 import { valueNoise } from '../terrain/pyramid/noise';
 import { riverDistance } from '../terrain/riverField';
@@ -38,14 +37,6 @@ const RIVER_REACH_M = 30;
 const ROAD_VERGE_M = 2.6;
 /** Rivers and roads are kept clear: their lines are sorted into squares of this many cells. */
 const BUCKET = 4;
-/**
- * Buildings and plots are kept clear, with this much about them, m (a plot by a tree's crown: a
- * plot is drawn over what stands on the land, and a crown reaching over its bound would be cut
- * along a ruled line); sorted into squares of this many metres.
- */
-const BUILDING_CLEAR_M = 1.5;
-const PLOT_CLEAR_M = 4;
-const LOT_BUCKET_M = 32;
 
 class CoverObjects {
   private renderer: MapRenderer | null = null;
@@ -53,8 +44,8 @@ class CoverObjects {
   private layer: CoverLayer | null = null;
   private unsubs: (() => void)[] = [];
   private ways = new Map<number, number[]>();
-  /** The places' buildings and plots, as turned rectangles (middle, half sides, turn: metres), sorted into squares. */
-  private lots = new Map<number, number[]>();
+  /** The places' buildings and plots, which the things keep clear of. */
+  private lots = new Lots();
   private rivers: TileGrid<Float32Array> | null = null;
   private frame = 0;
   private areaTimer = 0;
@@ -74,7 +65,8 @@ class CoverObjects {
     // (over the detail areas' relief too: an area is land, and the things stand on it)
     renderer.insertAfterTerrain(this.layer, true);
     this.sortWays();
-    this.sortLots();
+    this.lots.clear();
+    this.syncLots();
     this.loadSet();
     this.unsubs.push(
       renderer.onView(() => this.update()),
@@ -89,8 +81,10 @@ class CoverObjects {
         } else if (s.meta !== was.meta) this.again();
         // (a building or a plot was made, moved or taken away: nothing wild stands on one)
         if (s.doc.areas !== was.doc.areas && Object.keys({ ...s.doc.areas, ...was.doc.areas }).some((id) => s.doc.areas[id]?.content !== was.doc.areas[id]?.content)) {
-          this.sortLots();
-          this.again();
+          // (the things are laid again where a building or a plot came or went, and nowhere else;
+          // each tile in its place, the old one standing until then)
+          for (const key of this.syncLots()) if (this.layer?.has(key)) this.stale.add(key);
+          this.soon();
         }
       }),
       useDrawProbes.subscribe((s, was) => {
@@ -177,6 +171,11 @@ class CoverObjects {
   private again() {
     this.layer?.clear();
     this.stale.clear();
+    this.soon();
+  }
+
+  /** The tiles are seen to on the next frame. */
+  private soon() {
     if (this.frame) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
@@ -213,46 +212,9 @@ class CoverObjects {
     }
   }
 
-  /** The places' buildings and plots, sorted into squares: a tree does not stand through a roof, in a garden's beds or on a ploughed strip. */
-  private sortLots() {
-    this.lots.clear();
-    const model = this.model;
-    if (!model) return;
-    const cellM = model.geo.kmPerCellY * 1000;
-    const add = (x: number, y: number, w: number, d: number, rot: number, pad: number) => {
-      const mx = x * cellM;
-      const my = y * cellM;
-      const hw = w / 2 + pad;
-      const hd = d / 2 + pad;
-      const r = Math.hypot(hw, hd);
-      for (let gy = Math.floor((my - r) / LOT_BUCKET_M); gy <= Math.floor((my + r) / LOT_BUCKET_M); gy++)
-        for (let gx = Math.floor((mx - r) / LOT_BUCKET_M); gx <= Math.floor((mx + r) / LOT_BUCKET_M); gx++) {
-          const key = gy * 1000003 + gx;
-          let list = this.lots.get(key);
-          if (!list) this.lots.set(key, (list = []));
-          list.push(mx, my, hw, hd, Math.cos(rot), Math.sin(rot));
-        }
-    };
-    for (const a of Object.values(useDoc.getState().doc.areas)) {
-      for (const b of Object.values(buildingsOf(a))) add(b.x, b.y, b.w, b.d, b.rot, BUILDING_CLEAR_M);
-      for (const p of Object.values(plotsOf(a))) add(p.x, p.y, p.w, p.d, p.rot, PLOT_CLEAR_M);
-    }
-  }
-
-  /** Whether a place lies on a building or a plot. */
-  private onLot(x: number, y: number): boolean {
-    if (!this.lots.size || !this.model) return false;
-    const cellM = this.model.geo.kmPerCellY * 1000;
-    const mx = x * cellM;
-    const my = y * cellM;
-    const list = this.lots.get(Math.floor(my / LOT_BUCKET_M) * 1000003 + Math.floor(mx / LOT_BUCKET_M));
-    if (!list) return false;
-    for (let i = 0; i < list.length; i += 6) {
-      const du = mx - list[i];
-      const dv = my - list[i + 1];
-      if (inTurned(du, dv, list[i + 4], list[i + 5], list[i + 2], list[i + 3])) return true;
-    }
-    return false;
+  /** The places' buildings and plots as they are now, sorted; gives back the tiles a change to them reaches (see Lots). */
+  private syncLots(): Set<string> {
+    return this.model ? this.lots.sync(useDoc.getState().doc.areas, this.model.geo.kmPerCellY * 1000) : new Set();
   }
 
   /** Whether a place lies on a river or a road. */
@@ -341,10 +303,10 @@ class CoverObjects {
         const area = areaLands.closeAt(x, y);
         if (area) {
           const [ax, ay] = area.toArea(x, y);
-          return (area.model.drawnHeightAt(ax, ay) - area.model.seaLevel > 0.05 || area.model.dryAt(Math.floor(ax), Math.floor(ay))) && !isOpenWater(area.model, ax, ay) && !this.onWay(x, y) && !this.onLot(x, y);
+          return (area.model.drawnHeightAt(ax, ay) - area.model.seaLevel > 0.05 || area.model.dryAt(Math.floor(ax), Math.floor(ay))) && !isOpenWater(area.model, ax, ay) && !this.onWay(x, y) && !this.lots.has(x, y);
         }
         // (dry lowland is land, though it lies under the sea's level)
-        return ((fineLand.overSea(x, y) ?? model.drawnHeightAt(x, y) - model.seaLevel) > 0.05 || model.dryAt(Math.floor(x), Math.floor(y))) && !isOpenWater(model, x, y) && !this.onWay(x, y) && !this.onLot(x, y);
+        return ((fineLand.overSea(x, y) ?? model.drawnHeightAt(x, y) - model.seaLevel) > 0.05 || model.dryAt(Math.floor(x), Math.floor(y))) && !isOpenWater(model, x, y) && !this.onWay(x, y) && !this.lots.has(x, y);
       },
       // (the river as it is drawn; nothing of a river's stands on a road or a bridge, in a lake or the sea)
       bankAt: (x, y) => {
