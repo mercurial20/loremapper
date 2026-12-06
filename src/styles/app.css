@@ -3174,3 +3174,13 @@ input[type='range']::-moz-range-thumb {
   align-items: flex-start;
   gap: 6px;
 }
+
+/* The pack of buildings in the Building tool: groups of tiles, each a picture of a kind. */
+.building-pack { display: flex; flex-direction: column; gap: 8px; max-height: 340px; overflow-y: auto; padding-right: 2px; }
+.building-group-title { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-dim, #9a9488); margin-bottom: 4px; }
+.building-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 4px; }
+.building-tile { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 2px 3px; border-radius: 6px; border: 1px solid transparent; background: rgba(214, 205, 178, 0.92); color: #2b2016; cursor: pointer; min-width: 0; }
+.building-tile:hover { border-color: rgba(240, 190, 90, 0.6); }
+.building-tile.active { border-color: #f0b84a; box-shadow: 0 0 0 1px #f0b84a inset; }
+.building-tile img { display: block; image-rendering: auto; }
+.building-tile span { font-size: 10px; line-height: 1.15; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

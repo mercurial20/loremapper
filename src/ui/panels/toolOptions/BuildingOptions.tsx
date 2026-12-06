@@ -2,10 +2,12 @@ import { Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatNumber } from '../../../i18n';
 import { groundOf, pickedBuilding, removeBuilding, updateBuilding } from '../../../editor/buildings';
-import { BUILDING_MAX_M, BUILDING_MIN_M, BUILDING_PACK, COVER_TONES, STOREYS_MAX, kindOf, ridgeM, type BuildingShape, type RoofCover, type RoofKind } from '../../../model/buildings';
+import { BUILDING_MAX_M, BUILDING_MIN_M, COVER_TONES, STOREYS_MAX, kindOf, ridgeM, type BuildingFigure, type BuildingShape, type RoofCover, type RoofKind } from '../../../model/buildings';
+import { BUILDING_GROUPS } from '../../buildingGroups';
+import { buildingThumb } from '../../buildingThumb';
 import { useDoc } from '../../../store/docStore';
 import { useEditor } from '../../../store/editorStore';
-import { Hint, Segmented, Select, Slider } from '../../controls/controls';
+import { Hint, Segmented, Slider } from '../../controls/controls';
 
 /**
  * The Building tool's settings: the shape of a building (its length along the ridge, its depth,
@@ -33,20 +35,50 @@ export function BuildingOptions() {
   return (
     <>
       <Hint>{mine ? t('The picked building: what you set here changes it.') : t('The shape of the next building.')}</Hint>
-      <Select
-        label={t('Kind')}
-        value={cur.kind ?? 'house'}
-        options={BUILDING_PACK.map((k) => ({ value: k.id, label: t(k.name) }))}
-        onChange={(id) => {
-          // (a kind is placed with its own shape: its size, storeys and roof; the turn stays)
-          const k = kindOf(id);
-          if (k) change({ ...k.shape, rot: cur.rot, tone: cur.tone, kind: id === 'house' ? undefined : id }, 'kind');
-        }}
-      />
+      {/* (the pack, each kind a picture of itself: what is looked for is found by its look) */}
+      <div className="building-pack" role="listbox" aria-label={t('Kind')}>
+        {BUILDING_GROUPS.map((g) => (
+          <div key={g.title} className="building-group">
+            <div className="building-group-title">{t(g.title)}</div>
+            <div className="building-tiles">
+              {g.kinds.map((id) => {
+                const k = kindOf(id);
+                if (!k) return null;
+                const on = (cur.kind ?? 'house') === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="option"
+                    aria-selected={on}
+                    className={on ? 'building-tile active' : 'building-tile'}
+                    title={t(k.name)}
+                    // (a kind is placed with its own shape: its size, storeys, roof and figure; the turn stays)
+                    onClick={() => change({ ...k.shape, figure: k.shape.figure, rot: cur.rot, tone: cur.tone, kind: id === 'house' ? undefined : id }, 'kind')}
+                  >
+                    <img src={buildingThumb(id, 44)} alt="" width={44} height={44} draggable={false} />
+                    <span>{t(k.name)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
       <Slider label={t('Length')} value={cur.w} min={BUILDING_MIN_M} max={BUILDING_MAX_M} step={0.5} log format={m} onChange={(w) => change({ w }, 'w')} />
       <Slider label={t('Depth')} value={cur.d} min={BUILDING_MIN_M} max={BUILDING_MAX_M} step={0.5} log format={m} onChange={(d) => change({ d }, 'd')} />
       <Slider label={t('Turn')} value={deg} min={0} max={179} step={1} format={(v) => `${Math.round(v)}°`} onChange={(v) => change({ rot: (v * Math.PI) / 180 }, 'rot')} />
       <Slider label={t('Storeys')} value={cur.storeys} min={1} max={STOREYS_MAX} step={1} format={(v) => String(Math.round(v))} onChange={(v) => change({ storeys: Math.round(v) }, 'storeys')} />
+      <Segmented<'straight' | BuildingFigure>
+        label={t('Figure')}
+        value={cur.figure ?? 'straight'}
+        options={[
+          { value: 'straight', label: t('Straight') },
+          { value: 'skew', label: t('Crooked'), title: t('Its corners a little out of true, as in an old house') },
+          { value: 'round', label: t('Round'), title: t('A round, or an oval where its length and its depth differ') },
+        ]}
+        onChange={(figure) => change({ figure: figure === 'straight' ? undefined : figure }, 'figure')}
+      />
       <Segmented<RoofKind>
         label={t('Roof')}
         value={cur.roof}
