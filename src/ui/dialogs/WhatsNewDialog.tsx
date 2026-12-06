@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ANNOUNCEMENT, ANNOUNCEMENT_KEY } from '../../announcement';
 import { track } from '../../analytics';
@@ -11,19 +12,72 @@ import { Modal } from './Modal';
 /**
  * What is new in this release, for those who used Loremapper before it: shown once after the
  * update (not on a first visit, not to viewers of a shared map), and from the top bar again.
- * Rewrite NEWS, and bump ANNOUNCEMENT, for the next one.
+ * For the next one: bump ANNOUNCEMENT, write its NEWS, and move this one's down to EARLIER.
  */
 
 interface News {
   /** What the card is about; "Try it" takes its user there (see `tryIt`). */
-  id: 'land' | 'workspace' | 'realms' | 'areas' | 'roads';
+  id: 'secrets' | 'settle' | 'towns' | 'peoples' | 'steads' | 'land' | 'workspace' | 'realms' | 'areas' | 'roads';
   title: string;
   text: string;
   image: string;
   alpha?: boolean;
+  /** The release's chief news: a card as wide as the dialog, under a picture as wide. */
+  chief?: boolean;
 }
 
+/** This release's news, the chief of it first. */
 const NEWS: News[] = [
+  {
+    id: 'towns',
+    title: N_('Villages, towns and cities, generated'),
+    text: N_(
+      'In a detail place, generate a village, a market town, a city or a great city of two thousand buildings: streets laid by the lie of the ground, a market square, walls and gates, a harbour, a plot behind every house and fields about. You choose the site among the best and see the plan before it is built; then all of it is yours to change. Place an area, enter it from the list of areas, and press Generate on the bar over the map.',
+    ),
+    image: 'whats-new/towns.jpg',
+    alpha: true,
+    chief: true,
+  },
+  {
+    id: 'settle',
+    title: N_('A land settled in one drag'),
+    text: N_(
+      'Drag a frame over a country: towns, villages, castles, monasteries and lone farms are set where people would have settled, each on ground of its own, joined by roads. You are told how many before anything is built, and one Undo takes it all away. World → Place an area → A settled land.',
+    ),
+    image: 'whats-new/settle.jpg',
+    alpha: true,
+  },
+  {
+    id: 'peoples',
+    title: N_('Each people builds its own way'),
+    text: N_(
+      'Five peoples and four faiths, chosen apart: the timber and tile of a temperate country, a desert people’s town of clay, highlanders’ stone terraces and towers, the white houses and the lighthouse of a warm coast, nomads’ camps of felt tents; a church, a mosque, a temple of the old gods, or the open sky. Left open, the land decides.',
+    ),
+    image: 'whats-new/peoples.jpg',
+    alpha: true,
+  },
+  {
+    id: 'steads',
+    title: N_('Castles, monasteries, buildings by hand'),
+    text: N_(
+      'What stands alone is generated too: a farm, a fort, a castle with its hamlet, a monastery, the camps of two armies. And every building can be placed, moved and changed by hand: the Building tool sets it beside the road, in a row with its neighbours, and Shift + click builds along the whole road.',
+    ),
+    image: 'whats-new/steads.jpg',
+    alpha: true,
+  },
+  {
+    id: 'secrets',
+    title: N_('Secrets, and a map for the players'),
+    text: N_(
+      'Keep a realm, a border, a road, a river, a town or a name secret: it stays on your map and is left out of the picture exported for the players (Export → The map is for: the players); a secret realm takes its own borders with it. One click lays fog of war over a secret. And every hidden thing now stands in a list under the layers, to be shown again.',
+    ),
+    image: 'whats-new/secrets.jpg',
+  },
+];
+
+/** The release the earlier news came with, and that news as it was told then: kept below this release's. */
+const EARLIER_IN = '1.4';
+const EARLIER: News[] = [
   {
     id: 'land',
     title: N_('Real land'),
@@ -78,9 +132,57 @@ export function WhatsNewDialog() {
     set({ dialog: n.id === 'land' ? 'generate' : null });
     if (n.id === 'workspace') st.set({ task: 'world', taskPanelOpen: true });
     else if (n.id === 'realms') st.setTool('territory');
-    else if (n.id === 'areas') st.setTool('area');
+    else if (n.id === 'areas') {
+      st.setTool('area');
+      st.set({ areaMode: 'place' });
+    }
     else if (n.id === 'roads') st.setTool('road');
+    else if (n.id === 'secrets') {
+      // (the mark is a button of whatever is selected; the lists of hidden and secret things are under the layers)
+      st.setTool('select');
+      st.set({ task: 'show', taskPanelOpen: true });
+      st.notify(t('Select a realm, a road, a town or a name, and press the secret button in its panel on the right'));
+    } else if (n.id === 'settle' || n.id === 'peoples') {
+      st.setTool('area');
+      st.set({ areaMode: 'land' });
+      if (n.id === 'peoples') st.notify(t('Drag a frame over a land: its people and its faith are chosen before it is settled'));
+    } else if (n.id === 'towns') {
+      st.setTool('area');
+      st.set({ areaMode: 'place' });
+      st.notify(t('Place a frame, enter the place from the list of areas, and press Generate on the bar over the map'));
+    } else if (n.id === 'steads') st.setTool('building');
   };
+  const card = (n: News) => (
+    <article key={n.id} className={'whats-new-card' + (n.chief ? ' chief' : '')}>
+      <img src={n.image} alt="" loading="lazy" />
+      <div className="whats-new-text">
+        <h3>
+          {t(n.title)} {n.alpha && <span className="alpha-badge static">{t('alpha')}</span>}
+        </h3>
+        <p>{t(n.text)}</p>
+        <button className={'btn small' + (n.chief ? ' primary' : '')} onClick={() => tryIt(n)}>
+          {t('Try it')}
+        </button>
+      </div>
+    </article>
+  );
+  // (settlements are young: those who have a view of what a city on a map should be are asked for it, right under the news of them)
+  const ideas = (href: string, label: string) => (
+    <a className="btn small" href={href} target="_blank" rel="noopener noreferrer" onClick={() => track('whats_new', { action: 'ideas' })}>
+      {label}
+    </a>
+  );
+  const invite = (
+    <aside className="whats-new-invite">
+      <p>
+        <b>{t('Cities are just beginning.')}</b> {t('How should a city work on your map? What is missing? Tell us: your idea may shape what comes next.')}
+      </p>
+      <div>
+        {ideas(COMMUNITY_LINKS.reddit.href, t('Write on r/LoreMapper'))}
+        {ideas(COMMUNITY_LINKS.feedback.href, t('Suggest on GitHub'))}
+      </div>
+    </aside>
+  );
   return (
     <Modal
       title={t("What's new in Loremapper {v}", { v: ANNOUNCEMENT })}
@@ -103,19 +205,13 @@ export function WhatsNewDialog() {
     >
       <div className="whats-new">
         {NEWS.map((n) => (
-          <article key={n.id} className="whats-new-card">
-            <img src={n.image} alt="" loading="lazy" />
-            <div className="whats-new-text">
-              <h3>
-                {t(n.title)} {n.alpha && <span className="alpha-badge static">{t('alpha')}</span>}
-              </h3>
-              <p>{t(n.text)}</p>
-              <button className="btn small" onClick={() => tryIt(n)}>
-                {t('Try it')}
-              </button>
-            </div>
-          </article>
+          <Fragment key={n.id}>
+            {card(n)}
+            {n.chief && invite}
+          </Fragment>
         ))}
+        <h4 className="whats-new-earlier">{t('Earlier, in {v}', { v: EARLIER_IN })}</h4>
+        {EARLIER.map(card)}
       </div>
     </Modal>
   );

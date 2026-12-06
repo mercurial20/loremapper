@@ -3055,6 +3055,60 @@ input[type='range']::-moz-range-thumb {
   padding: 12px 14px 14px;
   flex: 1;
 }
+/* (the release's chief news: as wide as the dialog, a picture of two views side by side over its words) */
+.whats-new-card.chief {
+  grid-column: 1 / -1;
+  border-color: var(--accent);
+}
+.whats-new-card.chief img {
+  aspect-ratio: 3 / 1;
+}
+.whats-new-card.chief h3 {
+  font-size: 16px;
+}
+.whats-new-card.chief p {
+  font-size: 13px;
+}
+.whats-new-invite {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border: 1px dashed var(--accent);
+  border-radius: 10px;
+}
+.whats-new-invite p {
+  margin: 0;
+  flex: 1 1 320px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.whats-new-invite b {
+  color: var(--text);
+}
+.whats-new-invite div {
+  display: flex;
+  gap: 8px;
+}
+.whats-new-invite .btn {
+  text-decoration: none;
+  white-space: nowrap;
+}
+.whats-new-earlier {
+  grid-column: 1 / -1;
+  margin: 8px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
 .whats-new-text h3 {
   margin: 0;
   font-size: 14px;
