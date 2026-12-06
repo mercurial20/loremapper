@@ -139,6 +139,10 @@ export function varyHouses(made: Building[], rnd: () => number): void {
     const plan = pick<string | null>([[null, 0.38], ['house-wing', 0.16], ['house-outshot', 0.16], ['house-porch', 0.1], ['house-two', long >= 9.4 ? 0.14 : 0], ['house-cross', long >= 10.4 ? 0.1 : 0]], rnd());
     // (the plans are drawn along the building's length: a house standing gable to the road keeps its own)
     if (plan && b.w >= b.d) b.kind = plan;
-    else if (rnd() < 0.3) b.roof = 'hip';
+    else {
+      if (rnd() < 0.3) b.roof = 'hip';
+      // (an old house here and there stands out of true)
+      if (rnd() < 0.1) b.figure = 'skew';
+    }
   }
 }

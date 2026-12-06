@@ -1,5 +1,5 @@
 import { planOf, type Plot, type PlotUse } from '../model/plots';
-import { COVER_TONES, corners, eavesM, partsOf, roofFaces, roofRiseM, toWorld, type Building, type RoofCover, type Scale } from '../model/buildings';
+import { COVER_TONES, ROOF_PITCH, corners, eavesM, onFigure, outline, partsOf, roofFaces, roofRiseM, toWorld, type Building, type RoofCover, type Scale } from '../model/buildings';
 
 /*
  * Buildings as they are drawn from above: for each, the dark line of its eaves, the faces of its
@@ -31,6 +31,8 @@ const SHADOW_DIR: [number, number] = [Math.SQRT1_2, Math.SQRT1_2];
 export const SHADOW_ALPHA = 0.3;
 /** How far the eaves stand out past the walls, metres: the dark line about a roof. */
 const EAVES_M = 0.35;
+/** A dark line about a building's plan, beyond its eaves, metres: what tells one roof from the next in a row. */
+const RIM_M = 0.4;
 
 /** What a roof is covered with: its colours in the light, a tone to a variant (see COVER_TONES). */
 const COVER: Record<RoofCover, [number, number, number][]> = {
@@ -91,7 +93,7 @@ export function shadowOf(b: Building, s: Scale): [number, number][] {
   const h = (eavesM(b) + roofRiseM(b) / 2) * SHADOW_PER_M;
   const dx = (SHADOW_DIR[0] * h) / s.mx;
   const dy = (SHADOW_DIR[1] * h) / s.my;
-  const c = corners(b, s);
+  const c = b.figure ? outline(b).map(([u, v]) => toWorld(b, s, u, v)) : corners(b, s);
   return hull([...c, ...c.map(([x, y]): [number, number] => [x + dx, y + dy])]);
 }
 
@@ -108,20 +110,36 @@ export function buildingMeshes(buildings: Iterable<Building>, scale: (b: Buildin
     // (a building of several parts: the lower parts first, so a tower stands over a nave)
     for (const b of partsOf(whole, s).sort((a, c) => a.storeys - c.storeys)) {
       fan(shadows, shadowOf(b, s), [0, 0, 0, SHADOW_ALPHA]);
-      // (the eaves: the plan and a little more, dark, under the roof's faces)
-      const hw = b.w / 2 + EAVES_M;
-      const hd = b.d / 2 + EAVES_M;
-      fan(roofs, [toWorld(b, s, -hw, -hd), toWorld(b, s, hw, -hd), toWorld(b, s, hw, hd), toWorld(b, s, -hw, hd)], rgb(0.42));
+      // (a dark line about the plan, then the eaves: the plan and a little more, darker than the roof, under its faces)
+      const at = (u: number, v: number) => toWorld(b, s, ...onFigure(b, u, v));
+      fan(roofs, outline(b, EAVES_M + RIM_M).map(([u, v]) => toWorld(b, s, u, v)), rgb(0.24));
+      fan(roofs, outline(b, EAVES_M).map(([u, v]) => toWorld(b, s, u, v)), rgb(0.42));
+      if (b.figure === 'round') {
+        // (a round plan: a cone, each of its sides lit by the way it faces; or a flat top with its parapet)
+        const ring = outline(b);
+        const pitch = b.roof === 'flat' ? 0 : ROOF_PITCH;
+        for (let k = 0; k < ring.length; k++) {
+          const p = ring[k];
+          const q = ring[(k + 1) % ring.length];
+          const mid = ((k + 0.5) / ring.length) * 2 * Math.PI;
+          const len = Math.hypot(1, pitch);
+          const normal: [number, number, number] = [(Math.cos(mid) * pitch) / len, (Math.sin(mid) * pitch) / len, 1 / len];
+          const r = Math.min(b.w, b.d) / 2;
+          fan(roofs, [toWorld(b, s, 0, 0), toWorld(b, s, ...p), toWorld(b, s, ...q)], rgb(faceLight(normal, b.rot)), [[(k + 0.5) * 0.9, 0, pattern], [k * 0.9, r, pattern], [(k + 1) * 0.9, r, pattern]]);
+        }
+        if (b.roof === 'flat') fan(roofs, ring.map(([u, v]) => toWorld(b, s, u * 0.78, v * 0.78)), rgb(faceLight([0, 0, 1], b.rot) * 0.9));
+        continue;
+      }
       for (const f of roofFaces(b)) {
         // (the pattern runs along the eaves and down the slope: a face that slopes along the ridge has them the other way about)
         const end = Math.abs(f.normal[0]) > Math.abs(f.normal[1]);
-        fan(roofs, f.points.map(([u, v]) => toWorld(b, s, u, v)), rgb(faceLight(f.normal, b.rot)), f.points.map(([u, v]): [number, number, number] => (end ? [v, u, pattern] : [u, v, pattern])));
+        fan(roofs, f.points.map(([u, v]) => at(u, v)), rgb(faceLight(f.normal, b.rot)), f.points.map(([u, v]): [number, number, number] => (end ? [v, u, pattern] : [u, v, pattern])));
       }
       // (a flat roof has a parapet: its middle a little lower in tone)
       if (b.roof === 'flat') {
         const iw = Math.max(0.3, b.w / 2 - 0.6);
         const id = Math.max(0.3, b.d / 2 - 0.6);
-        fan(roofs, [toWorld(b, s, -iw, -id), toWorld(b, s, iw, -id), toWorld(b, s, iw, id), toWorld(b, s, -iw, id)], rgb(faceLight([0, 0, 1], b.rot) * 0.9));
+        fan(roofs, [at(-iw, -id), at(iw, -id), at(iw, id), at(-iw, id)], rgb(faceLight([0, 0, 1], b.rot) * 0.9));
       }
     }
   }

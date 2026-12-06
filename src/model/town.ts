@@ -344,7 +344,7 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       const next = ring[(j + 1) % ring.length];
       const prev = ring[(j + ring.length - 1) % ring.length];
       const along = Math.atan2(next[1] - prev[1], next[0] - prev[0]);
-      if (!env.wetAt(x, y)) made.push(gates.has(j) ? { id: env.newId(), x, y, ...kindOf('gatehouse')!.shape, kind: 'gatehouse', rot: gates.get(j)! + Math.PI / 2, ...stone } : { id: env.newId(), x, y, ...kindOf('tower')!.shape, kind: 'tower', rot: along, ...stone });
+      if (!env.wetAt(x, y)) made.push(gates.has(j) ? { id: env.newId(), x, y, ...kindOf('gatehouse')!.shape, kind: 'gatehouse', rot: gates.get(j)! + Math.PI / 2, ...stone } : { id: env.newId(), x, y, ...kindOf(j % 2 ? 'roundtower' : 'tower')!.shape, kind: j % 2 ? 'roundtower' : 'tower', rot: along, ...stone });
       // (the wall on to the next corner, from this corner's tower or gatehouse to the next one's: in lengths no longer than a building may be)
       const len = Math.hypot(next[0] - ring[j][0], next[1] - ring[j][1]);
       // (a gatehouse stands square to its street and a tower to the wall's run, neither to this length of it: the wall stops short of their corners)
@@ -375,8 +375,14 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   // ---- on the square: the market hall and the well
   const hall: Building = { id: env.newId(), ...kind('markethall'), x: at(-hw * 0.32, 0)[0], y: at(-hw * 0.32, 0)[1], rot };
   if (free(hall, [], 1, true)) made.push(hall);
-  const well: Building = { id: env.newId(), ...kind('well'), x: at(hw * 0.5, hd * 0.25)[0], y: at(hw * 0.5, hd * 0.25)[1], rot };
-  if (free(well, [], 1, true)) made.push(well);
+  const fountain: Building = { id: env.newId(), ...kind('fountain'), cover: 'slate', x: at(hw * 0.5, hd * 0.2)[0], y: at(hw * 0.5, hd * 0.2)[1], rot };
+  if (free(fountain, [], 1, true)) made.push(fountain);
+  // (the market's stalls: rows of them on the square, by the hall)
+  for (let k = 0; k < 6; k++) {
+    const stall: Building = { id: env.newId(), ...kind('stalls'), cover: 'shingle', tone: tones[k % 3], x: 0, y: 0, rot };
+    [stall.x, stall.y] = at(hw * (0.08 + 0.26 * (k % 3)) + (rnd() - 0.5) * 2, hd * (k < 3 ? -0.5 : 0.62) + (rnd() - 0.5));
+    if (free(stall, [], 1, true)) made.push(stall);
+  }
   // ---- by the square, facing it: the church, the town hall, the inns, a warehouse
   const facing = (id: string, side: number, share: number, more: Partial<BuildingShape> = {}) => {
     const edge = edges[side];
@@ -390,15 +396,35 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   const beside = (id: string, sides: [number, number][], more: Partial<BuildingShape> = {}) => sides.some(([side, share]) => facing(id, side, share, more));
   beside('church', [[0, 0.5], [2, 0.5]], { cover: 'slate' });
   beside('townhall', [[1, 0.5], [2, 0.2], [0, 0.2]], { cover: 'slate' });
+  beside('guildhall', [[3, 0.5], [2, 0.5], [0, 0.85]], { cover: 'slate' });
   beside('inn', [[2, 0.3], [0, 0.8]]);
   beside('warehouse', [[2, 0.75], [0, 0.15]]);
-  beside('inn', [[3, 0.5], [2, 0.9], [0, 0.9]]);
+  beside('inn', [[3, 0.15], [2, 0.9], [0, 0.9]]);
+  // (the houses of its merchants: on the square, where there is a side left)
+  for (const [side, share] of [[0, 0.12], [2, 0.08], [0, 0.92], [1, 0.1], [3, 0.88]] as const) facing('merchant', side, share);
   // (a harbour town's warehouses stand on its quay)
   for (const quay of quays)
     for (const share of [0.35, 0.7]) {
       const b = settleBeside({ id: env.newId(), x: 0, y: 0, ...kind('warehouse') }, quay, rnd() < 0.5 ? 1 : -1, roadLength(quay, s) * share, s, (o) => free(o), 40);
       if (b) made.push(b);
     }
+
+  // ---- what a town has beside houses, each where it belongs: stables by the ways out, barracks under the wall, a monastery and a hospital at the town's edge
+  const about = (id: string, r0: number, r1: number, more: Partial<BuildingShape> = {}): Building | null => {
+    const turn = rnd() * 2 * Math.PI;
+    for (let r = r0; r <= r1; r += 14)
+      for (let k = 0; k < 18; k++) {
+        const a = turn + (k / 18) * 2 * Math.PI;
+        const b: Building = { id: env.newId(), ...kind(id), ...more, x: cx + (Math.cos(a) * r) / s.mx, y: cy + (Math.sin(a) * r) / s.my, rot: a + Math.PI / 2 };
+        if (withinWall(b.x, b.y) === withinWall(cx, cy) && !byWall(b.x, b.y, 16) && free(b)) return made.push(b), b;
+      }
+    return null;
+  };
+  about('monastery', 130, 200, { cover: 'slate' });
+  about('barracks', 165, 215, { cover: 'slate' });
+  about('stable', 150, 210);
+  about('stable', 150, 210);
+  about('hospital', 140, 205, { cover: 'slate' });
 
   // ---- the houses: in rows along the square's sides and along every street, by how far out they stand
   const zoneAt = (x: number, y: number) => (farM(x, y) < CORE_M ? 0 : farM(x, y) < TOWN_M ? 1 : 2);
@@ -427,13 +453,26 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     b.tone = tones[r < 0.6 ? 0 : r < 0.85 ? 1 : 2];
   }
   varyHouses(made, rnd);
+  // (the town's houses are of several plans too; one in a dozen out of true)
+  for (const b of made) {
+    if (b.kind !== 'townhouse') continue;
+    const plan = pick<string | null>([[null, 0.44], ['townhouse-wing', b.w < b.d ? 0.24 : 0], ['townhouse-shop', b.w < b.d ? 0.2 : 0], ['tenement', Math.min(b.w, b.d) >= 6.6 ? 0.1 : 0]], rnd());
+    if (plan) b.kind = plan;
+    else if (rnd() < 0.08) b.figure = 'skew';
+  }
+  // ---- what a town has among its houses: bakers, a brewer, a bathhouse (houses of the middle ring given to them)
+  const middle = made.filter((b) => !b.kind && zoneAt(b.x, b.y) === 1 && b.w >= b.d);
+  for (const [k, id] of ['bakery', 'bakery', 'brewery', 'bathhouse', 'bakery'].entries()) {
+    const b = middle[Math.floor(((k + rnd()) / 5) * middle.length)];
+    if (b && !b.kind) b.kind = id;
+  }
 
   // ---- behind every house its plot: a yard in the middle of the town, a garden farther out, a village's plot at its edge
   const plots: Plot[] = [square];
   const chances = plotChances(eco);
   const fronts = [...edges, ...roads];
   for (const b of made.slice()) {
-    if (b.kind && b.kind !== 'townhouse' && !b.kind.startsWith('house-')) continue;
+    if (b.kind && !b.kind.startsWith('townhouse') && b.kind !== 'tenement' && !b.kind.startsWith('house-')) continue;
     const back = behind(b, fronts, s);
     if (!back) continue;
     const z = zoneAt(b.x, b.y);

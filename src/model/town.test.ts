@@ -42,13 +42,13 @@ describe('a town planned', () => {
     const bs = plan.buildings;
     expect(bs.length).toBeGreaterThan(200);
     expect(bs.length).toBeLessThan(480);
-    for (const kind of ['church', 'townhall', 'markethall', 'inn', 'well', 'smithy', 'warehouse']) expect(bs.some((b) => b.kind === kind)).toBe(true);
+    for (const kind of ['church', 'townhall', 'markethall', 'inn', 'fountain', 'stalls', 'guildhall', 'merchant', 'smithy', 'warehouse', 'stable', 'barracks', 'monastery', 'hospital', 'bakery']) expect(bs.some((b) => b.kind === kind)).toBe(true);
     // (the square: a quarter of a hectare, nothing on it but its hall and its well)
     const square = plan.plots.find((p) => p.use === 'square')!;
     expect(square.w * square.d).toBeGreaterThan(1800);
     expect(square.w * square.d).toBeLessThan(4200);
     const on = bs.filter((b) => overlaps(b, planOf(square), s, 0));
-    expect(on.map((b) => b.kind).sort()).toEqual(['markethall', 'well']);
+    expect([...new Set(on.map((b) => b.kind))].sort()).toEqual(['fountain', 'markethall', 'stalls']);
     // (the church and the town hall stand by it)
     for (const kind of ['church', 'townhall']) expect(far(bs.find((b) => b.kind === kind)!)).toBeLessThan(70);
     // (no building into another or on a street; they may stand wall to wall)
@@ -67,7 +67,7 @@ describe('a town planned', () => {
     expect(core).toBeLessThan(60);
     expect(rim / rimHa).toBeLessThan(core / 3);
     // (houses in the middle are of two and three storeys; a plot there is narrow and a few metres deep)
-    const town = bs.filter((b) => b.kind === 'townhouse');
+    const town = bs.filter((b) => b.kind?.startsWith('townhouse') || b.kind === 'tenement');
     expect(town.length).toBeGreaterThan(40);
     expect(town.every((b) => b.storeys >= 2)).toBe(true);
     const yards = plan.plots.filter((p) => p.use === 'yard');
@@ -135,7 +135,8 @@ describe('a town planned', () => {
     const bs = plan.buildings;
     const count = (kind: string) => bs.filter((b) => b.kind === kind).length;
     expect(count('wall')).toBeGreaterThan(18);
-    expect(count('tower')).toBeGreaterThan(16);
+    expect(count('tower') + count('roundtower')).toBeGreaterThan(16);
+    expect(count('roundtower')).toBeGreaterThan(6);
     expect(count('gatehouse')).toBeGreaterThanOrEqual(3);
     expect(count('gatehouse')).toBeLessThanOrEqual(5);
     expect(count('castle')).toBe(1);
@@ -157,7 +158,7 @@ describe('a town planned', () => {
     // (a lane does not go through the wall: all of it lies within, or all without)
     for (const st of plan.streets) if (!st.main) expect(st.points.some((p) => far({ x: p[0], y: p[1] }) < 222) && st.points.some((p) => far({ x: p[0], y: p[1] }) > 258)).toBe(false);
     // (most houses stand within the wall, some without: its suburbs)
-    const houses = bs.filter((b) => !['wall', 'tower', 'gatehouse', 'castle'].includes(b.kind ?? ''));
+    const houses = bs.filter((b) => !['wall', 'tower', 'roundtower', 'gatehouse', 'castle'].includes(b.kind ?? ''));
     const within = houses.filter((b) => far(b) < 240).length;
     expect(within).toBeGreaterThan(houses.length * 0.6);
     expect(houses.length - within).toBeGreaterThan(10);

@@ -34,7 +34,11 @@ export interface Building {
   tone?: number;
   /** What it is, of the pack of buildings (see BUILDING_PACK): a kind may be made of several parts. None: a plain house. */
   kind?: string;
+  /** The figure of its plan: none, a rectangle; round: a round or an oval as long and as deep as the plan (a tower, a mill, a kiln); skew: its corners a little out of true, as an old house's are. What rules ask of its plan (whether it meets another, whether it holds a point) is asked of the rectangle about it. */
+  figure?: BuildingFigure;
 }
+
+export type BuildingFigure = 'round' | 'skew';
 
 /** The shape a building is placed with: all of a building but its id and its place. */
 export type BuildingShape = Omit<Building, 'id' | 'x' | 'y'>;
@@ -67,6 +71,43 @@ export function toWorld(b: Building, s: Scale, u: number, v: number): [number, n
   const c = Math.cos(b.rot);
   const n = Math.sin(b.rot);
   return [b.x + (u * c - v * n) / s.mx, b.y + (u * n + v * c) / s.my];
+}
+
+/** How many sides a round plan is drawn with. */
+export const ROUND_SIDES = 20;
+
+/**
+ * The outline of a building's plan, in its own frame (metres along the ridge and across, from
+ * its middle), `pad` metres out from it: a rectangle's four corners; a round's many; a skew
+ * plan's four, each drawn in a little by a chance of the building's own (the same for the same
+ * id).
+ */
+export function outline(b: Pick<Building, 'id' | 'w' | 'd' | 'figure'>, pad = 0): [number, number][] {
+  const hw = b.w / 2 + pad;
+  const hd = b.d / 2 + pad;
+  if (b.figure === 'round') return Array.from({ length: ROUND_SIDES }, (_, k): [number, number] => [Math.cos((k / ROUND_SIDES) * 2 * Math.PI) * hw, Math.sin((k / ROUND_SIDES) * 2 * Math.PI) * hd]);
+  const corners: [number, number][] = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]];
+  if (b.figure !== 'skew') return corners;
+  let h = 2166136261;
+  for (let i = 0; i < b.id.length; i++) h = Math.imul(h ^ b.id.charCodeAt(i), 16777619);
+  const chance = () => {
+    h = Math.imul(h ^ (h >>> 15), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    return ((h ^= h >>> 16) >>> 0) / 4294967296;
+  };
+  return corners.map(([u, v]): [number, number] => [u * (1 - 0.16 * chance()), v * (1 - 0.16 * chance())]);
+}
+
+/**
+ * A point of a building's plan as its figure has it: a skew plan's rectangle is drawn out of
+ * true with its corners, so what is drawn on the plan (the roof's faces) goes with them.
+ */
+export function onFigure(b: Pick<Building, 'id' | 'w' | 'd' | 'figure'>, u: number, v: number): [number, number] {
+  if (b.figure !== 'skew') return [u, v];
+  const [a, c, e, f] = outline(b);
+  const tu = u / b.w + 0.5;
+  const tv = v / b.d + 0.5;
+  return [(a[0] * (1 - tu) + c[0] * tu) * (1 - tv) + (f[0] * (1 - tu) + e[0] * tu) * tv, (a[1] * (1 - tu) + c[1] * tu) * (1 - tv) + (f[1] * (1 - tu) + e[1] * tu) * tv];
 }
 
 /** A point of the world on its plan: metres along the ridge and across, from its middle. */
@@ -199,6 +240,8 @@ export interface BuildingPart {
   storeys: number;
   roof: RoofKind;
   across?: boolean;
+  /** The part's own figure (see Building.figure): a round tower at a castle's corner. */
+  figure?: BuildingFigure;
 }
 
 /** A kind of building: what it is called, the shape it is placed with, and the parts it is made of (none: one part, the plan itself). */
@@ -349,9 +392,113 @@ export const BUILDING_PACK: BuildingKind[] = [
     ],
   },
   { id: 'smokehouse', name: N_('Smokehouse'), shape: { w: 4, d: 4, rot: 0, storeys: 2, roof: 'hip', cover: 'shingle' } },
-  { id: 'kiln', name: N_('Charcoal kiln'), shape: { w: 6, d: 6, rot: 0, storeys: 1, roof: 'hip', cover: 'turf' } },
-  { id: 'windmill', name: N_('Windmill'), shape: { w: 7, d: 7, rot: 0, storeys: 4, roof: 'hip', cover: 'shingle' } },
+  { id: 'kiln', name: N_('Charcoal kiln'), shape: { w: 6, d: 6, rot: 0, storeys: 1, roof: 'hip', cover: 'turf', figure: 'round' } },
+  { id: 'windmill', name: N_('Windmill'), shape: { w: 7, d: 7, rot: 0, storeys: 4, roof: 'hip', cover: 'shingle', figure: 'round' } },
   { id: 'boathouse', name: N_('Boathouse'), shape: { w: 10, d: 5, rot: 0, storeys: 1, roof: 'gable', cover: 'shingle' } },
+  // (a town's houses and what a town has beside them)
+  {
+    id: 'townhouse-wing',
+    name: N_('Townhouse with a back wing'),
+    shape: { w: 6.5, d: 13, rot: 0, storeys: 3, roof: 'gable', cover: 'tile' },
+    parts: [
+      { u: 0, v: -0.18, w: 1, d: 0.64, storeys: 3, roof: 'gable' },
+      { u: 0.14, v: 0.32, w: 0.6, d: 0.36, storeys: 2, roof: 'gable', across: true },
+    ],
+  },
+  {
+    id: 'townhouse-shop',
+    name: N_('Townhouse with a shop'),
+    shape: { w: 7, d: 11, rot: 0, storeys: 2, roof: 'gable', cover: 'tile' },
+    parts: [
+      { u: 0, v: 0.1, w: 1, d: 0.8, storeys: 2, roof: 'gable' },
+      { u: 0, v: -0.42, w: 0.86, d: 0.16, storeys: 1, roof: 'flat' },
+    ],
+  },
+  { id: 'tenement', name: N_('Tenement'), shape: { w: 10, d: 12, rot: 0, storeys: 4, roof: 'hip', cover: 'tile' } },
+  {
+    id: 'merchant',
+    name: N_("Merchant's house"),
+    shape: { w: 14, d: 13, rot: 0, storeys: 3, roof: 'gable', cover: 'tile' },
+    parts: [
+      { u: 0, v: -0.24, w: 1, d: 0.52, storeys: 3, roof: 'gable' },
+      { u: -0.33, v: 0.26, w: 0.34, d: 0.48, storeys: 2, roof: 'gable', across: true },
+      { u: 0.33, v: 0.26, w: 0.34, d: 0.48, storeys: 2, roof: 'gable', across: true },
+    ],
+  },
+  {
+    id: 'guildhall',
+    name: N_('Guildhall'),
+    shape: { w: 17, d: 11, rot: 0, storeys: 3, roof: 'gable', cover: 'slate' },
+    parts: [
+      { u: 0.06, v: 0, w: 0.88, d: 1, storeys: 3, roof: 'gable' },
+      { u: -0.42, v: -0.3, w: 0.16, d: 0.3, storeys: 4, roof: 'hip', figure: 'round' },
+    ],
+  },
+  { id: 'stalls', name: N_('Market stalls'), shape: { w: 11, d: 3.2, rot: 0, storeys: 1, roof: 'gable', cover: 'shingle' } },
+  { id: 'fountain', name: N_('Fountain'), shape: { w: 5, d: 5, rot: 0, storeys: 1, roof: 'flat', cover: 'slate', figure: 'round' } },
+  {
+    id: 'stable',
+    name: N_('Stables'),
+    shape: { w: 20, d: 14, rot: 0, storeys: 1, roof: 'gable', cover: 'thatch' },
+    parts: [
+      { u: 0, v: -0.28, w: 1, d: 0.44, storeys: 1, roof: 'gable' },
+      { u: -0.36, v: 0.2, w: 0.28, d: 0.56, storeys: 1, roof: 'gable', across: true },
+      { u: 0.36, v: 0.2, w: 0.28, d: 0.56, storeys: 1, roof: 'gable', across: true },
+    ],
+  },
+  {
+    id: 'barracks',
+    name: N_('Barracks'),
+    shape: { w: 26, d: 10, rot: 0, storeys: 2, roof: 'gable', cover: 'slate' },
+    parts: [
+      { u: 0, v: 0, w: 1, d: 0.8, storeys: 2, roof: 'gable' },
+      { u: -0.42, v: 0, w: 0.16, d: 1, storeys: 3, roof: 'hip' },
+      { u: 0.42, v: 0, w: 0.16, d: 1, storeys: 3, roof: 'hip' },
+    ],
+  },
+  {
+    id: 'bathhouse',
+    name: N_('Bathhouse'),
+    shape: { w: 13, d: 9, rot: 0, storeys: 1, roof: 'hip', cover: 'tile' },
+    parts: [
+      { u: -0.16, v: 0, w: 0.68, d: 1, storeys: 1, roof: 'hip' },
+      { u: 0.32, v: 0, w: 0.36, d: 0.52, storeys: 2, roof: 'hip', figure: 'round' },
+    ],
+  },
+  {
+    id: 'bakery',
+    name: N_('Bakery'),
+    shape: { w: 10, d: 7, rot: 0, storeys: 1, roof: 'gable', cover: 'tile' },
+    parts: [
+      { u: -0.12, v: 0, w: 0.76, d: 1, storeys: 2, roof: 'gable' },
+      { u: 0.36, v: 0.1, w: 0.28, d: 0.4, storeys: 1, roof: 'hip', figure: 'round' },
+    ],
+  },
+  {
+    id: 'brewery',
+    name: N_('Brewery'),
+    shape: { w: 17, d: 10, rot: 0, storeys: 2, roof: 'gable', cover: 'tile' },
+    parts: [
+      { u: -0.14, v: 0, w: 0.72, d: 1, storeys: 2, roof: 'gable' },
+      { u: 0.34, v: -0.14, w: 0.3, d: 0.5, storeys: 3, roof: 'hip', figure: 'round' },
+      { u: 0.3, v: 0.32, w: 0.4, d: 0.36, storeys: 1, roof: 'flat' },
+    ],
+  },
+  { id: 'hospital', name: N_('Hospital'), shape: { w: 24, d: 9, rot: 0, storeys: 2, roof: 'gable', cover: 'slate' } },
+  {
+    id: 'monastery',
+    name: N_('Monastery'),
+    shape: { w: 34, d: 30, rot: 0, storeys: 2, roof: 'gable', cover: 'slate' },
+    parts: [
+      { u: 0, v: -0.36, w: 1, d: 0.28, storeys: 3, roof: 'gable' },
+      { u: 0.4, v: -0.36, w: 0.2, d: 0.3, storeys: 5, roof: 'hip' },
+      { u: -0.4, v: 0.12, w: 0.2, d: 0.72, storeys: 2, roof: 'gable', across: true },
+      { u: 0.4, v: 0.12, w: 0.2, d: 0.72, storeys: 2, roof: 'gable', across: true },
+      { u: 0, v: 0.4, w: 0.6, d: 0.2, storeys: 2, roof: 'gable' },
+    ],
+  },
+  { id: 'watchtower', name: N_('Watchtower'), shape: { w: 6.5, d: 6.5, rot: 0, storeys: 5, roof: 'hip', cover: 'slate', figure: 'round' } },
+  { id: 'roundtower', name: N_('Round tower'), shape: { w: 8, d: 8, rot: 0, storeys: 5, roof: 'hip', cover: 'slate', figure: 'round' } },
   // (a town's wall is built of these: lengths of wall between towers, a gatehouse where a street goes through; a castle on the height)
   { id: 'wall', name: N_('Town wall'), shape: { w: 40, d: 2.6, rot: 0, storeys: 3, roof: 'flat', cover: 'slate' } },
   {
@@ -365,14 +512,14 @@ export const BUILDING_PACK: BuildingKind[] = [
       { u: 0.46, v: 0, w: 0.08, d: 0.86, storeys: 3, roof: 'flat' },
       { u: 0.1, v: -0.22, w: 0.6, d: 0.3, storeys: 3, roof: 'gable' },
       { u: -0.22, v: 0.16, w: 0.36, d: 0.4, storeys: 6, roof: 'hip' },
-      { u: -0.42, v: -0.42, w: 0.2, d: 0.22, storeys: 5, roof: 'hip' },
-      { u: 0.42, v: -0.42, w: 0.2, d: 0.22, storeys: 5, roof: 'hip' },
-      { u: 0.42, v: 0.42, w: 0.2, d: 0.22, storeys: 5, roof: 'hip' },
-      { u: -0.42, v: 0.42, w: 0.2, d: 0.22, storeys: 5, roof: 'hip' },
+      { u: -0.42, v: -0.42, w: 0.2, d: 0.22, storeys: 5, roof: 'hip', figure: 'round' },
+      { u: 0.42, v: -0.42, w: 0.2, d: 0.22, storeys: 5, roof: 'hip', figure: 'round' },
+      { u: 0.42, v: 0.42, w: 0.2, d: 0.22, storeys: 5, roof: 'hip', figure: 'round' },
+      { u: -0.42, v: 0.42, w: 0.2, d: 0.22, storeys: 5, roof: 'hip', figure: 'round' },
     ],
   },
   { id: 'granary', name: N_('Granary'), shape: { w: 7, d: 5, rot: 0, storeys: 2, roof: 'hip', cover: 'thatch' } },
-  { id: 'well', name: N_('Well'), shape: { w: 2.5, d: 2.5, rot: 0, storeys: 1, roof: 'hip', cover: 'shingle' } },
+  { id: 'well', name: N_('Well'), shape: { w: 2.5, d: 2.5, rot: 0, storeys: 1, roof: 'hip', cover: 'shingle', figure: 'round' } },
   {
     id: 'gatehouse',
     name: N_('Gatehouse'),
@@ -399,6 +546,6 @@ export function partsOf(b: Building, s: Scale): Building[] {
     const [x, y] = toWorld(b, s, p.u * b.w, p.v * b.d);
     const w = p.w * b.w;
     const d = p.d * b.d;
-    return { ...b, id: `${b.id}.${i}`, kind: undefined, x, y, w: p.across ? d : w, d: p.across ? w : d, rot: p.across ? b.rot + Math.PI / 2 : b.rot, storeys: p.storeys, roof: p.roof };
+    return { ...b, id: `${b.id}.${i}`, kind: undefined, x, y, w: p.across ? d : w, d: p.across ? w : d, rot: p.across ? b.rot + Math.PI / 2 : b.rot, storeys: p.storeys, roof: p.roof, figure: p.figure };
   });
 }
