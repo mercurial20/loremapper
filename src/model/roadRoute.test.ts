@@ -51,4 +51,30 @@ describe('a road’s way', () => {
     const far = routeRoad(land({ waterAt: lake }), [0, 0], [40, 0], 1)!;
     expect(Math.max(...far.map(([, y]) => y))).toBeGreaterThanOrEqual(12);
   });
+  it('over hills, round a lake, by a river, along a road and round houses: the ways it has always found, asking of no place twice', () => {
+    const hills = (x: number, y: number) => 100 + 180 * Math.sin(x / 7) * Math.cos(y / 5) + 90 * Math.sin((x + y) / 3.1);
+    const asked = new Map<string, number>();
+    const water = (x: number, y: number): 'dry' | 'river' | 'open' => {
+      asked.set(`${x}/${y}`, (asked.get(`${x}/${y}`) ?? 0) + 1);
+      if ((x - 30) ** 2 + (y - 12) ** 2 < 30) return 'open';
+      const bank = Math.abs(y - 4 - 6 * Math.sin(x / 9) - x * 0.25);
+      return bank < 0.22 ? 'river' : 'dry';
+    };
+    const country: RouteLand = { heightAt: hills, waterAt: water, roadAt: (x, y) => Math.abs(y - 20) < 0.6 && x > 5 && x < 50, builtAt: (x, y) => Math.hypot(x - 44, y - 9) < 2.2, mx: 100, my: 100 };
+    // (a way told as one number: how many points, and where each is, weighed by its place in the way)
+    const sum = (way: [number, number][] | null) => (way ? `${way.length} ${way.reduce((t, [x, y], k) => t + x * (k + 1) + y * (k + 3) * 1.7, 0)}` : 'null');
+    const ways: [[number, number], [number, number], number, number?][] = [
+      [[2, 1], [58, 27], 1],
+      [[55.3, 2.2], [3.7, 30.1], 0.7],
+      [[10, 28], [50, 0], 1.3, 12],
+    ];
+    const found = ways.map(([from, to, step, margin]) => {
+      asked.clear();
+      const way = routeRoad(country, from, to, step, margin);
+      // (a place is asked about once: a step's middle is the same from either end, and two diagonals cross at one)
+      expect(Math.max(...asked.values())).toBe(1);
+      return sum(way);
+    });
+    expect(found).toEqual(['77 223171.30000000002', '89 246313.45999999993', '41 50457.76000000001']);
+  });
 });

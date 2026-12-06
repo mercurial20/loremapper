@@ -19,7 +19,8 @@ import type { VillageEnv } from './villageStreets';
 export function behind(b: Building, roads: RoadLine[], s: Scale): { line: RoadLine; ox: number; oy: number; len: number; rot: number; front: number; back: number } | null {
   let near: { line: RoadLine; n: NonNullable<ReturnType<typeof nearestOnRoad>> } | null = null;
   for (const line of roads) {
-    const n = nearestOnRoad(line, s, b.x, b.y);
+    // (only a street nearer than the nearest found is of use)
+    const n = nearestOnRoad(line, s, b.x, b.y, near?.n.d);
     if (n && (!near || n.d < near.n.d)) near = { line, n };
   }
   if (!near) return null;

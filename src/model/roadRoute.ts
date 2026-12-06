@@ -95,6 +95,17 @@ export function routeRoad(land: RouteLand, from: [number, number], to: [number, 
     }
     return top;
   };
+  // (what the middle of a step is, asked once: a step is weighed from either of its ends, and the two
+  // diagonals of a square of the lattice cross at one middle; asked every time, the middles were
+  // most of the work of leading a road. 1 dry, 2 river, 3 open water, by the middle's place on a
+  // lattice twice as fine)
+  const middles = new Uint8Array(4 * W * H);
+  const middle = (k: number, n: number): number => {
+    const i = (Math.floor(k / W) + Math.floor(n / W)) * 2 * W + (k % W) + (n % W);
+    if (middles[i]) return middles[i];
+    const water = land.waterAt((px(k) + px(n)) / 2, (py(k) + py(n)) / 2);
+    return (middles[i] = water === 'open' ? 3 : water === 'river' ? 2 : 1);
+  };
   /**
    * What water a step from one point to the next goes through: asked at its middle and not at
    * its end alone, for a river narrower than a step lies between the lattice's points, and a
@@ -103,8 +114,8 @@ export function routeRoad(land: RouteLand, from: [number, number], to: [number, 
   const waterOn = (k: number, n: number): 'dry' | 'river' | 'open' => {
     const end = n === goal ? 1 : at(n) & 3;
     if (end === 3) return 'open';
-    const mid = land.waterAt((px(k) + px(n)) / 2, (py(k) + py(n)) / 2);
-    return mid === 'open' ? 'open' : mid === 'river' || end === 2 ? 'river' : 'dry';
+    const mid = middle(k, n);
+    return mid === 3 ? 'open' : mid === 2 || end === 2 ? 'river' : 'dry';
   };
   while (heap.length) {
     const [, k] = pop();

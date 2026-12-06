@@ -98,3 +98,128 @@ describe('two buildings', () => {
     expect(settleBeside(house(0, 0, { id: 'd' }), street, 1, 53, s, () => false, 10)).toBeNull();
   });
 });
+
+/*
+ * A line keeps boxes about its runs of points, so that a place far from a run does not walk it
+ * (see roadBoxes). The answers must be the very ones that walking every point gives: the plans of
+ * whole towns hang on them.
+ */
+describe('a long road asked about quickly', () => {
+  /** A number of [0, 1) after another, the same every time. */
+  const chance = (seed: number) => () => ((seed = (seed * 1664525 + 1013904223) >>> 0), seed / 4294967296);
+  /** Every point walked: how a road was asked before its boxes. */
+  const nearestWalked = (road: RoadLine, x: number, y: number) => {
+    let best: { d: number; x: number; y: number; tx: number; ty: number; along: number; side: 1 | -1 } | null = null;
+    let run = 0;
+    for (let i = 1; i < road.pts.length; i++) {
+      const [ax, ay] = road.pts[i - 1];
+      const [bx, by] = road.pts[i];
+      const dx = (bx - ax) * s.mx;
+      const dy = (by - ay) * s.my;
+      const len = Math.hypot(dx, dy);
+      if (len < 1e-9) continue;
+      const px = (x - ax) * s.mx;
+      const py = (y - ay) * s.my;
+      const t = Math.min(1, Math.max(0, (px * dx + py * dy) / (len * len)));
+      const ex = px - t * dx;
+      const ey = py - t * dy;
+      const d = Math.hypot(ex, ey);
+      if (!best || d < best.d) best = { d, x: ax + (bx - ax) * t, y: ay + (by - ay) * t, tx: dx / len, ty: dy / len, along: run + t * len, side: dx * ey - dy * ex >= 0 ? 1 : -1 };
+      run += len;
+    }
+    return best;
+  };
+  const onRoadWalked = (b: Building, roads: RoadLine[]) => {
+    const reach = Math.hypot(b.w, b.d) / 2;
+    for (const road of roads)
+      for (let i = 0; i < road.pts.length; i++) {
+        const [x, y] = road.pts[i];
+        const more = i + 1 < road.pts.length;
+        const steps = more ? Math.max(1, Math.ceil(Math.hypot((road.pts[i + 1][0] - x) * s.mx, (road.pts[i + 1][1] - y) * s.my) / 2)) : 1;
+        for (let k = 0; k < steps; k++) {
+          const px = more ? x + ((road.pts[i + 1][0] - x) * k) / steps : x;
+          const py = more ? y + ((road.pts[i + 1][1] - y) * k) / steps : y;
+          if (Math.abs(px - b.x) * s.mx > reach + road.halfM || Math.abs(py - b.y) * s.my > reach + road.halfM) continue;
+          const du = (px - b.x) * s.mx;
+          const dv = (py - b.y) * s.my;
+          const u = du * Math.cos(b.rot) + dv * Math.sin(b.rot);
+          const v = -du * Math.sin(b.rot) + dv * Math.cos(b.rot);
+          if (Math.abs(u) < b.w / 2 + road.halfM && Math.abs(v) < b.d / 2 + road.halfM) return true;
+        }
+      }
+    return false;
+  };
+  /** Winding roads of 1 to 70 points over a square kilometre, some with a point twice. */
+  const roadsOf = (rnd: () => number): RoadLine[] =>
+    Array.from({ length: 24 }, (_, r) => {
+      const n = r < 3 ? r + 1 : 2 + Math.floor(rnd() * 68);
+      let [mx, my] = [rnd() * 1000, rnd() * 1000];
+      let turn = rnd() * 6.28;
+      const pts: [number, number][] = [];
+      for (let i = 0; i < n; i++) {
+        pts.push(at(mx, my));
+        if (rnd() < 0.05) pts.push(at(mx, my));
+        turn += (rnd() - 0.5) * 0.9;
+        const step = 2 + rnd() * 30;
+        mx += Math.cos(turn) * step;
+        my += Math.sin(turn) * step;
+      }
+      return { id: `r${r}`, pts, halfM: 1.5 + rnd() * 4 };
+    });
+
+  it('finds the very point of a line that walking every piece of it finds, to the last digit', () => {
+    const rnd = chance(7);
+    const roads = roadsOf(rnd);
+    let found = 0;
+    for (let k = 0; k < 4000; k++) {
+      const [x, y] = at(-200 + rnd() * 1400, -200 + rnd() * 1400);
+      const road = roads[k % roads.length];
+      const told = nearestOnRoad(road, s, x, y);
+      expect(told).toEqual(nearestWalked(road, x, y));
+      if (told) found++;
+    }
+    expect(found).toBeGreaterThan(3000);
+  });
+
+  it('asked for what is nearer than so far, tells it whenever there is such, and the very same', () => {
+    const rnd = chance(11);
+    const roads = roadsOf(rnd);
+    let near = 0;
+    for (let k = 0; k < 4000; k++) {
+      const [x, y] = at(-200 + rnd() * 1400, -200 + rnd() * 1400);
+      const road = roads[k % roads.length];
+      const within = rnd() * 400;
+      const walked = nearestWalked(road, x, y);
+      const told = nearestOnRoad(road, s, x, y, within);
+      if (walked && walked.d < within) {
+        expect(told).toEqual(walked);
+        near++;
+      } else expect(!told || told.d >= within).toBe(true);
+    }
+    expect(near).toBeGreaterThan(500);
+  });
+
+  it('tells a building to stand on a road just where walking every point of every road tells it', () => {
+    const rnd = chance(23);
+    const roads = roadsOf(rnd);
+    let on = 0;
+    for (let k = 0; k < 6000; k++) {
+      const [x, y] = at(rnd() * 1000, rnd() * 1000);
+      const b: Building = { id: 'b', x, y, w: 4 + rnd() * 40, d: 4 + rnd() * 30, rot: rnd() * 6.28, storeys: 1, roof: 'gable', cover: 'thatch' };
+      const told = onRoad(b, roads, s);
+      expect(told).toBe(onRoadWalked(b, roads));
+      if (told) on++;
+    }
+    expect(on).toBeGreaterThan(300);
+    expect(on).toBeLessThan(5700);
+  });
+
+  it('follows a street given new points', () => {
+    const street: RoadLine = { id: 'st', pts: [at(0, 0), at(50, 0)], halfM: 3 };
+    const far = house(120, 0);
+    expect(onRoad(far, [street], s)).toBe(false);
+    street.pts = [...street.pts, at(150, 0)];
+    expect(onRoad(far, [street], s)).toBe(true);
+    expect(nearestOnRoad(street, s, ...at(120, 40))!.along).toBeCloseTo(120, 6);
+  });
+});

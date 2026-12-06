@@ -23,27 +23,119 @@ export const GAP_M = 1;
 /** Why a building may not stand as it is. */
 export type Refusal = 'steep' | 'overlap' | 'road' | 'water';
 
-/** The point of a road's line nearest a point of the world: how far it is (metres), where, which way the road runs there (a unit vector, east and south, metres), how far along the line (metres), and on which side the point lies (1: to the right of the way the line runs). */
-export function nearestOnRoad(road: RoadLine, s: Scale, x: number, y: number): { d: number; x: number; y: number; tx: number; ty: number; along: number; side: 1 | -1 } | null {
+/*
+ * A town's buildings are asked about its roads thousands of times each, and a road's line has
+ * hundreds of points: asked point by point, a great city's plan was mostly this. So a line keeps
+ * the box about the whole of it and about every run of its points (cells of the world), and a
+ * question about a place far from a box does not walk the points in it. The answers are the very
+ * same: a box only tells where no point could matter.
+ */
+
+/** A run is this many of a line's pieces. */
+const RUN = 8;
+
+interface RoadBoxes {
+  /** How many points the line had when the boxes were made. */
+  n: number;
+  /** About the whole line: west, north, east, south. */
+  all: [number, number, number, number];
+  /** About each run, four numbers a run: the points from the run's first to the first of the next. */
+  runs: Float64Array;
+  /** How long the line is up to each run's beginning, metres, for the scale they were told for (see nearestOnRoad). */
+  before: Float64Array | null;
+  mx: number;
+  my: number;
+}
+
+/** By a line's points: a line is not changed once made (a street made longer is given new points). */
+const boxesOf = new WeakMap<[number, number][], RoadBoxes>();
+
+function roadBoxes(pts: [number, number][]): RoadBoxes {
+  let b = boxesOf.get(pts);
+  if (b && b.n === pts.length) return b;
+  const count = Math.max(1, Math.ceil(pts.length / RUN));
+  const runs = new Float64Array(count * 4);
+  const all: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let r = 0; r < count; r++) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = r * RUN; i <= Math.min(pts.length - 1, (r + 1) * RUN); i++) {
+      const [x, y] = pts[i];
+      x0 = Math.min(x0, x);
+      y0 = Math.min(y0, y);
+      x1 = Math.max(x1, x);
+      y1 = Math.max(y1, y);
+    }
+    runs.set([x0, y0, x1, y1], r * 4);
+    all[0] = Math.min(all[0], x0);
+    all[1] = Math.min(all[1], y0);
+    all[2] = Math.max(all[2], x1);
+    all[3] = Math.max(all[3], y1);
+  }
+  b = { n: pts.length, all, runs, before: null, mx: 0, my: 0 };
+  boxesOf.set(pts, b);
+  return b;
+}
+
+/** How far a point is from a box at the least, metres (0: within it); a hair under, so that rounding never tells a box farther than a point in it. */
+function boxFar(x: number, y: number, x0: number, y0: number, x1: number, y1: number, s: Scale): number {
+  const dx = Math.max(0, x0 - x, x - x1) * s.mx;
+  const dy = Math.max(0, y0 - y, y - y1) * s.my;
+  return Math.hypot(dx, dy) * (1 - 1e-9) - 1e-9;
+}
+
+/** The point of a road's line nearest a point of the world: how far it is (metres), where, which way the road runs there (a unit vector, east and south, metres), how far along the line (metres), and on which side the point lies (1: to the right of the way the line runs). `within`: the asker has a use for it only if it is nearer than this, metres: a line or a run of it wholly farther is passed over, and an answer no nearer than this is not to be relied on. */
+export function nearestOnRoad(road: RoadLine, s: Scale, x: number, y: number, within = Infinity): { d: number; x: number; y: number; tx: number; ty: number; along: number; side: 1 | -1 } | null {
+  const pts = road.pts;
+  const boxes = roadBoxes(pts);
+  if (boxFar(x, y, boxes.all[0], boxes.all[1], boxes.all[2], boxes.all[3], s) >= within) return null;
+  const before = lengthsBefore(boxes, pts, s);
   let best: { d: number; x: number; y: number; tx: number; ty: number; along: number; side: 1 | -1 } | null = null;
   let run = 0;
-  for (let i = 1; i < road.pts.length; i++) {
-    const [ax, ay] = road.pts[i - 1];
-    const [bx, by] = road.pts[i];
-    const dx = (bx - ax) * s.mx;
-    const dy = (by - ay) * s.my;
-    const len = Math.hypot(dx, dy);
-    if (len < 1e-9) continue;
-    const px = (x - ax) * s.mx;
-    const py = (y - ay) * s.my;
-    const t = Math.min(1, Math.max(0, (px * dx + py * dy) / (len * len)));
-    const ex = px - t * dx;
-    const ey = py - t * dy;
-    const d = Math.hypot(ex, ey);
-    if (!best || d < best.d) best = { d, x: ax + (bx - ax) * t, y: ay + (by - ay) * t, tx: dx / len, ty: dy / len, along: run + t * len, side: dx * ey - dy * ex >= 0 ? 1 : -1 };
-    run += len;
+  for (let r = 0; r * RUN < pts.length - 1; r++) {
+    // (a run no point of which could be nearer than what is found, or than is asked for: only its length is counted)
+    const far = boxFar(x, y, boxes.runs[r * 4], boxes.runs[r * 4 + 1], boxes.runs[r * 4 + 2], boxes.runs[r * 4 + 3], s);
+    if (far >= within || (best && far >= best.d)) {
+      run = before[r + 1];
+      continue;
+    }
+    for (let i = r * RUN + 1; i <= Math.min(pts.length - 1, (r + 1) * RUN); i++) {
+      const [ax, ay] = pts[i - 1];
+      const [bx, by] = pts[i];
+      const dx = (bx - ax) * s.mx;
+      const dy = (by - ay) * s.my;
+      const len = Math.hypot(dx, dy);
+      if (len < 1e-9) continue;
+      const px = (x - ax) * s.mx;
+      const py = (y - ay) * s.my;
+      const t = Math.min(1, Math.max(0, (px * dx + py * dy) / (len * len)));
+      const ex = px - t * dx;
+      const ey = py - t * dy;
+      const d = Math.hypot(ex, ey);
+      if (!best || d < best.d) best = { d, x: ax + (bx - ax) * t, y: ay + (by - ay) * t, tx: dx / len, ty: dy / len, along: run + t * len, side: dx * ey - dy * ex >= 0 ? 1 : -1 };
+      run += len;
+    }
   }
   return best;
+}
+
+/** How long a line is up to the beginning of each of its runs, metres: added up piece by piece as nearestOnRoad adds it, so a run passed over leaves the very number that walking it would. */
+function lengthsBefore(boxes: RoadBoxes, pts: [number, number][], s: Scale): Float64Array {
+  if (boxes.before && boxes.mx === s.mx && boxes.my === s.my) return boxes.before;
+  const count = boxes.runs.length / 4;
+  const before = new Float64Array(count + 1);
+  let run = 0;
+  for (let r = 0; r <= count; r++) {
+    before[r] = run;
+    for (let i = r * RUN + 1; i <= Math.min(pts.length - 1, (r + 1) * RUN); i++) {
+      const len = Math.hypot((pts[i][0] - pts[i - 1][0]) * s.mx, (pts[i][1] - pts[i - 1][1]) * s.my);
+      if (len < 1e-9) continue;
+      run += len;
+    }
+  }
+  boxes.before = before;
+  boxes.mx = s.mx;
+  boxes.my = s.my;
+  return before;
 }
 
 /** The length of a road's line, metres. */
@@ -132,20 +224,31 @@ export function overlaps(a: Building, b: Building, s: Scale, gap = GAP_M): boole
 /** Whether a building stands on a road: a point of the road's line lies on its plan, or within the road's half breadth of it. */
 export function onRoad(b: Building, roads: RoadLine[], s: Scale): boolean {
   const reach = Math.hypot(b.w, b.d) / 2;
-  for (const road of roads)
-    for (let i = 0; i < road.pts.length; i++) {
-      const [x, y] = road.pts[i];
-      // (the line's points and, between two far apart, points every couple of metres)
-      const steps = i + 1 < road.pts.length ? Math.max(1, Math.ceil(Math.hypot((road.pts[i + 1][0] - x) * s.mx, (road.pts[i + 1][1] - y) * s.my) / 2)) : 1;
-      for (let k = 0; k < steps; k++) {
-        const f = k / steps;
-        const px = i + 1 < road.pts.length ? x + (road.pts[i + 1][0] - x) * f : x;
-        const py = i + 1 < road.pts.length ? y + (road.pts[i + 1][1] - y) * f : y;
-        if (Math.abs(px - b.x) * s.mx > reach + road.halfM || Math.abs(py - b.y) * s.my > reach + road.halfM) continue;
-        const [u, v] = toPlan(b, s, px, py);
-        if (Math.abs(u) < b.w / 2 + road.halfM && Math.abs(v) < b.d / 2 + road.halfM) return true;
+  for (const road of roads) {
+    const pts = road.pts;
+    const boxes = roadBoxes(pts);
+    // (how far from the building's middle a point of the line may matter, cells: a hair more, so
+    // that a box is never passed over for a point the points' own test below would take)
+    const rx = ((reach + road.halfM) / s.mx) * (1 + 1e-9) + 1e-12;
+    const ry = ((reach + road.halfM) / s.my) * (1 + 1e-9) + 1e-12;
+    if (b.x < boxes.all[0] - rx || b.x > boxes.all[2] + rx || b.y < boxes.all[1] - ry || b.y > boxes.all[3] + ry) continue;
+    for (let r = 0; r * RUN < pts.length; r++) {
+      if (b.x < boxes.runs[r * 4] - rx || b.x > boxes.runs[r * 4 + 2] + rx || b.y < boxes.runs[r * 4 + 1] - ry || b.y > boxes.runs[r * 4 + 3] + ry) continue;
+      for (let i = r * RUN; i < Math.min(pts.length, (r + 1) * RUN); i++) {
+        const [x, y] = pts[i];
+        // (the line's points and, between two far apart, points every couple of metres)
+        const steps = i + 1 < pts.length ? Math.max(1, Math.ceil(Math.hypot((pts[i + 1][0] - x) * s.mx, (pts[i + 1][1] - y) * s.my) / 2)) : 1;
+        for (let k = 0; k < steps; k++) {
+          const f = k / steps;
+          const px = i + 1 < pts.length ? x + (pts[i + 1][0] - x) * f : x;
+          const py = i + 1 < pts.length ? y + (pts[i + 1][1] - y) * f : y;
+          if (Math.abs(px - b.x) * s.mx > reach + road.halfM || Math.abs(py - b.y) * s.my > reach + road.halfM) continue;
+          const [u, v] = toPlan(b, s, px, py);
+          if (Math.abs(u) < b.w / 2 + road.halfM && Math.abs(v) < b.d / 2 + road.halfM) return true;
+        }
       }
     }
+  }
   return false;
 }
 
