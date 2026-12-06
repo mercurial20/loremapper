@@ -7,6 +7,7 @@ import { editor } from '../editor/Editor';
 import { deleteSource } from '../editor/sources';
 import { history } from '../model/history';
 import { ICON_SHARE_MAX, ICON_SHARE_MIN } from '../model/names';
+import { dropPreview } from '../editor/village';
 import { useDoc } from '../store/docStore';
 import { brushGroupOf, togglePanel, useEditor } from '../store/editorStore';
 import type { ToolId } from '../store/tools';
@@ -104,6 +105,11 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
     // (a settlement's site being chosen: the choosing is given up)
     if (st.sitePick) {
       st.set({ sitePick: null });
+      return;
+    }
+    // (a settlement's plan shown and not built: it is given up)
+    if (st.planPreview) {
+      dropPreview();
       return;
     }
     if (st.tool === 'area') area.cancel();

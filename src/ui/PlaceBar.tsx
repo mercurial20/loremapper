@@ -1,7 +1,7 @@
-import { MapPin, SquareDashed, Wand2 } from 'lucide-react';
+import { Check, MapPin, Shuffle, SquareDashed, Wand2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { setPlaceKind } from '../editor/buildings';
-import { generateCountry, offerSites, pickSite } from '../editor/village';
+import { buildPreviewed, dropPreview, generateCountry, offerSites, pickSite, previewSettlement } from '../editor/village';
 import type { AreaKind } from '../model/types';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
@@ -20,6 +20,7 @@ export function PlaceBar() {
   const kind = useDoc((s) => (id ? s.doc.areas[id]?.kind : undefined));
   const set = useEditor((s) => s.set);
   const pick = useEditor((s) => s.sitePick);
+  const plan = useEditor((s) => s.planPreview);
   const townSize = useEditor((s) => s.townSize);
   if (!id || name === undefined) return null;
   // (a settlement's site is being chosen: the offers, each with what speaks for it; the map takes the click too)
@@ -34,6 +35,27 @@ export function PlaceBar() {
         ))}
         <span className="site-pick-own">{t('or click any place of your own on the map')}</span>
         <button className="btn small" onClick={() => set({ sitePick: null })} title={t('Give up (Esc)')}>
+          {t('Cancel')}
+        </button>
+      </div>
+    );
+  // (a settlement's plan is shown, nothing built: build it, see another plan of the same site, try another place, or give it up)
+  if (plan && plan.area === id)
+    return (
+      <div className="projection-banner place-bar site-pick" role="status">
+        <MapPin size={14} />{' '}
+        <b>{plan.what === 'town' ? t('The town as planned: {n} buildings', { n: plan.buildings }) : t('The village as planned: {n} buildings', { n: plan.buildings })}</b>
+        <button className="btn small primary" onClick={() => void buildPreviewed()} title={t('Build it as it is planned')}>
+          <Check size={13} /> {t('Build')}
+        </button>
+        <button className="btn small" onClick={() => void previewSettlement(plan.area, plan.what, plan.at, plan.shuffle + 1)} title={t('Another plan for the same site: other streets, another form by chance')}>
+          <Shuffle size={13} /> {t('Another plan')}
+        </button>
+        <button className="btn small" onClick={() => (dropPreview(), void offerSites(plan.area, plan.what))} title={t('Choose another site')}>
+          {t('Another place')}
+        </button>
+        <span className="site-pick-own">{t('or click another place on the map')}</span>
+        <button className="btn small" onClick={() => dropPreview()} title={t('Give up (Esc)')}>
           {t('Cancel')}
         </button>
       </div>

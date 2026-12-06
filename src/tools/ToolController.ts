@@ -1,7 +1,7 @@
 import { track } from '../analytics';
 import { clampRadius, fitBrushToView } from '../editor/brushSize';
 import { editor } from '../editor/Editor';
-import { pickSite } from '../editor/village';
+import { pickSite, previewSettlement } from '../editor/village';
 import { useDoc } from '../store/docStore';
 import { brushGroupOf, useEditor } from '../store/editorStore';
 import type { ToolId } from '../store/tools';
@@ -169,6 +169,13 @@ function toolController() {
     // (a settlement's site is being chosen: this click chooses it, whatever tool is in hand)
     if (e.button === 0 && useEditor.getState().sitePick) {
       void pickSite(x, y);
+      return;
+    }
+    // (a settlement's plan is shown: a click elsewhere in its place asks for a plan there instead)
+    const shown = useEditor.getState().planPreview;
+    if (e.button === 0 && shown) {
+      const a = useDoc.getState().doc.areas[shown.area];
+      if (a && x >= a.x && y >= a.y && x <= a.x + a.w && y <= a.y + a.h) void previewSettlement(shown.area, shown.what, [x, y]);
       return;
     }
     if (e.button === 1 || e.button === 2 || s.tool === 'pan') {

@@ -6,6 +6,7 @@ import { history } from '../model/history';
 import { normalizeDoc, normalizeMeta } from '../persistence/serialization';
 import { groupStyle, mapLong, nameGroup } from '../model/names';
 import { settlementsOf } from '../model/settlements';
+import { previewedPlan } from './village';
 import { emptyDocument, NAME_GROUP, type MapDocument, type ProjectMeta } from '../model/types';
 import { getSetting, requestPersistentStorage, setSetting } from '../persistence/db';
 import { listProjects, loadProject, putProjectRecord } from '../persistence/projects';
@@ -429,6 +430,10 @@ class Editor {
     }
     if (s.peaks !== prev.peaks) this.peaks.push();
     if (s.sitePick !== prev.sitePick) this.layers?.sitePick.set(s.sitePick?.sites ?? []);
+    if (s.planPreview !== prev.planPreview) {
+      const shown = s.planPreview ? previewedPlan() : null;
+      this.layers?.planPreview.set(shown?.plan ?? null, shown?.s ?? null);
+    }
     if (s.units !== prev.units) {
       this.layers?.peaks.invalidate();
       renderer.requestRender();

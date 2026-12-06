@@ -527,11 +527,55 @@ export async function offerSites(areaId: string, what: 'village' | 'town'): Prom
   flyTo({ x: area.x, y: area.y, w: area.w, h: area.h }, 0.85);
 }
 
+/** The settlement whose plan is shown and not yet built (see previewSettlement): what the store's `planPreview` tells of. */
+let previewed: Prepared | null = null;
+export const previewedPlan = (): Prepared | null => previewed;
+
+/**
+ * A settlement planned at a point of a place and its plan shown on the map, nothing built: the
+ * user looks at it, asks for another plan of the same site (`shuffle`: which), tries another
+ * place, or has it built (see buildPreviewed). The view is brought to the plan.
+ */
+export async function previewSettlement(areaId: string, what: 'village' | 'town', at: [number, number], shuffle = 0): Promise<void> {
+  await working(undefined, async () => {
+    await shown(what === 'town' ? t('Planning the town…') : t('Planning the village…'));
+    const p = await prepareSettlement(areaId, what, at, undefined, { shuffle });
+    const st = useEditor.getState();
+    previewed = p;
+    st.set({ sitePick: null, planPreview: p ? { area: areaId, what, at, shuffle, buildings: p.plan.buildings.length } : null });
+    if (!p) return;
+    // (the view to the plan: all of it, with a little about it)
+    let reach = 80;
+    for (const b of p.plan.buildings) reach = Math.max(reach, Math.hypot((b.x - at[0]) * p.s.mx, (b.y - at[1]) * p.s.my));
+    const w = (2 * (reach + 60)) / p.s.mx;
+    const h = (2 * (reach + 60)) / p.s.my;
+    flyTo({ x: at[0] - w / 2, y: at[1] - h / 2, w, h }, 0.92);
+  });
+}
+
+/** The settlement whose plan is shown, built as planned (see previewSettlement). */
+export async function buildPreviewed(): Promise<void> {
+  const p = previewed;
+  if (!p) return;
+  await working(undefined, async () => {
+    previewed = null;
+    useEditor.getState().set({ planPreview: null });
+    await shown(t('Building…'));
+    await buildSettlement(p, { fly: false });
+  });
+}
+
+/** The plan shown is given up: nothing is built. */
+export function dropPreview(): void {
+  previewed = null;
+  useEditor.getState().set({ planPreview: null });
+}
+
 /**
  * A site chosen for the settlement being generated (see offerSites): the offered site whose mark
  * the click fell on, or the point clicked itself where it lies in the place (a site of the
  * user's own). `offer`: the site of that place in the offers, chosen from the bar and not on
- * the map. The settlement is generated there and the view brought to it.
+ * the map. The settlement is planned there and its plan shown (see previewSettlement).
  */
 export async function pickSite(x: number, y: number, offer?: number): Promise<void> {
   const st = useEditor.getState();
@@ -545,6 +589,6 @@ export async function pickSite(x: number, y: number, offer?: number): Promise<vo
     st.notify(t('Click within the place: a settlement is generated in the place you are in.'), 'error');
     return;
   }
-  st.set({ sitePick: null });
-  await generateSettlement(pick.area, pick.what, at, undefined, { fly: true });
+  // (its plan is shown first: it is built when the user says so)
+  await previewSettlement(pick.area, pick.what, at);
 }

@@ -105,6 +105,8 @@ interface EditorState {
   sitePick: { area: string; what: 'village' | 'town'; sites: { x: number; y: number; why: string[] }[] } | null;
   /** How large the next town generated is to be: a market town, a city, a great city (see model/town.ts). */
   townSize: 'town' | 'city' | 'metropolis';
+  /** A settlement's plan is shown and not yet built (see editor/village.ts, previewSettlement): in which place, what it is, where, which of the plans for that site it is, and how many buildings it has. */
+  planPreview: { area: string; what: 'village' | 'town'; at: [number, number]; shuffle: number; buildings: number } | null;
   /**
    * When the world's relief changes under a detail area: its hand detail rides on the new land as it
    * was (`keep`), or goes where the land changed (`reset`).
@@ -292,6 +294,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   insideArea: null,
   sitePick: null,
   townSize: 'town',
+  planPreview: null,
   areaUnderWorld: 'keep',
   lowland: 'water',
   assetPanelOpen: false,

@@ -9,6 +9,7 @@ import { PathLayer } from '../render/PathLayer';
 import { PeakLayer } from '../render/PeakLayer';
 import { BuildingMarkLayer } from '../render/BuildingMarkLayer';
 import { SettlementLayer } from '../render/SettlementLayer';
+import { PlanPreviewLayer } from '../render/PlanPreviewLayer';
 import { SitePickLayer } from '../render/SitePickLayer';
 import { ReferenceLayer } from '../render/ReferenceLayer';
 import { LabelLayer, TerritoryLayer } from '../render/TerritoryLayer';
@@ -32,6 +33,7 @@ export interface Layers {
   settlements: SettlementLayer;
   buildingMarks: BuildingMarkLayer;
   sitePick: SitePickLayer;
+  planPreview: PlanPreviewLayer;
   overlay: OverlayLayer;
   reference: ReferenceLayer;
 }
@@ -90,6 +92,8 @@ export function buildLayers(renderer: MapRenderer, model: TerrainModel): Layers 
   const buildingMarks = new BuildingMarkLayer(renderer.camera, scale);
   // (the sites offered for a settlement about to be generated: over everything, for they are to be clicked)
   const sitePick = new SitePickLayer(renderer.camera, () => renderer.requestRender());
-  renderer.addLayers([reference, territories, borders, paths, buildings, objects, buildingMarks, settlements, names, labels, peaks, sitePick], overlay);
-  return { objects, paths, buildings, borders, territories, labels, names, peaks, settlements, buildingMarks, sitePick, overlay, reference };
+  // (a settlement's plan shown before it is built: over the land and what stands on it, under the map's names)
+  const planPreview = new PlanPreviewLayer(() => renderer.requestRender());
+  renderer.addLayers([reference, territories, borders, paths, buildings, objects, planPreview, buildingMarks, settlements, names, labels, peaks, sitePick], overlay);
+  return { objects, paths, buildings, borders, territories, labels, names, peaks, settlements, buildingMarks, sitePick, planPreview, overlay, reference };
 }
