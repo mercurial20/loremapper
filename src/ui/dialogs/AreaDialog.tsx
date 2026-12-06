@@ -31,7 +31,12 @@ export function AreaDialog() {
   const w = placeWeight(wKm, hKm, cellM);
   const heavy = Math.max(wKm, hKm) > HEAVY_KM;
   const create = () => {
-    if (createArea(r, name.trim() || nextAreaName(areas, t('Detail area')))) close();
+    const id = createArea(r, name.trim() || nextAreaName(areas, t('Detail area')));
+    if (!id) return;
+    close();
+    // (the place is made: the pointer no longer carries the frame of another one, and the way into this one is shown in plain sight)
+    useEditor.getState().setTool('select');
+    set({ enterOffer: id });
   };
   return (
     <Modal

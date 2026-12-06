@@ -9,7 +9,7 @@ import type { DetailArea } from '../../model/types';
 import { estimateStorage } from '../../persistence/projects';
 import { useDoc } from '../../store/docStore';
 import { useEditor } from '../../store/editorStore';
-import { deleteArea, flyTo, formatBytes, formatCell, renameArea } from '../../editor/areas';
+import { deleteArea, enterArea, flyTo, formatBytes, formatCell, renameArea } from '../../editor/areas';
 import { PLACE_KINDS } from '../placeKinds';
 
 /** What the open map takes on disk: its raster tiles (stored as they are) and its document. */
@@ -97,7 +97,7 @@ function AreaRow({ a }: { a: DetailArea }) {
       )}
       <button
         className="icon-btn"
-        onClick={() => set({ insideArea: inside ? null : a.id, activeArea: a.id })}
+        onClick={() => (inside ? set({ insideArea: null, activeArea: a.id }) : enterArea(a.id, 'panel'))}
         aria-label={inside ? t('Leave the area') : t('Work inside the area')}
         title={inside ? t('Leave the area (Esc)') : t('Work inside the area: relief brushes shape its own fine grid')}
       >

@@ -82,6 +82,8 @@ describe('event properties', () => {
     // (a settlement: what it is and whose, never its name or where it stands)
     expect(cleanProps('settlement_generated', { what: 'town', size: 'city', people: 'highland', faith: 'sky', by: 'user', name: 'Yrarmoor', x: 632 })).toEqual({ what: 'town', size: 'city', people: 'highland', faith: 'sky', by: 'user' });
     expect(cleanProps('settlement_generated', { what: 'village', people: 'west', faith: 'church', by: 'land' })).toEqual({ what: 'village', people: 'west', faith: 'church', by: 'land' });
+    // (a place entered: by which way, never which place)
+    expect(cleanProps('place_entered', { via: 'double_click', id: 'area-1', name: 'Yrarmoor' })).toEqual({ via: 'double_click' });
     expect(cleanProps('land_settled', { places: '30+', density: 'usual', people: 'nomad', faith: 'sky', end: 'stopped', count: 37 })).toEqual({ places: '30+', density: 'usual', people: 'nomad', faith: 'sky', end: 'stopped' });
     expect(cleanProps('secret_marked', { kind: 'territory', action: 'keep', id: 'terr-1', name: 'Hidden Vale' })).toEqual({ kind: 'territory', action: 'keep' });
     expect(cleanProps('map_exported', { format: 'image', projection: 'flat', audience: 'players', secrets: 'some' })).toEqual({ format: 'image', projection: 'flat', audience: 'players', secrets: 'some' });

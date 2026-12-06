@@ -1,9 +1,11 @@
+import { track } from '../analytics';
 import { formatLength, type Units } from '../core/units';
 import { editor } from './Editor';
 import { areaLands } from './areaLands';
 import { formatNumber, t } from '../i18n';
 import { AREA_CELLS_FINE, AREA_MIN_KM, PLACE_MAX_KM, checkArea, checkPlace, largestSideKm, placeWeight, rectKm, relinkAreas, type AreaCheck, type Rect } from '../model/areas';
 import { buildingsOf } from '../model/buildings';
+import { AREA_DOT_PX } from '../render/OverlayLayer';
 import type { Settlement } from '../model/settlements';
 import type { DetailArea } from '../model/types';
 import { useDoc } from '../store/docStore';
@@ -148,6 +150,30 @@ export function resizeArea(id: string, r: Rect): boolean {
   return true;
 }
 
+/** The area under a point of the map: the smallest one there (one too small to see is a dot, taken by a touch about it). */
+export function areaAt(x: number, y: number): DetailArea | null {
+  const geo = model().geo;
+  const dot = AREA_DOT_PX / editor.zoom;
+  let best: DetailArea | null = null;
+  for (const a of Object.values(useDoc.getState().doc.areas)) {
+    const dx = geo.deltaX(a.x, x);
+    const hit = Math.max(a.w, a.h) < dot ? Math.abs(dx - a.w / 2) < dot / 2 && Math.abs(y - a.y - a.h / 2) < dot / 2 : dx >= 0 && dx <= a.w && y >= a.y && y <= a.y + a.h;
+    if (hit && (!best || a.w * a.h < best.w * best.h)) best = a;
+  }
+  return best;
+}
+
+/**
+ * A place entered: from now on the tools shape the place and the view is kept to it (see
+ * PlaceBar). `via`: the way in (the offer shown when a place is made, a double click on it with
+ * Select, its button in the list of places), for the count of what is used.
+ */
+export function enterArea(id: string, via: 'offer' | 'double_click' | 'panel') {
+  if (!useDoc.getState().doc.areas[id]) return;
+  useEditor.getState().set({ insideArea: id, activeArea: id, enterOffer: null });
+  track('place_entered', { via });
+}
+
 export function renameArea(id: string, name: string) {
   const a = useDoc.getState().doc.areas[id];
   if (!a || !name.trim() || name === a.name) return;
@@ -173,4 +199,5 @@ export function deleteArea(id: string) {
   });
   if (useEditor.getState().activeArea === id) useEditor.getState().set({ activeArea: null });
   if (useEditor.getState().insideArea === id) useEditor.getState().set({ insideArea: null });
+  if (useEditor.getState().enterOffer === id) useEditor.getState().set({ enterOffer: null });
 }

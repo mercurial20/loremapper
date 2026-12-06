@@ -3,11 +3,10 @@ import { formatLength } from '../core/units';
 import { editor } from '../editor/Editor';
 import { t } from '../i18n';
 import { AREA_MIN_KM, PLACE_MAX_KM, rectAround, rectBetween, rectKm, type AreaCheck, type Rect } from '../model/areas';
-import type { DetailArea } from '../model/types';
 import { AREA_DOT_PX } from '../render/OverlayLayer';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
-import { check, flyTo, formatCell, problemText, resizeArea } from '../editor/areas';
+import { areaAt, check, flyTo, formatCell, problemText, resizeArea } from '../editor/areas';
 import { landProblem } from '../editor/settleLand';
 import type { Session } from './session';
 
@@ -85,20 +84,6 @@ export function areaTool(s: Session) {
       if (Math.abs(geo.deltaX(cx, x)) <= reach && Math.abs(cy - y) <= reach) return { id: a.id, fixed: corners[(i + 2) % 4] };
     }
     return null;
-  }
-
-  /** The area under the pointer (the smallest, when one lies in another). */
-  function areaAt(x: number, y: number): DetailArea | null {
-    const geo = editor.model!.geo;
-    const dot = AREA_DOT_PX / editor.zoom;
-    let best: DetailArea | null = null;
-    for (const a of Object.values(useDoc.getState().doc.areas)) {
-      const dx = geo.deltaX(a.x, x);
-      // (an area too small to see is its dot)
-      const hit = Math.max(a.w, a.h) < dot ? Math.abs(dx - a.w / 2) < dot / 2 && Math.abs(y - a.y - a.h / 2) < dot / 2 : dx >= 0 && dx <= a.w && y >= a.y && y <= a.y + a.h;
-      if (hit && (!best || a.w * a.h < best.w * best.h)) best = a;
-    }
-    return best;
   }
 
   function areaCursor(x: number, y: number): string {

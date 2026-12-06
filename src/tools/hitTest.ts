@@ -159,8 +159,8 @@ export function hitVertex(geo: Geo, points: Vec2[], x: number, y: number, zoom: 
   return best;
 }
 
-/** Insertion index for a new control point near (x, y) on a polyline (closed = polygon). */
-export function insertionIndex(points: Vec2[], x: number, y: number, closed: boolean): number {
+/** The stretch of a polyline (closed = polygon) nearest to (x, y): the index a new control point there would take, and how far the stretch is. */
+function nearestStretch(points: Vec2[], x: number, y: number, closed: boolean): { index: number; distance: number } {
   let best = points.length;
   let bestD = Infinity;
   const n = points.length;
@@ -174,7 +174,17 @@ export function insertionIndex(points: Vec2[], x: number, y: number, closed: boo
       best = i + 1;
     }
   }
-  return best;
+  return { index: best, distance: bestD };
+}
+
+/** Insertion index for a new control point near (x, y) on a polyline (closed = polygon). */
+export function insertionIndex(points: Vec2[], x: number, y: number, closed: boolean): number {
+  return nearestStretch(points, x, y, closed).index;
+}
+
+/** How far (x, y) lies from a polyline through its control points (closed = polygon), cells. */
+export function lineDistance(points: Vec2[], x: number, y: number, closed: boolean): number {
+  return nearestStretch(points, x, y, closed).distance;
 }
 
 export function objectHandleHit(ctx: HitContext, id: string, x: number, y: number, rotate: Vec2): 'rotate' | number | null {

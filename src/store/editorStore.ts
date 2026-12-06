@@ -101,6 +101,8 @@ interface EditorState {
   activeArea: string | null;
   /** A rectangle placed with the area tool, waiting to be confirmed as an area (the area dialog). */
   areaPending: { x: number; y: number; w: number; h: number } | null;
+  /** A place just made, whose way in is shown over the map for some seconds (see EnterOffer); null: none. */
+  enterOffer: string | null;
   /** The place being grown (the Expand dialog is open for it). */
   areaExpand: string | null;
   /** Building tool: the building picked (the place it stands in, and its id); and the shape the next one is placed with. */
@@ -305,6 +307,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   landDensity: 'usual',
   activeArea: null,
   areaPending: null,
+  enterOffer: null,
   areaExpand: null,
   building: null,
   buildingShape: { w: 10, d: 7, rot: 0, storeys: 1, roof: 'gable', cover: 'tile' },

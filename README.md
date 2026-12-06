@@ -429,6 +429,7 @@ uses two small analytics services and a counter, only so we can see whether the 
   | a settlement was generated | what it is (village, town, a town with its villages, farm, fort, castle, monastery, camps), a town's size, its people and faith from the fixed lists, and whether the people was chosen or left to the land |
   | a step on the way to a settlement | which: sites offered, an offered site or a point of your own chosen, another plan, another place, built, given up |
   | a settlement was removed or built anew | which of the two |
+  | a detail area was entered | by which way: the offer shown when it is made, a double click, or its button in the list |
   | a land was settled | how many places (1–9, 10–29, 30 or more), how densely, its people and faith, whether the work was stopped |
   | a thing was marked secret or no longer, or covered with fog | what kind of thing (realm, line, map symbol, name, or several) |
   | the lists of hidden and secret things were used (once per visit for each) | which: show, show all, go to |

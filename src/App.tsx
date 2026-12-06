@@ -17,6 +17,7 @@ import { TaskPanel, TaskRail } from './ui/TaskPanel';
 import { TopBar } from './ui/topbar/TopBar';
 import { Busy } from './ui/Busy';
 import { PanelToggle } from './ui/PanelToggle';
+import { EnterOffer } from './ui/EnterOffer';
 import { PlaceBar } from './ui/PlaceBar';
 import { ProjectionBanner } from './ui/ProjectionBanner';
 import { Toast } from './ui/Toast';
@@ -68,6 +69,7 @@ export default function App() {
           {(readOnly || hasInspector) && <PanelToggle />}
           <ProjectionBanner />
           <PlaceBar />
+          <EnterOffer />
           <MiniGlobe />
           <Toast />
           <OnlineCount />

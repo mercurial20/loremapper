@@ -3312,5 +3312,8 @@ input[type='range']::-moz-range-thumb {
 /* A settlement's site being chosen: the offers in the bar over the map. */
 /* (the place's bar holds what it is, what to generate, of what size, whose and of what faith: on a narrow map it takes a second line) */
 .place-bar { left: 60px; right: 60px; width: fit-content; max-width: none; margin-inline: auto; transform: none; flex-wrap: wrap; row-gap: 5px; border-radius: 19px; justify-content: center; }
+/* (the way into a place just made: it is to be seen) */
+.place-bar.enter-offer { border-color: var(--accent-2); padding: 6px 8px 6px 14px; font-size: 13px; box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35); }
+.place-bar.enter-offer span { color: var(--text); opacity: 0.85; }
 .place-bar.site-pick { flex-wrap: wrap; max-width: min(92%, 980px); row-gap: 6px; border-radius: 14px; padding: 8px 12px; }
 .place-bar .site-pick-own { font-size: 12px; opacity: 0.8; }

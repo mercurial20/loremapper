@@ -62,6 +62,8 @@ const SCHEMA = {
   // (the way to a settlement, step by step: sites offered, one of them or a point of the user's own chosen, another plan or place asked for, built, given up)
   settlement_plan: { action: ['offered', 'site_offered', 'site_own', 'another_plan', 'another_place', 'build', 'cancel'] },
   settlement_changed: { action: ['remove', 'rebuild'] },
+  // (a place entered, and by which way: the offer shown when it is made, a double click on it with Select, its button in the list of places)
+  place_entered: { via: ['offer', 'double_click', 'panel'] },
   // (a land settled whole: how many places were made, how closely, whose they are; whether the work was stopped)
   land_settled: {
     places: ['1-9', '10-29', '30+'],

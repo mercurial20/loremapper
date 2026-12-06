@@ -5,7 +5,7 @@ import { editor } from '../editor/Editor';
 import { pickRegionAt } from '../editor/geography/inspect';
 import { areaLakeAt, selectAreaLake } from '../editor/areaLakes';
 import { areaLands } from '../editor/areaLands';
-import { flyToSettlement } from '../editor/areas';
+import { areaAt, enterArea, flyToSettlement } from '../editor/areas';
 import { pickLake } from '../editor/lakes';
 import { fixedOutline } from '../model/curves';
 import { pathLayerOf, pathShown } from '../model/layers';
@@ -16,11 +16,14 @@ import { useDoc } from '../store/docStore';
 import { togglePanel, useEditor } from '../store/editorStore';
 import { lakeAt, lakeDepthAt } from '../terrain/lakes';
 import { riverSnapAt } from '../terrain/riverSnap';
-import { hitAny, hitVertex, insertionIndex, nearX, objectHandleHit } from './hitTest';
+import { hitAny, hitVertex, insertionIndex, lineDistance, nearX, objectHandleHit } from './hitTest';
 import type { PointerLook } from './pointerLook';
 import { riverSnapRadius } from './reach';
 import type { Gesture, Session } from './session';
 import { t } from '../i18n';
+
+/** How near the selected line a double click must fall, screen px, to put a point into it where a detail area lies under the pointer (farther off, the area is entered). */
+const ON_LINE_PX = 14;
 
 interface MoveDrag {
   start: Vec2;
@@ -231,18 +234,28 @@ export function selectTool(s: Session, look: PointerLook) {
     }
   }
 
-  /** A double click: a control point put into the selected path or territory. */
+  /**
+   * A double click: a control point put into the selected path or territory; or, in a detail
+   * area that is not the one being worked in, the area entered. (On the selected line itself the
+   * point comes first, in an area or not: the line is being worked on.)
+   */
   function dblclick(x: number, y: number) {
+    const st = useEditor.getState();
+    const place = st.readOnly ? null : areaAt(x, y);
+    const enter = place && place.id !== st.insideArea ? place : null;
     // insert a control point on the selected path / territory
-    const sel = useEditor.getState().selection;
-    if (sel.length !== 1) return;
-    const ref = sel[0];
+    const sel = st.selection;
+    const ref = sel.length === 1 ? sel[0] : null;
     const doc = useDoc.getState().doc;
-    const item = ref.kind === 'path' ? doc.paths[ref.id] : ref.kind === 'territory' ? doc.territories[ref.id] : null;
-    if (!item || item.locked) return;
+    const item = ref?.kind === 'path' ? doc.paths[ref.id] : ref?.kind === 'territory' ? doc.territories[ref.id] : null;
     // (an outline traced between borders, or a very long one, has no points to edit by hand)
-    if (ref.kind === 'territory' && fixedOutline(item as Territory)) return;
-    const px = nearX(editor.model!.geo, item.points[0][0], x);
+    const editable = !!ref && !!item && !item.locked && !(ref.kind === 'territory' && fixedOutline(item as Territory));
+    const px = item ? nearX(editor.model!.geo, item.points[0][0], x) : x;
+    if (enter && !(editable && lineDistance(item!.points, px, y, ref!.kind === 'territory') <= ON_LINE_PX / editor.zoom)) {
+      enterArea(enter.id, 'double_click');
+      return;
+    }
+    if (!ref || !item || !editable) return;
     const idx = insertionIndex(item.points, px, y, ref.kind === 'territory');
     const pts = item.points.slice();
     pts.splice(idx, 0, [px, y]);
