@@ -30,14 +30,21 @@ import { breadth, layOut, lineOf, nearestWater, slopeAt, thin, type PlannedStree
  * and how far they are a town's at all, metres (beyond, a village's: its suburbs); how many
  * streets leave its square; how many parishes it has beside the middle one; how many of each of
  * its great buildings (barracks, stables, a monastery, a hospital); how far its fields may
- * reach, metres; how many walls it has (a great city two: the old town's within the city's).
+ * reach, metres; how many walls it has (a great city two: the old town's within the city's);
+ * how many of its houses have the backs of their plots built on (a workshop, a store, a back
+ * house, a paved yard between: the share in its middle, farther out, and in its suburbs: the
+ * larger the town the dearer its ground, and what was garden is built over, as towns were
+ * through the centuries, which Conzen called the burgage cycle); and how many of the rest, out
+ * of the middle, keep a garden and not a yard.
  */
 export type TownSize = 'town' | 'city' | 'metropolis';
-const SIZES: Record<TownSize, { core: number; town: number; arms: number; parishes: number; great: number; square: number; fieldsM: number; walls: number }> = {
-  town: { core: 105, town: 215, arms: 4, parishes: 0, great: 1, square: 1, fieldsM: 900, walls: 1 },
-  city: { core: 155, town: 335, arms: 6, parishes: 3, great: 2, square: 1.3, fieldsM: 1100, walls: 1 },
-  metropolis: { core: 210, town: 470, arms: 8, parishes: 6, great: 4, square: 1.6, fieldsM: 1300, walls: 2 },
+const SIZES: Record<TownSize, { core: number; town: number; arms: number; parishes: number; great: number; square: number; fieldsM: number; walls: number; filled: [number, number, number]; gardens: number }> = {
+  town: { core: 105, town: 215, arms: 4, parishes: 0, great: 1, square: 1, fieldsM: 900, walls: 1, filled: [0.4, 0.12, 0], gardens: 0.45 },
+  city: { core: 155, town: 335, arms: 6, parishes: 3, great: 2, square: 1.3, fieldsM: 1100, walls: 1, filled: [0.8, 0.45, 0.05], gardens: 0.15 },
+  metropolis: { core: 210, town: 470, arms: 8, parishes: 6, great: 4, square: 1.6, fieldsM: 1300, walls: 2, filled: [0.95, 0.65, 0.12], gardens: 0.05 },
 };
+/** How deep the plot behind a house is where its back is built on, metres, by how far out it stands: short, for the ground is dear. */
+const FILLED_DEPTHS = [[20, 14, 10], [26, 18, 12], [34, 24]];
 /** How broad a street out of the square and a lane are, metres. */
 const STREET_M = 6;
 const LANE_M = 3.5;
@@ -534,7 +541,8 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       // (the middle is the whole city's, and the suburbs are suburbs)
       if (!house(b) || d < CORE_M * 0.6 || d > TOWN_M) continue;
       const sector = Math.floor(((((Math.atan2(v, u) - rot) / (2 * Math.PI)) % 1) + 1) * sectors) % sectors;
-      const quarter = QUARTERS[Math.floor(sector + turn) % QUARTERS.length];
+      // (a quarter is not all of one kind: one house in four is as the next quarter's are)
+      const quarter = QUARTERS[Math.floor(sector + turn + (rnd() < 0.25 ? 1 : 0)) % QUARTERS.length];
       if (quarter === 'merchant') {
         // (merchants: tall houses under slate, here and there a great one about its court)
         if (b.kind?.startsWith('townhouse') || b.kind === 'tenement') {
@@ -573,8 +581,11 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     const back = behind(b, fronts, s);
     if (!back) continue;
     const z = zoneAt(b.x, b.y);
-    const use: PlotUse = z === 0 ? 'yard' : z === 1 ? (rnd() < 0.5 ? 'yard' : 'garden') : pick(chances, rnd());
-    for (const depth of ZONES[z].depths) {
+    // (the larger the town and the nearer its middle, the dearer the ground: what was a house's garden is a paved yard with a
+    // workshop or a back house on it, built over little by little as the town filled up; gardens are left at its edge)
+    const filled = rnd() < size.filled[z];
+    const use: PlotUse = z === 0 ? 'yard' : z === 1 ? (rnd() < size.gardens ? 'garden' : 'yard') : pick(chances, rnd());
+    for (const depth of filled ? FILLED_DEPTHS[z] : ZONES[z].depths) {
       const off = back.back + 0.6 + depth / 2;
       const plot: Plot = { id: env.newId(), x: b.x + ((back.ox / back.len) * off) / s.mx, y: b.y + ((back.oy / back.len) * off) / s.my, w: z === 2 ? back.front : back.front - 4, d: depth, rot: back.rot, use, house: b.id };
       const plan = planOf(plot);
@@ -583,6 +594,29 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       if (near.about(plot, made).some((o) => o.id !== b.id && overlaps(plan, o, s, 0)) || lots.about(plot, taken).some((o) => overlaps(plan, o, s, 0))) continue;
       plots.push(plot);
       taken.push(plan);
+      if (filled && depth >= 9) {
+        // (the back of the plot built on: a workshop, a store or a back house at its far end, the yard between it and the house)
+        // (in a great town's middle it takes the plot's whole breadth and most of its depth: a yard is a few paces of paving)
+        const dense = size.filled[0] > 0.7 && z < 2 && rnd() < 0.65;
+        const bw = dense ? plot.w - 0.5 : Math.min(plot.w - 0.6, 4 + rnd() * 3.5);
+        const bd = Math.min(depth - 3, dense ? 7 + rnd() * 7 : 4.5 + rnd() * 4);
+        const far = back.back + 0.6 + depth - bd / 2 - 0.3;
+        const side = (rnd() - 0.5) * Math.max(0, plot.w - bw - 0.6);
+        const tall = rnd() < (z === 0 ? 0.45 : 0.2);
+        const behindIt: Building = {
+          id: env.newId(),
+          x: b.x + ((back.ox / back.len) * far + Math.cos(back.rot) * side) / s.mx,
+          y: b.y + ((back.oy / back.len) * far + Math.sin(back.rot) * side) / s.my,
+          w: bw,
+          d: bd,
+          rot: back.rot,
+          storeys: tall ? 2 : 1,
+          roof: rnd() < 0.3 ? 'flat' : 'gable',
+          cover: rnd() < 0.5 ? b.cover : 'shingle',
+          tone: tones[Math.floor(rnd() * 3)],
+        };
+        if (free(behindIt, [], 0.2)) made.push(behindIt);
+      }
       break;
     }
   }

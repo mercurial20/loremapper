@@ -69,28 +69,36 @@ export function settlementsOf(areas: Record<string, DetailArea>, scale: (y: numb
     const bs = Object.values(buildingsOf(a));
     if (!bs.length) continue;
     const s = scale(a.y + a.h / 2);
-    // ---- the groups: buildings joined through neighbours within the gap (sorted into squares of the gap's side)
-    const group = bs.map((_, i) => i);
+    // ---- the groups: buildings joined through neighbours within the gap. Told by squares of half the gap's side: two
+    // squares with buildings in them, no more than two apart, are of one group (so are any two buildings within the gap, and
+    // none much over twice it). By squares and not building by building: a city's three thousand, each with a thousand
+    // neighbours within the gap, took seconds
+    const side = SETTLEMENT_GAP_M / 2;
+    const squares = new Map<string, Building[]>();
+    for (const b of bs) {
+      const k = `${Math.floor((b.x * s.mx) / side)}/${Math.floor((b.y * s.my) / side)}`;
+      const list = squares.get(k);
+      if (list) list.push(b);
+      else squares.set(k, [b]);
+    }
+    const keys = [...squares.keys()];
+    const at = new Map(keys.map((k, i) => [k, i]));
+    const group = keys.map((_, i) => i);
     const find = (i: number): number => (group[i] === i ? i : (group[i] = find(group[i])));
-    const squares = new Map<string, number[]>();
-    const key = (b: Building) => [Math.floor((b.x * s.mx) / SETTLEMENT_GAP_M), Math.floor((b.y * s.my) / SETTLEMENT_GAP_M)];
-    bs.forEach((b, i) => {
-      const [gx, gy] = key(b);
-      for (let dy = -1; dy <= 1; dy++)
-        for (let dx = -1; dx <= 1; dx++)
-          for (const j of squares.get(`${gx + dx}/${gy + dy}`) ?? []) {
-            if (Math.hypot((bs[j].x - b.x) * s.mx, (bs[j].y - b.y) * s.my) <= SETTLEMENT_GAP_M) group[find(i)] = find(j);
-          }
-      const list = squares.get(`${gx}/${gy}`);
-      if (list) list.push(i);
-      else squares.set(`${gx}/${gy}`, [i]);
+    keys.forEach((k, i) => {
+      const [gx, gy] = k.split('/').map(Number);
+      for (let dy = -2; dy <= 2; dy++)
+        for (let dx = -2; dx <= 2; dx++) {
+          const j = at.get(`${gx + dx}/${gy + dy}`);
+          if (j !== undefined && j !== i) group[find(i)] = find(j);
+        }
     });
     const groups = new Map<number, Building[]>();
-    bs.forEach((b, i) => {
+    keys.forEach((k, i) => {
       const g = find(i);
       const list = groups.get(g);
-      if (list) list.push(b);
-      else groups.set(g, [b]);
+      if (list) list.push(...squares.get(k)!);
+      else groups.set(g, [...squares.get(k)!]);
     });
     // ---- each a settlement: the largest of the place bears its name
     const found = [...groups.values()].sort((p, q) => q.length - p.length);

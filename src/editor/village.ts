@@ -368,6 +368,7 @@ async function prepareSettlement(areaId: string, what: 'village' | 'town', at?: 
  */
 async function buildSettlement(p: Prepared, how: { quiet?: boolean; fly?: boolean } = {}): Promise<number> {
   const { areaId, town, size, label, land, env, plan, centre, s, roads } = p;
+  const began = performance.now();
   const depth = history.depth;
   let t0 = performance.now();
   const lap = (name: string) => {
@@ -409,6 +410,7 @@ async function buildSettlement(p: Prepared, how: { quiet?: boolean; fly?: boolea
         : t('A village of {n} houses was made: its streets, houses and fields can be changed by hand', told),
   );
   // (the view is brought to the village: it stands where the land said, not where the view was)
+  lastTimes.total = Math.round(performance.now() - began);
   if (how.fly !== false && !how.quiet) {
     const made = settlementsOf({ [areaId]: useDoc.getState().doc.areas[areaId] }, scaleAt).find((v) => plan.buildings.some((b) => b.id === v.chief.id));
     if (made) flyToSettlement(made);

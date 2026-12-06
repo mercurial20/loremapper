@@ -192,6 +192,13 @@ describe('a town planned', () => {
     expect(count(great, 'church') + count(great, 'chapel')).toBeGreaterThanOrEqual(5);
     expect(count(great, 'barracks')).toBeGreaterThanOrEqual(2);
     expect(great.plots.filter((p) => p.use === 'square').length).toBeGreaterThanOrEqual(4);
+    // (the larger the town the closer it is built: how much of the ground about its middle is under roofs, and how few gardens it keeps there)
+    const cover = (p: typeof city, r: number) => p.buildings.filter((b) => far(b) < r).reduce((sum, b) => sum + b.w * b.d, 0) / (Math.PI * r * r);
+    const gardens = (p: typeof city, r: number) => p.plots.filter((q) => q.use === 'garden' && far(q) < r).length / Math.max(1, p.buildings.filter((b) => far(b) < r).length);
+    expect(cover(great, 200)).toBeGreaterThan(cover(town, 200) * 1.25);
+    expect(cover(great, 200)).toBeGreaterThan(0.3);
+    expect(gardens(great, 300)).toBeLessThan(0.03);
+    expect(gardens(town, 300)).toBeGreaterThan(gardens(great, 300) * 2);
     // (a great city has two walls, the old town's within the city's; and quarters: thatch among its tiles, slate over its merchants)
     const walls = great.buildings.filter((b) => b.kind === 'wall').map(far);
     expect(walls.filter((d) => d < 340).length).toBeGreaterThan(15);
