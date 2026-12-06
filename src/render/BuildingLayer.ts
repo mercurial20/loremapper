@@ -1,7 +1,7 @@
 import { Container, Geometry, GlProgram, Mesh, Shader, UniformGroup } from 'pixi.js';
 import { buildingsOf, type Building, type Scale } from '../model/buildings';
 import type { DetailArea } from '../model/types';
-import { plotsOf, type Plot } from '../model/plots';
+import { plotsOf } from '../model/plots';
 import { buildingMeshes, massMeshes, outlineMesh, plotMeshes, type ColourMesh } from './buildingGeometry';
 import type { WorldLayer } from './MapRenderer';
 import type { ViewRect } from './vectorGeometry';
@@ -315,10 +315,11 @@ export class Part {
  */
 export class BuildingLayer implements WorldLayer {
   readonly container = new Container();
-  private plots = new Part();
-  private mass = new Part();
-  private shadows = new Part();
-  private roofs = new Part();
+  /** What is drawn of each place, by the place: its plots, its buildings' mass, their shadows, their roofs. A place is drawn again when its own content changes, the rest stay (a map of ten thousand buildings was drawn again whole for every house set down). */
+  private groups = new Map<string, { content: unknown; plots: Part; mass: Part; shadows: Part; roofs: Part }>();
+  /** All the places' plots under all their buildings' mass, under all the shadows, under all the roofs. */
+  private under = { plots: new Container(), mass: new Container(), shadows: new Container(), roofs: new Container() };
+  private alphas = { plots: 1, mass: 0, shadows: 1, roofs: 1 };
   private ghost = new Part();
   private ghostShadow = new Part();
   private mark = new Part();
@@ -332,31 +333,48 @@ export class BuildingLayer implements WorldLayer {
   constructor(scale: (y: number) => Scale, redraw: () => void) {
     this.scale = scale;
     this.redraw = redraw;
-    this.container.addChild(this.plots.mesh, this.mass.mesh, this.shadows.mesh, this.ghostShadow.mesh, this.roofs.mesh, this.ghost.mesh, this.mark.mesh);
+    this.container.addChild(this.under.plots, this.under.mass, this.under.shadows, this.ghostShadow.mesh, this.under.roofs, this.ghost.mesh, this.mark.mesh);
   }
 
-  /** The places' buildings changed: drawn again (nothing to do while no place's content is another). */
+  /** The places' buildings changed: each place whose content is another is drawn again, the rest are left. */
   sync(areas: Record<string, DetailArea>) {
     const was = this.shown;
     this.shown = areas;
-    if (was) {
-      const ids = new Set([...Object.keys(was), ...Object.keys(areas)]);
-      let same = true;
-      for (const id of ids) if (was[id]?.content !== areas[id]?.content) same = false;
-      if (same) return;
+    let changed = false;
+    for (const id of new Set([...Object.keys(was ?? {}), ...Object.keys(areas)])) {
+      const a = areas[id];
+      const had = this.groups.get(id);
+      if (had && had.content === a?.content) continue;
+      const all = a ? Object.values(buildingsOf(a)) : [];
+      const plots = a ? Object.values(plotsOf(a)) : [];
+      if (!all.length && !plots.length) {
+        if (!had) continue;
+        for (const part of [had.plots, had.mass, had.shadows, had.roofs]) part.mesh.destroy();
+        this.groups.delete(id);
+        changed = true;
+        continue;
+      }
+      const group = had ?? { content: null, plots: new Part(), mass: new Part(), shadows: new Part(), roofs: new Part() };
+      if (!had) {
+        this.groups.set(id, group);
+        this.under.plots.addChild(group.plots.mesh);
+        this.under.mass.addChild(group.mass.mesh);
+        this.under.shadows.addChild(group.shadows.mesh);
+        this.under.roofs.addChild(group.roofs.mesh);
+        group.plots.alpha(this.alphas.plots);
+        group.mass.alpha(this.alphas.mass);
+        group.shadows.alpha(this.alphas.shadows);
+        group.roofs.alpha(this.alphas.roofs);
+      }
+      group.content = a.content;
+      group.plots.set(plotMeshes(plots, this.scale));
+      group.mass.set(massMeshes(all, (b) => this.scale(b.y)));
+      const { roofs, shadows } = buildingMeshes(all, (b) => this.scale(b.y));
+      group.roofs.set(roofs);
+      group.shadows.set(shadows);
+      changed = true;
     }
-    const all: Building[] = [];
-    const plots: Plot[] = [];
-    for (const a of Object.values(areas)) {
-      all.push(...Object.values(buildingsOf(a)));
-      plots.push(...Object.values(plotsOf(a)));
-    }
-    this.plots.set(plotMeshes(plots, this.scale));
-    this.mass.set(massMeshes(all, (b) => this.scale(b.y)));
-    const { roofs, shadows } = buildingMeshes(all, (b) => this.scale(b.y));
-    this.roofs.set(roofs);
-    this.shadows.set(shadows);
-    this.redraw();
+    if (changed) this.redraw();
   }
 
   /** The building picked, marked with a line about it (null: none). */
@@ -390,10 +408,16 @@ export class BuildingLayer implements WorldLayer {
     // (the mass in place of the roofs from afar: it comes as they go)
     const seen = Math.min(1, Math.max(0, (pxPerM - MASS_FROM_PX_PER_M) / MASS_FROM_PX_PER_M));
     this.container.visible = seen > 0;
-    this.mass.alpha(seen * (1 - k) * 0.9);
-    this.roofs.alpha(k);
-    this.plots.alpha(far);
-    this.shadows.alpha(k);
+    const alphas = { plots: far, mass: seen * (1 - k) * 0.9, shadows: k, roofs: k };
+    if (alphas.plots !== this.alphas.plots || alphas.mass !== this.alphas.mass || alphas.roofs !== this.alphas.roofs) {
+      this.alphas = alphas;
+      for (const g of this.groups.values()) {
+        g.plots.alpha(alphas.plots);
+        g.mass.alpha(alphas.mass);
+        g.shadows.alpha(alphas.shadows);
+        g.roofs.alpha(alphas.roofs);
+      }
+    }
     this.ghost.alpha(0.75 * k);
     this.ghostShadow.alpha(0.6 * k);
     this.mark.alpha(1);

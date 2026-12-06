@@ -19,7 +19,7 @@ import type { RasterArray } from '../terrain/TileGrid';
 import { areaLands } from './areaLands';
 import { settlementsOf } from '../model/settlements';
 import { planOf, type Plot } from '../model/plots';
-import { biomeIdAt, chooseSite, chooseSites, CITY_NEED, METROPOLIS_NEED, surroundings, TOWN_NEED, VILLAGE_NEED } from '../model/site';
+import { biomeIdAt, chooseSite, chooseSites, CITY_NEED, METROPOLIS_NEED, surroundings, TOWN_NEED, VILLAGE_NEED, withBuildings, type Survey } from '../model/site';
 import { planTown } from '../model/town';
 import { allBuildings, groundAt, roadLines, scaleAt, wetAt, withAll, withAllPlots } from './buildings';
 import { editor } from './Editor';
@@ -257,25 +257,69 @@ function paintFields(land: AreaLand, plan: VillagePlan, reach: (x: number, y: nu
   return change;
 }
 
+/** What generating a settlement took last, ms by its step: survey, plan, roads, fields, commit, ground. For whoever asks where the time goes. */
+export const lastTimes: Record<string, number> = {};
+
+/** A step of a long piece of work shown to the user (see the store's `busy`), and the screen given a moment to show it: the work that follows holds the page. */
+async function shown(step: string): Promise<void> {
+  useEditor.getState().set({ busy: step });
+  await new Promise((done) => setTimeout(done, 24));
+}
+
+/** How many pieces of work are holding the page: the user's clicks on what would begin another are not taken while one is (see `working`). */
+let held = 0;
+
+/** Work that holds the page, shown as busy from its first step to its end: none other is begun meanwhile (a second click on Generate, half a minute on, made a second town). Returns `idle` where work is going on already. */
+async function working<T>(idle: T, work: () => Promise<T>): Promise<T> {
+  if (held) return idle;
+  held++;
+  try {
+    return await work();
+  } finally {
+    held--;
+    useEditor.getState().set({ busy: null });
+  }
+}
+
+/** A settlement planned and not yet built: where, of what kind, and its plan (see prepareSettlement, buildSettlement). */
+export interface Prepared {
+  areaId: string;
+  what: 'village' | 'town';
+  town: boolean;
+  size: 'town' | 'city' | 'metropolis';
+  label: string;
+  land: AreaLand;
+  env: VillageEnv;
+  plan: VillagePlan;
+  centre: [number, number];
+  s: Scale;
+  roads: RoadLine[];
+}
+
 /**
- * A village or a town generated in a place (see model/village.ts and model/town.ts for the
- * plans): its streets, its houses and its fields, as one step of the history. Where it stands is chosen from the lie of the
- * place (see model/site.ts): level dry ground with water at hand, apart from the settlements
- * that are there; `at`: or about this point, for whoever knows better; `form`: of this form (see
- * model/villageStreets.ts) and not the one its ground asks for. Returns how many houses
- * it has; 0: there was no room for a village (and it is said why).
+ * A village or a town planned in a place (see model/village.ts and model/town.ts for the
+ * plans), nothing of it built yet. Where it stands is chosen from the lie of the place (see
+ * model/site.ts): level dry ground with water at hand, apart from the settlements that are
+ * there; `at`: or about this point, for whoever knows better; `form`: of this form (see
+ * model/villageStreets.ts) and not the one its ground asks for; `shuffle`: another plan for the
+ * same site, by another run of chances; `known`: the place as surveyed already. Null: there was
+ * no room (and it is said why, unless `quiet`).
  */
-export async function generateSettlement(areaId: string, what: 'village' | 'town', at?: [number, number], form?: VillageForm | TownForm, how: { apartM?: number; quiet?: boolean; fly?: boolean } = {}): Promise<number> {
+async function prepareSettlement(areaId: string, what: 'village' | 'town', at?: [number, number], form?: VillageForm | TownForm, how: { apartM?: number; quiet?: boolean; shuffle?: number; known?: { sv: Survey; land: AreaLand } } = {}): Promise<Prepared | null> {
   const town = what === 'town';
   const size = useEditor.getState().townSize;
   const label = town ? t('Generate a town') : t('Generate a village');
   const st = useEditor.getState();
   const area = useDoc.getState().doc.areas[areaId];
-  if (!area || !editor.model) return 0;
+  const shuffle = how.shuffle ?? 0;
+  if (!area || !editor.model) return null;
+  let t0 = performance.now();
   // (the place is surveyed; its fine land is read for the lie of the ground and painted with the fields)
-  const read = await surveyPlace(areaId);
-  if (!read) return 0;
+  const read = how.known ?? (await surveyPlace(areaId));
+  if (!read) return null;
   const { sv, land } = read;
+  lastTimes.survey = Math.round(performance.now() - t0);
+  t0 = performance.now();
   const count = Object.values(useDoc.getState().doc.areas).reduce((sum, a) => sum + (a.kind === 'village' ? 1 : 0), 0);
   const site = at ? { x: at[0], y: at[1] } : chooseSite(sv, { ...(town ? needOf(size) : VILLAGE_NEED), ...(how.apartM ? { apartM: how.apartM } : {}) }, `${areaId}-${count}`);
   if (!site) {
@@ -285,7 +329,7 @@ export async function generateSettlement(areaId: string, what: 'village' | 'town
         : t('No room for a village in this place: it needs level dry ground some hundreds of metres across, apart from the settlements that are there.'),
       'error',
     );
-    return 0;
+    return null;
   }
   const centre: [number, number] = [site.x, site.y];
   const s = scaleAt(centre[1]);
@@ -296,7 +340,7 @@ export async function generateSettlement(areaId: string, what: 'village' | 'town
   const env: VillageEnv = {
     centre,
     scale: s,
-    seed: `${areaId}-${count}-${Math.round(centre[0] * 64)}-${Math.round(centre[1] * 64)}`,
+    seed: `${areaId}-${count}-${Math.round(centre[0] * 64)}-${Math.round(centre[1] * 64)}${shuffle ? `-${shuffle}` : ''}`,
     groundAt,
     wetAt,
     inPlace,
@@ -309,26 +353,51 @@ export async function generateSettlement(areaId: string, what: 'village' | 'town
     size: town ? size : undefined,
   };
   const plan = town ? planTown(env) : planVillage(env);
+  lastTimes.plan = Math.round(performance.now() - t0);
   if (!plan) {
     if (!how.quiet) st.notify(town ? t('No room for a town here: it needs dry ground that is not too steep, some hundreds of metres of it, inside the place.') : t('No room for a village here: it needs dry ground that is not too steep, some hundreds of metres of it, inside the place.'), 'error');
-    return 0;
+    return null;
   }
+  return { areaId, what, town, size, label, land, env, plan, centre, s, roads };
+}
+
+/**
+ * A settlement that was planned, built: its streets and houses into the document, roads to its
+ * neighbours, its fields, its ground painted, all as one step of the history. Returns how many
+ * buildings it has.
+ */
+async function buildSettlement(p: Prepared, how: { quiet?: boolean; fly?: boolean } = {}): Promise<number> {
+  const { areaId, town, size, label, land, env, plan, centre, s, roads } = p;
   const depth = history.depth;
+  let t0 = performance.now();
+  const lap = (name: string) => {
+    lastTimes[name] = Math.round(performance.now() - t0);
+    t0 = performance.now();
+  };
   // ---- the streets and the houses: the document's
   const links = linkRoads(plan, centre, s, roads, town ? (size === 'town' ? TOWN_LINKS : CITY_LINKS) : VILLAGE_LINKS);
   const streets = Object.fromEntries([...plan.streets.map((p) => [p.id, roadOf(p, town)] as const), ...links.map((p) => [p.id, roadOf(p)] as const)]);
+  lap('roads');
+  await shown(t('Laying out the fields…'));
+  t0 = performance.now();
   // (the common fields, once every road is known: a field gives way to a road)
   const own = plan.streets.map((p) => lineOf(p, s));
   const fields = planFields(env, plan, [...roads, ...own, ...links.map((p) => lineOf(p, s))]);
+  lap('fields');
+  await shown(t('Building…'));
+  t0 = performance.now();
   useDoc.getState().commit(label, (doc) => {
     const areas = withAllPlots(withAll(doc.areas, plan.buildings), [...plan.plots, ...fields.strips]);
     return { paths: { ...doc.paths, ...streets }, areas: { ...areas, [areaId]: { ...areas[areaId], kind: areas[areaId].kind === 'relief' || (town && areas[areaId].kind === 'village') ? (town ? 'city' : 'village') : areas[areaId].kind } } };
   });
+  lap('commit');
   // ---- the village's ground: the place's own land
   const change = paintFields(land, plan, fields.reach, own, [...plan.buildings, ...plan.plots.filter((p) => p.use !== 'jetty').map(planOf)], fields.strips);
   if (change) areaLands.strokeEnded(land, change, label);
+  lap('ground');
   // (the two are one act: undone and done again together)
   if (history.depth === depth + 2) history.joinTop(2, label);
+  const st = useEditor.getState();
   const told = { n: plan.buildings.length, m: links.length };
   if (!how.quiet) st.notify(
     town
@@ -340,11 +409,26 @@ export async function generateSettlement(areaId: string, what: 'village' | 'town
         : t('A village of {n} houses was made: its streets, houses and fields can be changed by hand', told),
   );
   // (the view is brought to the village: it stands where the land said, not where the view was)
-  if ((!at || how.fly) && !how.quiet) {
+  if (how.fly !== false && !how.quiet) {
     const made = settlementsOf({ [areaId]: useDoc.getState().doc.areas[areaId] }, scaleAt).find((v) => plan.buildings.some((b) => b.id === v.chief.id));
     if (made) flyToSettlement(made);
   }
   return plan.buildings.length;
+}
+
+/**
+ * A village or a town generated in a place: planned (see prepareSettlement) and built (see
+ * buildSettlement) at once, shown as busy the while. Returns how many buildings it has; 0:
+ * there was no room for one, or other work was going on.
+ */
+export async function generateSettlement(areaId: string, what: 'village' | 'town', at?: [number, number], form?: VillageForm | TownForm, how: { apartM?: number; quiet?: boolean; fly?: boolean; known?: { sv: Survey; land: AreaLand } } = {}): Promise<number> {
+  const run = async () => {
+    if (!how.quiet) await shown(what === 'town' ? t('Planning the town…') : t('Planning the village…'));
+    const p = await prepareSettlement(areaId, what, at, form, how);
+    return p ? buildSettlement(p, { quiet: how.quiet, fly: how.fly ?? !at }) : 0;
+  };
+  // (a part of a larger piece of work, a town's villages, is not held up by the whole)
+  return how.quiet ? run() : working(0, run);
 }
 
 /** A village generated in a place (see generateSettlement). */
@@ -368,19 +452,31 @@ export async function generateCountry(areaId: string): Promise<number> {
   const st = useEditor.getState();
   const area = useDoc.getState().doc.areas[areaId];
   if (!area) return -1;
-  const depth = history.depth;
-  if (!(await generateSettlement(areaId, 'town', undefined, undefined, { quiet: true }))) {
-    st.notify(t('No room for a town in this place: it needs level dry ground some 600 m across with land about it, apart from the settlements that are there. A place of 3 km and more suits a town.'), 'error');
-    return -1;
-  }
-  const s = scaleAt(area.y + area.h / 2);
-  const most = Math.max(1, Math.min(st.townSize === 'town' ? 6 : 10, Math.round((area.w * s.mx * area.h * s.my) / 1e6 / COUNTRY_KM2)));
-  let villages = 0;
-  while (villages < most && (await generateSettlement(areaId, 'village', undefined, undefined, { apartM: COUNTRY_APART_M, quiet: true }))) villages++;
-  if (history.depth > depth + 1) history.joinTop(history.depth - depth, t('Generate a town and its villages'));
-  st.notify(t('A town and {m} villages about it were made, joined by roads: all of it can be changed by hand', { m: villages }));
-  flyTo({ x: area.x, y: area.y, w: area.w, h: area.h }, 0.9);
-  return villages;
+  return working(-1, async () => {
+    const depth = history.depth;
+    await shown(t('Planning the town…'));
+    // (the place is surveyed once: its ground does not change as it is built on, only what stands on it)
+    const read = await surveyPlace(areaId);
+    if (!read) return -1;
+    const town = await prepareSettlement(areaId, 'town', undefined, undefined, { quiet: true, known: read });
+    if (!town || !(await buildSettlement(town, { quiet: true }))) {
+      st.notify(t('No room for a town in this place: it needs level dry ground some 600 m across with land about it, apart from the settlements that are there. A place of 3 km and more suits a town.'), 'error');
+      return -1;
+    }
+    const s = scaleAt(area.y + area.h / 2);
+    const most = Math.max(1, Math.min(st.townSize === 'town' ? 6 : 10, Math.round((area.w * s.mx * area.h * s.my) / 1e6 / COUNTRY_KM2)));
+    let villages = 0;
+    while (villages < most) {
+      await shown(t('Building village {n} of {m}…', { n: villages + 1, m: most }));
+      const village = await prepareSettlement(areaId, 'village', undefined, undefined, { apartM: COUNTRY_APART_M, quiet: true, known: { sv: withBuildings(read.sv, allBuildings()), land: read.land } });
+      if (!village || !(await buildSettlement(village, { quiet: true }))) break;
+      villages++;
+    }
+    if (history.depth > depth + 1) history.joinTop(history.depth - depth, t('Generate a town and its villages'));
+    st.notify(t('A town and {m} villages about it were made, joined by roads: all of it can be changed by hand', { m: villages }));
+    flyTo({ x: area.x, y: area.y, w: area.w, h: area.h }, 0.9);
+    return villages;
+  });
 }
 
 /** How many sites are offered for a settlement, and how near an offered site's mark a click is its own, px. */
@@ -395,6 +491,7 @@ const SITE_HIT_PX = 18;
  */
 export async function offerSites(areaId: string, what: 'village' | 'town'): Promise<void> {
   const st = useEditor.getState();
+  if (held) return;
   const area = useDoc.getState().doc.areas[areaId];
   const read = await surveyPlace(areaId);
   if (!area || !read) return;

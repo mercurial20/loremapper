@@ -1,5 +1,5 @@
-import { COVER_TONES, groundUnder, kindOf, type Building, type BuildingShape, type RoofCover, type Scale } from './buildings';
-import { inWater, nearestOnRoad, onRoad, overlaps, pointAlong, roadLength, rowAlong, runOf, settleBeside, type RoadLine } from './buildingRules';
+import { COVER_TONES, groundUnder, kindOf, type Building, type BuildingShape, type RoofCover } from './buildings';
+import { inWater, Near, nearestOnRoad, onRoad, overlaps, pointAlong, roadLength, rowAlong, runOf, settleBeside, type RoadLine } from './buildingRules';
 import { economyOf, fieldsReach, MIXED, pick, plotChances } from './economy';
 import { planOf, type Plot, type PlotUse } from './plots';
 import { behind, trades, varyHouses } from './settlementParts';
@@ -63,37 +63,6 @@ const ZONES: { shape: BuildingShape; loose: number; least: number; gap: number; 
   { shape: { w: 8, d: 7, rot: 0, storeys: 1, roof: 'gable', cover: 'tile' }, loose: 3.5, least: 1, gap: 0.8, turned: 0.25, depths: [36, 26, 16] },
   { shape: VILLAGE_HOUSE, loose: 17, least: 3, gap: 1, turned: 0.18, depths: [60, 42, 26] },
 ];
-
-/** The buildings near a building, found quickly: a town has hundreds, and each new one is asked of its neighbours alone. */
-class Near {
-  private cells = new Map<number, Building[]>();
-  private taken = 0;
-  private readonly s: Scale;
-  private readonly side = 48;
-
-  constructor(s: Scale) {
-    this.s = s;
-  }
-
-  private key(b: { x: number; y: number }, dx = 0, dy = 0): number {
-    return (Math.floor((b.x * this.s.mx) / this.side) + dx) * 2097152 + Math.floor((b.y * this.s.my) / this.side) + dy;
-  }
-
-  add(b: Building) {
-    const k = this.key(b);
-    const list = this.cells.get(k);
-    if (list) list.push(b);
-    else this.cells.set(k, [b]);
-  }
-
-  /** The buildings that may meet `b`: those of the list not yet taken in are taken in first. */
-  about(b: { x: number; y: number }, list: Building[]): Building[] {
-    for (; this.taken < list.length; this.taken++) this.add(list[this.taken]);
-    const out: Building[] = [];
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) out.push(...(this.cells.get(this.key(b, dx, dy)) ?? []));
-    return out;
-  }
-}
 
 /** A town planned about a point (see the file's head). Null: there is no room for one there. */
 export function planTown(env: VillageEnv): VillagePlan | null {

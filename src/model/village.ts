@@ -1,5 +1,5 @@
 import { COVER_TONES, kindOf, type Building, type BuildingShape, type RoofCover } from './buildings';
-import { inWater, nearestOnRoad, onRoad, overlaps, pointAlong, refusal, rowAlong, runOf, settleBeside, type RoadLine } from './buildingRules';
+import { inWater, Near, nearestOnRoad, onRoad, overlaps, pointAlong, refusal, rowAlong, runOf, settleBeside, type RoadLine } from './buildingRules';
 import { cropChances, economyOf, fieldsReach, MIXED, pick, plotChances, tilledShare, type Economy } from './economy';
 import { planOf, type Plot, type PlotUse } from './plots';
 import { behind, trades, varyHouses } from './settlementParts';
@@ -52,17 +52,21 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
 
   // ---- buildings: the larger house by the middle of the main street, then rows along every street
   const lines = streets.map((st) => lineOf(st, s));
-  const roads = [...env.roads, ...lines];
+  // (the roads and the buildings of the map that are near: a village is not asked about what stands a day's walk off)
+  const nearM = (x: number, y: number) => Math.hypot((x - cx) * s.mx, (y - cy) * s.my) < 1500;
+  const roads = [...env.roads.filter((r) => r.pts.some((p) => nearM(...p))), ...lines];
   const made: Building[] = [];
+  const near = new Near(s);
+  for (const b of env.buildings) if (nearM(b.x, b.y)) near.add(b);
   // (nothing is built on a green village's green but its church)
   const green = laid.green ? planOf(laid.green) : null;
-  const free = (b: Building, row: Building[] = []) => env.inPlace(b.x, b.y) && !(green && overlaps(b, green, s, 1)) && !refusal(b, s, [...env.buildings, ...made, ...row], roads, env.groundAt, env.wetAt);
+  const free = (b: Building, row: Building[] = []) => env.inPlace(b.x, b.y) && !(green && overlaps(b, green, s, 1)) && !refusal(b, s, [...near.about(b, made), ...row], roads, env.groundAt, env.wetAt);
   const mid = (from + to) / 2;
   const hallAt = pointAlong(main, s, mid);
   if (laid.green) {
     // (the church on the green, in its middle, along it)
     const church: Building = { id: env.newId(), ...VILLAGE_HALL, x: laid.green.x, y: laid.green.y, rot: laid.green.rot };
-    if (env.inPlace(church.x, church.y) && !refusal(church, s, [...env.buildings, ...made], roads, env.groundAt, env.wetAt)) made.push(church);
+    if (env.inPlace(church.x, church.y) && !refusal(church, s, near.about(church, made), roads, env.groundAt, env.wetAt)) made.push(church);
   }
   if (hallAt && !made.length) {
     const hall = settleBeside({ id: env.newId(), x: 0, y: 0, ...VILLAGE_HALL }, main, rnd() < 0.5 ? 1 : -1, mid, s, (b) => free(b), 60);
@@ -102,7 +106,7 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
       const plot: Plot = { id: env.newId(), x: b.x + ((ox / len) * off) / s.mx, y: b.y + ((oy / len) * off) / s.my, w: breadth, d: depth, rot, use, house: b.id, ...(crop === undefined ? {} : { crop }) };
       const plan = planOf(plot);
       if (!env.inPlace(plot.x, plot.y) || inWater(plan, s, env.wetAt) || onRoad(plan, roads, s)) continue;
-      if ([...env.buildings, ...made].some((o) => o.id !== b.id && overlaps(plan, o, s, 0)) || plots.some((o) => overlaps(plan, planOf(o), s, 0))) continue;
+      if (near.about(plot, made, Math.hypot(plot.w, plot.d) / 2 + 30).some((o) => o.id !== b.id && overlaps(plan, o, s, 0)) || plots.some((o) => overlaps(plan, planOf(o), s, 0))) continue;
       plots.push(plot);
       break;
     }

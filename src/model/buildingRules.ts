@@ -260,3 +260,60 @@ export function rowAlong(
   }
   return row;
 }
+
+/** The buildings near a building, found quickly: a town has hundreds and a map thousands, and each new one is asked of its neighbours alone (asked of them all, a village of forty houses took longer to plan than a town of five hundred). */
+export class Near {
+  /** The buildings that were there before (see `add`), and those of the list being built (see `about`), each in the cell of the lattice it stands in. */
+  private fixed = new Map<number, Building[]>();
+  private own = new Map<number, Building[]>();
+  private taken = 0;
+  private last: Building | undefined;
+  private readonly s: Scale;
+  private readonly side = 48;
+
+  constructor(s: Scale) {
+    this.s = s;
+  }
+
+  private key(b: { x: number; y: number }, dx = 0, dy = 0): number {
+    return (Math.floor((b.x * this.s.mx) / this.side) + dx) * 2097152 + Math.floor((b.y * this.s.my) / this.side) + dy;
+  }
+
+  private put(into: Map<number, Building[]>, b: Building) {
+    const k = this.key(b);
+    const list = into.get(k);
+    if (list) list.push(b);
+    else into.set(k, [b]);
+  }
+
+  /** A building that stands there already. */
+  add(b: Building) {
+    this.put(this.fixed, b);
+  }
+
+  /**
+   * The buildings that may meet `b`, those within `reach` metres of it middle to middle (the
+   * least: a cell of the lattice): of those that were there, and of the list being built, whose
+   * new ones are taken in first (and all of it again, where some were taken out of it).
+   */
+  about(b: { x: number; y: number }, list: Building[], reach = 0): Building[] {
+    // (some were taken out of the list since: what was the last taken in is no longer where it was)
+    if (this.taken && list[this.taken - 1] !== this.last) {
+      this.own.clear();
+      this.taken = 0;
+    }
+    for (; this.taken < list.length; this.taken++) this.put(this.own, list[this.taken]);
+    this.last = list[this.taken - 1];
+    const n = Math.max(1, Math.ceil(reach / this.side));
+    const out: Building[] = [];
+    for (let dy = -n; dy <= n; dy++)
+      for (let dx = -n; dx <= n; dx++) {
+        const k = this.key(b, dx, dy);
+        const there = this.fixed.get(k);
+        if (there) out.push(...there);
+        const mine = this.own.get(k);
+        if (mine) out.push(...mine);
+      }
+    return out;
+  }
+}

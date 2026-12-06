@@ -49,12 +49,23 @@ function weight(b: Building): number {
   return b.w * b.d * b.storeys * chief;
 }
 
+/** The settlements of a place, kept by what the place holds (its content, as the document has it: another object when it changes). */
+const kept = new WeakMap<object, { id: string; name: string; list: Settlement[] }>();
+
 export const settlementSize = (count: number): SettlementSize => SETTLEMENT_SIZES.reduce((s, k) => (count >= k.from ? k.id : s), 'building' as SettlementSize);
 
 /** The settlements of the map's places: every group of buildings standing together, the largest of a place first. */
 export function settlementsOf(areas: Record<string, DetailArea>, scale: (y: number) => Scale): Settlement[] {
-  const out: Settlement[] = [];
+  const all: Settlement[] = [];
   for (const a of Object.values(areas)) {
+    // (a place's settlements are worked out once for what it holds: the map's are asked for at every change, and most places have not changed)
+    const content = a.content as object | undefined;
+    const had = content && kept.get(content);
+    if (had && had.name === a.name && had.id === a.id) {
+      all.push(...had.list);
+      continue;
+    }
+    const out: Settlement[] = [];
     const bs = Object.values(buildingsOf(a));
     if (!bs.length) continue;
     const s = scale(a.y + a.h / 2);
@@ -109,6 +120,8 @@ export function settlementsOf(areas: Record<string, DetailArea>, scale: (y: numb
       for (const b of members) reachM = Math.max(reachM, Math.hypot((b.x - chief.x) * s.mx, (b.y - chief.y) * s.my));
       out.push({ area: a.id, id: n ? `${a.id}#${n}` : a.id, name: n ? '' : a.name, size: settlementSize(members.length), count: members.length, x: chief.x, y: chief.y, chief, reachM });
     });
+    if (content) kept.set(content, { id: a.id, name: a.name, list: out });
+    all.push(...out);
   }
-  return out;
+  return all;
 }

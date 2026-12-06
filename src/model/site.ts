@@ -363,3 +363,17 @@ export function biomeIdAt(sv: Survey, x: number, y: number): string | undefined 
   if (i < 0 || j < 0 || i >= sv.cols || j >= sv.rows) return undefined;
   return BIOMES[sv.biome[j * sv.cols + i]]?.id;
 }
+
+/**
+ * A place surveyed, with other buildings in it than when it was surveyed: how far the nearest
+ * building is from every point is worked out again, the rest is as it was. For settlements made
+ * one after another in one place: the ground has not changed between them.
+ */
+export function withBuildings(sv: Survey, buildings: Building[]): Survey {
+  const builtAt = new Uint8Array(sv.cols * sv.rows);
+  for (const b of buildings) {
+    const [i, j] = sv.at(b.x, b.y).map(Math.round);
+    if (i >= 0 && j >= 0 && i < sv.cols && j < sv.rows) builtAt[j * sv.cols + i] = 1;
+  }
+  return { ...sv, env: { ...sv.env, buildings }, toBuilding: spread(builtAt, sv.cols, sv.rows, sv.stepM).far };
+}
