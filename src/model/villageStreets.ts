@@ -33,11 +33,21 @@ import type { Surroundings } from './site';
 export type VillageForm = 'street' | 'cluster' | 'green' | 'row' | 'waterside' | 'banks' | 'hamlets';
 
 /**
- * The forms of a town (see model/town.ts): a market town, its streets running out of a market
- * square to the roads; more are to come (a planned grid, a town on both banks about its bridge,
- * a harbour town, a hill town under its castle).
+ * The forms of a town (see model/town.ts):
+ *
+ *   market   a market town grown about its square: four streets out of the square to the roads,
+ *            lanes off them every way. Open ground.
+ *   street   a market street town: the market is the high street itself, long and broad, and
+ *            the town two rows along it with lanes behind. Along a road.
+ *   grid     a planned town: straight streets crossing at right angles about a square, laid
+ *            out by a line. Level ground.
+ *   bridge   a town about a bridge: the town on one bank, a street over the river and a suburb
+ *            on the other. A river that can be bridged.
+ *   harbour  a harbour town: a street along the shore with warehouses on it, the town behind.
+ *            A lake, the sea or a broad river.
  */
-export type TownForm = 'market';
+export type TownForm = 'market' | 'street' | 'grid' | 'bridge' | 'harbour';
+const VILLAGE_FORMS: readonly string[] = ['street', 'cluster', 'green', 'row', 'waterside', 'banks', 'hamlets'];
 
 export interface VillageEnv {
   /** Where the village is to be, in the world's cells. */
@@ -138,9 +148,11 @@ export function breadth(env: VillageEnv, x: number, y: number, a: number, d: num
  * is not level, and stops before water, before the place's edge, and before ground too steep to
  * go on along. `keep`: it follows water that is near, keeping this many metres off it. `stop`:
  * whether it ends at a point it has come to, having gone so many metres (it has met another
- * street there: the point is its last). Returns the points passed (the first: the start).
+ * street there: the point is its last). `straight`: it neither bends by chance nor turns along
+ * the slope (a planned town's street, laid out by a line). Returns the points passed (the first:
+ * the start).
  */
-export function layOut(env: VillageEnv, from: [number, number], dir: [number, number], length: number, rnd: () => number, keep = 0, stop?: (x: number, y: number, gone: number) => boolean): [number, number][] {
+export function layOut(env: VillageEnv, from: [number, number], dir: [number, number], length: number, rnd: () => number, keep = 0, stop?: (x: number, y: number, gone: number) => boolean, straight = false): [number, number][] {
   const pts: [number, number][] = [from];
   let [x, y] = from;
   let heading = Math.atan2(dir[1], dir[0]);
@@ -149,7 +161,7 @@ export function layOut(env: VillageEnv, from: [number, number], dir: [number, nu
     heading += Math.atan2(Math.sin(want - heading), Math.cos(want - heading)) * share;
   };
   for (let gone = 0; gone < length; gone += STEP_M) {
-    heading += (rnd() - 0.5) * 0.3;
+    if (!straight) heading += (rnd() - 0.5) * 0.3;
     const water = keep ? nearestWater(env, x, y, keep + 140) : null;
     if (water) {
       // (along the shore: across the way the water lies; and back to its distance from it)
@@ -157,7 +169,7 @@ export function layOut(env: VillageEnv, from: [number, number], dir: [number, nu
       const off = Math.max(-1, Math.min(1, (water.d - keep) / 60));
       const to = Math.atan2(Math.sin(water.a - heading), Math.cos(water.a - heading));
       heading += Math.sign(to) * off * 0.35;
-    } else {
+    } else if (!straight) {
       // (along the slope: the way across the rise nearest the way it is going)
       const [gx, gy] = slopeAt(env, x, y);
       const g = Math.hypot(gx, gy);
@@ -246,7 +258,7 @@ export function layStreets(env: VillageEnv, eco: Economy, rnd: () => number): La
   }
   const w = nearestWater(env, cx, cy, WATER_NEAR_M);
   const water = w ? { ...w, broad: breadth(env, cx, cy, w.a, w.d, 240) } : null;
-  let form: VillageForm = (env.form && env.form !== 'market' ? env.form : null) ?? formFor(env, eco, rnd, water, !!nearest);
+  let form: VillageForm = (env.form && VILLAGE_FORMS.includes(env.form) ? (env.form as VillageForm) : null) ?? formFor(env, eco, rnd, water, !!nearest);
   if ((form === 'waterside' || form === 'banks') && !water) form = 'street';
   const lane = () => LANE_M + rnd() * LANE_MORE_M;
   const done = (streets: PlannedStreet[], main: RoadLine, from: number, to: number, green?: Plot): Laid | null => (to - from < 80 ? null : { form, streets, main, from, to, loose: LOOSE_M[form], green });

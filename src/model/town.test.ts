@@ -26,6 +26,8 @@ function env(over: Partial<VillageEnv> = {}): VillageEnv {
     roads: [],
     buildings: [],
     newId: () => `id-${n++}`,
+    // (a market town about its square, unless a test asks for another form or for the form the ground asks for)
+    form: 'market',
     ...over,
   };
 }
@@ -85,6 +87,46 @@ describe('a town planned', () => {
     expect(strips.some((p) => bs.some((b: Building) => overlaps(planOf(p), b, s, 0)))).toBe(false);
     // (planned in a moment)
     expect(ms).toBeLessThan(4000);
+  });
+
+  it('takes the form its ground asks for: a market street, a planned grid, a town about a bridge, a harbour town', () => {
+    const land = (over: Record<string, number>) => ({ grass: 0, forest: 0, farm: 0, desert: 0, swamp: 0, snow: 0, rock: 0, steppe: 0, ...over });
+    const about = (stillM = Infinity, riverM = Infinity) => ({ land: land({ grass: 1 }), wet: 0, riverM, stillM, slope: 0.01, reliefM: 5 });
+    // ---- a market street town: its square is its high street, long and narrow
+    const street = planTown(env({ form: 'street' }))!;
+    const long = street.plots.find((p) => p.use === 'square')!;
+    expect(long.w).toBeGreaterThan(140);
+    expect(long.d).toBeLessThan(30);
+    expect(street.buildings.length).toBeGreaterThan(180);
+    // ---- a planned town: every street by a line, and of two ways at right angles
+    const grid = planTown(env({ form: 'grid' }))!;
+    expect(grid.form).toBe('grid');
+    expect(grid.streets.every((st) => st.points.length === 2)).toBe(true);
+    const ways = new Set(grid.streets.map((st) => Math.round(((Math.atan2(m(...st.points[1])[1] - m(...st.points[0])[1], m(...st.points[1])[0] - m(...st.points[0])[0]) + 2 * Math.PI) % (Math.PI / 2)) * 20)));
+    expect(ways.size).toBeLessThanOrEqual(2);
+    expect(grid.streets.length).toBeGreaterThanOrEqual(12);
+    expect(grid.buildings.length).toBeGreaterThan(220);
+    // ---- by a river 40 m broad, 150 m south of the middle: a street over it, and houses on both banks
+    const river = (x: number, y: number) => m(x, y)[1] > 150 && m(x, y)[1] < 190;
+    const bridge = planTown(env({ wetAt: river, about: about(Infinity, 150), form: 'bridge' }))!;
+    expect(bridge.form).toBe('bridge');
+    expect(bridge.streets.some((st) => st.points.some((p) => m(...p)[1] < 150) && st.points.some((p) => m(...p)[1] > 190))).toBe(true);
+    expect(bridge.buildings.filter((b) => m(b.x, b.y)[1] > 190).length).toBeGreaterThan(8);
+    expect(bridge.buildings.filter((b) => m(b.x, b.y)[1] < 150).length).toBeGreaterThan(150);
+    for (const b of bridge.buildings) expect(river(b.x, b.y)).toBe(false);
+    // (the form the ground asks for, by itself: by a river that can be bridged, a bridge town most times)
+    const forms = ['a', 'b', 'c', 'd', 'e', 'f'].map((seed) => planTown(env({ seed, form: undefined, wetAt: river, about: about(Infinity, 150) }))!.form);
+    expect(forms.filter((f) => f === 'bridge').length).toBeGreaterThanOrEqual(2);
+    expect(forms.every((f) => f === 'bridge' || f === 'market')).toBe(true);
+    // ---- by a lake (all the south is water from 170 m): a street along the shore, warehouses on it, boathouses
+    const lake = (x: number, y: number) => m(x, y)[1] > 170;
+    const harbour = planTown(env({ form: undefined, wetAt: lake, about: about(170) }))!;
+    expect(harbour.form).toBe('harbour');
+    const quay = harbour.streets.filter((st) => st.main && st.points.every((p) => 170 - m(...p)[1] > 8 && 170 - m(...p)[1] < 75));
+    expect(quay.length).toBeGreaterThanOrEqual(1);
+    expect(harbour.buildings.filter((b) => b.kind === 'warehouse').length).toBeGreaterThanOrEqual(3);
+    expect(harbour.buildings.some((b) => b.kind === 'boathouse')).toBe(true);
+    for (const b of harbour.buildings) expect(lake(b.x, b.y)).toBe(false);
   });
 
   it('is the same town for the same seed, lies along a road that is there, and is not planned in water', () => {

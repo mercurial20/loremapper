@@ -9,7 +9,7 @@ import { routeRoad } from '../model/roadRoute';
 import { isOpenWater } from '../terrain/lakes';
 import { riverDistance } from '../terrain/riverField';
 import type { PathFeature } from '../model/types';
-import { lineOf, planFields, planVillage, type PlannedStreet, type VillageEnv, type VillageForm, type VillagePlan } from '../model/village';
+import { lineOf, planFields, planVillage, type PlannedStreet, type TownForm, type VillageEnv, type VillageForm, type VillagePlan } from '../model/village';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import type { AreaLand } from '../terrain/areaLand';
@@ -248,7 +248,7 @@ function paintFields(land: AreaLand, plan: VillagePlan, reach: (x: number, y: nu
  * model/villageStreets.ts) and not the one its ground asks for. Returns how many houses
  * it has; 0: there was no room for a village (and it is said why).
  */
-export async function generateSettlement(areaId: string, what: 'village' | 'town', at?: [number, number], form?: VillageForm): Promise<number> {
+export async function generateSettlement(areaId: string, what: 'village' | 'town', at?: [number, number], form?: VillageForm | TownForm): Promise<number> {
   const town = what === 'town';
   const label = town ? t('Generate a town') : t('Generate a village');
   const st = useEditor.getState();
@@ -332,4 +332,4 @@ export async function generateSettlement(areaId: string, what: 'village' | 'town
 export const generateVillage = (areaId: string, at?: [number, number], form?: VillageForm) => generateSettlement(areaId, 'village', at, form);
 
 /** A town generated in a place (see generateSettlement). */
-export const generateTown = (areaId: string, at?: [number, number]) => generateSettlement(areaId, 'town', at);
+export const generateTown = (areaId: string, at?: [number, number], form?: TownForm) => generateSettlement(areaId, 'town', at, form);

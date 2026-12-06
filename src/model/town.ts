@@ -4,7 +4,7 @@ import { economyOf, fieldsReach, MIXED, pick, plotChances } from './economy';
 import { planOf, type Plot, type PlotUse } from './plots';
 import { behind, trades, varyHouses } from './settlementParts';
 import { VILLAGE_HOUSE, type VillagePlan } from './village';
-import { layOut, lineOf, slopeAt, thin, type PlannedStreet, type VillageEnv } from './villageStreets';
+import { breadth, layOut, lineOf, nearestWater, slopeAt, thin, type PlannedStreet, type TownForm, type VillageEnv } from './villageStreets';
 
 /*
  * A town, planned: a small market town of a few hundred buildings, the kind there was every ten
@@ -30,6 +30,11 @@ const STREET_M = 6;
 const LANE_M = 3.5;
 /** A road that is there already this near the middle, metres, sets the way the town lies: its high street runs along it. */
 const ROAD_NEAR_M = 220;
+/** Water this near the middle, metres, shapes the town; a river no broader than the second may be bridged; a street along the shore keeps this far from it. */
+const WATER_NEAR_M = 420;
+const BRIDGE_MOST_M = 110;
+const QUAY_KEEP_M = 30;
+const TOWN_FORMS: readonly string[] = ['market', 'street', 'grid', 'bridge', 'harbour'];
 /** What a town roofs its houses with, and how likely each is. */
 const TOWN_COVERS: [RoofCover, number][] = [['tile', 0.55], ['slate', 0.2], ['shingle', 0.25]];
 
@@ -89,15 +94,45 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     if (n && n.d <= ROAD_NEAR_M && (!by || n.d < by.d)) by = n;
   }
   const [gx, gy] = slopeAt(env, cx, cy);
+  const found = nearestWater(env, cx, cy, WATER_NEAR_M);
+  const water = found ? { ...found, broad: breadth(env, cx, cy, found.a, found.d, 240) } : null;
+  // ---- its form: by the water that is near, the road that is there, and by chance (see TownForm)
+  const chance = rnd();
+  let form: TownForm =
+    env.form && TOWN_FORMS.includes(env.form)
+      ? (env.form as TownForm)
+      : water
+        ? water.broad <= BRIDGE_MOST_M
+          ? chance < 0.7
+            ? 'bridge'
+            : 'market'
+          : 'harbour'
+        : by
+          ? chance < 0.6
+            ? 'street'
+            : 'market'
+          : Math.hypot(gx, gy) < 0.03 && chance < 0.25
+            ? 'grid'
+            : chance < 0.65
+              ? 'market'
+              : 'street';
+  if ((form === 'bridge' || form === 'harbour') && !water) form = 'market';
+  // (along the road; else along the water's edge; else along the slope)
   if (by) rot = Math.atan2(by.ty, by.tx);
+  else if (water) rot = water.a + Math.PI / 2;
   else if (Math.hypot(gx, gy) > 0.02) rot = Math.atan2(gx, -gy);
   const c = Math.cos(rot);
   const n = Math.sin(rot);
   /** A point of the town's own frame, metres along its high street and across, in the world. */
   const at = (u: number, v: number): [number, number] => [cx + (u * c - v * n) / s.mx, cy + (u * n + v * c) / s.my];
 
-  // ---- the market square, in the middle
-  const square: Plot = { id: env.newId(), x: cx, y: cy, w: 54 + rnd() * 20, d: 34 + rnd() * 10, rot, use: 'square' };
+  // ---- the market square, in the middle: a market street town's is its high street itself, long and broad
+  const square: Plot =
+    form === 'street'
+      ? { id: env.newId(), x: cx, y: cy, w: 150 + rnd() * 40, d: 22 + rnd() * 6, rot, use: 'square' }
+      : form === 'grid'
+        ? { id: env.newId(), x: cx, y: cy, w: 58, d: 58, rot, use: 'square' }
+        : { id: env.newId(), x: cx, y: cy, w: 54 + rnd() * 20, d: 34 + rnd() * 10, rot, use: 'square' };
   const hw = square.w / 2;
   const hd = square.d / 2;
   const lot = planOf(square);
@@ -115,22 +150,31 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     for (const [pu, pv] of laid) if (Math.abs(pu - u) < within && Math.abs(pv - v) < within && Math.hypot(pu - u, pv - v) < within) return true;
     return false;
   };
-  const lay = (from: [number, number], a: number, length: number, main: boolean): RoadLine | null => {
-    const pts = layOut(env, from, [Math.cos(a), Math.sin(a)], length, rnd, 0, (x, y, gone) => gone > 40 && met(x, y, 12));
-    if (pts.length < 3) return null;
-    const street: PlannedStreet = { id: env.newId(), points: thin(pts), widthM: main ? STREET_M : LANE_M, main };
+  const push = (street: PlannedStreet): RoadLine => {
     streets.push(street);
     const line = lineOf(street, s);
     for (const p of line.pts) laid.push(mOf(...p));
     return line;
   };
+  /** A street laid from a point the way of an angle. `ruled`: by a line, and across the streets it meets (a planned town's); `keep`: along the water, so far from it. */
+  const lay = (from: [number, number], a: number, length: number, main: boolean, ruled: 'no' | 'straight' | 'across' = 'no', keep = 0): RoadLine | null => {
+    const pts = layOut(env, from, [Math.cos(a), Math.sin(a)], length, rnd, keep, ruled === 'across' ? undefined : (x, y, gone) => gone > 40 && met(x, y, 12), ruled !== 'no');
+    if (pts.length < 3) return null;
+    return push({ id: env.newId(), points: ruled === 'no' ? thin(pts) : [pts[0], pts[pts.length - 1]], widthM: main ? STREET_M : LANE_M, main });
+  };
+  const ruled = form === 'grid' ? 'straight' : 'no';
+  const across = form === 'street' ? 0.7 : 1;
+  // (by the water the street that goes down to it is as long as the way there)
+  const down = water && Math.cos(rot + Math.PI / 2 - water.a) > 0 ? 2 : 3;
+  const reachDown = water && (form === 'bridge' || form === 'harbour') ? water.d + 30 : 0;
   const arms = [
-    lay(at(hw, 0), rot, 200 + rnd() * 80, true),
-    lay(at(-hw, 0), rot + Math.PI, 200 + rnd() * 80, true),
-    lay(at(0, hd), rot + Math.PI / 2, 150 + rnd() * 70, true),
-    lay(at(0, -hd), rot - Math.PI / 2, 150 + rnd() * 70, true),
-  ].filter((l): l is RoadLine => !!l);
-  if (arms.length < 2) return null;
+    lay(at(hw, 0), rot, form === 'grid' ? 215 : 200 + rnd() * 80, true, ruled),
+    lay(at(-hw, 0), rot + Math.PI, form === 'grid' ? 215 : 200 + rnd() * 80, true, ruled),
+    // (the street down to the water goes straight to it: any other keeps to the level, and would turn along the bank)
+    lay(at(0, hd), rot + Math.PI / 2, form === 'grid' ? 190 : Math.max(down === 2 ? reachDown : 0, (150 + rnd() * 70) * across), true, reachDown && down === 2 ? 'straight' : ruled),
+    lay(at(0, -hd), rot - Math.PI / 2, form === 'grid' ? 190 : Math.max(down === 3 ? reachDown : 0, (150 + rnd() * 70) * across), true, reachDown && down === 3 ? 'straight' : ruled),
+  ];
+  if (arms.filter(Boolean).length < 2) return null;
   /** Lanes off a street: one every so often, to this side and that by turns. */
   const lanesOff = (line: RoadLine, first: number, every: () => number, length: () => number): RoadLine[] => {
     const out: RoadLine[] = [];
@@ -145,9 +189,53 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     }
     return out;
   };
-  const lanes = arms.flatMap((arm) => lanesOff(arm, 50 + rnd() * 25, () => 78 + rnd() * 36, () => 90 + rnd() * 75));
-  const alleys = lanes.flatMap((lane) => (roadLength(lane, s) < 125 ? [] : lanesOff(lane, roadLength(lane, s) * (0.45 + 0.2 * rnd()), () => 1e6, () => 60 + rnd() * 50)));
-  const lines = [...arms, ...lanes, ...alleys];
+  const lines: RoadLine[] = arms.filter((l): l is RoadLine => !!l);
+  if (form === 'grid') {
+    // (a planned town: streets off the high street every 72 m, both ways, by a line; then the cross streets, through them all)
+    for (const [k, how] of [[0, 'straight'], [1, 'straight'], [2, 'across'], [3, 'across']] as const) {
+      const arm = arms[k];
+      if (!arm) continue;
+      for (let d = 72 - (k < 2 ? hw : hd) + 29; d < roadLength(arm, s) - 20; d += 72) {
+        const p = pointAlong(arm, s, d);
+        if (!p) continue;
+        for (const side of [1, -1]) {
+          const lane = lay([p.x, p.y], Math.atan2(p.tx * side, -p.ty * side), k < 2 ? 190 : 215, false, how);
+          if (lane) lines.push(lane);
+        }
+      }
+    }
+  } else {
+    const lanes = lines.flatMap((arm) => lanesOff(arm, 50 + rnd() * 25, () => 78 + rnd() * 36, () => 90 + rnd() * 75));
+    const alleys = lanes.flatMap((lane) => (roadLength(lane, s) < 125 ? [] : lanesOff(lane, roadLength(lane, s) * (0.45 + 0.2 * rnd()), () => 1e6, () => 60 + rnd() * 50)));
+    lines.push(...lanes, ...alleys);
+  }
+  // ---- by the water: the street that goes down to it ends at the bank; a bridge and a suburb beyond, or a street along the shore
+  const quays: RoadLine[] = [];
+  if (water && (form === 'bridge' || form === 'harbour')) {
+    const street = arms[down];
+    const end = street?.pts[street.pts.length - 1];
+    const here = end ? nearestWater(env, end[0], end[1], 130) : null;
+    if (!end || !here) form = 'market';
+    else if (form === 'bridge') {
+      const broad = breadth(env, end[0], end[1], here.a, here.d, 240);
+      const far = here.d + broad + 46;
+      const over: [number, number] = [end[0] + (Math.cos(here.a) * far) / s.mx, end[1] + (Math.sin(here.a) * far) / s.my];
+      if (broad > BRIDGE_MOST_M || !env.inPlace(...over) || env.wetAt(...over)) form = 'market';
+      else {
+        // (the street over the river, the bridge in its midst; beyond it a suburb: a street along the far bank and one on from the bridge)
+        lines.push(push({ id: env.newId(), points: [end, [(end[0] + over[0]) / 2, (end[1] + over[1]) / 2], over], widthM: STREET_M, main: true }));
+        const beyond = [lay(over, here.a + Math.PI / 2, 140 + rnd() * 50, true, 'no', 46), lay(over, here.a - Math.PI / 2, 140 + rnd() * 50, true, 'no', 46), lay(over, here.a, 130 + rnd() * 60, true)].filter((l): l is RoadLine => !!l);
+        lines.push(...beyond, ...beyond.flatMap((l) => lanesOff(l, 60 + rnd() * 20, () => 90 + rnd() * 30, () => 70 + rnd() * 50)));
+      }
+    } else {
+      // (the quay: a street along the shore both ways from where the town's street comes down to it)
+      for (const turn of [Math.PI / 2, -Math.PI / 2]) {
+        const quay = lay(end, here.a + turn, 150 + rnd() * 60, true, 'no', QUAY_KEEP_M);
+        if (quay) quays.push(quay);
+      }
+      lines.push(...quays);
+    }
+  }
   // (the square's four sides: houses stand along them as along streets, facing the square)
   const corners = [at(-hw, -hd), at(hw, -hd), at(hw, hd), at(-hw, hd)];
   const edges: RoadLine[] = corners.map((from, k) => {
@@ -192,6 +280,12 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   facing('inn', 2, 0.25);
   facing('warehouse', 2, 0.75);
   facing('inn', 3, 0.5);
+  // (a harbour town's warehouses stand on its quay)
+  for (const quay of quays)
+    for (const share of [0.35, 0.7]) {
+      const b = settleBeside({ id: env.newId(), x: 0, y: 0, ...kind('warehouse') }, quay, rnd() < 0.5 ? 1 : -1, roadLength(quay, s) * share, s, (o) => free(o), 40);
+      if (b) made.push(b);
+    }
 
   // ---- the houses: in rows along the square's sides and along every street, by how far out they stand
   const zoneAt = (x: number, y: number) => (farM(x, y) < CORE_M ? 0 : farM(x, y) < TOWN_M ? 1 : 2);
@@ -261,5 +355,5 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     }
   trades({ env, eco, rnd, made, plots, free: (b) => free(b), cover, tone: tones[0], reach });
 
-  return { streets, buildings: made, plots, economy: eco, form: 'market', fields: { x: cx, y: cy, rM: Math.min(900, Math.max(620, reach * 1.4 + 260)) * fieldsReach(eco) + 20, turn: rot, innerM: TOWN_M + 20 } };
+  return { streets, buildings: made, plots, economy: eco, form, fields: { x: cx, y: cy, rM: Math.min(900, Math.max(620, reach * 1.4 + 260)) * fieldsReach(eco) + 20, turn: rot, innerM: TOWN_M + 20 } };
 }
