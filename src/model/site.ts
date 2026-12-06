@@ -212,6 +212,8 @@ export interface SiteNeed {
   apartM: number;
 }
 export const VILLAGE_NEED: SiteNeed = { buildM: 150, landM: 600, apartM: 700 };
+/** A town's: far more ground to build on, and a village may stand a couple of kilometres off, not beside it. */
+export const TOWN_NEED: SiteNeed = { buildM: 300, landM: 900, apartM: 1500 };
 
 export interface Site {
   /** The site's middle, in the world's cells. */

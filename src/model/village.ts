@@ -2,9 +2,10 @@ import { COVER_TONES, kindOf, type Building, type BuildingShape, type RoofCover 
 import { inWater, nearestOnRoad, onRoad, overlaps, pointAlong, refusal, rowAlong, runOf, settleBeside, type RoadLine } from './buildingRules';
 import { cropChances, economyOf, fieldsReach, MIXED, pick, plotChances, tilledShare, type Economy } from './economy';
 import { planOf, type Plot, type PlotUse } from './plots';
-import { layStreets, lineOf, type PlannedStreet, type VillageEnv, type VillageForm } from './villageStreets';
+import { behind, trades, varyHouses } from './settlementParts';
+import { layStreets, lineOf, type PlannedStreet, type TownForm, type VillageEnv, type VillageForm } from './villageStreets';
 
-export { lineOf, type PlannedStreet, type VillageEnv, type VillageForm } from './villageStreets';
+export { lineOf, type PlannedStreet, type TownForm, type VillageEnv, type VillageForm } from './villageStreets';
 
 /*
  * A village, planned. From a place to begin at and the lie of the land: a main street that
@@ -24,9 +25,9 @@ export interface VillagePlan {
   plots: Plot[];
   /** What the village lives by (see model/economy.ts), and how it lies (see villageStreets.ts). */
   economy: Economy;
-  form: VillageForm;
-  /** The round of fields about the village: its middle (the world's cells), its radius, metres, and which way its main street runs by its middle (the furlongs are laid along it). */
-  fields: { x: number; y: number; rM: number; turn: number };
+  form: VillageForm | TownForm;
+  /** The round of fields about the village: its middle (the world's cells), its radius, metres, and which way its main street runs by its middle (the furlongs are laid along it); `innerM`: no field lies nearer the middle than this (a town's fields begin where its houses end, though there is open ground among them). */
+  fields: { x: number; y: number; rM: number; turn: number; innerM?: number };
 }
 
 /** A village house, and the larger house by the middle of the street. */
@@ -87,24 +88,12 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
   const chances = plotChances(eco);
   for (const b of made) {
     if (b.kind === 'church') continue;
-    let near: { line: RoadLine; n: NonNullable<ReturnType<typeof nearestOnRoad>> } | null = null;
-    for (const line of roads) {
-      const n = nearestOnRoad(line, s, b.x, b.y);
-      if (n && (!near || n.d < near.n.d)) near = { line, n };
-    }
-    if (!near) continue;
-    // (away from the street: from the nearest point of its line to the house)
-    const ox = (b.x - near.n.x) * s.mx;
-    const oy = (b.y - near.n.y) * s.my;
-    const len = Math.hypot(ox, oy) || 1;
-    const rot = Math.atan2(near.n.ty, near.n.tx);
-    // (how much of the street the house takes, and how far back it reaches: by which way it is turned)
-    const along = Math.abs(Math.cos(b.rot - rot)) > 0.7;
-    const front = (along ? b.w : b.d) + 4;
-    const back = (along ? b.d : b.w) / 2;
+    const at = behind(b, roads, s);
+    if (!at) continue;
+    const { ox, oy, len, rot, front, back } = at;
     // (what the plot is used for: by what the village lives by; in a forest row every farm has its own
     // long strip of ploughland behind it, as broad as the farm and running back to the wood)
-    const hufe = form === 'row' && near.line.id === main.id;
+    const hufe = form === 'row' && at.line.id === main.id;
     const use: PlotUse = hufe ? 'strip' : pick(chances, rnd());
     const crop = hufe ? pick(cropChances(eco).map((v, c): [number, number] => [c, v]), rnd()) : undefined;
     const breadth = hufe ? front + laid.loose * 0.6 : front;
@@ -138,84 +127,10 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
       break mill;
     }
 
-  // ---- what the village lives by, beside its houses: built about it where each belongs
+  // ---- what the village lives by, beside its houses: built about it where each belongs (see settlementParts.ts)
   let reachOut = 0;
   for (const b of made) reachOut = Math.max(reachOut, Math.hypot((b.x - cx) * s.mx, (b.y - cy) * s.my));
-  const clearOf = (b: Building, gap = 3) => free(b) && !plots.some((o) => overlaps(b, planOf(o), s, gap));
-  /** A place for a building about the village: between two distances of its middle, where `where` says, the nearest ring first and round each ring from a turn of its own. */
-  const about = (shape: BuildingShape, r0: number, r1: number, where: (x: number, y: number) => boolean, face?: (a: number) => number): Building | null => {
-    const turn = rnd() * 2 * Math.PI;
-    for (let r = r0; r <= r1; r += 18)
-      for (let k = 0; k < 20; k++) {
-        const a = turn + (k / 20) * 2 * Math.PI;
-        const x = cx + (Math.cos(a) * r) / s.mx;
-        const y = cy + (Math.sin(a) * r) / s.my;
-        if (!where(x, y)) continue;
-        const b: Building = { id: env.newId(), x, y, ...shape, rot: face ? face(a) : rnd() * Math.PI };
-        if (clearOf(b)) return b;
-      }
-    return null;
-  };
-  const inBiome = (...ids: string[]) => (x: number, y: number) => !env.biomeAt || ids.includes(env.biomeAt(x, y) ?? '');
-  const kind = (id: string): BuildingShape => ({ ...kindOf(id)!.shape, kind: id, cover, tone: tones[0] });
-  if (eco.forest >= 0.3) {
-    // (hunters' lodges at the forest's edge, each with its smokehouse; charcoal burnt out in the wood)
-    for (let i = 0; i < 1 + Math.round(2 * eco.forest); i++) {
-      const lodge = about(kind('lodge'), reachOut + 25, reachOut + 150, inBiome('forest'));
-      if (!lodge) break;
-      made.push(lodge);
-      const smoke: Building = { id: env.newId(), ...kind('smokehouse'), x: lodge.x + (11 * Math.cos(lodge.rot)) / s.mx, y: lodge.y + (11 * Math.sin(lodge.rot)) / s.my, rot: lodge.rot };
-      if (i === 0 && clearOf(smoke)) made.push(smoke);
-    }
-    for (let i = 0; i < Math.round(2 * eco.forest); i++) {
-      const kiln = about({ ...kind('kiln'), cover: 'turf' }, reachOut + 110, reachOut + 330, inBiome('forest'));
-      if (kiln) made.push(kiln);
-    }
-  }
-  if (eco.herds >= 0.45) {
-    // (paddocks for the herds on the open ground by the village, a byre beside each)
-    for (let i = 0; i < 1 + Math.round(2 * eco.herds); i++) {
-      const lot = about({ w: 46, d: 32, rot: 0, storeys: 1, roof: 'flat', cover: 'turf' }, reachOut + 30, reachOut + 140, inBiome('steppe', 'grass', 'farm'));
-      if (!lot) break;
-      plots.push({ id: lot.id, x: lot.x, y: lot.y, w: lot.w, d: lot.d, rot: lot.rot, use: 'paddock' });
-      const byre: Building = { id: env.newId(), ...kind('byre'), x: lot.x - (21 * Math.sin(lot.rot)) / s.mx, y: lot.y + (21 * Math.cos(lot.rot)) / s.my, rot: lot.rot };
-      if (clearOf(byre, 1)) made.push(byre);
-    }
-  }
-  if (eco.arable >= 0.6) {
-    const granary = about(kind('granary'), 25, 90, () => true);
-    if (granary) made.push(granary);
-  }
-  // (a well in the middle of the village, by its church)
-  const well = about(kind('well'), 8, 60, () => true);
-  if (well) made.push(well);
-  if (eco.arable >= 0.5 && !made.some((b) => b.kind === 'mill')) {
-    // (no water to turn a wheel: a windmill, on the highest ground by the village)
-    let best: Building | null = null;
-    for (let i = 0; i < 6; i++) {
-      const b = about(kind('windmill'), reachOut + 30, reachOut + 240, () => true);
-      if (b && (!best || env.groundAt(b.x, b.y) > env.groundAt(best.x, best.y))) best = b;
-    }
-    if (best) made.push(best);
-  }
-  if (eco.fishing > 0) {
-    // (by the water: boathouses end on to the shore, a jetty out from each, the nets on racks beside)
-    let placed = 0;
-    shore: for (let r = 30; r <= 720 && placed < 1 + Math.round(3 * eco.fishing); r += 12)
-      for (let k = 0; k < 36; k++) {
-        const a = (k / 36) * 2 * Math.PI;
-        const at = (m: number): [number, number] => [cx + (Math.cos(a) * m) / s.mx, cy + (Math.sin(a) * m) / s.my];
-        if (env.wetAt(...at(r)) || !env.wetAt(...at(r + 9)) || !env.wetAt(...at(r + 24))) continue;
-        const boat: Building = { id: env.newId(), ...kind('boathouse'), x: at(r - 2)[0], y: at(r - 2)[1], rot: a };
-        if (!clearOf(boat) || made.some((o) => o.kind === 'boathouse' && Math.hypot((o.x - boat.x) * s.mx, (o.y - boat.y) * s.my) < 28)) continue;
-        made.push(boat);
-        // (the water begins somewhere within those nine metres: the jetty starts on the land and runs out)
-        plots.push({ id: env.newId(), x: at(r + 13)[0], y: at(r + 13)[1], w: 20, d: 2.6, rot: a, use: 'jetty' });
-        const racks: Plot = { id: env.newId(), x: at(r - 2)[0] - (10 * Math.sin(a)) / s.mx, y: at(r - 2)[1] + (10 * Math.cos(a)) / s.my, w: 12, d: 9, rot: a, use: 'racks' };
-        if (!inWater(planOf(racks), s, env.wetAt) && !made.some((o) => overlaps(planOf(racks), o, s, 1)) && !plots.some((o) => overlaps(planOf(racks), planOf(o), s, 1))) plots.push(racks);
-        if (++placed >= 1 + Math.round(3 * eco.fishing)) break shore;
-      }
-  }
+  trades({ env, eco, rnd, made, plots, free, cover, tone: tones[0], reach: reachOut });
 
   // ---- the green: open ground by the church, the village's own
   const church = made.find((b) => b.kind === 'church');
@@ -240,14 +155,7 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
 
   // ---- the fields: a round about the houses, well past the farthest of them (some 600 to 900 m from the middle, less where the village ploughs little)
   // ---- its houses are not one house many times: of several plans, by their size and by chance
-  for (const b of made) {
-    if (b.kind) continue;
-    const long = Math.max(b.w, b.d);
-    const plan = pick<string | null>([[null, 0.38], ['house-wing', 0.16], ['house-outshot', 0.16], ['house-porch', 0.1], ['house-two', long >= 9.4 ? 0.14 : 0], ['house-cross', long >= 10.4 ? 0.1 : 0]], rnd());
-    // (the plans are drawn along the building's length: a house standing gable to the road keeps its own)
-    if (plan && b.w >= b.d) b.kind = plan;
-    else if (rnd() < 0.3) b.roof = 'hip';
-  }
+  varyHouses(made, rnd);
   // (its houses: what stands out in the forest or by the water is not counted)
   const reachM = reachOut;
   const at = pointAlong(main, s, mid);
@@ -404,6 +312,7 @@ export function planFields(env: VillageEnv, plan: VillagePlan, roads: RoadLine[]
 
   // ---- the furlongs, on a lattice laid along the main street; each strip walked along and cut where it may not lie
   const strips: Plot[] = [];
+  const inner = plan.fields.innerM ?? 0;
   // (a forest row's ploughland is its farms' own strips: it has little in common)
   const share = tilledShare(plan.economy) * (plan.form === 'row' ? 0.3 : 1);
   const crops = cropChances(plan.economy);
@@ -431,7 +340,7 @@ export function planFields(env: VillageEnv, plan: VillagePlan, roads: RoadLine[]
         const free = (along: number): boolean => {
           for (const side of [-half, -half / 2, 0, half / 2, half]) {
             const [u, v] = lineAt(along, side);
-            if (Math.hypot(u, v) > fieldsReachM(plan.fields, Math.atan2(v, u)) - 12 || at(taken, u, v) || !reachM(u, v)) return false;
+            if (Math.hypot(u, v) > fieldsReachM(plan.fields, Math.atan2(v, u)) - 12 || Math.hypot(u, v) < inner || at(taken, u, v) || !reachM(u, v)) return false;
             // (the water and the place's edge: asked at the strip's sides and its middle)
             if (side !== -half && side !== 0 && side !== half) continue;
             const [x, y] = wOf(u, v);

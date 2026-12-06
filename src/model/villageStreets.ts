@@ -32,6 +32,13 @@ import type { Surroundings } from './site';
  */
 export type VillageForm = 'street' | 'cluster' | 'green' | 'row' | 'waterside' | 'banks' | 'hamlets';
 
+/**
+ * The forms of a town (see model/town.ts): a market town, its streets running out of a market
+ * square to the roads; more are to come (a planned grid, a town on both banks about its bridge,
+ * a harbour town, a hill town under its castle).
+ */
+export type TownForm = 'market';
+
 export interface VillageEnv {
   /** Where the village is to be, in the world's cells. */
   centre: [number, number];
@@ -52,8 +59,8 @@ export interface VillageEnv {
   about?: Surroundings;
   /** Which biome a point of the world is of, by its id: a hunter's lodge stands in the forest, a paddock on grass. Not given: anywhere will do. */
   biomeAt?(x: number, y: number): string | undefined;
-  /** The form the village is to have; not given: the form its ground and its living ask for. */
-  form?: VillageForm;
+  /** The form the settlement is to have; not given: the form its ground and its living ask for. */
+  form?: VillageForm | TownForm;
 }
 
 /** A street of the plan: the points its line is drawn through (the world's cells), and how broad it is, metres. */
@@ -99,14 +106,14 @@ const WATER_KEEP_M = 62;
 const BRIDGE_MOST_M = 110;
 
 /** Which way the ground rises at a point: metres up per metre east and south (over a span of 60 m). */
-function slopeAt(env: VillageEnv, x: number, y: number): [number, number] {
+export function slopeAt(env: VillageEnv, x: number, y: number): [number, number] {
   const dx = 30 / env.scale.mx;
   const dy = 30 / env.scale.my;
   return [(env.groundAt(x + dx, y) - env.groundAt(x - dx, y)) / 60, (env.groundAt(x, y + dy) - env.groundAt(x, y - dy)) / 60];
 }
 
 /** The nearest water to a point within `reach` metres: which way it lies (an angle, east and south) and how far; null: none so near. */
-function nearestWater(env: VillageEnv, x: number, y: number, reach: number): { a: number; d: number } | null {
+export function nearestWater(env: VillageEnv, x: number, y: number, reach: number): { a: number; d: number } | null {
   let best: { a: number; d: number } | null = null;
   for (let k = 0; k < 24; k++) {
     const a = (k / 24) * 2 * Math.PI;
@@ -120,7 +127,7 @@ function nearestWater(env: VillageEnv, x: number, y: number, reach: number): { a
 }
 
 /** How broad the water is, metres, that begins `d` metres from a point the way of `a`: to where the ground is dry again (`most`: or broader). */
-function breadth(env: VillageEnv, x: number, y: number, a: number, d: number, most: number): number {
+export function breadth(env: VillageEnv, x: number, y: number, a: number, d: number, most: number): number {
   for (let w = 8; w <= most; w += 8) if (!env.wetAt(x + (Math.cos(a) * (d + w)) / env.scale.mx, y + (Math.sin(a) * (d + w)) / env.scale.my)) return w;
   return Infinity;
 }
@@ -129,10 +136,11 @@ function breadth(env: VillageEnv, x: number, y: number, a: number, d: number, mo
  * A street laid out from a point in a direction (a unit vector, east and south), `length` metres
  * at most, in steps: it bends a little by chance, turns to run along the slope where the ground
  * is not level, and stops before water, before the place's edge, and before ground too steep to
- * go on along. `keep`: it follows water that is near, keeping this many metres off it. Returns
- * the points passed (the first: the start).
+ * go on along. `keep`: it follows water that is near, keeping this many metres off it. `stop`:
+ * whether it ends at a point it has come to, having gone so many metres (it has met another
+ * street there: the point is its last). Returns the points passed (the first: the start).
  */
-function layOut(env: VillageEnv, from: [number, number], dir: [number, number], length: number, rnd: () => number, keep = 0): [number, number][] {
+export function layOut(env: VillageEnv, from: [number, number], dir: [number, number], length: number, rnd: () => number, keep = 0, stop?: (x: number, y: number, gone: number) => boolean): [number, number][] {
   const pts: [number, number][] = [from];
   let [x, y] = from;
   let heading = Math.atan2(dir[1], dir[0]);
@@ -162,6 +170,7 @@ function layOut(env: VillageEnv, from: [number, number], dir: [number, number], 
     x = nx;
     y = ny;
     pts.push([x, y]);
+    if (stop?.(x, y, gone + STEP_M)) break;
   }
   return pts;
 }
@@ -172,7 +181,7 @@ export function lineOf(st: PlannedStreet, s: Scale): RoadLine {
 }
 
 /** Every other point of a walk: the line through them is smooth. */
-const thin = (walk: [number, number][]): [number, number][] => walk.filter((_, i) => i % 2 === 0 || i === walk.length - 1);
+export const thin = (walk: [number, number][]): [number, number][] => walk.filter((_, i) => i % 2 === 0 || i === walk.length - 1);
 
 /** A street laid out both ways from a point, `half` metres each way; null: there was no room for it. */
 function through(env: VillageEnv, at: [number, number], dir: [number, number], half: number, rnd: () => number, main: boolean, keep = 0): PlannedStreet | null {
@@ -237,7 +246,7 @@ export function layStreets(env: VillageEnv, eco: Economy, rnd: () => number): La
   }
   const w = nearestWater(env, cx, cy, WATER_NEAR_M);
   const water = w ? { ...w, broad: breadth(env, cx, cy, w.a, w.d, 240) } : null;
-  let form = env.form ?? formFor(env, eco, rnd, water, !!nearest);
+  let form: VillageForm = (env.form && env.form !== 'market' ? env.form : null) ?? formFor(env, eco, rnd, water, !!nearest);
   if ((form === 'waterside' || form === 'banks') && !water) form = 'street';
   const lane = () => LANE_M + rnd() * LANE_MORE_M;
   const done = (streets: PlannedStreet[], main: RoadLine, from: number, to: number, green?: Plot): Laid | null => (to - from < 80 ? null : { form, streets, main, from, to, loose: LOOSE_M[form], green });

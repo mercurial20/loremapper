@@ -167,8 +167,9 @@ export function refusal(
   roads: RoadLine[],
   heightAt: (x: number, y: number) => number,
   wetAt: (x: number, y: number) => boolean = () => false,
+  gap = GAP_M,
 ): Refusal | null {
-  for (const o of others) if (o.id !== b.id && overlaps(b, o, s)) return 'overlap';
+  for (const o of others) if (o.id !== b.id && overlaps(b, o, s, gap)) return 'overlap';
   if (onRoad(b, roads, s)) return 'road';
   if (inWater(b, s, wetAt)) return 'water';
   if (groundUnder(b, s, heightAt).steep) return 'steep';
@@ -217,7 +218,8 @@ export function runOf(seed: string): () => number {
  * the road and some a little more, some turned gable to the road. `free`: whether a building may
  * stand as it is (asked of each, those of the row already set among the rest); `most`: no more
  * than this many; `loose`: the most a gap between two is wider than the least, metres (a town's
- * street is built close, a village's houses stand apart, each in its yard).
+ * street is built close, a village's houses stand apart, each in its yard); `least`: the least
+ * gap; `turned`: the share that stand gable to the road.
  */
 export function rowAlong(
   road: RoadLine,
@@ -230,6 +232,8 @@ export function rowAlong(
   to = roadLength(road, s),
   most = 600,
   loose = 5,
+  least = GAP_M + 1,
+  turned = 0.18,
 ): Building[] {
   const side = (m: number) => Math.min(BUILDING_MAX_M, Math.max(BUILDING_MIN_M, m));
   const row: Building[] = [];
@@ -239,19 +243,19 @@ export function rowAlong(
       const w = side(shape.w * (0.8 + 0.45 * rnd()));
       const d = side(shape.d * (0.85 + 0.3 * rnd()));
       // (some stand gable to the road: the plan turned a quarter, its depth along the road)
-      const turned = rnd() < 0.18;
-      const front = turned ? d : w;
+      const across = rnd() < turned;
+      const front = across ? d : w;
       const at = pointAlong(road, s, pos + front / 2);
       if (!at || pos + front > to) break;
       const storeys = Math.max(1, shape.storeys + (rnd() < 0.15 ? 1 : 0));
-      const lying = besideRoad({ id: newId(), x: 0, y: 0, ...shape, storeys, w: front, d: turned ? w : d }, road, s, at, sideOf, rnd() * 2);
-      const b: Building = turned ? { ...lying, w, d, rot: lying.rot + Math.PI / 2 } : lying;
+      const lying = besideRoad({ id: newId(), x: 0, y: 0, ...shape, storeys, w: front, d: across ? w : d }, road, s, at, sideOf, rnd() * 2);
+      const b: Building = across ? { ...lying, w, d, rot: lying.rot + Math.PI / 2 } : lying;
       if (!free(b, row)) {
         pos += 2;
         continue;
       }
       row.push(b);
-      pos += front + GAP_M + 1 + rnd() * loose;
+      pos += front + least + rnd() * loose;
     }
   }
   return row;

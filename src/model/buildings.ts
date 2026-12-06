@@ -268,6 +268,26 @@ export const BUILDING_PACK: BuildingKind[] = [
   { id: 'barn', name: N_('Barn'), shape: { w: 14, d: 8, rot: 0, storeys: 2, roof: 'gable', cover: 'shingle' } },
   { id: 'shed', name: N_('Shed'), shape: { w: 5, d: 3.5, rot: 0, storeys: 1, roof: 'gable', cover: 'shingle' } },
   { id: 'townhouse', name: N_('Townhouse'), shape: { w: 6, d: 10, rot: 0, storeys: 3, roof: 'gable', cover: 'tile' } },
+  {
+    id: 'townhall',
+    name: N_('Town hall'),
+    shape: { w: 20, d: 12, rot: 0, storeys: 3, roof: 'hip', cover: 'slate' },
+    parts: [
+      { u: 0.1, v: 0, w: 0.8, d: 1, storeys: 3, roof: 'hip' },
+      { u: -0.38, v: 0, w: 0.24, d: 0.5, storeys: 5, roof: 'hip' },
+    ],
+  },
+  { id: 'markethall', name: N_('Market hall'), shape: { w: 22, d: 9, rot: 0, storeys: 1, roof: 'hip', cover: 'tile' } },
+  { id: 'warehouse', name: N_('Warehouse'), shape: { w: 16, d: 10, rot: 0, storeys: 3, roof: 'gable', cover: 'tile' } },
+  {
+    id: 'tannery',
+    name: N_('Tannery'),
+    shape: { w: 14, d: 9, rot: 0, storeys: 1, roof: 'gable', cover: 'shingle' },
+    parts: [
+      { u: -0.15, v: 0, w: 0.7, d: 1, storeys: 2, roof: 'gable' },
+      { u: 0.35, v: 0.1, w: 0.3, d: 0.7, storeys: 1, roof: 'flat' },
+    ],
+  },
   { id: 'hall', name: N_('Hall'), shape: { w: 16, d: 9, rot: 0, storeys: 2, roof: 'gable', cover: 'tile' } },
   {
     id: 'inn',

@@ -155,6 +155,8 @@ const PLOT: Record<PlotUse, { rgb: [number, number, number]; pattern: number }> 
   racks: { rgb: [0.56, 0.48, 0.36], pattern: 19 },
   paddock: { rgb: [0.55, 0.57, 0.35], pattern: 20 },
   jetty: { rgb: [0.56, 0.45, 0.31], pattern: 21 },
+  square: { rgb: [0.62, 0.58, 0.5], pattern: 22 },
+  yard: { rgb: [0.56, 0.48, 0.36], pattern: 23 },
 };
 /** The plots with a fence about them: a house's own ground, and where beasts or bees are kept. */
 const FENCED: ReadonlySet<PlotUse> = new Set(['garden', 'orchard', 'pen', 'apiary', 'paddock']);

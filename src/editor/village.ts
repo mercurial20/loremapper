@@ -1,7 +1,7 @@
 import { smoothstep, uid } from '../core/math';
 import { BIOMES } from '../core/planet';
 import { t } from '../i18n';
-import { buildingsOf, type Building, type Scale } from '../model/buildings';
+import type { Building, Scale } from '../model/buildings';
 import type { RoadLine } from '../model/buildingRules';
 import { history } from '../model/history';
 import { mapSpan } from '../model/names';
@@ -18,7 +18,8 @@ import type { RasterArray } from '../terrain/TileGrid';
 import { areaLands } from './areaLands';
 import { settlementsOf } from '../model/settlements';
 import { planOf, type Plot } from '../model/plots';
-import { biomeIdAt, chooseSite, surroundings, VILLAGE_NEED } from '../model/site';
+import { biomeIdAt, chooseSite, surroundings, TOWN_NEED, VILLAGE_NEED } from '../model/site';
+import { planTown } from '../model/town';
 import { allBuildings, groundAt, roadLines, scaleAt, wetAt, withAll, withAllPlots } from './buildings';
 import { editor } from './Editor';
 import { flyToSettlement } from './areas';
@@ -39,8 +40,8 @@ const FIELD_STEP_M = 6;
 const YARD_BY_ROAD_M = 14;
 const YARD_BY_HOUSE_M = 22;
 
-/** A street of the plan as a road of the map: an earth road, of the street's true breadth. */
-function roadOf(st: PlannedStreet): PathFeature {
+/** A street of the plan as a road of the map, of the street's true breadth: an earth road; `paved`: a town's street, cobbled (its lanes gravelled). */
+function roadOf(st: PlannedStreet, paved = false): PathFeature {
   const model = editor.model!;
   const def = useEditor.getState().pathDefaults.road;
   return {
@@ -55,34 +56,43 @@ function roadOf(st: PlannedStreet): PathFeature {
     hidden: false,
     locked: false,
     roadClass: st.main ? 'road' : 'trail',
-    surface: 'dirt',
+    surface: paved ? (st.main ? 'stone' : 'gravel') : 'dirt',
     widthM: st.widthM,
   };
 }
 
-/** A village is joined by road to this many of its nearest neighbours at most, and to none farther off than this, km. */
-const LINKS_MOST = 2;
-const LINK_FAR_KM = 40;
+/**
+ * How a settlement is joined by road to its neighbours. A village: to its `most` nearest, none
+ * farther off than `farKm`. A town is where the roads of its country meet: beside its nearest
+ * neighbours, every settlement within `gatherKm` comes to it (a market town's villages lay
+ * within some ten kilometres, a ring of half a dozen about it), `gatherMost` of them at most;
+ * and their roads run together on the way, so that three to five enter the town itself.
+ */
+interface Links {
+  most: number;
+  farKm: number;
+  gatherKm: number;
+  gatherMost: number;
+}
+const VILLAGE_LINKS: Links = { most: 2, farKm: 40, gatherKm: 0, gatherMost: 0 };
+const TOWN_LINKS: Links = { most: 4, farKm: 40, gatherKm: 8, gatherMost: 8 };
 
 /**
- * The roads from a village just planned to its neighbours: to the nearest settlements of the
- * map (places of a kind that hold buildings), two at most, each led over the land from the end
- * of the village's main street to the neighbour's nearest road (see routeRoad: round hills, off
- * open water, over a river only where it must). None where a road already joins the two.
+ * The roads from a settlement just planned to its neighbours (see Links): each led over the land
+ * from the end of one of its main streets, or from a road just led from it that passes nearer
+ * (roads to neighbours that lie the same way run together and part on the way), to the
+ * neighbour's nearest road (see routeRoad: round hills, off open water, over a river only where
+ * it must). None where a road already joins the two. A neighbour is a hamlet or larger: no road
+ * is led to a hut alone.
  */
-function linkRoads(areaId: string, plan: VillagePlan, centre: [number, number], s: Scale, roads: RoadLine[]): PlannedStreet[] {
+function linkRoads(plan: VillagePlan, centre: [number, number], s: Scale, roads: RoadLine[], links: Links): PlannedStreet[] {
   const world = editor.model!;
-  const near: { x: number; y: number; far: number }[] = [];
-  for (const a of Object.values(useDoc.getState().doc.areas)) {
-    const bs = Object.values(buildingsOf(a));
-    if (a.id === areaId || a.kind === 'relief' || !bs.length) continue;
-    const x = bs.reduce((sum, b) => sum + b.x, 0) / bs.length;
-    const y = bs.reduce((sum, b) => sum + b.y, 0) / bs.length;
-    const far = Math.hypot((x - centre[0]) * s.mx, (y - centre[1]) * s.my) / 1000;
-    if (far <= LINK_FAR_KM) near.push({ x, y, far });
-  }
-  near.sort((a, b) => a.far - b.far);
-  const main = plan.streets.find((st) => st.main);
+  const near = settlementsOf(useDoc.getState().doc.areas, scaleAt)
+    .filter((v) => v.count >= 3)
+    .map((v) => ({ x: v.x, y: v.y, far: Math.hypot((v.x - centre[0]) * s.mx, (v.y - centre[1]) * s.my) / 1000 }))
+    .filter((v) => v.far <= links.farKm)
+    .sort((a, b) => a.far - b.far);
+  const take = near.filter((v, i) => i < links.most || (v.far <= links.gatherKm && i < links.gatherMost));
   const m = (a: [number, number], b: [number, number]) => Math.hypot((a[0] - b[0]) * s.mx, (a[1] - b[1]) * s.my);
   const land = {
     heightAt: (x: number, y: number) => world.heightAt(x, y),
@@ -90,19 +100,24 @@ function linkRoads(areaId: string, plan: VillagePlan, centre: [number, number], 
     mx: s.mx,
     my: s.my,
   };
+  const mains = plan.streets.filter((st) => st.main);
+  const ends: [number, number][] = mains.length ? mains.flatMap((st) => [st.points[0], st.points[st.points.length - 1]]) : [centre];
   const out: PlannedStreet[] = [];
-  for (const n of near.slice(0, LINKS_MOST)) {
+  const led: RoadLine[] = [];
+  for (const n of take) {
     const there: [number, number] = [n.x, n.y];
-    // (from the end of the main street that looks that way; to the neighbour's road nearest us, within its village)
-    const ends: [number, number][] = main ? [main.points[0], main.points[main.points.length - 1]] : [centre];
-    const from = ends.reduce((a, b) => (m(b, there) < m(a, there) ? b : a));
+    // (from the street's end that looks that way, or from a road just led that passes nearer; to the neighbour's road nearest us, within its village)
+    let from = ends.reduce((a, b) => (m(b, there) < m(a, there) ? b : a));
+    for (const l of led) for (const p of l.pts) if (m(p, there) < m(from, there)) from = p;
     let to = there;
     for (const r of roads) for (const p of r.pts) if (m(p, there) < 500 && m(p, from) < m(to, from)) to = p;
     // (a road that runs by both already joins them)
-    if (roads.some((r) => r.pts.some((p) => m(p, from) < 300) && r.pts.some((p) => m(p, to) < 300))) continue;
+    if ([...roads, ...led].some((r) => r.pts.some((p) => m(p, from) < 300) && r.pts.some((p) => m(p, to) < 300))) continue;
     const way = routeRoad(land, from, to, 1);
     if (!way) continue;
-    out.push({ id: uid('v-'), points: way.filter((_, i) => i % 2 === 0 || i === way.length - 1), widthM: 5, main: true });
+    const street: PlannedStreet = { id: uid('v-'), points: way.filter((_, i) => i % 2 === 0 || i === way.length - 1), widthM: 5, main: true };
+    out.push(street);
+    led.push(lineOf(street, s));
   }
   return out;
 }
@@ -226,14 +241,16 @@ function paintFields(land: AreaLand, plan: VillagePlan, reach: (x: number, y: nu
 }
 
 /**
- * A village generated in a place (see model/village.ts for the plan): its streets, its houses
- * and its fields, as one step of the history. Where it stands is chosen from the lie of the
+ * A village or a town generated in a place (see model/village.ts and model/town.ts for the
+ * plans): its streets, its houses and its fields, as one step of the history. Where it stands is chosen from the lie of the
  * place (see model/site.ts): level dry ground with water at hand, apart from the settlements
  * that are there; `at`: or about this point, for whoever knows better; `form`: of this form (see
  * model/villageStreets.ts) and not the one its ground asks for. Returns how many houses
  * it has; 0: there was no room for a village (and it is said why).
  */
-export async function generateVillage(areaId: string, at?: [number, number], form?: VillageForm): Promise<number> {
+export async function generateSettlement(areaId: string, what: 'village' | 'town', at?: [number, number], form?: VillageForm): Promise<number> {
+  const town = what === 'town';
+  const label = town ? t('Generate a town') : t('Generate a village');
   const st = useEditor.getState();
   const area = useDoc.getState().doc.areas[areaId];
   if (!area || !editor.model) return 0;
@@ -242,9 +259,14 @@ export async function generateVillage(areaId: string, at?: [number, number], for
   if (!read) return 0;
   const { sv, land } = read;
   const count = Object.values(useDoc.getState().doc.areas).reduce((sum, a) => sum + (a.kind === 'village' ? 1 : 0), 0);
-  const site = at ? { x: at[0], y: at[1] } : chooseSite(sv, VILLAGE_NEED, `${areaId}-${count}`);
+  const site = at ? { x: at[0], y: at[1] } : chooseSite(sv, town ? TOWN_NEED : VILLAGE_NEED, `${areaId}-${count}`);
   if (!site) {
-    st.notify(t('No room for a village in this place: it needs level dry ground some hundreds of metres across, apart from the settlements that are there.'), 'error');
+    st.notify(
+      town
+        ? t('No room for a town in this place: it needs level dry ground some 600 m across with land about it, apart from the settlements that are there. A place of 3 km and more suits a town.')
+        : t('No room for a village in this place: it needs level dry ground some hundreds of metres across, apart from the settlements that are there.'),
+      'error',
+    );
     return 0;
   }
   const centre: [number, number] = [site.x, site.y];
@@ -267,31 +289,36 @@ export async function generateVillage(areaId: string, at?: [number, number], for
     biomeAt: (x, y) => biomeIdAt(sv, x, y),
     form,
   };
-  const plan = planVillage(env);
+  const plan = town ? planTown(env) : planVillage(env);
   if (!plan) {
-    st.notify(t('No room for a village here: it needs dry ground that is not too steep, some hundreds of metres of it, inside the place.'), 'error');
+    st.notify(town ? t('No room for a town here: it needs dry ground that is not too steep, some hundreds of metres of it, inside the place.') : t('No room for a village here: it needs dry ground that is not too steep, some hundreds of metres of it, inside the place.'), 'error');
     return 0;
   }
   const depth = history.depth;
   // ---- the streets and the houses: the document's
-  const links = linkRoads(areaId, plan, centre, s, roads);
-  const streets = Object.fromEntries([...plan.streets, ...links].map((p) => [p.id, roadOf(p)]));
+  const links = linkRoads(plan, centre, s, roads, town ? TOWN_LINKS : VILLAGE_LINKS);
+  const streets = Object.fromEntries([...plan.streets.map((p) => [p.id, roadOf(p, town)] as const), ...links.map((p) => [p.id, roadOf(p)] as const)]);
   // (the common fields, once every road is known: a field gives way to a road)
   const own = plan.streets.map((p) => lineOf(p, s));
   const fields = planFields(env, plan, [...roads, ...own, ...links.map((p) => lineOf(p, s))]);
-  useDoc.getState().commit(t('Generate a village'), (doc) => {
+  useDoc.getState().commit(label, (doc) => {
     const areas = withAllPlots(withAll(doc.areas, plan.buildings), [...plan.plots, ...fields.strips]);
-    return { paths: { ...doc.paths, ...streets }, areas: { ...areas, [areaId]: { ...areas[areaId], kind: areas[areaId].kind === 'relief' ? 'village' : areas[areaId].kind } } };
+    return { paths: { ...doc.paths, ...streets }, areas: { ...areas, [areaId]: { ...areas[areaId], kind: areas[areaId].kind === 'relief' || (town && areas[areaId].kind === 'village') ? (town ? 'city' : 'village') : areas[areaId].kind } } };
   });
   // ---- the village's ground: the place's own land
   const change = paintFields(land, plan, fields.reach, own, [...plan.buildings, ...plan.plots.filter((p) => p.use !== 'jetty').map(planOf)], fields.strips);
-  if (change) areaLands.strokeEnded(land, change, t('Generate a village'));
+  if (change) areaLands.strokeEnded(land, change, label);
   // (the two are one act: undone and done again together)
-  if (history.depth === depth + 2) history.joinTop(2, t('Generate a village'));
+  if (history.depth === depth + 2) history.joinTop(2, label);
+  const told = { n: plan.buildings.length, m: links.length };
   st.notify(
-    links.length
-      ? t('A village of {n} houses was made, joined by road to {m} of its neighbours: all of it can be changed by hand', { n: plan.buildings.length, m: links.length })
-      : t('A village of {n} houses was made: its streets, houses and fields can be changed by hand', { n: plan.buildings.length }),
+    town
+      ? links.length
+        ? t('A town of {n} buildings was made, {m} roads led to it from its neighbours: all of it can be changed by hand', told)
+        : t('A town of {n} buildings was made: its streets, houses and fields can be changed by hand', told)
+      : links.length
+        ? t('A village of {n} houses was made, joined by road to {m} of its neighbours: all of it can be changed by hand', told)
+        : t('A village of {n} houses was made: its streets, houses and fields can be changed by hand', told),
   );
   // (the view is brought to the village: it stands where the land said, not where the view was)
   if (!at) {
@@ -300,3 +327,9 @@ export async function generateVillage(areaId: string, at?: [number, number], for
   }
   return plan.buildings.length;
 }
+
+/** A village generated in a place (see generateSettlement). */
+export const generateVillage = (areaId: string, at?: [number, number], form?: VillageForm) => generateSettlement(areaId, 'village', at, form);
+
+/** A town generated in a place (see generateSettlement). */
+export const generateTown = (areaId: string, at?: [number, number]) => generateSettlement(areaId, 'town', at);

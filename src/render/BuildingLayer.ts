@@ -34,7 +34,7 @@ in vec4 vColor;
 // metres along the eaves and down the slope, and the roofing's pattern (0: none); on a plot: metres
 // from its corner along it and across, and what it is (6 a kitchen garden, 7 an orchard, 8 a pen,
 // 10 the green, 11 to 16 a strip of the common fields by its crop, 17 a woodyard, 18 an apiary,
-// 19 drying racks, 20 a paddock, 21 a jetty)
+// 19 drying racks, 20 a paddock, 21 a jetty, 22 a market square, 23 a town house's yard)
 in vec3 vPat;
 // a plot's sides, metres, and a number of its own (its chances)
 in vec3 vExt;
@@ -207,6 +207,20 @@ vec4 plotGround(vec2 p, vec2 size, float kind, vec3 base, float seed, float mpp)
     float worn = (1.0 - smoothstep(2.0, 9.0, length(p - vec2(size.x * 0.5, 0.0)))) * 0.8 + (1.0 - smoothstep(0.4, 2.2, edge)) * 0.4 + smoothstep(0.62, 0.8, cloud(q / 7.0)) * 0.35;
     col = mix(grazed, SOIL * 1.4 * (0.92 + 0.16 * crumb), clamp(worn, 0.0, 0.85));
     col = mix(col, SOIL * 0.8, smoothstep(0.86, 0.93, soft(q / 0.5 + 70.0)) * 0.6);
+  } else if (kind > 21.5 && kind < 22.5) {
+    // a market square: cobbles, worn smooth and paler where the carts and the feet go, weeds at its edges
+    vec2 cb = floor(p / 0.42 + vec2(0.5 * mod(floor(p.y / 0.42), 2.0), 0.0));
+    float stone = 0.9 + 0.2 * hash(cb + seed);
+    col = vec3(0.6, 0.57, 0.51) * mix(1.0, stone, clamp(1.0 - mpp / 0.35, 0.0, 1.0)) * (0.94 + 0.12 * stand);
+    col = mix(col, vec3(0.68, 0.64, 0.56), smoothstep(0.45, 0.7, cloud(q / 11.0 + 20.0)) * 0.5);
+    col = mix(col, grass * 0.9, smoothstep(0.6, 0.85, soft(q / 1.7 + 40.0)) * (1.0 - smoothstep(0.5, 3.5, edge)) * 0.7);
+    cover = smoothstep(0.0, 1.0, edge + wander * 0.5);
+  } else if (kind > 22.5) {
+    // the yard behind a town house: trodden earth, a woodpile, a midden, weeds along the walls
+    col = mix(SOIL * 1.45, vec3(0.58, 0.52, 0.4), 0.4 + 0.3 * stand) * (0.92 + 0.16 * crumb);
+    col = mix(col, grass * 0.92, smoothstep(0.55, 0.8, soft(q / 1.9 + 30.0)) * 0.55);
+    col = mix(col, SOIL * 0.8, smoothstep(0.8, 0.9, soft(q / 2.3 + 60.0)) * 0.6);
+    cover = smoothstep(0.0, 0.8, edge);
   } else {
     // a jetty: planks laid across two beams, out over the water
     float plank = floor(p.x / 0.32);

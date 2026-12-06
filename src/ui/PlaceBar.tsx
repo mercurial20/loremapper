@@ -1,7 +1,7 @@
 import { SquareDashed, Wand2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { setPlaceKind } from '../editor/buildings';
-import { generateVillage } from '../editor/village';
+import { generateTown, generateVillage } from '../editor/village';
 import type { AreaKind } from '../model/types';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
@@ -32,10 +32,15 @@ export function PlaceBar() {
           </option>
         ))}
       </select>
-      {/* (a village can be generated: the other kinds are placed by hand for now) */}
+      {/* (a village and a town can be generated: the other kinds are placed by hand for now) */}
       {(kind === 'village' || kind === 'relief' || kind === undefined) && (
         <button className="btn small" onClick={generate} title={t('A village is made where the lie of the place suits one best: on level dry ground with water at hand, apart from the settlements that are there; with its streets, houses, plots and fields. One step to undo; everything can then be changed by hand.')}>
           <Wand2 size={13} /> {t('Generate a village')}
+        </button>
+      )}
+      {(kind === 'city' || kind === 'relief' || kind === undefined) && (
+        <button className="btn small" onClick={() => void generateTown(id)} title={t('A market town is made where the lie of the place suits one best: a market square with its hall, the church and the town hall by it, streets out of it to the roads, some hundreds of houses, close in the middle; and the villages about it are joined to it by road. One step to undo; everything can then be changed by hand.')}>
+          <Wand2 size={13} /> {t('Generate a town')}
         </button>
       )}
       <button className="btn small" onClick={() => set({ insideArea: null })} title={t('Leave the area (Esc)')}>
