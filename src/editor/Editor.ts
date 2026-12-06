@@ -252,6 +252,25 @@ class Editor {
   private syncDoc(doc: MapDocument, prev: MapDocument | null) {
     const L = this.layers;
     if (!L || !this.renderer) return;
+    this.syncLayers(doc, prev);
+    // drop selections that no longer exist
+    const sel = useEditor.getState().selection;
+    const alive = sel.filter((r) => {
+      if (r.kind === 'object') return !!doc.objects[r.id];
+      if (r.kind === 'path') return !!doc.paths[r.id];
+      if (r.kind === 'territory') return !!doc.territories[r.id];
+      if (r.kind === 'label') return !!doc.labels[r.id];
+      return true;
+    });
+    if (alive.length !== sel.length) useEditor.getState().select(alive);
+    L.overlay.setContext(doc, useEditor.getState().selection);
+    this.renderer.requestRender();
+  }
+
+  /** The layers drawn from a document: what of it differs from `prev` (all of it, given none) is drawn again. */
+  private syncLayers(doc: MapDocument, prev: MapDocument | null) {
+    const L = this.layers;
+    if (!L || !this.renderer) return;
     if (!prev || doc.objects !== prev.objects || doc.objectLayers !== prev.objectLayers) L.objects.sync(doc);
     if (!prev || doc.areas !== prev.areas) {
       L.buildings.sync(doc.areas);
@@ -278,18 +297,18 @@ class Editor {
     if (!prev || doc.reference !== prev.reference) L.reference.sync(doc);
     if (prev && doc.peaks !== prev.peaks) this.peaks.resolveNow();
     if (!prev || doc.view !== prev.view || doc.systemLayers !== prev.systemLayers) this.applyView();
-    // drop selections that no longer exist
-    const sel = useEditor.getState().selection;
-    const alive = sel.filter((r) => {
-      if (r.kind === 'object') return !!doc.objects[r.id];
-      if (r.kind === 'path') return !!doc.paths[r.id];
-      if (r.kind === 'territory') return !!doc.territories[r.id];
-      if (r.kind === 'label') return !!doc.labels[r.id];
-      return true;
-    });
-    if (alive.length !== sel.length) useEditor.getState().select(alive);
-    L.overlay.setContext(doc, useEditor.getState().selection);
-    this.renderer.requestRender();
+  }
+
+  /**
+   * The layers drawn from another document than the kept one, `from` being the one they are drawn
+   * from now: the players' map while a picture of it is taken (see model/secrets.ts). Called the
+   * other way round, it brings the kept one back. Nothing that is kept changes.
+   */
+  showDocument(doc: MapDocument, from: MapDocument) {
+    if (doc === from) return;
+    this.syncLayers(doc, from);
+    this.finishRivers();
+    this.renderer?.requestRender();
   }
 
   /** The settlements of the map, marked as the view asks (see render/SettlementLayer.ts): their names written as the names of places are. */

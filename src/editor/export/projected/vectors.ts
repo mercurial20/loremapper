@@ -2,7 +2,7 @@ import { assetLibrary } from '../../../assets/library';
 import { polygonCentroid } from '../../../core/math';
 import { namedPieces } from '../../../model/realms';
 import { formatHeight } from '../../../core/units';
-import type { MapLabel, NameGroup, NameStyle } from '../../../model/types';
+import type { MapDocument, MapLabel, NameGroup, NameStyle } from '../../../model/types';
 import { objectSize } from '../../../assets/objectGeometry';
 import { labelGroup, labelStyle, mapLong, MIN_ICON_PX, MIN_NAME_PX, objectNameGroup, objectNameStyle, objectShowsName, pathNameGroup, pathNameStyle, pathShowsName, peakNameGroup, peakNameStyle, readableAt, screenPx } from '../../../model/names';
 import { besidePath, pathAnchor } from '../../../render/NameLayer';
@@ -18,6 +18,8 @@ import { PI } from './source';
 import { drawText, fontCss } from './text';
 
 export interface VectorOptions {
+  /** The document drawn (default: the kept one; a picture for the players is drawn from theirs). */
+  doc?: MapDocument;
   includePeaks: boolean;
   /** Territories, rivers and roads (the live view gets them from the terrain render instead). */
   shapes: boolean;
@@ -29,7 +31,7 @@ export interface VectorOptions {
 /** What lies over the land on a projected picture: realms, rivers and roads, symbols, names and peaks, each drawn through the painter's projection in the map's style. */
 export function drawVectors(p: Painter, style: StylePreset, opts: VectorOptions) {
   const ctx = p.ctx;
-  const doc = useDoc.getState().doc;
+  const doc = opts.doc ?? useDoc.getState().doc;
   const sys = doc.systemLayers;
   const u = p.u;
   const includePeaks = opts.includePeaks;

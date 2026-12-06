@@ -3,7 +3,7 @@ import { STYLE_PRESETS } from '../../../render/styles';
 import { useDoc } from '../../../store/docStore';
 import { useEditor } from '../../../store/editorStore';
 import { editor } from '../../Editor';
-import type { FogExport } from '../image';
+import { docFor, type FogExport } from '../image';
 import { downloadBlob, safeFileName } from '../../png';
 import { t } from '../../../i18n';
 import { Painter } from './Painter';
@@ -43,7 +43,7 @@ export async function drawProjected(canvas: HTMLCanvasElement, o: ProjectedExpor
   const W = canvas.width;
   const H = canvas.height;
   const ctx = canvas.getContext('2d')!;
-  const doc = useDoc.getState().doc;
+  const doc = docFor(o.fog);
   const style = STYLE_PRESETS[doc.view.style] ?? STYLE_PRESETS.parchment;
   const globe = o.projection.id === 'orthographic';
   const tick = async (stage: string, f: number) => {
@@ -57,7 +57,7 @@ export async function drawProjected(canvas: HTMLCanvasElement, o: ProjectedExpor
   // load every symbol's picture first, so drawing is one synchronous pass
   const ids = [...new Set(Object.values(doc.objects).map((x) => x.assetId))];
   const pics = new Map(await Promise.all(ids.map(async (id) => [id, await assetImage(id)] as const)));
-  drawVectors(painter, style, { includePeaks: o.includePeaks, shapes: true, image: (id) => pics.get(id) ?? null, screenScale: o.screenScale });
+  drawVectors(painter, style, { doc, includePeaks: o.includePeaks, shapes: true, image: (id) => pics.get(id) ?? null, screenScale: o.screenScale });
   if (src.fog) {
     const fog = await reproject(proj, src.fog, src.w, src.h, W, H, false, (f) => tick(t('Reprojecting the fog…'), f));
     const layer = document.createElement('canvas');

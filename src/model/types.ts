@@ -30,6 +30,8 @@ export interface MapObject {
   z: number;
   locked: boolean;
   hidden: boolean;
+  /** Kept from the players: on the map as ever, left out of a picture of it made for them (see secrets.ts). */
+  secret?: boolean;
   name: string;
   description: string;
   meta: Record<string, string>;
@@ -78,6 +80,8 @@ export interface PathFeature {
   oxbow?: boolean;
   name: string;
   hidden: boolean;
+  /** Kept from the players: on the map as ever, left out of a picture of it made for them (see secrets.ts). */
+  secret?: boolean;
   locked: boolean;
   /** Write the name on the map along it (default: whenever it has a name). */
   showName?: boolean;
@@ -215,6 +219,8 @@ export interface Territory {
   labelPos: Vec2 | null;
   description: string;
   hidden: boolean;
+  /** Kept from the players: on the map as ever, left out of a picture of it made for them (see secrets.ts). */
+  secret?: boolean;
   locked: boolean;
   /** Fill only: no wash or line along the outline (its borders are drawn apart, none along a shore). */
   fillOnly?: boolean;
@@ -264,6 +270,8 @@ export interface MapLabel {
   curve: number;
   opacity: number;
   hidden: boolean;
+  /** Kept from the players: on the map as ever, left out of a picture of it made for them (see secrets.ts). */
+  secret?: boolean;
   locked: boolean;
   /** The name group whose style it takes (default: Labels; a region's name: Lands or Waters). */
   group?: string;

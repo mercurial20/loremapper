@@ -6,6 +6,7 @@ import { useDoc } from '../../../store/docStore';
 import { useEditor } from '../../../store/editorStore';
 import { useTranslation } from 'react-i18next';
 import { ReferenceItem } from './ReferenceItem';
+import { SetAside } from './SetAside';
 import { SYSTEM } from './systemLayers';
 
 /**
@@ -139,6 +140,7 @@ export function LayersPanel({ only, reference = !only }: { only?: SystemLayerId[
         })}
         {reference && !refAbove && <ReferenceItem />}
       </ul>
+      <SetAside only={only} />
     </div>
   );
 }

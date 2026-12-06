@@ -3,9 +3,10 @@ import type { Territory, Vec2 } from './types';
 
 /**
  * What the pieces of one realm share. The rest is each piece's own: its outline, whether and how
- * large its name stands on the map, hidden, locked.
+ * large its name stands on the map, hidden, locked. (A realm kept from the players is kept from them
+ * whole: `secret` is shared.)
  */
-export const REALM_SHARED = ['name', 'type', 'color', 'fillOpacity', 'borderColor', 'borderStyle', 'borderWidth', 'description'] as const;
+export const REALM_SHARED = ['name', 'type', 'color', 'fillOpacity', 'borderColor', 'borderStyle', 'borderWidth', 'description', 'secret'] as const;
 
 type Territories = Record<string, Territory>;
 

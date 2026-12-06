@@ -26,7 +26,7 @@ export function sourceWidth(p: ProjectionParams, outW: number): number {
 
 export async function renderProjectionSource(srcW: number, fog: FogExport, onProgress?: (f: number) => void): Promise<ProjectionSource> {
   const h = srcW / 2;
-  const terrain = await renderWorldPixels(srcW, h, 'terrain', (f) => onProgress?.(fog === 'revealed' ? f / 2 : f));
+  const terrain = await renderWorldPixels(srcW, h, 'terrain', (f) => onProgress?.(fog === 'revealed' ? f / 2 : f), fog === 'revealed');
   const fogPx = fog === 'revealed' ? await renderWorldPixels(srcW, h, 'fog', (f) => onProgress?.(0.5 + f / 2)) : null;
   return { w: srcW, h, terrain, fog: fogPx };
 }

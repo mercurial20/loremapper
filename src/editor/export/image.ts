@@ -1,12 +1,21 @@
 import { RenderTexture } from 'pixi.js';
 import { Camera } from '../../render/Camera';
+import { playersDoc } from '../../model/secrets';
+import type { MapDocument } from '../../model/types';
 import { useDoc } from '../../store/docStore';
 import { useEditor } from '../../store/editorStore';
 import { editor } from '../Editor';
 import { downloadBlob, encodePng, safeFileName } from '../png';
 import { t } from '../../i18n';
 
+/**
+ * For whom the picture is. `none`: the master's, the whole map with no fog over it and its secrets
+ * on it. `revealed`: the players', the fog as they see it and what is kept from them left out.
+ */
 export type FogExport = 'none' | 'revealed';
+
+/** The document a picture is drawn from: the kept one, or the players' (see model/secrets.ts). */
+export const docFor = (fog: FogExport): MapDocument => (fog === 'revealed' ? playersDoc(useDoc.getState().doc) : useDoc.getState().doc);
 
 export interface ImageExportOptions {
   region: 'world' | 'view';
@@ -38,6 +47,9 @@ export function exportSize(o: Pick<ImageExportOptions, 'region' | 'width'>): { w
 async function renderToPng(x0: number, y0: number, x1: number, y1: number, outW: number, outH: number, o: ImageExportOptions, text?: Record<string, string>) {
   const r = editor.renderer!;
   const L = editor.layers!;
+  const kept = useDoc.getState().doc;
+  const shown = docFor(o.fog);
+  editor.showDocument(shown, kept);
   editor.finishRivers();
   const zoom = outW / (x1 - x0);
   const overlayVisible = L.overlay.container.visible;
@@ -128,6 +140,7 @@ async function renderToPng(x0: number, y0: number, x1: number, y1: number, outW:
     L.peaks.container.visible = peaksVisible;
     L.reference.container.visible = refVisible;
     r.fogPreviewOverride = null;
+    editor.showDocument(kept, shown);
     r.applyStyle(useDoc.getState().doc, useDoc.getState().meta!, useEditor.getState().fogPreview);
     r.renderFrame();
   }
@@ -139,12 +152,15 @@ async function renderToPng(x0: number, y0: number, x1: number, y1: number, outW:
  * vector layers themselves), the terrain with borders, rivers and roads (the
  * mini globe), or the fog alone over a transparent background. Small images
  * (one band) are rendered without yielding, so the view never shows a frame
- * with layers hidden.
+ * with layers hidden. `players`: drawn from the players' document (a secret river is not on it).
  */
-export async function renderWorldPixels(outW: number, outH: number, what: 'terrain' | 'map' | 'fog', onProgress?: (f: number) => void): Promise<Uint8ClampedArray> {
+export async function renderWorldPixels(outW: number, outH: number, what: 'terrain' | 'map' | 'fog', onProgress?: (f: number) => void, players = false): Promise<Uint8ClampedArray> {
   const r = editor.renderer!;
   const L = editor.layers!;
   const m = editor.model!;
+  const kept = useDoc.getState().doc;
+  const shown = players ? playersDoc(kept) : kept;
+  editor.showDocument(shown, kept);
   editor.finishRivers();
   const vectorRoots = (what === 'map' ? [L.objects, L.names, L.labels, L.peaks, L.overlay] : [L.territories, L.borders, L.paths, L.objects, L.names, L.labels, L.peaks, L.overlay]).map((l) => l.container);
   // exports include the tracing picture only when asked to; the fog pass never does
@@ -199,6 +215,7 @@ export async function renderWorldPixels(outW: number, outH: number, what: 'terra
     r.fog.container.visible = fogVisible;
     r.renderer.background.alpha = bgAlpha;
     r.fogPreviewOverride = null;
+    editor.showDocument(kept, shown);
     r.applyStyle(useDoc.getState().doc, useDoc.getState().meta!, useEditor.getState().fogPreview);
     r.renderFrame();
   }
@@ -227,7 +244,7 @@ export async function exportImage(o: ImageExportOptions) {
     const blob = await renderToPng(x0, y0, x1, y1, width, height, o, {
       Title: meta.name,
       Software: 'Loremapper',
-      Description: o.fog === 'revealed' ? 'Player map (revealed areas only)' : 'Complete map',
+      Description: o.fog === 'revealed' ? 'Player map (revealed areas only, secrets left out)' : 'Complete map',
     });
     downloadBlob(blob, `${safeFileName(meta.name)}${o.fog === 'revealed' ? '-player' : ''}-${width}x${height}.png`);
   } finally {

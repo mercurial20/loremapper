@@ -6,7 +6,8 @@ import { useDoc } from '../../../store/docStore';
 import { PROJECTIONS, type ProjectionId, type ProjectionParams } from '../../../core/projections';
 import { exportProjectedImage, nameScale } from '../../../editor/export/projected/projectedImage';
 import { projectedSize } from '../../../editor/export/projected/source';
-import { Segmented, Select, Slider, Toggle } from '../../controls/controls';
+import { Hint, Segmented, Select, Slider, Toggle } from '../../controls/controls';
+import { setAside } from '../../../model/secrets';
 import { ProjectionPreview } from '../ProjectionPreview';
 import { setReference } from '../../../editor/commands';
 import { useTranslation } from 'react-i18next';
@@ -27,6 +28,8 @@ export function ImageExport({ shown, run }: { shown: boolean; run: RunExport }) 
   const [peaks, setPeaks] = useState(true);
   const [shrinkNames, setShrinkNames] = useState(false);
   const flat = meta?.planet.mapType === 'flat';
+  // (how many things the players' map leaves out)
+  const secrets = useDoc((st) => setAside(st.doc).secret.filter((x) => !st.doc[x.kind === 'territory' ? 'territories' : x.kind === 'path' ? 'paths' : x.kind === 'object' ? 'objects' : 'labels'][x.id].hidden).length);
   // the tracing picture: shown in images per its own setting
   const reference = useDoc((s) => s.doc.reference);
   // start from what's on screen: the projection being viewed, centred as it is
@@ -116,14 +119,23 @@ export function ImageExport({ shown, run }: { shown: boolean; run: RunExport }) 
         options={(projected ? PROJECTED_WIDTHS : WIDTHS).map((w) => ({ value: String(w), label: `${w}px` }))}
       />
       <Segmented
-        label={t('Fog of war')}
+        label={t('The map is for')}
         value={fog}
         onChange={setFog}
         options={[
-          { value: 'none', label: t('Complete map (no fog)') },
-          { value: 'revealed', label: t('Revealed areas only (player map)') },
+          { value: 'none', label: t('The master (all of it)') },
+          { value: 'revealed', label: t('The players') },
         ]}
       />
+      <Hint>
+        {fog === 'none'
+          ? secrets
+            ? t('Master’s map: no fog over it, and its secret things on it ({n}).', { n: secrets })
+            : t('Master’s map: the whole map, no fog over it.')
+          : secrets
+            ? t('Players’ map: fogged areas are covered, and the secret things are left out ({n}).', { n: secrets })
+            : t('Players’ map: fogged areas are covered. Nothing on this map is marked secret.')}
+      </Hint>
       <Toggle label={t('Include peak markers')} checked={peaks} onChange={setPeaks} />
       <Toggle label={t('Shrink names')} checked={shrinkNames} onChange={setShrinkNames} hint={t('Off: names look as on screen. On: they keep their size in pixels and come out smaller on a large image.')} />
       {reference && (
