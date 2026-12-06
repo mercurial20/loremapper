@@ -35,13 +35,14 @@ import { breadth, layOut, lineOf, nearestWater, slopeAt, thin, type PlannedStree
  * house, a paved yard between: the share in its middle, farther out, and in its suburbs: the
  * larger the town the dearer its ground, and what was garden is built over, as towns were
  * through the centuries, which Conzen called the burgage cycle); and how many of the rest, out
- * of the middle, keep a garden and not a yard.
+ * of the middle, keep a garden and not a yard; and how far from its middle streets run round
+ * it, from one street out of the square to the next, as shares of its reach.
  */
 export type TownSize = 'town' | 'city' | 'metropolis';
-const SIZES: Record<TownSize, { core: number; town: number; arms: number; parishes: number; great: number; square: number; fieldsM: number; walls: number; filled: [number, number, number]; gardens: number }> = {
-  town: { core: 105, town: 215, arms: 4, parishes: 0, great: 1, square: 1, fieldsM: 900, walls: 1, filled: [0.4, 0.12, 0], gardens: 0.45 },
-  city: { core: 155, town: 335, arms: 6, parishes: 3, great: 2, square: 1.3, fieldsM: 1100, walls: 1, filled: [0.8, 0.45, 0.05], gardens: 0.15 },
-  metropolis: { core: 210, town: 470, arms: 8, parishes: 6, great: 4, square: 1.6, fieldsM: 1300, walls: 2, filled: [0.95, 0.65, 0.12], gardens: 0.05 },
+const SIZES: Record<TownSize, { core: number; town: number; arms: number; parishes: number; great: number; square: number; fieldsM: number; walls: number; filled: [number, number, number]; gardens: number; rounds: number[] }> = {
+  town: { core: 105, town: 215, arms: 4, parishes: 0, great: 1, square: 1, fieldsM: 900, walls: 1, filled: [0.4, 0.12, 0], gardens: 0.45, rounds: [0.64] },
+  city: { core: 155, town: 335, arms: 6, parishes: 3, great: 2, square: 1.3, fieldsM: 1100, walls: 1, filled: [0.8, 0.45, 0.05], gardens: 0.15, rounds: [0.42, 0.76] },
+  metropolis: { core: 210, town: 470, arms: 8, parishes: 6, great: 4, square: 1.6, fieldsM: 1300, walls: 2, filled: [0.95, 0.65, 0.12], gardens: 0.05, rounds: [0.3, 0.5, 0.8] },
 };
 /** How deep the plot behind a house is where its back is built on, metres, by how far out it stands: short, for the ground is dear. */
 const FILLED_DEPTHS = [[20, 14, 10], [26, 18, 12], [34, 24]];
@@ -286,7 +287,8 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     let side = rnd() < 0.5 ? 1 : -1;
     for (let d = first; d < len - 25; d += every()) {
       const p = pointAlong(line, s, d);
-      if (!p) continue;
+      // (not where a street round the town leaves this one: that is the lane there)
+      if (!p || roundAt.some((r) => Math.abs(farM(p.x, p.y) - r) < 26)) continue;
       const lane = lay([p.x, p.y], Math.atan2(p.tx * side, -p.ty * side) + (rnd() - 0.5) * 0.4, length(), false);
       if (lane) out.push(lane);
       side = -side;
@@ -294,6 +296,44 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     return out;
   };
   const lines: RoadLine[] = arms.filter((l): l is RoadLine => !!l);
+  // ---- streets round the town, from one street out of the square to the next: with them the town is of blocks, each built
+  // round its edge, and a lane ends at a street and not blind (a planned town has its own, by a line)
+  const roundAt: number[] = [];
+  if (form !== 'grid') {
+    for (const share of size.rounds) {
+      const far = TOWN_M * share;
+      // (where each street out of the square is so far from the middle, and which way from the middle that is)
+      const hits: { x: number; y: number; a: number }[] = [];
+      for (const arm of lines) {
+        const hit = arm.pts.find((p) => farM(...p) >= far);
+        if (hit) hits.push({ x: hit[0], y: hit[1], a: Math.atan2((hit[1] - cy) * s.my, (hit[0] - cx) * s.mx) });
+      }
+      if (hits.length < 2) continue;
+      hits.sort((p, q) => p.a - q.a);
+      let laidAny = false;
+      for (let k = 0; k < hits.length; k++) {
+        const from = hits[k];
+        const to = hits[(k + 1) % hits.length];
+        const turn = (to.a - from.a + 2 * Math.PI) % (2 * Math.PI) || 2 * Math.PI;
+        if (turn > 2.6) continue;
+        const r0 = farM(from.x, from.y);
+        const r1 = farM(to.x, to.y);
+        const steps = Math.max(2, Math.ceil((far * turn) / 24));
+        const sway = (rnd() - 0.5) * 0.12;
+        const pts: [number, number][] = [];
+        for (let i = 0; i <= steps; i++) {
+          const f = i / steps;
+          const r = (r0 + (r1 - r0) * f) * (1 + sway * Math.sin(Math.PI * f));
+          pts.push([cx + (Math.cos(from.a + turn * f) * r) / s.mx, cy + (Math.sin(from.a + turn * f) * r) / s.my]);
+        }
+        const zone = withinWall(...pts[0]);
+        if (pts.some((p) => !env.inPlace(...p) || env.wetAt(...p) || withinWall(...p) !== zone || byWall(...p, 10) || overlaps({ id: '', x: p[0], y: p[1], w: 4, d: 4, rot: 0, storeys: 1, roof: 'flat', cover: 'tile' }, lot, s, 2))) continue;
+        lines.push(push({ id: env.newId(), points: thin(pts), widthM: LANE_M + 1, main: false }));
+        laidAny = true;
+      }
+      if (laidAny) roundAt.push(far);
+    }
+  }
   if (form === 'grid') {
     // (a planned town: streets off the high street every 72 m, both ways, by a line; then the cross streets, through them all)
     for (const [k, how] of [[0, 'straight'], [1, 'straight'], [2, 'across'], [3, 'across']] as const) {
