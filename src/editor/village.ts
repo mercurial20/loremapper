@@ -1,3 +1,4 @@
+import { track, type EventProps } from '../analytics';
 import { smoothstep, uid } from '../core/math';
 import { BIOMES } from '../core/planet';
 import { t } from '../i18n';
@@ -656,10 +657,17 @@ export async function generateCountry(areaId: string): Promise<number> {
       villages++;
     }
     if (history.depth > depth + 1) history.joinTop(history.depth - depth, t('Generate a town and its villages'));
+    track('settlement_generated', builtAs(town, 'country'));
     st.notify(t('A town and {m} villages about it were made, joined by roads: all of it can be changed by hand', { m: villages }));
     flyTo({ x: area.x, y: area.y, w: area.w, h: area.h }, 0.9);
     return villages;
   });
+}
+
+/** What is counted of a settlement built (see analytics.ts): what it is, a town's size, whose it is, and whether its people was the user's choice or the land's. */
+function builtAs(p: Prepared, what: SettlementKind | 'country'): EventProps<'settlement_generated'> {
+  const style = p.env.style;
+  return { what, ...(p.town ? { size: p.size } : {}), ...(style ? { people: style.culture, faith: style.faith } : {}), by: useEditor.getState().settleCulture === 'auto' ? 'land' : 'user' };
 }
 
 /** How many sites are offered for a settlement, and how near an offered site's mark a click is its own, px. */
@@ -701,6 +709,7 @@ export async function offerSites(areaId: string, what: SettlementKind): Promise<
     return;
   }
   st.set({ sitePick: { area: areaId, what, sites } });
+  track('settlement_plan', { action: 'offered' });
   flyTo({ x: area.x, y: area.y, w: area.w, h: area.h }, 0.85);
 }
 
@@ -738,7 +747,14 @@ export async function buildPreviewed(): Promise<void> {
     previewed = null;
     useEditor.getState().set({ planPreview: null });
     await shown(t('Building…'));
-    await buildSettlement(p, { fly: false });
+    try {
+      if (!(await buildSettlement(p, { fly: false }))) return;
+    } catch (e) {
+      track('operation_failed', { op: 'settle' });
+      throw e;
+    }
+    track('settlement_plan', { action: 'build' });
+    track('settlement_generated', builtAs(p, p.what));
   });
 }
 
@@ -766,6 +782,7 @@ export async function pickSite(x: number, y: number, offer?: number): Promise<vo
     st.notify(t('Click within the place: a settlement is generated in the place you are in.'), 'error');
     return;
   }
+  track('settlement_plan', { action: hit ? 'site_offered' : 'site_own' });
   // (its plan is shown first: it is built when the user says so)
   await previewSettlement(pick.area, pick.what, at);
 }

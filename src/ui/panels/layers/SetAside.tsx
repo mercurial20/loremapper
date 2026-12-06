@@ -1,3 +1,4 @@
+import { track } from '../../../analytics';
 import { ChevronDown, ChevronRight, Eye, EyeOff, HatGlasses } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -41,7 +42,7 @@ export function SetAside({ only }: { only?: SystemLayerId[] }) {
         <li key={x.kind + x.id} className={'layer-item aside' + (picked ? ' active' : '')}>
           <div className="layer-row">
             {which === 'hidden' ? (
-              <button className="icon-btn small on" onClick={() => markThings([x], { hidden: false }, t('Show'))} title={t('Show on the map again')}>
+              <button className="icon-btn small on" onClick={() => (track('set_aside', { action: 'show' }), markThings([x], { hidden: false }, t('Show')))} title={t('Show on the map again')}>
                 <EyeOff size={13} />
               </button>
             ) : (
@@ -49,7 +50,7 @@ export function SetAside({ only }: { only?: SystemLayerId[] }) {
                 <HatGlasses size={13} />
               </button>
             )}
-            <button className="layer-name" onClick={() => goToThing(x)} title={t('Select it and go to it')}>
+            <button className="layer-name" onClick={() => (track('set_aside', { action: 'go' }), goToThing(x))} title={t('Select it and go to it')}>
               {own || kind}
               {own && <em>{kind}</em>}
             </button>
@@ -73,7 +74,7 @@ export function SetAside({ only }: { only?: SystemLayerId[] }) {
             'hidden',
             t('Hidden'),
             hidden.length,
-            <button className="btn small" onClick={() => markThings(hidden, { hidden: false }, t('Show all'))} title={t('Show every hidden thing on the map again')}>
+            <button className="btn small" onClick={() => (track('set_aside', { action: 'show_all' }), markThings(hidden, { hidden: false }, t('Show all')))} title={t('Show every hidden thing on the map again')}>
               <Eye size={13} /> {t('Show all')}
             </button>,
           )}

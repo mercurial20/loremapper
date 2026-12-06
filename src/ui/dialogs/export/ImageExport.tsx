@@ -159,7 +159,7 @@ export function ImageExport({ shown, run }: { shown: boolean; run: RunExport }) 
                 projected
                   ? exportProjectedImage({ projection, width: Math.min(width, 8192), fog, includePeaks: peaks, screenScale: nameScale(Math.min(width, 8192), Math.min(width, 8192), shrinkNames) })
                   : exportImage({ region, width, fog, includePeaks: peaks, shrinkNames }),
-              { format: 'image', projection: flat ? 'flat' : projection.id },
+              { format: 'image', projection: flat ? 'flat' : projection.id, audience: fog === 'revealed' ? 'players' : 'master', secrets: secrets ? 'some' : 'none' },
               true,
             )
           }

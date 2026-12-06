@@ -1,3 +1,4 @@
+import { track } from '../../../analytics';
 import { RefreshCw, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatNumber } from '../../../i18n';
@@ -65,10 +66,10 @@ export function BuildingOptions() {
         <div className="field settlement-whole">
           <span>{t('Its settlement: {n} buildings', { n: whole.buildings.length })}</span>
           <div className="row">
-            <button type="button" className="btn small" onClick={() => void rebuildSettlement(whole)} title={t('The settlement is taken away and another is planned where it stood: its plan is shown, to build or to give up (undo brings the old one back)')}>
+            <button type="button" className="btn small" onClick={() => (track('settlement_changed', { action: 'rebuild' }), void rebuildSettlement(whole))} title={t('The settlement is taken away and another is planned where it stood: its plan is shown, to build or to give up (undo brings the old one back)')}>
               <RefreshCw size={13} /> {t('Build anew')}
             </button>
-            <button type="button" className="btn small danger" onClick={() => confirm(t('Remove this settlement: its {n} buildings, their plots, its fields and its streets? One step of undo brings it back.', { n: whole.buildings.length })) && removeSettlement(whole)} title={t('Take the whole settlement away')}>
+            <button type="button" className="btn small danger" onClick={() => confirm(t('Remove this settlement: its {n} buildings, their plots, its fields and its streets? One step of undo brings it back.', { n: whole.buildings.length })) && (track('settlement_changed', { action: 'remove' }), removeSettlement(whole))} title={t('Take the whole settlement away')}>
               <Trash2 size={13} /> {t('Remove settlement')}
             </button>
           </div>

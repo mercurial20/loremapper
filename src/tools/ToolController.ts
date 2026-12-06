@@ -175,7 +175,10 @@ function toolController() {
     const shown = useEditor.getState().planPreview;
     if (e.button === 0 && shown) {
       const a = useDoc.getState().doc.areas[shown.area];
-      if (a && x >= a.x && y >= a.y && x <= a.x + a.w && y <= a.y + a.h) void previewSettlement(shown.area, shown.what, [x, y]);
+      if (a && x >= a.x && y >= a.y && x <= a.x + a.w && y <= a.y + a.h) {
+        track('settlement_plan', { action: 'site_own' });
+        void previewSettlement(shown.area, shown.what, [x, y]);
+      }
       return;
     }
     if (e.button === 1 || e.button === 2 || s.tool === 'pan') {

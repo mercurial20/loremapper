@@ -1,3 +1,4 @@
+import { track } from '../analytics';
 import { BIOMES } from '../core/planet';
 import { t } from '../i18n';
 import { rectAround, rectKm, type Rect } from '../model/areas';
@@ -210,6 +211,10 @@ export async function settle(r: Rect, density: Density): Promise<number> {
     if (!count) st.notify(t('Nothing could be built here: the land had no room for a settlement where one was looked for.'), 'error');
     else st.notify(stop.stopped() ? t('Stopped. Made so far: {list}. Undo takes all of it away.', { list: madeText(made) }) : t('The land is settled: {list}, joined by roads. Undo takes all of it away.', { list: madeText(made) }));
     if (count) flyTo(r, 0.9);
+    if (count) track('land_settled', { places: count < 10 ? '1-9' : count < 30 ? '10-29' : '30+', density, people: style.culture, faith: style.faith, end: stop.stopped() ? 'stopped' : 'done' });
     return count;
+  }).catch((e: unknown) => {
+    track('operation_failed', { op: 'settle' });
+    throw e;
   });
 }

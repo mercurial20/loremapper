@@ -416,17 +416,24 @@ uses two small analytics services and a counter, only so we can see whether the 
 - [Cloudflare Web Analytics](https://www.cloudflare.com/web-analytics/) counts
   visits, where visitors come from (referrers, countries) and page load speed.
 - [PostHog](https://posthog.com/) counts a few actions, each sent as just its name, its
-  time and at most a couple of fixed labels:
+  time and a few fixed labels:
 
   | Event | Labels (always from a fixed list) |
   |---|---|
   | a map was created | planet or flat; generated, built-in world or empty |
   | a world was generated | the kind of world (e.g. continents, sand planet, built-in world), the realism level and which generator made it (procedural or real land) |
   | a map was edited, a saved map reopened (once per visit each) | — |
-  | a map was exported | image, heightmap or project; the image's projection |
+  | a map was exported | image, heightmap or project; the image's projection; whether it was made for the master or for the players, and whether the map had anything marked secret (yes or no) |
   | a project was imported, a reference image added, *Share on r/LoreMapper* clicked | — |
   | a tool, map style or projection was used (once per visit for each) | the tool's, style's or projection's name |
-  | generating, exporting or importing failed | which of the three (never the error message) |
+  | a settlement was generated | what it is (village, town, a town with its villages, farm, fort, castle, monastery, camps), a town's size, its people and faith from the fixed lists, and whether the people was chosen or left to the land |
+  | a step on the way to a settlement | which: sites offered, an offered site or a point of your own chosen, another plan, another place, built, given up |
+  | a settlement was removed or built anew | which of the two |
+  | a land was settled | how many places (1–9, 10–29, 30 or more), how densely, its people and faith, whether the work was stopped |
+  | a thing was marked secret or no longer, or covered with fog | what kind of thing (realm, line, map symbol, name, or several) |
+  | the lists of hidden and secret things were used (once per visit for each) | which: show, show all, go to |
+  | *What's new* was shown, closed, or one of its buttons pressed | which card or button |
+  | generating, exporting, importing or settling failed | which of the four (never the error message) |
 
 - The **Real land** generator (alpha), when you choose it, reads the relief of real
   places from the open [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)

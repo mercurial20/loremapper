@@ -1,3 +1,4 @@
+import { track } from '../analytics';
 import { removeBuilding, removePlot } from '../editor/buildings';
 import { clamp } from '../core/math';
 import { BIOMES } from '../core/planet';
@@ -109,6 +110,7 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
     }
     // (a settlement's plan shown and not built: it is given up)
     if (st.planPreview) {
+      track('settlement_plan', { action: 'cancel' });
       dropPreview();
       return;
     }

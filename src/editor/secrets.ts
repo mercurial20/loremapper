@@ -1,3 +1,4 @@
+import { track } from '../analytics';
 import { t } from '../i18n';
 import type { Rect } from '../model/areas';
 import { outlineCurve, sampleSpline } from '../model/curves';
@@ -18,9 +19,13 @@ import { pushTileChange } from './rasterHistory';
 
 const KEY = { territory: 'territories', path: 'paths', object: 'objects', label: 'labels' } as const;
 
+/** What kind the things are, for the count of what was done to them (see analytics.ts): one kind, or several. */
+const kindOf = (things: Thing[]): ThingKind | 'several' => (things.every((x) => x.kind === things[0].kind) ? things[0].kind : 'several');
+
 /** Hide or show things, or mark them secret or no longer, as one step. A realm is secret whole: its other pieces follow. */
 export function markThings(things: Thing[], patch: { hidden?: boolean; secret?: boolean }, label: string) {
   if (!things.length) return;
+  if (patch.secret !== undefined) track('secret_marked', { kind: kindOf(things), action: patch.secret ? 'keep' : 'end' });
   useDoc.getState().commit(label, (d) => {
     const out: Partial<MapDocument> = {};
     for (const kind of Object.keys(KEY) as ThingKind[]) {
@@ -108,6 +113,7 @@ export function coverWithFog(things: Thing[]) {
     return;
   }
   pushTileChange(change, t('Cover with fog'), model);
+  track('fog_cover', { kind: kindOf(things) });
   if (!st.doc.systemLayers.fog.visible) st.setSystemLayer('fog', { visible: true });
   say(t('Covered with fog: the players’ map shows fog there'));
 }

@@ -79,6 +79,12 @@ describe('event properties', () => {
     expect(cleanProps('first_edit', { label: 'Raise terrain' })).toEqual({});
     expect(cleanProps('operation_failed', { op: 'export', message: 'Failed to save My World.png' })).toEqual({ op: 'export' });
     expect(cleanProps('nope', { a: 'b' })).toEqual({});
+    // (a settlement: what it is and whose, never its name or where it stands)
+    expect(cleanProps('settlement_generated', { what: 'town', size: 'city', people: 'highland', faith: 'sky', by: 'user', name: 'Yrarmoor', x: 632 })).toEqual({ what: 'town', size: 'city', people: 'highland', faith: 'sky', by: 'user' });
+    expect(cleanProps('settlement_generated', { what: 'village', people: 'west', faith: 'church', by: 'land' })).toEqual({ what: 'village', people: 'west', faith: 'church', by: 'land' });
+    expect(cleanProps('land_settled', { places: '30+', density: 'usual', people: 'nomad', faith: 'sky', end: 'stopped', count: 37 })).toEqual({ places: '30+', density: 'usual', people: 'nomad', faith: 'sky', end: 'stopped' });
+    expect(cleanProps('secret_marked', { kind: 'territory', action: 'keep', id: 'terr-1', name: 'Hidden Vale' })).toEqual({ kind: 'territory', action: 'keep' });
+    expect(cleanProps('map_exported', { format: 'image', projection: 'flat', audience: 'players', secrets: 'some' })).toEqual({ format: 'image', projection: 'flat', audience: 'players', secrets: 'some' });
   });
 });
 

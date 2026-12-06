@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { setPlaceKind } from '../editor/buildings';
 import { STEADS } from '../editor/steadKinds';
+import { track } from '../analytics';
 import { buildPreviewed, dropPreview, generateCountry, offerSites, pickSite, previewSettlement } from '../editor/village';
 import { N_ } from '../i18n/mark';
 import { isStead, type SettlementKind } from '../model/steads';
@@ -84,14 +85,14 @@ export function PlaceBar() {
         <button className="btn small primary" onClick={() => void buildPreviewed()} title={t('Build it as it is planned')}>
           <Check size={13} /> {t('Build')}
         </button>
-        <button className="btn small" onClick={() => void previewSettlement(plan.area, plan.what, plan.at, plan.shuffle + 1)} title={t('Another plan for the same site: other streets, another form by chance')}>
+        <button className="btn small" onClick={() => (track('settlement_plan', { action: 'another_plan' }), void previewSettlement(plan.area, plan.what, plan.at, plan.shuffle + 1))} title={t('Another plan for the same site: other streets, another form by chance')}>
           <Shuffle size={13} /> {t('Another plan')}
         </button>
-        <button className="btn small" onClick={() => (dropPreview(), void offerSites(plan.area, plan.what))} title={t('Choose another site')}>
+        <button className="btn small" onClick={() => (track('settlement_plan', { action: 'another_place' }), dropPreview(), void offerSites(plan.area, plan.what))} title={t('Choose another site')}>
           {t('Another place')}
         </button>
         <span className="site-pick-own">{t('or click another place on the map')}</span>
-        <button className="btn small" onClick={() => dropPreview()} title={t('Give up (Esc)')}>
+        <button className="btn small" onClick={() => (track('settlement_plan', { action: 'cancel' }), dropPreview())} title={t('Give up (Esc)')}>
           {t('Cancel')}
         </button>
       </div>

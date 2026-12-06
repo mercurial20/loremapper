@@ -38,6 +38,9 @@ const SCHEMA = {
   map_exported: {
     format: ['image', 'heightmap', 'project'],
     projection: ['flat', 'equirectangular', 'mercator', 'mollweide', 'equalEarth', 'orthographic', 'azimuthal', 'gott'],
+    // (an image: whom it was made for, and whether the map had anything marked secret)
+    audience: ['master', 'players'],
+    secrets: ['none', 'some'],
   },
   project_imported: {},
   reference_image_added: {},
@@ -47,7 +50,30 @@ const SCHEMA = {
   tool_used: {
     tool: ['select', 'info', 'pan', 'raise', 'lower', 'ridge', 'smooth', 'flatten', 'paint', 'erase', 'river', 'lake', 'road', 'border', 'object', 'label', 'territory', 'fog', 'peak', 'measure', 'area', 'building'],
   },
-  operation_failed: { op: ['generate', 'export', 'import'] },
+  operation_failed: { op: ['generate', 'export', 'import', 'settle'] },
+  // (a settlement built in a place: what, a town's size, whose it is and what faith it keeps; `by`: its people chosen by the user or left to the land)
+  settlement_generated: {
+    what: ['village', 'town', 'country', 'farm', 'fort', 'castle', 'monastery', 'camp'],
+    size: ['town', 'city', 'metropolis'],
+    people: ['west', 'desert', 'highland', 'coast', 'nomad'],
+    faith: ['church', 'mosque', 'temple', 'sky'],
+    by: ['land', 'user'],
+  },
+  // (the way to a settlement, step by step: sites offered, one of them or a point of the user's own chosen, another plan or place asked for, built, given up)
+  settlement_plan: { action: ['offered', 'site_offered', 'site_own', 'another_plan', 'another_place', 'build', 'cancel'] },
+  settlement_changed: { action: ['remove', 'rebuild'] },
+  // (a land settled whole: how many places were made, how closely, whose they are; whether the work was stopped)
+  land_settled: {
+    places: ['1-9', '10-29', '30+'],
+    density: ['sparse', 'usual', 'dense'],
+    people: ['west', 'desert', 'highland', 'coast', 'nomad'],
+    faith: ['church', 'mosque', 'temple', 'sky'],
+    end: ['done', 'stopped'],
+  },
+  // (a thing kept from the players or no longer; fog laid over a secret; the lists of hidden and secret things used)
+  secret_marked: { kind: ['territory', 'path', 'object', 'label', 'several'], action: ['keep', 'end'] },
+  fog_cover: { kind: ['territory', 'path', 'object', 'label', 'several'] },
+  set_aside: { action: ['show', 'show_all', 'go'] },
   whats_new: { action: ['shown', 'close', 'ideas', 'secrets', 'settle', 'towns', 'peoples', 'steads', 'land', 'workspace', 'realms', 'areas', 'roads'] },
 } as const;
 
@@ -58,8 +84,8 @@ export type EventProps<E extends ProductEvent> = { [K in keyof Schema[E]]?: Sche
 
 /** Counted at most once per page load (whatever their properties). */
 const ONCE: ReadonlySet<ProductEvent> = new Set<ProductEvent>(['project_reopened', 'first_edit']);
-/** Counted at most once per page load for each value (which tools, styles, projections were used in a visit). */
-const ONCE_PER_VALUE: ReadonlySet<ProductEvent> = new Set<ProductEvent>(['tool_used', 'style_changed', 'projection_viewed']);
+/** Counted at most once per page load for each value (which tools, styles, projections, lists were used in a visit). */
+const ONCE_PER_VALUE: ReadonlySet<ProductEvent> = new Set<ProductEvent>(['tool_used', 'style_changed', 'projection_viewed', 'set_aside']);
 /** Technical fields PostHog needs to accept an anonymous event. */
 const KEEP = ['token', 'distinct_id', '$lib', '$lib_version', '$process_person_profile'] as const;
 
