@@ -30,6 +30,7 @@ import { editor } from './Editor';
 import { flyTo, flyToSettlement } from './areas';
 import { surveyPlace } from './site';
 import { STEADS } from './steadKinds';
+import { atWork, shown, working } from './working';
 
 /*
  * A village generated in a place: the plan (model/village.ts) made into the map's own things.
@@ -427,27 +428,6 @@ export async function clearGround(areaId: string, at: { x: number; y: number }, 
 /** What generating a settlement took last, ms by its step: survey, plan, roads, fields, commit, ground. For whoever asks where the time goes. */
 export const lastTimes: Record<string, number> = {};
 
-/** A step of a long piece of work shown to the user (see the store's `busy`), and the screen given a moment to show it: the work that follows holds the page. */
-async function shown(step: string): Promise<void> {
-  useEditor.getState().set({ busy: step });
-  await new Promise((done) => setTimeout(done, 24));
-}
-
-/** How many pieces of work are holding the page: the user's clicks on what would begin another are not taken while one is (see `working`). */
-let held = 0;
-
-/** Work that holds the page, shown as busy from its first step to its end: none other is begun meanwhile (a second click on Generate, half a minute on, made a second town). Returns `idle` where work is going on already. */
-async function working<T>(idle: T, work: () => Promise<T>): Promise<T> {
-  if (held) return idle;
-  held++;
-  try {
-    return await work();
-  } finally {
-    held--;
-    useEditor.getState().set({ busy: null });
-  }
-}
-
 /** What is said while a settlement of a kind is planned, and where a place has no site for one. */
 const planning = (what: SettlementKind): string => (isStead(what) ? t(STEADS[what].planning) : what === 'town' ? t('Planning the town…') : t('Planning the village…'));
 const noSite = (what: SettlementKind): string =>
@@ -479,13 +459,14 @@ export interface Prepared {
  * model/site.ts): level dry ground with water at hand, apart from the settlements that are
  * there; `at`: or about this point, for whoever knows better; `form`: of this form (see
  * model/villageStreets.ts) and not the one its ground asks for; `shuffle`: another plan for the
- * same site, by another run of chances; `known`: the place as surveyed already. Null: there was
+ * same site, by another run of chances; `known`: the place as surveyed already; `size`: a town
+ * of this size and not the one set in the place bar. Null: there was
  * no room (and it is said why, unless `quiet`).
  */
-async function prepareSettlement(areaId: string, what: SettlementKind, at?: [number, number], form?: VillageForm | TownForm, how: { apartM?: number; quiet?: boolean; shuffle?: number; known?: { sv: Survey; land: AreaLand } } = {}): Promise<Prepared | null> {
+async function prepareSettlement(areaId: string, what: SettlementKind, at?: [number, number], form?: VillageForm | TownForm, how: { apartM?: number; quiet?: boolean; shuffle?: number; known?: { sv: Survey; land: AreaLand }; size?: Prepared['size'] } = {}): Promise<Prepared | null> {
   const town = what === 'town';
   const stead = isStead(what) ? STEADS[what] : null;
-  const size = useEditor.getState().townSize;
+  const size = how.size ?? useEditor.getState().townSize;
   const label = stead ? t(stead.button) : town ? t('Generate a town') : t('Generate a village');
   const st = useEditor.getState();
   const area = useDoc.getState().doc.areas[areaId];
@@ -559,13 +540,14 @@ async function buildSettlement(p: Prepared, how: { quiet?: boolean; fly?: boolea
   for (const q of plan.plots) q.set = set;
   const streets = Object.fromEntries([...plan.streets.map((p) => [p.id, { ...roadOf(p, town), settlement: set }] as const), ...linked.roads.map((r) => [r.street.id, { ...linkRoadOf(r.street, r.rank), settlement: set }] as const)]);
   lap('roads');
-  await shown(t('Laying out the fields…'));
+  // (a part of a larger piece of work says nothing of its own steps: the whole tells how far it is)
+  if (!how.quiet) await shown(t('Laying out the fields…'));
   t0 = performance.now();
   // (the common fields, once every road is known: a field gives way to a road)
   const own = plan.streets.map((p) => lineOf(p, s));
   const fields = planFields(env, plan, [...roads, ...own, ...links.map((p) => lineOf(p, s))]);
   lap('fields');
-  await shown(t('Building…'));
+  if (!how.quiet) await shown(t('Building…'));
   t0 = performance.now();
   useDoc.getState().commit(label, (doc) => {
     let areas = withAllPlots(withAll(doc.areas, plan.buildings), [...plan.plots, ...fields.strips.map((q) => ({ ...q, set }))]);
@@ -610,7 +592,7 @@ async function buildSettlement(p: Prepared, how: { quiet?: boolean; fly?: boolea
  * buildSettlement) at once, shown as busy the while. Returns how many buildings it has; 0:
  * there was no room for one, or other work was going on.
  */
-export async function generateSettlement(areaId: string, what: SettlementKind, at?: [number, number], form?: VillageForm | TownForm, how: { apartM?: number; quiet?: boolean; fly?: boolean; known?: { sv: Survey; land: AreaLand } } = {}): Promise<number> {
+export async function generateSettlement(areaId: string, what: SettlementKind, at?: [number, number], form?: VillageForm | TownForm, how: { apartM?: number; quiet?: boolean; fly?: boolean; known?: { sv: Survey; land: AreaLand }; size?: Prepared['size'] } = {}): Promise<number> {
   const run = async () => {
     if (!how.quiet) await shown(planning(what));
     const p = await prepareSettlement(areaId, what, at, form, how);
@@ -680,7 +662,7 @@ const SITE_HIT_PX = 18;
  */
 export async function offerSites(areaId: string, what: SettlementKind): Promise<void> {
   const st = useEditor.getState();
-  if (held) return;
+  if (atWork()) return;
   const area = useDoc.getState().doc.areas[areaId];
   const read = await surveyPlace(areaId);
   if (!area || !read) return;

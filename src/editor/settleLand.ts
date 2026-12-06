@@ -1,0 +1,186 @@
+import { BIOMES } from '../core/planet';
+import { t } from '../i18n';
+import { rectAround, rectKm, type Rect } from '../model/areas';
+import { runOf } from '../model/buildingRules';
+import { history } from '../model/history';
+import { LAND_LEAST_KM, settleLand, type Density, type LandEnv, type LandKind, type LandPlan } from '../model/settleLand';
+import { settlementsOf } from '../model/settlements';
+import { useDoc } from '../store/docStore';
+import { useEditor } from '../store/editorStore';
+import { check, createArea, deleteArea, flyTo } from './areas';
+import { scaleAt } from './buildings';
+import { editor } from './Editor';
+import { makeName } from './generation/placeNames';
+import { riverLines, waterAt } from './site';
+import { generateSettlement } from './village';
+import { shown, stoppable, working } from './working';
+
+/*
+ * A land of the map settled (see model/settleLand.ts for where and how many): each settlement is
+ * given a place of its own and generated in it as one made by hand is (see editor/village.ts),
+ * the towns first, so the roads of the land are one net; all of it one step of the history.
+ */
+
+/** The settlement marks the world's generator sets (see editor/generation/settlements.ts), and what is built for each. */
+const MARKS: Record<string, { kind: LandKind; great?: boolean }> = {
+  'builtin:city-capital': { kind: 'town', great: true },
+  'builtin:city-fortified': { kind: 'town' },
+  'builtin:city-merchant': { kind: 'town' },
+  'builtin:village': { kind: 'village' },
+  'builtin:castle': { kind: 'castle' },
+};
+
+/** The longest side of a land settled at once, km. */
+export const LAND_MOST_KM = 120;
+
+/** Why a frame cannot be settled, in words; null: it can. */
+export function landProblem(r: Rect): string | null {
+  const world = editor.model;
+  if (!world) return null;
+  const { wKm, hKm } = rectKm(world.geo, r);
+  if (Math.min(wKm, hKm) < LAND_LEAST_KM) return t('Too small a land: a village with its fields needs some 2 km');
+  if (Math.max(wKm, hKm) > LAND_MOST_KM) return t('Too large a land to settle at once: settle it part by part');
+  if (r.y < 0 || r.y + r.h > world.H || (!world.geo.wraps && (r.x < 0 || r.x + r.w > world.W))) return t('The frame leaves the map');
+  return null;
+}
+
+/** Where and what would be built in a land of the map (see settleLand), from the map as it is now. */
+export function planLand(r: Rect, density: Density): LandPlan | null {
+  const world = editor.model;
+  if (!world || landProblem(r)) return null;
+  const doc = useDoc.getState().doc;
+  const geo = world.geo;
+  // (on a world that goes round, what lies across its seam is brought beside the frame)
+  const near = (x: number) => r.x + geo.deltaX(r.x, x);
+  const env: LandEnv = {
+    frame: r,
+    scale: scaleAt(r.y + r.h / 2),
+    heightAt: (x, y) => world.heightAt(x, y),
+    waterAt: (x, y) => waterAt(null, x, y),
+    biomeAt: (x, y) => BIOMES[world.biomeAt(x, y)]?.id,
+    rivers: riverLines().map((l) => ({ ...l, pts: l.pts.map(([x, y]): [number, number] => [near(x), y]) })),
+    // (what stands: a town by its size, a castle, a monastery or a farm by the place it stands in, the rest villages)
+    there: settlementsOf(doc.areas, scaleAt)
+      .filter((v) => v.size !== 'building')
+      .map((v) => {
+        const place = doc.areas[v.id.split('#')[0]]?.kind;
+        return { x: near(v.x), y: v.y, kind: v.size === 'town' ? ('town' as const) : place === 'castle' || place === 'monastery' || place === 'farm' ? place : ('village' as const), placeKm: 0.5 };
+      }),
+    kept: Object.values(doc.areas).map((a) => ({ x: near(a.x), y: a.y, w: a.w, h: a.h })),
+    marks: Object.values(doc.objects)
+      .filter((o) => MARKS[o.assetId] && !o.hidden && o.name)
+      .map((o) => ({ id: o.id, x: near(o.x), y: o.y, name: o.name!, ...MARKS[o.assetId] })),
+    seed: `${Math.round(r.x)}-${Math.round(r.y)}-${Math.round(r.w)}-${Math.round(r.h)}`,
+  };
+  return settleLand(env, density);
+}
+
+/** How many of each kind a plan holds. */
+export function countsOf(plan: LandPlan): Record<LandKind, number> & { cities: number } {
+  const out = { town: 0, village: 0, castle: 0, monastery: 0, farm: 0, cities: 0 };
+  for (const o of plan.settled) {
+    out[o.kind]++;
+    if (o.great) out.cities++;
+  }
+  return out;
+}
+
+/** What settling takes, about: seconds and bytes of memory to a settlement of each kind (measured: a town's ground and fields are painted a metre a cell). */
+const SECONDS: Record<LandKind, number> = { town: 3, village: 0.7, castle: 0.7, monastery: 0.7, farm: 0.45 };
+const BYTES: Record<LandKind, number> = { town: 10e6, village: 2.6e6, castle: 2.6e6, monastery: 3e6, farm: 1e6 };
+const CITY_SECONDS = 9;
+const CITY_BYTES = 30e6;
+
+/** What a plan takes to build, about: seconds, and bytes of memory. */
+export function costOf(plan: LandPlan): { seconds: number; bytes: number } {
+  let seconds = 0;
+  let bytes = 0;
+  for (const o of plan.settled) {
+    seconds += o.great ? CITY_SECONDS : SECONDS[o.kind];
+    bytes += o.great ? CITY_BYTES : BYTES[o.kind];
+  }
+  return { seconds, bytes };
+}
+
+/** In so many words, what was made: «2 towns, 31 villages, a castle». */
+export function madeText(n: Record<LandKind, number>): string {
+  const parts = [
+    n.town ? t('towns: {n}', { n: n.town }) : '',
+    n.village ? t('villages: {n}', { n: n.village }) : '',
+    n.castle ? t('castles: {n}', { n: n.castle }) : '',
+    n.monastery ? t('monasteries: {n}', { n: n.monastery }) : '',
+    n.farm ? t('lone farms: {n}', { n: n.farm }) : '',
+  ];
+  return parts.filter(Boolean).join(', ');
+}
+
+/** A name for a new settlement of a kind: a castle's as castles are named, a monastery's an abbey's; none that a place of the map bears already (`taken`), where another can be made. */
+function nameOf(kind: LandKind, rnd: () => number, taken: Set<string>): string {
+  let name = '';
+  for (let tries = 0; tries < 12; tries++) {
+    const made = makeName(kind === 'castle' ? 'castle' : 'town', rnd);
+    name = kind === 'monastery' ? t('{name} Abbey', { name: made }) : made;
+    if (!taken.has(name)) break;
+  }
+  taken.add(name);
+  return name;
+}
+
+/**
+ * A land settled: every settlement of its plan given a place and generated there, one after
+ * another, shown as busy the while with a way to call it off (what is made by then is kept). A
+ * settlement built for a mark of the map bears the mark's name, and the mark is taken away: the
+ * settlement shows its own. One step of the history. Returns how many were made.
+ */
+export async function settle(r: Rect, density: Density): Promise<number> {
+  const st = useEditor.getState();
+  const plan = planLand(r, density);
+  if (!plan) return 0;
+  if (!plan.settled.length) {
+    st.notify(t('No one would settle here: there is no dry level land that bears anything, or it is settled already.'), 'error');
+    return 0;
+  }
+  return working(0, async () => {
+    const stop = stoppable();
+    const geo = editor.model!.geo;
+    const label = t('Settle the land');
+    const rnd = runOf(`${r.x}-${r.y}-names`);
+    const active = st.activeArea;
+    const taken = new Set(Object.values(useDoc.getState().doc.areas).map((a) => a.name));
+    const made: Record<LandKind, number> = { town: 0, village: 0, castle: 0, monastery: 0, farm: 0 };
+    let steps = 0;
+    let n = 0;
+    for (const o of plan.settled) {
+      if (stop.stopped()) break;
+      n++;
+      await shown(t('Settling the land: {n} of {m}…', { n, m: plan.settled.length }));
+      const frame = rectAround(geo, o.x, o.y, o.placeKm, o.placeKm);
+      if (check(frame).problem) continue;
+      const depth = history.depth;
+      const id = createArea(frame, o.name ?? nameOf(o.kind, rnd, taken));
+      if (!id) continue;
+      const built = await generateSettlement(id, o.kind, undefined, undefined, { quiet: true, fly: false, size: o.great ? 'city' : 'town' });
+      if (!built) deleteArea(id);
+      else {
+        made[o.kind]++;
+        if (o.mark)
+          useDoc.getState().commit(label, (doc) => {
+            const { [o.mark!]: _built, ...objects } = doc.objects;
+            return { objects };
+          });
+      }
+      // (all of it is one step: what this settlement added is joined to what was made before)
+      steps += Math.max(0, history.depth - depth);
+      if (steps > 1) {
+        history.joinTop(Math.min(steps, history.depth), label);
+        steps = 1;
+      }
+    }
+    useEditor.getState().set({ activeArea: active });
+    const count = Object.values(made).reduce((a, b) => a + b, 0);
+    if (!count) st.notify(t('Nothing could be built here: the land had no room for a settlement where one was looked for.'), 'error');
+    else st.notify(stop.stopped() ? t('Stopped. Made so far: {list}. Undo takes all of it away.', { list: madeText(made) }) : t('The land is settled: {list}, joined by roads. Undo takes all of it away.', { list: madeText(made) }));
+    if (count) flyTo(r, 0.9);
+    return count;
+  });
+}

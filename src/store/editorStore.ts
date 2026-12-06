@@ -50,7 +50,7 @@ const lastTool: Partial<Record<TaskId, ToolId>> = {};
 const wanted: Partial<Record<BrushGroup, number>> = {};
 export const brushWanted = (g: BrushGroup): number => wanted[g] ?? useEditor.getState().brushes[g].radiusKm;
 
-export type DialogId = null | 'projects' | 'export' | 'generate' | 'planet' | 'shortcuts' | 'newProject' | 'share' | 'whatsNew' | 'area' | 'areaExpand';
+export type DialogId = null | 'projects' | 'export' | 'generate' | 'planet' | 'shortcuts' | 'newProject' | 'share' | 'whatsNew' | 'area' | 'areaExpand' | 'land';
 
 export type SaveStatus = 'saved' | 'saving' | 'pending' | 'error';
 
@@ -92,6 +92,10 @@ interface EditorState {
   dialog: DialogId;
   /** Area tool: the size a new area is placed at (km), changed with Alt + the mouse wheel. */
   areaSize: { wKm: number; hKm: number };
+  /** What the area tool's frame makes: a detail place, or a land settled (see editor/settleLand.ts); the frame of a land awaiting its dialog, and how thickly lands are settled. */
+  areaMode: 'place' | 'land';
+  landPending: { x: number; y: number; w: number; h: number } | null;
+  landDensity: 'sparse' | 'usual' | 'dense';
   /** The detail area picked in the list or just made (its frame in the accent, with handles). */
   activeArea: string | null;
   /** A rectangle placed with the area tool, waiting to be confirmed as an area (the area dialog). */
@@ -292,6 +296,9 @@ export const useEditor = create<EditorState>((set, get) => ({
   peaks: [],
   dialog: null,
   areaSize: { wKm: 1, hKm: 1 },
+  areaMode: 'place',
+  landPending: null,
+  landDensity: 'usual',
   activeArea: null,
   areaPending: null,
   areaExpand: null,

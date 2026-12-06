@@ -15,7 +15,7 @@ import { editor } from './Editor';
  */
 
 /** The map's rivers as lines with their half breadths, metres. */
-function riverLines(): RoadLine[] {
+export function riverLines(): RoadLine[] {
   const model = editor.model!;
   const cellM = model.geo.kmPerCellY * 1000;
   const lines: RoadLine[] = [];

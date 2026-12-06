@@ -8,12 +8,15 @@ import { AREA_DOT_PX } from '../render/OverlayLayer';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import { check, flyTo, formatCell, problemText, resizeArea } from '../editor/areas';
+import { landProblem } from '../editor/settleLand';
 import type { Session } from './session';
 
 /**
  * The detail area tool. A frame of the size last used follows the pointer; a click places it, a
  * drag draws one of its own size; either asks for confirmation (the area dialog). Alt + the mouse
- * wheel changes the size of the frame. The corners of the active area resize it.
+ * wheel changes the size of the frame. The corners of the active area resize it. Set to settle a
+ * land (see the tool's options), a drag draws the land's frame, of any size up to a country's,
+ * and its release asks how thickly it is to be settled (the land dialog).
  */
 
 /** How near a corner the pointer must be to take it (px). */
@@ -39,9 +42,20 @@ export function areaTool(s: Session) {
     return rectAround(editor.model!.geo, x, y, wKm, hKm);
   }
 
+  /** Whether the frame is a land to settle and not a place. */
+  const land = () => useEditor.getState().areaMode === 'land';
+
   function show(r: Rect | null, self?: string) {
     if (!r) {
       s.overlay().set({ areaDraft: null });
+      return;
+    }
+    // (a land's frame lies where it is drawn, and is told by its size alone)
+    if (land() && !self) {
+      const no = landProblem(r);
+      const { wKm, hKm } = rectKm(editor.model!.geo, r);
+      const u = useEditor.getState().units;
+      s.overlay().set({ areaDraft: { ...r, ok: !no, text: no ?? `${formatLength(wKm, u)} × ${formatLength(hKm, u)}` } });
       return;
     }
     // (a place lies on the world's lattice, on whole tiles: the frame is shown where it would lie;
@@ -98,10 +112,11 @@ export function areaTool(s: Session) {
       show(rectBetween(geo, drag.fixed, [x, y]), drag.id);
     } else if (drag?.kind === 'draw') {
       if (!drag.moved && Math.hypot(sx - drag.sx, sy - drag.sy) >= CLICK_PX) drag.moved = true;
-      show(drag.moved ? rectBetween(geo, drag.start, [x, y]) : frameAt(x, y));
+      show(drag.moved ? rectBetween(geo, drag.start, [x, y]) : land() ? null : frameAt(x, y));
     } else {
       // over a corner of the active area the frame steps aside, so the corner can be taken
-      show(cornerAt(x, y) ? null : frameAt(x, y));
+      // (a land has no frame of a set size: it is drawn)
+      show(cornerAt(x, y) || land() ? null : frameAt(x, y));
       const hover = areaAt(x, y)?.id ?? null;
       if (hover !== s.overlay().state.areas.hover) s.overlay().set({ areas: { ...s.overlay().state.areas, hover } });
     }
@@ -121,6 +136,18 @@ export function areaTool(s: Session) {
     if (d.kind === 'corner') {
       resizeArea(d.id, rectBetween(geo, d.fixed, [x, y]));
       show(null);
+      return;
+    }
+    if (land()) {
+      show(null);
+      if (!d.moved) {
+        useEditor.getState().notify(t('Drag a frame over the land to settle'));
+        return;
+      }
+      const frame = rectBetween(geo, d.start, [x, y]);
+      const no = landProblem(frame);
+      if (no) useEditor.getState().notify(no, 'error');
+      else useEditor.getState().set({ landPending: frame, dialog: 'land' });
       return;
     }
     const r = d.moved ? rectBetween(geo, d.start, [x, y]) : frameAt(x, y);
