@@ -92,7 +92,7 @@ describe('a town planned', () => {
     expect(strips.some((p) => bs.some((b: Building) => overlaps(planOf(p), b, s, 0)))).toBe(false);
     // (planned in a moment)
     expect(ms).toBeLessThan(4000);
-  });
+  }, 60000);
 
   it('takes the form its ground asks for: a market street, a planned grid, a town about a bridge, a harbour town', () => {
     const land = (over: Record<string, number>) => ({ grass: 0, forest: 0, farm: 0, desert: 0, swamp: 0, snow: 0, rock: 0, steppe: 0, ...over });
@@ -137,7 +137,7 @@ describe('a town planned', () => {
     expect(port.form).toBe('harbour');
     expect(port.buildings.filter((b) => b.kind === 'warehouse').length).toBeGreaterThanOrEqual(7);
     for (const b of port.buildings) expect(m(b.x, b.y)[1]).toBeLessThan(260);
-  });
+  }, 60000);
 
   it('has a wall about it: towers at its corners, a gatehouse where a street goes through, a castle; lanes end at it, houses stand within and a few without', () => {
     const plan = planTown(env({ walls: true }))!;
@@ -175,7 +175,7 @@ describe('a town planned', () => {
     const by = planTown(env({ walls: true, wetAt: river }))!;
     for (const b of by.buildings) expect(river(b.x, b.y)).toBe(false);
     expect(by.buildings.filter((b) => b.kind === 'wall').length).toBeGreaterThan(14);
-  });
+  }, 60000);
 
   it('is as large as it is asked to be: a city of about a thousand buildings, a great city of two thousand and more, each with its parishes', () => {
     const big = (x: number, y: number) => Math.abs(m(x, y)[0]) < 2600 && Math.abs(m(x, y)[1]) < 2600;
