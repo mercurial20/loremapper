@@ -95,6 +95,8 @@ export interface PathFeature {
   widthM?: number;
   /** Roads: what it is paved with, drawn close up (default stone). */
   surface?: RoadSurface;
+  /** Roads: which generated settlement's street it is, or which settlement it was led from (see Building.set in model/buildings.ts). */
+  settlement?: string;
 }
 
 /** How a source's water ended: in the sea, a lake, a lake of its own with no outflow, … */

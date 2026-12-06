@@ -1,0 +1,82 @@
+import { t } from '../i18n';
+import { buildingsOf, withBuildings, type Building } from '../model/buildings';
+import { plotsOf, withPlots } from '../model/plots';
+import { namesOf, settlementsOf, withName, type Settlement } from '../model/settlements';
+import { useDoc } from '../store/docStore';
+import { useEditor } from '../store/editorStore';
+import { scaleAt } from './buildings';
+import { previewSettlement } from './village';
+
+/*
+ * A settlement as a whole: all that stands and lies together as one village or town (its
+ * buildings, their plots and its fields, its streets and the roads led from it), to be taken
+ * away at a stroke or made anew. What was generated bears a mark of its making (see
+ * Building.set) and is told by it exactly; what was made before the marks, or by hand, is told
+ * by where it lies: the buildings standing together, the plots of those houses and the fields
+ * nearer this settlement than any other, the streets that keep within it.
+ */
+
+export interface Whole {
+  area: string;
+  settlement: Settlement;
+  buildings: string[];
+  plots: string[];
+  paths: string[];
+}
+
+/** The settlement a building is of, as a whole (see the file's head); null: the building is not there. */
+export function wholeOf(areaId: string, buildingId: string): Whole | null {
+  const doc = useDoc.getState().doc;
+  const area = doc.areas[areaId];
+  if (!area) return null;
+  const all = settlementsOf({ [areaId]: area }, scaleAt);
+  const settlement = all.find((v) => v.members.includes(buildingId));
+  if (!settlement) return null;
+  const mine = new Set(settlement.members);
+  const bs = buildingsOf(area);
+  // (the marks of making among its buildings: what bears one of them is its own, wherever it lies)
+  const sets = new Set<string>();
+  for (const id of mine) if (bs[id]?.set) sets.add(bs[id].set!);
+  for (const b of Object.values(bs)) if (b.set && sets.has(b.set)) mine.add(b.id);
+  const s = scaleAt(settlement.y);
+  const far = (x: number, y: number, v: { x: number; y: number }) => Math.hypot((x - v.x) * s.mx, (y - v.y) * s.my);
+  const plots: string[] = [];
+  for (const p of Object.values(plotsOf(area))) {
+    if (p.set ? sets.has(p.set) : p.house ? mine.has(p.house) : far(p.x, p.y, settlement) < settlement.reachM + 760 && all.every((v) => v === settlement || far(p.x, p.y, v) >= far(p.x, p.y, settlement))) plots.push(p.id);
+  }
+  const paths: string[] = [];
+  for (const path of Object.values(doc.paths)) {
+    if (path.kind !== 'road') continue;
+    if (path.settlement ? sets.has(path.settlement) : path.id.startsWith('v-') && path.points.every((q) => far(q[0], q[1], settlement) < settlement.reachM + 90)) paths.push(path.id);
+  }
+  return { area: areaId, settlement, buildings: [...mine], plots, paths };
+}
+
+/** A settlement taken away whole: its buildings, plots, fields, streets and roads, as one step of the history. The ground painted under it stays as it was painted. */
+export function removeSettlement(w: Whole) {
+  useDoc.getState().commit(t('Remove a settlement'), (doc) => {
+    const area = doc.areas[w.area];
+    if (!area) return {};
+    const gone = new Set(w.buildings);
+    const lots = new Set(w.plots);
+    const roads = new Set(w.paths);
+    let next = withBuildings(area, Object.fromEntries(Object.entries(buildingsOf(area)).filter(([id]) => !gone.has(id))) as Record<string, Building>);
+    next = withPlots(next, Object.fromEntries(Object.entries(plotsOf(next)).filter(([id]) => !lots.has(id))));
+    for (const id of Object.keys(namesOf(next))) if (gone.has(id)) next = withName(next, id, '');
+    return { areas: { ...doc.areas, [w.area]: next }, paths: Object.fromEntries(Object.entries(doc.paths).filter(([id]) => !roads.has(id))) };
+  });
+  useEditor.getState().set({ building: null });
+}
+
+/**
+ * A settlement made anew where it stands: taken away, and another planned about the same
+ * middle and shown (see previewSettlement), to be built or given up. Given up, the old one is
+ * back with one step of undo.
+ */
+export async function rebuildSettlement(w: Whole): Promise<void> {
+  const town = w.settlement.size === 'town' || w.settlement.size === 'city';
+  if (town) useEditor.getState().set({ townSize: w.settlement.count > 1500 ? 'metropolis' : w.settlement.count > 700 ? 'city' : 'town' });
+  const at: [number, number] = [w.settlement.x, w.settlement.y];
+  removeSettlement(w);
+  await previewSettlement(w.area, town ? 'town' : 'village', at, Math.floor(Math.random() * 1000) + 1);
+}

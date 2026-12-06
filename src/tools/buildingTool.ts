@@ -2,7 +2,8 @@ import { nextAreaName, rectAround } from '../model/areas';
 import type { Building } from '../model/buildings';
 import { settleBeside, snapToRoad, type RoadLine } from '../model/buildingRules';
 import { createArea } from '../editor/areas';
-import { addBuilding, buildAlongRoad, buildingAt, pickedBuilding, placeAt, refusalText, roadLines, scaleAt, updateBuilding, whyNot } from '../editor/buildings';
+import { addBuilding, addPlot, buildAlongRoad, buildingAt, pickedBuilding, pickedPlot, placeAt, plotAt, refusalText, roadLines, scaleAt, updateBuilding, updatePlot, whyNot } from '../editor/buildings';
+import { planOf } from '../model/plots';
 import { editor } from '../editor/Editor';
 import { t } from '../i18n';
 import { useDoc } from '../store/docStore';
@@ -55,7 +56,7 @@ export function buildingTool(s: Session) {
   /** The pointer moves with nothing held: the ghost follows it, but over a building, which a click would pick. */
   function hover(x: number, y: number) {
     if (s.tool !== 'building') return;
-    showGhost(buildingAt(x, y) ? null : ghostAt(x, y).b);
+    showGhost(useEditor.getState().buildingMode === 'plots' || buildingAt(x, y) ? null : ghostAt(x, y).b);
     editor.requestRender();
   }
 
@@ -73,8 +74,38 @@ export function buildingTool(s: Session) {
     return id;
   }
 
+  /** The tool at work on plots: a click picks the plot there (of two, the smaller), held and moved it is carried; on open ground of a place, or anywhere with Alt, a new plot is laid. */
+  function plotDown(e: PointerEvent, x: number, y: number) {
+    const st = useEditor.getState();
+    // (Alt: a new one is laid even where a plot lies, as a garden within a field)
+    const hit = e.altKey ? null : plotAt(x, y);
+    if (hit) {
+      st.set({ plot: { area: hit.area, id: hit.p.id }, plotShape: { w: hit.p.w, d: hit.p.d, rot: hit.p.rot, use: hit.p.use, crop: hit.p.crop } });
+      const off: [number, number] = [x - hit.p.x, y - hit.p.y];
+      const key = `move-plot-${hit.p.id}-${Date.now()}`;
+      let moved = false;
+      s.drag = {
+        kind: 'building',
+        move: (ev, mx, my) => {
+          if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < CLICK_PX) return;
+          moved = true;
+          updatePlot(hit.area, hit.p.id, { x: mx - off[0], y: my - off[1] }, key);
+        },
+      };
+      return;
+    }
+    const place = placeAt(x, y);
+    if (!place) {
+      st.notify(t('A plot is laid in a detail place: make one here first, or set a building down.'), 'error');
+      return;
+    }
+    const id = addPlot(place.id, { x, y }, st.plotShape);
+    st.set({ plot: { area: place.id, id } });
+  }
+
   function down(e: PointerEvent, x: number, y: number) {
     const st = useEditor.getState();
+    if (st.buildingMode === 'plots') return plotDown(e, x, y);
     const hit = buildingAt(x, y);
     if (hit) {
       // (picked; held and moved, it is carried: all of one drag is one step of the history)
@@ -143,10 +174,13 @@ export function buildingTool(s: Session) {
 
   /** The building picked is marked on the map; picked no more when the tool is put down or the building goes. */
   function mark() {
-    layer()?.setPicked(pickedBuilding()?.b ?? null);
+    const plot = useEditor.getState().buildingMode === 'plots' ? pickedPlot() : null;
+    layer()?.setPicked(plot ? planOf(plot.p) : (pickedBuilding()?.b ?? null));
   }
   useEditor.subscribe((st, was) => {
-    if (st.building !== was.building) mark();
+    if (st.building !== was.building || st.plot !== was.plot || st.buildingMode !== was.buildingMode) mark();
+    // (at work on plots no ghost of a building follows the pointer)
+    if (st.buildingMode !== was.buildingMode) showGhost(null);
     if (st.tool !== was.tool && was.tool === 'building') {
       showGhost(null);
       if (st.building) st.set({ building: null });

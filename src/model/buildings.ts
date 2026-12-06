@@ -36,6 +36,8 @@ export interface Building {
   kind?: string;
   /** The figure of its plan: none, a rectangle; round: a round or an oval as long and as deep as the plan (a tower, a mill, a kiln); skew: its corners a little out of true, as an old house's are. What rules ask of its plan (whether it meets another, whether it holds a point) is asked of the rectangle about it. */
   figure?: BuildingFigure;
+  /** Which generated settlement it is of: what was made with it at one stroke (its houses, plots and streets) bears the same, so the whole can be taken away or made anew. None: set down by hand, or made before settlements were told apart so. */
+  set?: string;
 }
 
 export type BuildingFigure = 'round' | 'skew';

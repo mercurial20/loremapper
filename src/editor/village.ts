@@ -379,7 +379,11 @@ async function buildSettlement(p: Prepared, how: { quiet?: boolean; fly?: boolea
   };
   // ---- the streets and the houses: the document's
   const links = linkRoads(plan, centre, s, roads, town ? (size === 'town' ? TOWN_LINKS : CITY_LINKS) : VILLAGE_LINKS);
-  const streets = Object.fromEntries([...plan.streets.map((p) => [p.id, roadOf(p, town)] as const), ...links.map((p) => [p.id, roadOf(p)] as const)]);
+  // (all that is made at this stroke bears one mark: the whole can be taken away or made anew: see editor/settlements.ts)
+  const set = uid('set-');
+  for (const b of plan.buildings) b.set = set;
+  for (const q of plan.plots) q.set = set;
+  const streets = Object.fromEntries([...plan.streets.map((p) => [p.id, { ...roadOf(p, town), settlement: set }] as const), ...links.map((p) => [p.id, { ...roadOf(p), settlement: set }] as const)]);
   lap('roads');
   await shown(t('Laying out the fields…'));
   t0 = performance.now();
@@ -390,7 +394,7 @@ async function buildSettlement(p: Prepared, how: { quiet?: boolean; fly?: boolea
   await shown(t('Building…'));
   t0 = performance.now();
   useDoc.getState().commit(label, (doc) => {
-    let areas = withAllPlots(withAll(doc.areas, plan.buildings), [...plan.plots, ...fields.strips]);
+    let areas = withAllPlots(withAll(doc.areas, plan.buildings), [...plan.plots, ...fields.strips.map((q) => ({ ...q, set }))]);
     // (the first settlement of a place bears the place's name; one made beside it, a town's village, is given a name of its own)
     const chief = named ? chiefOf(plan.buildings.filter((b) => b.kind !== 'castle')) : undefined;
     if (chief) areas = { ...areas, [areaId]: withName(areas[areaId], chief.id, makeName('town', runOf(env.seed + '-name'))) };

@@ -29,6 +29,8 @@ export interface Plot {
   crop?: number;
   /** The house it belongs to. */
   house?: string;
+  /** Which generated settlement it is of (see Building.set). */
+  set?: string;
 }
 
 /** A plot as a plan, for what asks of plans (whether one holds a point, whether two overlap). */

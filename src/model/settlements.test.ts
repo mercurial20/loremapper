@@ -20,6 +20,10 @@ describe('the settlements of a map', () => {
     expect(found[0].x).toBe(church.x);
     expect(found[0].reachM).toBeGreaterThan(100);
     expect(found[1]).toMatchObject({ id: 'a#1', name: '', size: 'building', count: 1 });
+    // (each knows its buildings: so a settlement can be taken away or built anew whole)
+    expect(found[0].members.length).toBe(21);
+    expect(found[0].members).toContain('church');
+    expect(found[1].members).toEqual(['hut']);
   });
 
   it('count a lodge out in the forest with the village it belongs to, not as a settlement of its own', () => {

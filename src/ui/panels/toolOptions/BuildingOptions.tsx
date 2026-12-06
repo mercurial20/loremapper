@@ -1,11 +1,13 @@
-import { Trash2 } from 'lucide-react';
+import { RefreshCw, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatNumber } from '../../../i18n';
 import { groundOf, nameSettlement, pickedBuilding, removeBuilding, updateBuilding } from '../../../editor/buildings';
 import { namesOf } from '../../../model/settlements';
+import { rebuildSettlement, removeSettlement, wholeOf } from '../../../editor/settlements';
 import { BUILDING_MAX_M, BUILDING_MIN_M, COVER_TONES, STOREYS_MAX, kindOf, ridgeM, type BuildingFigure, type BuildingShape, type RoofCover, type RoofKind } from '../../../model/buildings';
 import { BUILDING_GROUPS } from '../../buildingGroups';
 import { buildingThumb } from '../../buildingThumb';
+import { PlotOptions } from './PlotOptions';
 import { useDoc } from '../../../store/docStore';
 import { useEditor } from '../../../store/editorStore';
 import { Hint, Segmented, Slider } from '../../controls/controls';
@@ -21,11 +23,13 @@ export function BuildingOptions() {
   const { t } = useTranslation();
   const shape = useEditor((s) => s.buildingShape);
   const picked = useEditor((s) => s.building);
+  const mode = useEditor((s) => s.buildingMode);
   const set = useEditor((s) => s.set);
   // (the building's own values, and the ground under it, follow the document)
   useDoc((s) => s.doc.areas);
   const mine = picked ? pickedBuilding() : null;
   const cur: BuildingShape = mine ? mine.b : shape;
+  const whole = mine ? wholeOf(mine.area, mine.b.id) : null;
   const ownName = mine ? namesOf(useDoc.getState().doc.areas[mine.area])[mine.b.id] : undefined;
   const change = (patch: Partial<BuildingShape>, key: string) => {
     set({ buildingShape: { ...shape, ...patch } });
@@ -34,9 +38,42 @@ export function BuildingOptions() {
   const ground = mine ? groundOf(mine.area, mine.b) : null;
   const m = (v: number) => `${formatNumber(v, v < 10 ? 1 : 0)} ${t('m')}`;
   const deg = (((cur.rot * 180) / Math.PI) % 180 + 180) % 180;
+  const modes = (
+    <Segmented<'buildings' | 'plots'>
+      label={t('Work on')}
+      value={mode}
+      options={[
+        { value: 'buildings', label: t('Buildings') },
+        { value: 'plots', label: t('Plots'), title: t('The ground about the buildings: gardens, yards, pens, fields, squares') },
+      ]}
+      onChange={(v) => set({ buildingMode: v, building: null, plot: null })}
+    />
+  );
+  if (mode === 'plots')
+    return (
+      <>
+        {modes}
+        <PlotOptions />
+      </>
+    );
   return (
     <>
+      {modes}
       <Hint>{mine ? t('The picked building: what you set here changes it.') : t('The shape of the next building.')}</Hint>
+      {/* (the settlement the building is of, as a whole: taken away or made anew at a stroke) */}
+      {whole && whole.buildings.length >= 3 && (
+        <div className="field settlement-whole">
+          <span>{t('Its settlement: {n} buildings', { n: whole.buildings.length })}</span>
+          <div className="row">
+            <button type="button" className="btn small" onClick={() => void rebuildSettlement(whole)} title={t('The settlement is taken away and another is planned where it stood: its plan is shown, to build or to give up (undo brings the old one back)')}>
+              <RefreshCw size={13} /> {t('Build anew')}
+            </button>
+            <button type="button" className="btn small danger" onClick={() => confirm(t('Remove this settlement: its {n} buildings, their plots, its fields and its streets? One step of undo brings it back.', { n: whole.buildings.length })) && removeSettlement(whole)} title={t('Take the whole settlement away')}>
+              <Trash2 size={13} /> {t('Remove settlement')}
+            </button>
+          </div>
+        </div>
+      )}
       {/* (a settlement named by this building, its chief one: the name its mark on the map bears) */}
       {mine && ownName !== undefined && (
         <label className="field">

@@ -4,7 +4,7 @@ import { withName } from '../model/settlements';
 import { buildingsOf, fitShape, groundUnder, holds, withBuildings, type Building, type BuildingShape, type Scale } from '../model/buildings';
 import { refusal, rowAlong, runOf, type Refusal, type RoadLine } from '../model/buildingRules';
 import { sampleSpline } from '../model/curves';
-import { plotsOf, withPlots, type Plot } from '../model/plots';
+import { planOf, plotsOf, withPlots, type Plot } from '../model/plots';
 import { roadWidthM } from '../model/roads';
 import type { AreaKind, DetailArea, MapDocument } from '../model/types';
 import { useDoc } from '../store/docStore';
@@ -229,4 +229,48 @@ export function setPlaceKind(area: string, kind: AreaKind) {
 /** A settlement named, by its chief building (see model/settlements.ts): its mark on the map bears the name. An empty name: it has none of its own again. */
 export function nameSettlement(area: string, chief: string, name: string) {
   useDoc.getState().commit(t('Name a settlement'), (doc) => (doc.areas[area] ? { areas: { ...doc.areas, [area]: withName(doc.areas[area], chief, name) } } : {}), `settlement-name-${chief}`);
+}
+
+/** The plot under a point of the world, with the place it lies in: the smallest there, so a garden is found on a field it lies in. */
+export function plotAt(x: number, y: number): { area: string; p: Plot } | null {
+  let found: { area: string; p: Plot } | null = null;
+  const place = placeAt(x, y);
+  if (!place) return null;
+  for (const p of Object.values(plotsOf(place))) if (holds(planOf(p), scaleAt(p.y), x, y) && (!found || p.w * p.d < found.p.w * found.p.d)) found = { area: place.id, p };
+  return found;
+}
+
+/** The plot picked with the Building tool, if it is still there. */
+export function pickedPlot(): { area: string; p: Plot } | null {
+  const pick = useEditor.getState().plot;
+  const p = pick ? plotsOf(useDoc.getState().doc.areas[pick.area])[pick.id] : undefined;
+  return pick && p ? { area: pick.area, p } : null;
+}
+
+/** A plot laid on a place by hand. Returns its id. */
+export function addPlot(area: string, at: { x: number; y: number }, shape: Omit<Plot, 'id' | 'x' | 'y'>): string {
+  const id = uid('plot-');
+  useDoc.getState().commit(t('Add a plot'), (doc) => (doc.areas[area] ? { areas: { ...doc.areas, [area]: withPlots(doc.areas[area], { ...plotsOf(doc.areas[area]), [id]: { id, x: at.x, y: at.y, ...shape } }) } } : {}));
+  return id;
+}
+
+/** A plot changed; `merge`: changes with the same key are one step of the history. */
+export function updatePlot(area: string, id: string, patch: Partial<Omit<Plot, 'id'>>, merge?: string) {
+  useDoc.getState().commit(
+    t('Change a plot'),
+    (doc) => {
+      const have = plotsOf(doc.areas[area]);
+      return have[id] ? { areas: { ...doc.areas, [area]: withPlots(doc.areas[area], { ...have, [id]: { ...have[id], ...patch } }) } } : {};
+    },
+    merge,
+  );
+}
+
+/** A plot taken away. */
+export function removePlot(area: string, id: string) {
+  useDoc.getState().commit(t('Remove a plot'), (doc) => {
+    const { [id]: _gone, ...rest } = plotsOf(doc.areas[area]);
+    return doc.areas[area] ? { areas: { ...doc.areas, [area]: withPlots(doc.areas[area], rest) } } : {};
+  });
+  useEditor.getState().set({ plot: null });
 }

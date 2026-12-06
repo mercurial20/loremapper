@@ -41,6 +41,8 @@ export interface Settlement {
   chief: Building;
   /** How far its farthest building is from the chief one, metres. */
   reachM: number;
+  /** Its buildings, by id. */
+  members: string[];
 }
 
 /**
@@ -152,7 +154,7 @@ export function settlementsOf(areas: Record<string, DetailArea>, scale: (y: numb
       const chief = members.reduce((best, b) => (weight(b) > weight(best) ? b : best));
       let reachM = 0;
       for (const b of members) reachM = Math.max(reachM, Math.hypot((b.x - chief.x) * s.mx, (b.y - chief.y) * s.my));
-      out.push({ area: a.id, id: n ? `${a.id}#${n}` : a.id, name: names[chief.id] ?? (n ? '' : a.name), size: settlementSize(members.length), count: members.length, x: chief.x, y: chief.y, chief, reachM });
+      out.push({ area: a.id, id: n ? `${a.id}#${n}` : a.id, name: names[chief.id] ?? (n ? '' : a.name), size: settlementSize(members.length), count: members.length, x: chief.x, y: chief.y, chief, reachM, members: members.map((b) => b.id) });
     });
     if (content) kept.set(content, { id: a.id, name: a.name, list: out });
     all.push(...out);

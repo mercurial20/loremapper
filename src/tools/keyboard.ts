@@ -1,4 +1,4 @@
-import { removeBuilding } from '../editor/buildings';
+import { removeBuilding, removePlot } from '../editor/buildings';
 import { clamp } from '../core/math';
 import { BIOMES } from '../core/planet';
 import { clampRadius } from '../editor/brushSize';
@@ -114,6 +114,10 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
     }
     if (st.tool === 'area') area.cancel();
     // (the Building tool: the building picked is let go of first)
+    if (st.tool === 'building' && st.plot) {
+      st.set({ plot: null });
+      return;
+    }
     if (st.tool === 'building' && st.building) {
       st.set({ building: null });
       return;
@@ -141,6 +145,7 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
       else draw.showDraft(draw.draft.points, null);
     } else if (st.selection.length) deleteRefs(st.selection);
     // the Building tool: the building picked goes
+    else if (st.tool === 'building' && st.buildingMode === 'plots' && st.plot) removePlot(st.plot.area, st.plot.id);
     else if (st.tool === 'building' && st.building) removeBuilding(st.building.area, st.building.id);
     // placing sources: the source being edited goes, with its rivers and lakes
     else if (st.tool === 'river' && st.riverMode === 'source' && st.activeSource) deleteSource(st.activeSource);

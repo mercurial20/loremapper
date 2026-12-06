@@ -8,6 +8,7 @@ import type { ResolvedPeak } from '../terrain/peaks';
 import type { BorderStyle, RoadStyle, SelectionRef, TerritoryType, Vec2 } from '../model/types';
 import type { BorderFollow } from '../model/borderRoute';
 import type { BuildingShape } from '../model/buildings';
+import type { PlotUse } from '../model/plots';
 import { t } from '../i18n';
 import { TERRAIN_PRESETS, type TerrainPreset } from './terrainPresets';
 import { type BrushGroup, TASK_TOOLS, TERRAIN_TOOLS, type TaskId, type ToolId, UNIVERSAL_TOOLS, taskOf } from './tools';
@@ -99,6 +100,10 @@ interface EditorState {
   /** Building tool: the building picked (the place it stands in, and its id); and the shape the next one is placed with. */
   building: { area: string; id: string } | null;
   buildingShape: BuildingShape;
+  /** The Building tool works on buildings, or on plots (the ground about them: gardens, yards, pens, fields): which; the plot picked; and what a new plot is. */
+  buildingMode: 'buildings' | 'plots';
+  plot: { area: string; id: string } | null;
+  plotShape: { w: number; d: number; rot: number; use: PlotUse; crop?: number };
   /** The detail area being worked inside (its relief brushes shape its own grid), if any. */
   insideArea: string | null;
   /** A settlement is about to be generated and its site is being chosen: in which place, a village or a town, and the sites offered (the world's cells, the best first, each with what speaks for it). The next click on the map chooses: an offered site, or any point of the place. */
@@ -291,6 +296,9 @@ export const useEditor = create<EditorState>((set, get) => ({
   areaExpand: null,
   building: null,
   buildingShape: { w: 10, d: 7, rot: 0, storeys: 1, roof: 'gable', cover: 'tile' },
+  buildingMode: 'buildings',
+  plot: null,
+  plotShape: { w: 12, d: 24, rot: 0, use: 'garden' },
   insideArea: null,
   sitePick: null,
   townSize: 'town',
