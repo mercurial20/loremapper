@@ -67,7 +67,7 @@ export function steadOf(buildings: Building[]): { kind: SteadKind; x: number; y:
         ? ['castle', ['castle']]
         : has('gatehouse') && has('barracks') && n < 80
           ? ['fort', ['wall']]
-          : n <= 12 && !has('church') && (has('farmhouse') || (has('longhouse') && has('byre')))
+          : n <= 12 && !['church', 'mosque', 'masjid', 'temple'].some(has) && (has('farmhouse') || (has('longhouse') && has('byre')))
             ? ['farm', ['farmhouse', 'longhouse']]
             : null;
   if (!found) return null;

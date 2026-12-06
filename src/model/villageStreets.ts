@@ -1,3 +1,4 @@
+import type { Style } from './styles';
 import type { Building, Scale } from './buildings';
 import { nearestOnRoad, pointAlong, roadLength, type RoadLine } from './buildingRules';
 import { sampleSpline } from './curves';
@@ -75,6 +76,8 @@ export interface VillageEnv {
   size?: 'town' | 'city' | 'metropolis';
   /** The form the settlement is to have; not given: the form its ground and its living ask for. */
   form?: VillageForm | TownForm;
+  /** Whose settlement it is: the people that builds it and the faith it keeps (see model/styles.ts). Not given: the common pack, as the planners lay it out. */
+  style?: Style;
 }
 
 /** A street of the plan: the points its line is drawn through (the world's cells), and how broad it is, metres. */

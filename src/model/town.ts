@@ -3,6 +3,7 @@ import { inWater, Near, nearestOnRoad, onRoad, overlaps, pointAlong, roadLength,
 import { economyOf, fieldsReach, MIXED, pick, plotChances } from './economy';
 import { planOf, type Plot, type PlotUse } from './plots';
 import { behind, trades, varyHouses } from './settlementParts';
+import { headOf, isTemple, kindIn } from './styles';
 import { VILLAGE_HOUSE, type VillagePlan } from './village';
 import { breadth, layOut, lineOf, nearestWater, slopeAt, thin, type PlannedStreet, type TownForm, type VillageEnv } from './villageStreets';
 
@@ -237,6 +238,11 @@ export function planTown(env: VillageEnv): VillagePlan | null {
    * slant and the less evenly they are set, and the more of its cross streets are wanting.
    */
   const loose = form === 'grid' ? 0 : 0.2 + 0.8 * rnd();
+  /**
+   * A dry land's town is built close (see model/styles.ts): a medina's blocks are solid, a house's ground all built
+   * over about its court and no garden behind it; gardens lie outside, by the water.
+   */
+  const medina = env.style?.culture === 'desert';
   const turned = () => (rnd() - 0.5) * 0.7 * loose;
   // (by the water the street that goes down to it is as long as the way there)
   const down = water && Math.cos(rot + Math.PI / 2 - water.a) > 0 ? 2 : 3;
@@ -476,7 +482,20 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     !groundUnder(b, s, env.groundAt).steep;
   const cover = pick(TOWN_COVERS, rnd());
   const tones = [0, 1, 2].map(() => Math.floor(rnd() * COVER_TONES));
-  const kind = (id: string): BuildingShape => ({ ...kindOf(id)!.shape, kind: id, cover, tone: tones[0] });
+  // (a kind of the common pack is built as the town's people and faith build it: see model/styles.ts)
+  const kind = (id: string): BuildingShape => {
+    const own = kindIn(env.style, id);
+    return { ...kindOf(own)!.shape, kind: own, cover, tone: tones[0] };
+  };
+  /** The last building made, if it is a house of prayer, laid as its faith asks where it has room to lie so: whatever way its street runs. */
+  const head = headOf(env.style);
+  const hallow = () => {
+    const b = made[made.length - 1];
+    if (head === null || !b || !isTemple(b.kind)) return;
+    made.pop();
+    const turned = { ...b, rot: head };
+    made.push(free(turned) ? turned : b);
+  };
 
   // ---- the wall's pieces: a gatehouse where a street out of the square goes through, towers at its other corners, lengths of wall between; a castle on its highest ground
   for (const [ri, ring] of rings.entries()) {
@@ -551,7 +570,15 @@ export function planTown(env: VillageEnv): VillagePlan | null {
 
   // ---- on the square: the market hall and the well
   const hall: Building = { id: env.newId(), ...kind('markethall'), x: at(-hw * 0.32, 0)[0], y: at(-hw * 0.32, 0)[1], rot };
-  if (free(hall, [], 1, true)) made.push(hall);
+  // (a hall longer than the square has room for, a covered market, is built as long as the square lets it)
+  let hasHall = false;
+  for (const fit of [1, 0.85, 0.72, 0.6]) {
+    const fitted = { ...hall, w: hall.w * fit, d: hall.d * Math.max(fit, 0.8) };
+    if (!free(fitted, [], 1, true)) continue;
+    made.push(fitted);
+    hasHall = true;
+    break;
+  }
   const fountain: Building = { id: env.newId(), ...kind('fountain'), cover: 'slate', x: at(hw * 0.5, hd * 0.2)[0], y: at(hw * 0.5, hd * 0.2)[1], rot };
   if (free(fountain, [], 1, true)) made.push(fountain);
   // (the market's stalls: rows of them on the square, by the hall)
@@ -571,12 +598,15 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   };
   // (each by a side of its own where there is room; where a side is too short, as a market street's ends are, by another)
   const beside = (id: string, sides: [number, number][], more: Partial<BuildingShape> = {}) => sides.some(([side, share]) => facing(id, side, share, more));
-  beside('church', [[0, 0.5], [2, 0.5]], { cover: 'slate' });
+  // (a market that is a street has no room in its midst for a hall: it stands by its side)
+  if (!hasHall) beside('markethall', [[1, 0.5], [3, 0.5], [0, 0.3], [2, 0.7]]);
+  const hasTemple = beside('church', [[0, 0.5], [2, 0.5]], { cover: 'slate' });
+  if (hasTemple) hallow();
   beside('townhall', [[1, 0.5], [2, 0.2], [0, 0.2]], { cover: 'slate' });
   beside('guildhall', [[3, 0.5], [2, 0.5], [0, 0.85]], { cover: 'slate' });
-  beside('inn', [[2, 0.3], [0, 0.8]]);
+  const inns = [beside('inn', [[2, 0.3], [0, 0.8]])];
   beside('warehouse', [[2, 0.75], [0, 0.15]]);
-  beside('inn', [[3, 0.15], [2, 0.9], [0, 0.9]]);
+  inns.push(beside('inn', [[3, 0.15], [2, 0.9], [0, 0.9]]));
   // (the houses of its merchants: on the square, where there is a side left)
   for (const [side, share] of [[0, 0.12], [2, 0.08], [0, 0.92], [1, 0.1], [3, 0.88]] as const) facing('merchant', side, share);
   // (a harbour town's warehouses stand on its quay)
@@ -597,8 +627,14 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       }
     return null;
   };
+  // (a house of prayer too great for a side of the square stands a little off it, the nearest it has room)
+  if (!hasTemple && about('church', Math.hypot(hw, hd) + 12, CORE_M * 1.6, { cover: 'slate' })) hallow();
+  // (an inn too large for a side of the square, a caravanserai, stands farther out, by a way into the town)
+  for (const stands of inns) if (!stands) about('inn', CORE_M * 0.75, TOWN_M * 0.95);
+  // (the house of those who have left the world: a monastery, the schools of the mosque, a second temple; those who pray to the sky have none)
+  const cloister = !env.style || env.style.faith === 'church' ? 'monastery' : env.style.faith === 'mosque' ? 'guildhall' : env.style.faith === 'temple' ? 'church' : null;
   for (let k = 0; k < size.great; k++) {
-    about('monastery', TOWN_M * 0.6, TOWN_M * 0.93, { cover: 'slate' });
+    if (cloister) about(cloister, TOWN_M * 0.6, TOWN_M * 0.93, { cover: 'slate' });
     about('barracks', TOWN_M * 0.77, TOWN_M, { cover: 'slate' });
     about('stable', TOWN_M * 0.7, TOWN_M * 0.98);
     about('stable', TOWN_M * 0.7, TOWN_M * 0.98);
@@ -626,9 +662,10 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     for (let side = 0; side < 8; side++) {
       const way = place.rot + (side * Math.PI) / 4;
       const off = (side % 2 ? Math.hypot(place.w, place.d) / 2 : side % 4 ? place.d / 2 : place.w / 2) + 9;
-      const church: Building = { id: env.newId(), ...kind(k % 2 ? 'chapel' : 'church'), cover: 'slate', x: place.x + (Math.cos(way) * off) / s.mx, y: place.y + (Math.sin(way) * off) / s.my, rot: way + Math.PI / 2 };
+      const church: Building = { id: env.newId(), ...kind(k % 2 || (env.style && env.style.faith !== 'church') ? 'chapel' : 'church'), cover: 'slate', x: place.x + (Math.cos(way) * off) / s.mx, y: place.y + (Math.sin(way) * off) / s.my, rot: way + Math.PI / 2 };
       if (!free(church)) continue;
       made.push(church);
+      hallow();
       break;
     }
     const well: Building = { id: env.newId(), ...kind('well'), x: place.x, y: place.y, rot: 0 };
@@ -756,8 +793,8 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     const z = zoneAt(b.x, b.y);
     // (the larger the town and the nearer its middle, the dearer the ground: what was a house's garden is a paved yard with a
     // workshop or a back house on it, built over little by little as the town filled up; gardens are left at its edge)
-    const filled = rnd() < size.filled[z];
-    const use: PlotUse = z === 0 ? 'yard' : z === 1 ? (rnd() < size.gardens ? 'garden' : 'yard') : pick(chances, rnd());
+    const filled = rnd() < (medina && z < 2 ? 0.94 : size.filled[z]);
+    const use: PlotUse = z === 0 ? 'yard' : z === 1 ? (rnd() < (medina ? 0 : size.gardens) ? 'garden' : 'yard') : pick(chances, rnd());
     for (const depth of filled ? FILLED_DEPTHS[z] : ZONES[z].depths) {
       const off = back.back + 0.6 + depth / 2;
       const plot: Plot = { id: env.newId(), x: b.x + ((back.ox / back.len) * off) / s.mx, y: b.y + ((back.oy / back.len) * off) / s.my, w: z === 2 ? back.front : back.front - 4, d: depth, rot: back.rot, use, house: b.id };
@@ -770,7 +807,7 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       if (filled && depth >= 9) {
         // (the back of the plot built on: a workshop, a store or a back house at its far end, the yard between it and the house)
         // (in a great town's middle it takes the plot's whole breadth and most of its depth: a yard is a few paces of paving)
-        const dense = size.filled[0] > 0.7 && z < 2 && rnd() < 0.65;
+        const dense = (medina || size.filled[0] > 0.7) && z < 2 && rnd() < (medina ? 0.85 : 0.65);
         const bw = dense ? plot.w - 0.5 : Math.min(plot.w - 0.6, 4 + rnd() * 3.5);
         const bd = Math.min(depth - 3, dense ? 7 + rnd() * 7 : 4.5 + rnd() * 4);
         const far = back.back + 0.6 + depth - bd / 2 - 0.3;

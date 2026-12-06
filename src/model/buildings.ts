@@ -12,8 +12,10 @@ import type { DetailArea } from './types';
  * stay where they are when the place's frame is changed, and go with the place when it is deleted.
  */
 
-export type RoofKind = 'gable' | 'hip' | 'flat';
-export type RoofCover = 'tile' | 'thatch' | 'slate' | 'shingle' | 'turf' | 'canvas';
+/** A roof: two slopes, four, none, or a dome (on a round plan; on a rectangle it is drawn hipped). */
+export type RoofKind = 'gable' | 'hip' | 'flat' | 'dome';
+/** What a roof is covered with. Beside the roofings of a temperate country: beaten clay (the flat roofs of a dry land), lime plaster (the white cubes of a warm coast), glazed tile (a dome's turquoise), felt (a yurt). */
+export type RoofCover = 'tile' | 'thatch' | 'slate' | 'shingle' | 'turf' | 'canvas' | 'clay' | 'plaster' | 'glaze' | 'felt';
 /** How many tones each roofing has: a village's roofs are of a few of them, alike and not the same. */
 export const COVER_TONES = 6;
 
@@ -36,6 +38,8 @@ export interface Building {
   kind?: string;
   /** The figure of its plan: none, a rectangle; round: a round or an oval as long and as deep as the plan (a tower, a mill, a kiln); skew: its corners a little out of true, as an old house's are. What rules ask of its plan (whether it meets another, whether it holds a point) is asked of the rectangle about it. */
   figure?: BuildingFigure;
+  /** Built as a dry land builds: every part of it flat-roofed whatever its kind's parts are roofed with (its domes and round towers kept). */
+  flat?: boolean;
   /** Which generated settlement it is of: what was made with it at one stroke (its houses, plots and streets) bears the same, so the whole can be taken away or made anew. None: set down by hand, or made before settlements were told apart so. */
   set?: string;
 }
@@ -64,7 +68,7 @@ export interface Scale {
 /** The height of its walls, metres: to the eaves. */
 export const eavesM = (b: BuildingShape): number => b.storeys * STOREY_M;
 /** How far its roof rises above the eaves, metres (a flat roof: not at all). */
-export const roofRiseM = (b: BuildingShape): number => (b.roof === 'flat' ? 0 : (Math.min(b.w, b.d) / 2) * ROOF_PITCH);
+export const roofRiseM = (b: BuildingShape): number => (b.roof === 'flat' ? 0 : b.roof === 'dome' ? Math.min(b.w, b.d) / 2 : (Math.min(b.w, b.d) / 2) * ROOF_PITCH);
 /** Its height to the ridge, metres. */
 export const ridgeM = (b: BuildingShape): number => eavesM(b) + roofRiseM(b);
 
@@ -244,6 +248,9 @@ export interface BuildingPart {
   across?: boolean;
   /** The part's own figure (see Building.figure): a round tower at a castle's corner. */
   figure?: BuildingFigure;
+  /** The part's own roofing and tone, whatever the building's: a dome's glazed tile over a hall of clay. */
+  cover?: RoofCover;
+  tone?: number;
 }
 
 /** A kind of building: what it is called, the shape it is placed with, and the parts it is made of (none: one part, the plan itself). */
@@ -536,6 +543,148 @@ export const BUILDING_PACK: BuildingKind[] = [
       { u: 0.36, v: 0, w: 0.28, d: 1, storeys: 4, roof: 'flat' },
     ],
   },
+  // ---- a dry land's town (see model/styles.ts): houses of clay about their courts, the mosque, the covered market, the caravanserai
+  {
+    id: 'courthouse',
+    name: N_('Courtyard house'),
+    shape: { w: 12, d: 12, rot: 0, storeys: 1, roof: 'flat', cover: 'clay' },
+    parts: [
+      { u: 0, v: -0.34, w: 1, d: 0.32, storeys: 2, roof: 'flat' },
+      { u: 0.36, v: 0.16, w: 0.28, d: 0.68, storeys: 1, roof: 'flat' },
+      { u: -0.36, v: 0.16, w: 0.28, d: 0.68, storeys: 1, roof: 'flat' },
+      { u: 0, v: 0.42, w: 0.44, d: 0.16, storeys: 1, roof: 'flat' },
+    ],
+  },
+  {
+    id: 'riad',
+    name: N_('Great courtyard house'),
+    shape: { w: 18, d: 17, rot: 0, storeys: 2, roof: 'flat', cover: 'clay' },
+    parts: [
+      { u: 0, v: -0.37, w: 1, d: 0.26, storeys: 2, roof: 'flat' },
+      { u: 0, v: 0.37, w: 1, d: 0.26, storeys: 2, roof: 'flat' },
+      { u: -0.39, v: 0, w: 0.22, d: 0.48, storeys: 2, roof: 'flat' },
+      { u: 0.39, v: 0, w: 0.22, d: 0.48, storeys: 3, roof: 'flat' },
+    ],
+  },
+  {
+    id: 'mosque',
+    name: N_('Mosque'),
+    shape: { w: 34, d: 24, rot: 0, storeys: 2, roof: 'flat', cover: 'clay' },
+    parts: [
+      // (the prayer hall at the end that faces the holy city, its dome over the niche; the court before it within its arcades; the minaret by the gate)
+      { u: 0.24, v: 0, w: 0.52, d: 1, storeys: 2, roof: 'flat' },
+      { u: 0.3, v: 0, w: 0.3, d: 0.42, storeys: 3, roof: 'dome', figure: 'round', cover: 'glaze', tone: 0 },
+      { u: -0.26, v: -0.43, w: 0.48, d: 0.14, storeys: 1, roof: 'flat' },
+      { u: -0.26, v: 0.43, w: 0.48, d: 0.14, storeys: 1, roof: 'flat' },
+      { u: -0.46, v: 0, w: 0.08, d: 0.72, storeys: 1, roof: 'flat' },
+      { u: -0.44, v: -0.4, w: 0.12, d: 0.17, storeys: 6, roof: 'dome', figure: 'round', cover: 'glaze', tone: 0 },
+    ],
+  },
+  {
+    id: 'masjid',
+    name: N_('Small mosque'),
+    shape: { w: 13, d: 9, rot: 0, storeys: 1, roof: 'flat', cover: 'clay' },
+    parts: [
+      { u: 0.1, v: 0, w: 0.8, d: 1, storeys: 1, roof: 'flat' },
+      { u: 0.16, v: 0, w: 0.4, d: 0.58, storeys: 2, roof: 'dome', figure: 'round', cover: 'glaze', tone: 0 },
+      { u: -0.4, v: -0.3, w: 0.2, d: 0.29, storeys: 4, roof: 'dome', figure: 'round', cover: 'glaze', tone: 0 },
+    ],
+  },
+  {
+    id: 'madrasa',
+    name: N_('Madrasa'),
+    shape: { w: 24, d: 22, rot: 0, storeys: 2, roof: 'flat', cover: 'clay' },
+    parts: [
+      { u: 0, v: -0.4, w: 1, d: 0.2, storeys: 2, roof: 'flat' },
+      { u: 0, v: 0.4, w: 1, d: 0.2, storeys: 2, roof: 'flat' },
+      { u: -0.4, v: 0, w: 0.2, d: 0.6, storeys: 2, roof: 'flat' },
+      { u: 0.4, v: 0, w: 0.2, d: 0.6, storeys: 2, roof: 'flat' },
+      { u: 0.4, v: 0, w: 0.2, d: 0.26, storeys: 3, roof: 'flat' },
+      { u: -0.38, v: -0.38, w: 0.2, d: 0.22, storeys: 3, roof: 'dome', figure: 'round', cover: 'glaze', tone: 1 },
+      { u: -0.38, v: 0.38, w: 0.2, d: 0.22, storeys: 3, roof: 'dome', figure: 'round', cover: 'glaze', tone: 1 },
+    ],
+  },
+  {
+    id: 'caravanserai',
+    name: N_('Caravanserai'),
+    shape: { w: 30, d: 28, rot: 0, storeys: 2, roof: 'flat', cover: 'clay' },
+    parts: [
+      { u: 0, v: -0.42, w: 1, d: 0.16, storeys: 2, roof: 'flat' },
+      { u: 0, v: 0.42, w: 1, d: 0.16, storeys: 2, roof: 'flat' },
+      { u: -0.42, v: 0, w: 0.16, d: 0.68, storeys: 2, roof: 'flat' },
+      { u: 0.42, v: 0, w: 0.16, d: 0.68, storeys: 2, roof: 'flat' },
+      { u: 0, v: 0.42, w: 0.2, d: 0.2, storeys: 3, roof: 'flat' },
+    ],
+  },
+  {
+    id: 'bazaar',
+    name: N_('Covered market'),
+    shape: { w: 30, d: 9, rot: 0, storeys: 1, roof: 'flat', cover: 'clay' },
+    parts: [
+      { u: 0, v: 0, w: 1, d: 1, storeys: 1, roof: 'flat' },
+      { u: -0.38, v: 0, w: 0.17, d: 0.56, storeys: 2, roof: 'dome', figure: 'round' },
+      { u: -0.19, v: 0, w: 0.17, d: 0.56, storeys: 2, roof: 'dome', figure: 'round' },
+      { u: 0, v: 0, w: 0.2, d: 0.68, storeys: 2, roof: 'dome', figure: 'round' },
+      { u: 0.19, v: 0, w: 0.17, d: 0.56, storeys: 2, roof: 'dome', figure: 'round' },
+      { u: 0.38, v: 0, w: 0.17, d: 0.56, storeys: 2, roof: 'dome', figure: 'round' },
+    ],
+  },
+  {
+    id: 'hammam',
+    name: N_('Bath'),
+    shape: { w: 13, d: 9, rot: 0, storeys: 1, roof: 'flat', cover: 'clay' },
+    parts: [
+      { u: 0, v: 0, w: 1, d: 1, storeys: 1, roof: 'flat' },
+      { u: -0.24, v: 0, w: 0.4, d: 0.58, storeys: 2, roof: 'dome', figure: 'round' },
+      { u: 0.26, v: -0.14, w: 0.26, d: 0.38, storeys: 2, roof: 'dome', figure: 'round' },
+    ],
+  },
+  // ---- a herding people's camp: felt tents, the khan's among them, and the cairn on the height where the sky is prayed to
+  { id: 'yurt', name: N_('Yurt'), shape: { w: 5.6, d: 5.6, rot: 0, storeys: 1, roof: 'dome', cover: 'felt', figure: 'round' } },
+  { id: 'yurt-great', name: N_('Great yurt'), shape: { w: 12, d: 12, rot: 0, storeys: 1, roof: 'dome', cover: 'felt', figure: 'round' } },
+  { id: 'cart', name: N_('Wagon'), shape: { w: 4.6, d: 2.2, rot: 0, storeys: 1, roof: 'gable', cover: 'felt' } },
+  { id: 'ovoo', name: N_('Cairn shrine'), shape: { w: 5, d: 5, rot: 0, storeys: 1, roof: 'dome', cover: 'slate', figure: 'round' } },
+  // ---- a mountain people's: the house with its tower of refuge
+  {
+    id: 'towerhouse',
+    name: N_('Tower house'),
+    shape: { w: 11, d: 7, rot: 0, storeys: 2, roof: 'gable', cover: 'slate' },
+    parts: [
+      { u: -0.18, v: 0, w: 0.64, d: 1, storeys: 2, roof: 'gable' },
+      { u: 0.32, v: -0.07, w: 0.36, d: 0.6, storeys: 5, roof: 'hip' },
+    ],
+  },
+  // ---- a warm coast's: the chapel under its dome, the lighthouse
+  {
+    id: 'chapel-dome',
+    name: N_('Domed chapel'),
+    shape: { w: 10, d: 7, rot: 0, storeys: 1, roof: 'flat', cover: 'plaster' },
+    parts: [
+      { u: 0, v: 0, w: 1, d: 1, storeys: 1, roof: 'flat' },
+      { u: 0.12, v: 0, w: 0.5, d: 0.7, storeys: 2, roof: 'dome', figure: 'round', cover: 'glaze', tone: 2 },
+      { u: -0.4, v: 0, w: 0.2, d: 0.36, storeys: 3, roof: 'flat' },
+    ],
+  },
+  { id: 'lighthouse', name: N_('Lighthouse'), shape: { w: 6, d: 6, rot: 0, storeys: 6, roof: 'dome', cover: 'plaster', figure: 'round' } },
+  // ---- the old gods': a temple on its platform, its hall within a colonnade, and a wayside shrine
+  {
+    id: 'temple',
+    name: N_('Temple'),
+    shape: { w: 26, d: 13, rot: 0, storeys: 1, roof: 'gable', cover: 'tile' },
+    parts: [
+      { u: 0, v: 0, w: 1, d: 1, storeys: 1, roof: 'flat', cover: 'slate', tone: 2 },
+      { u: 0, v: 0, w: 0.86, d: 0.72, storeys: 3, roof: 'gable' },
+    ],
+  },
+  {
+    id: 'shrine',
+    name: N_('Shrine'),
+    shape: { w: 7, d: 5, rot: 0, storeys: 1, roof: 'gable', cover: 'tile' },
+    parts: [
+      { u: 0, v: 0, w: 1, d: 1, storeys: 1, roof: 'flat', cover: 'slate', tone: 2 },
+      { u: 0, v: 0, w: 0.7, d: 0.7, storeys: 2, roof: 'gable' },
+    ],
+  },
 ];
 
 export const kindOf = (id: string | undefined): BuildingKind | undefined => BUILDING_PACK.find((k) => k.id === id);
@@ -552,6 +701,8 @@ export function partsOf(b: Building, s: Scale): Building[] {
     const [x, y] = toWorld(b, s, p.u * b.w, p.v * b.d);
     const w = p.w * b.w;
     const d = p.d * b.d;
-    return { ...b, id: `${b.id}.${i}`, kind: undefined, x, y, w: p.across ? d : w, d: p.across ? w : d, rot: p.across ? b.rot + Math.PI / 2 : b.rot, storeys: p.storeys, roof: p.roof, figure: p.figure };
+    // (built as a dry land builds: its pitched roofs flat, its domes and round towers as they are)
+    const roof = b.flat && p.roof !== 'dome' && p.figure !== 'round' ? 'flat' : p.roof;
+    return { ...b, id: `${b.id}.${i}`, kind: undefined, x, y, w: p.across ? d : w, d: p.across ? w : d, rot: p.across ? b.rot + Math.PI / 2 : b.rot, storeys: p.storeys, roof, figure: p.figure, cover: p.cover ?? b.cover, tone: p.tone ?? b.tone };
   });
 }

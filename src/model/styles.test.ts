@@ -1,0 +1,135 @@
+import { describe, expect, it } from 'vitest';
+import { overlaps } from './buildingRules';
+import { planSettlement } from './planSettlement';
+import { cultureOf, styleOf, type Style } from './styles';
+import type { VillageEnv } from './villageStreets';
+
+/*
+ * A settlement is built as its people builds and prays as its faith asks, and neither is bound
+ * to the land: the same plan dressed for a desert people, a coast, the highlands, with a church,
+ * a mosque or a temple.
+ */
+
+const s = { mx: 244, my: 244 };
+const m = (x: number, y: number): [number, number] => [(x - 500) * s.mx, (y - 500) * s.my];
+
+function env(style: Style | undefined, over: Partial<VillageEnv> = {}): VillageEnv {
+  let n = 0;
+  return {
+    centre: [500, 500],
+    scale: s,
+    seed: 'style-1',
+    groundAt: () => 100,
+    wetAt: () => false,
+    inPlace: (x, y) => Math.abs(m(x, y)[0]) < 1500 && Math.abs(m(x, y)[1]) < 1500,
+    roads: [],
+    buildings: [],
+    newId: () => `id-${n++}`,
+    form: 'market',
+    walls: true,
+    style,
+    ...over,
+  };
+}
+const count = <T>(all: T[], is: (x: T) => boolean) => all.reduce((sum, x) => sum + (is(x) ? 1 : 0), 0);
+/** How far a building's head lies from a way, radians: 0 the very way. */
+const off = (rot: number, way: number) => Math.abs(Math.atan2(Math.sin(rot - way), Math.cos(rot - way)));
+const QIBLA = (3 * Math.PI) / 4;
+
+describe('a settlement built by a people of a faith', () => {
+  it('a desert town of the mosque: clay and flat roofs throughout, houses about their courts, the mosque turned to the holy city, the covered market, the caravanserai, the schools', () => {
+    const plan = planSettlement('town', env({ culture: 'desert', faith: 'mosque' }))!;
+    const bs = plan.buildings;
+    const west = planSettlement('town', env({ culture: 'west', faith: 'church' }))!.buildings;
+    // (built closer than a temperate town of the same plan: a house's ground is built over, no garden behind it)
+    expect(bs.length).toBeGreaterThan(west.length);
+    expect(bs.length).toBeGreaterThan(200);
+    for (const kind of ['mosque', 'bazaar', 'caravanserai', 'madrasa', 'courthouse']) expect(bs.some((b) => b.kind === kind), kind).toBe(true);
+    for (const kind of ['church', 'chapel', 'inn', 'markethall', 'guildhall']) expect(bs.some((b) => b.kind === kind), kind).toBe(false);
+    // (nothing is roofed with a pitch but a tent's cloth and a dome)
+    const pitched = bs.filter((b) => !b.flat && b.roof !== 'flat' && b.roof !== 'dome' && b.cover !== 'canvas' && b.kind !== 'well' && b.kind !== 'fountain' && b.kind !== 'kiln');
+    expect(pitched.map((b) => b.kind ?? 'house')).toEqual([]);
+    expect(count(bs, (b) => b.cover === 'clay') / bs.length).toBeGreaterThan(0.9);
+    expect(count(bs, (b) => b.kind === 'courthouse')).toBeGreaterThan(20);
+    // (the great mosque faces the holy city, to the very way where it had the room, else as near as its plot let it)
+    const mosque = bs.find((b) => b.kind === 'mosque')!;
+    expect(mosque.w).toBeGreaterThan(30);
+    expect(off(mosque.rot, QIBLA)).toBeLessThanOrEqual(Math.PI / 2 + 1e-9);
+    // (and it stands clear of everything else, as it was placed of its own size)
+    for (const o of bs) if (o !== mosque && o.kind !== 'wall') expect(overlaps(mosque, o, s, 0), o.kind ?? 'house').toBe(false);
+  });
+
+  it('whatever the chances and the form: a town of the mosque has its mosque, its covered market and a caravanserai', () => {
+    const missing: string[] = [];
+    for (const form of ['market', 'street', 'grid'] as const)
+      for (let k = 0; k < 6; k++) {
+        const bs = planSettlement('town', env({ culture: 'desert', faith: 'mosque' }, { seed: `many-${k}`, form, walls: k % 2 === 0 }))!.buildings;
+        for (const kind of ['mosque', 'bazaar', 'caravanserai']) if (!bs.some((b) => b.kind === kind)) missing.push(`${form} ${k}: ${kind}`);
+      }
+    expect(missing).toEqual([]);
+  });
+
+  it('the same desert town of the church: a church of clay, its altar to the east, and no mosque', () => {
+    const plan = planSettlement('town', env({ culture: 'desert', faith: 'church' }))!;
+    const bs = plan.buildings;
+    const church = bs.find((b) => b.kind === 'church')!;
+    expect(church).toBeDefined();
+    expect(church.cover).toBe('clay');
+    expect(church.flat).toBe(true);
+    expect(off(church.rot, 0)).toBeLessThanOrEqual(Math.PI / 2 + 1e-9);
+    expect(bs.some((b) => b.kind === 'mosque' || b.kind === 'masjid' || b.kind === 'madrasa')).toBe(false);
+    expect(bs.some((b) => b.kind === 'caravanserai')).toBe(true);
+  });
+
+  it('a temperate town of the mosque: its own roofs, a mosque where the church stood', () => {
+    const plan = planSettlement('town', env({ culture: 'west', faith: 'mosque' }))!;
+    const bs = plan.buildings;
+    expect(bs.some((b) => b.kind === 'mosque')).toBe(true);
+    expect(bs.some((b) => b.kind === 'church')).toBe(false);
+    expect(bs.some((b) => b.kind === 'inn')).toBe(true);
+    expect(count(bs, (b) => b.cover === 'clay')).toBeLessThan(8);
+  });
+
+  it('a village: its house of prayer is its faith’s, a small mosque, a temple, a cairn', () => {
+    const of = (style: Style) => planSettlement('village', env(style, { form: 'street', walls: undefined }))!.buildings;
+    expect(of({ culture: 'west', faith: 'church' }).some((b) => b.kind === 'church')).toBe(true);
+    expect(of({ culture: 'desert', faith: 'mosque' }).some((b) => b.kind === 'masjid')).toBe(true);
+    expect(of({ culture: 'west', faith: 'temple' }).some((b) => b.kind === 'temple')).toBe(true);
+    expect(of({ culture: 'highland', faith: 'sky' }).some((b) => b.kind === 'ovoo')).toBe(true);
+  });
+
+  it('a coast: most houses whitewashed under flat roofs, the rest under tile; highlanders: slate, two storeys, tower houses', () => {
+    const coast = planSettlement('town', env({ culture: 'coast', faith: 'church' }))!.buildings;
+    const white = count(coast, (b) => b.cover === 'plaster');
+    expect(white / coast.length).toBeGreaterThan(0.4);
+    expect(count(coast, (b) => b.cover === 'tile') / coast.length).toBeGreaterThan(0.2);
+    expect(coast.some((b) => b.cover === 'thatch')).toBe(false);
+    const high = planSettlement('town', env({ culture: 'highland', faith: 'church' }))!.buildings;
+    expect(count(high, (b) => b.kind === 'towerhouse')).toBeGreaterThan(3);
+    expect(count(high, (b) => b.cover === 'slate') / high.length).toBeGreaterThan(0.6);
+    expect(high.some((b) => b.cover === 'thatch')).toBe(false);
+  });
+
+  it('the same plan for the same seed, and a plan with no style is what the planner lays out', () => {
+    const a = planSettlement('town', env({ culture: 'desert', faith: 'mosque' }))!.buildings;
+    const b = planSettlement('town', env({ culture: 'desert', faith: 'mosque' }))!.buildings;
+    expect(a).toEqual(b);
+    const plain = planSettlement('town', env(undefined))!.buildings;
+    expect(plain.some((x) => x.kind === 'church')).toBe(true);
+    expect(plain.some((x) => x.cover === 'clay' || x.cover === 'plaster')).toBe(false);
+  });
+
+  it('the land says whose a settlement is where no one chose, and the choice overrides the land', () => {
+    const land = (over: Record<string, number>, more = {}) => ({ land: { grass: 0, ...over }, wet: 0, riverM: 5000, stillM: 5000, slope: 0.02, reliefM: 30, ...more });
+    expect(cultureOf(land({ desert: 0.6, grass: 0.4 }))).toBe('desert');
+    expect(cultureOf(land({ steppe: 0.8 }))).toBe('nomad');
+    expect(cultureOf(land({ rock: 0.4, grass: 0.6 }))).toBe('highland');
+    expect(cultureOf(land({ grass: 1 }, { reliefM: 400 }))).toBe('highland');
+    expect(cultureOf(land({ steppe: 0.3, grass: 0.7 }, { stillM: 200 }))).toBe('coast');
+    expect(cultureOf(land({ grass: 0.6, forest: 0.4 }, { stillM: 200 }))).toBe('west');
+    expect(cultureOf(undefined)).toBe('west');
+    expect(styleOf(land({ desert: 0.9 }))).toEqual({ culture: 'desert', faith: 'mosque' });
+    expect(styleOf(land({ desert: 0.9 }), undefined, 'church')).toEqual({ culture: 'desert', faith: 'church' });
+    expect(styleOf(land({ forest: 1 }), 'nomad')).toEqual({ culture: 'nomad', faith: 'sky' });
+  });
+});

@@ -10,6 +10,7 @@ import type { BorderFollow } from '../model/borderRoute';
 import type { BuildingShape } from '../model/buildings';
 import type { PlotUse } from '../model/plots';
 import type { SettlementKind } from '../model/steads';
+import type { Culture, Faith } from '../model/styles';
 import { t } from '../i18n';
 import { TERRAIN_PRESETS, type TerrainPreset } from './terrainPresets';
 import { type BrushGroup, TASK_TOOLS, TERRAIN_TOOLS, type TaskId, type ToolId, UNIVERSAL_TOOLS, taskOf } from './tools';
@@ -115,6 +116,9 @@ interface EditorState {
   sitePick: { area: string; what: SettlementKind; sites: { x: number; y: number; why: string[] }[] } | null;
   /** How large the next town generated is to be: a market town, a city, a great city (see model/town.ts). */
   townSize: 'town' | 'city' | 'metropolis';
+  /** Whose the next settlement generated is to be: the people that builds it and the faith it keeps (see model/styles.ts); auto: as its land makes likeliest, the faith as that people's is. */
+  settleCulture: Culture | 'auto';
+  settleFaith: Faith | 'auto';
   /** A settlement's plan is shown and not yet built (see editor/village.ts, previewSettlement): in which place, what it is, where, which of the plans for that site it is, and how many buildings it has. */
   planPreview: { area: string; what: SettlementKind; at: [number, number]; shuffle: number; buildings: number } | null;
   /**
@@ -310,6 +314,8 @@ export const useEditor = create<EditorState>((set, get) => ({
   insideArea: null,
   sitePick: null,
   townSize: 'town',
+  settleCulture: 'auto',
+  settleFaith: 'auto',
   planPreview: null,
   areaUnderWorld: 'keep',
   lowland: 'water',

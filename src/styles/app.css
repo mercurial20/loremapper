@@ -3186,5 +3186,7 @@ input[type='range']::-moz-range-thumb {
 .building-tile span { font-size: 10px; line-height: 1.15; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* A settlement's site being chosen: the offers in the bar over the map. */
+/* (the place's bar holds what it is, what to generate, of what size, whose and of what faith: on a narrow map it takes a second line) */
+.place-bar { left: 60px; right: 60px; width: fit-content; max-width: none; margin-inline: auto; transform: none; flex-wrap: wrap; row-gap: 5px; border-radius: 19px; justify-content: center; }
 .place-bar.site-pick { flex-wrap: wrap; max-width: min(92%, 980px); row-gap: 6px; border-radius: 14px; padding: 8px 12px; }
 .place-bar .site-pick-own { font-size: 12px; opacity: 0.8; }

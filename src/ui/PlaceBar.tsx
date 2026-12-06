@@ -6,6 +6,7 @@ import { STEADS } from '../editor/steadKinds';
 import { buildPreviewed, dropPreview, generateCountry, offerSites, pickSite, previewSettlement } from '../editor/village';
 import { N_ } from '../i18n/mark';
 import { isStead, type SettlementKind } from '../model/steads';
+import { CULTURES, CULTURE_NAMES, FAITHS, FAITH_NAMES, type Culture, type Faith } from '../model/styles';
 import type { AreaKind } from '../model/types';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
@@ -53,6 +54,8 @@ export function PlaceBar() {
   const pick = useEditor((s) => s.sitePick);
   const plan = useEditor((s) => s.planPreview);
   const townSize = useEditor((s) => s.townSize);
+  const culture = useEditor((s) => s.settleCulture);
+  const faith = useEditor((s) => s.settleFaith);
   // (what the user chose to generate, kept while the place and its kind are the same)
   const [chosen, setChosen] = useState<{ area: string; kind: AreaKind | undefined; what: Generated } | null>(null);
   if (!id || name === undefined) return null;
@@ -123,6 +126,34 @@ export function PlaceBar() {
           <option value="metropolis">{t('Great city')}</option>
         </select>
       )}
+      <select
+        className="place-kind"
+        value={culture}
+        onChange={(e) => set({ settleCulture: e.target.value as Culture | 'auto' })}
+        aria-label={t('Whose it is: the people that builds it')}
+        title={t('Whose it is, and so how it is built. By its land: as the land about its site makes likeliest (sand: a desert people, steppe: nomads, mountains: highlanders, a dry shore: a warm coast). Or a people of your choice, whatever the land: a temperate country builds in timber, thatch and tile; a desert people in clay, flat roofs about courts, with a covered market and a caravanserai; highlanders in stone under slate, with tower houses; a warm coast in whitewash and red tile; nomads pitch felt tents.')}
+      >
+        <option value="auto">{t('People: by its land')}</option>
+        {CULTURES.map((c) => (
+          <option key={c} value={c}>
+            {t(CULTURE_NAMES[c])}
+          </option>
+        ))}
+      </select>
+      <select
+        className="place-kind"
+        value={faith}
+        onChange={(e) => set({ settleFaith: e.target.value as Faith | 'auto' })}
+        aria-label={t('The faith it keeps')}
+        title={t('The faith it keeps, and so its house of prayer and which way it lies. By its people: the faith that people mostly keeps. Or a faith of your choice, whoever builds: a church lies east and west, its altar to the east; a mosque turns its prayer hall to the holy city, the same way all over the map, and has its schools; a temple of the old gods opens to the sunrise; those who pray to the open sky raise only a cairn.')}
+      >
+        <option value="auto">{t('Faith: by its people')}</option>
+        {FAITHS.map((f) => (
+          <option key={f} value={f}>
+            {t(FAITH_NAMES[f])}
+          </option>
+        ))}
+      </select>
       <button className="btn small" onClick={generate} title={title}>
         <Wand2 size={13} /> {t('Generate')}
       </button>

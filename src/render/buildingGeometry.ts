@@ -43,9 +43,17 @@ const COVER: Record<RoofCover, [number, number, number][]> = {
   turf: [[0.42, 0.5, 0.3], [0.46, 0.52, 0.28], [0.38, 0.46, 0.3], [0.5, 0.54, 0.34], [0.36, 0.44, 0.26], [0.44, 0.48, 0.36]],
   // (cloth: undyed linen in its shades, and a lord's colours: red, blue)
   canvas: [[0.86, 0.82, 0.7], [0.8, 0.76, 0.64], [0.9, 0.87, 0.78], [0.74, 0.7, 0.58], [0.72, 0.3, 0.26], [0.3, 0.4, 0.6]],
+  // (beaten clay and mud brick: the colour of the ground it was dug from, sand to ochre to a reddish earth)
+  clay: [[0.8, 0.68, 0.5], [0.74, 0.61, 0.44], [0.85, 0.74, 0.57], [0.7, 0.56, 0.42], [0.78, 0.6, 0.45], [0.66, 0.54, 0.4]],
+  // (lime wash: white, a little warm or a little cool, here and there a wall left ochre or rose)
+  plaster: [[0.95, 0.94, 0.9], [0.9, 0.89, 0.84], [0.97, 0.96, 0.94], [0.88, 0.9, 0.9], [0.92, 0.84, 0.74], [0.9, 0.8, 0.76]],
+  // (glazed tile: turquoise, a deeper blue, the blue of a sea chapel's dome, green, and gilt)
+  glaze: [[0.2, 0.66, 0.68], [0.16, 0.42, 0.66], [0.22, 0.44, 0.78], [0.2, 0.56, 0.42], [0.84, 0.68, 0.26], [0.3, 0.72, 0.74]],
+  // (felt: white for a lord, grey and smoke-brown for the rest)
+  felt: [[0.88, 0.86, 0.8], [0.78, 0.76, 0.7], [0.94, 0.93, 0.89], [0.68, 0.64, 0.57], [0.82, 0.78, 0.68], [0.6, 0.56, 0.5]],
 };
 /** The pattern each roofing is drawn with close up (see the fragment shader of BuildingLayer): courses of tile, streaks of thatch, and so on; cloth has none. */
-export const PATTERN: Record<RoofCover, number> = { tile: 1, thatch: 2, slate: 3, shingle: 4, turf: 5, canvas: 0 };
+export const PATTERN: Record<RoofCover, number> = { tile: 1, thatch: 2, slate: 3, shingle: 4, turf: 5, canvas: 0, clay: 0, plaster: 0, glaze: 0, felt: 0 };
 
 /** A number in 0 … 1 told by a building's id: each has a tint of its own, the same every time. */
 function tintOf(id: string): number {
@@ -105,12 +113,13 @@ export function buildingMeshes(buildings: Iterable<Building>, scale: (b: Buildin
   const shadows: ColourMesh = { pos: [], col: [], idx: [] };
   for (const whole of buildings) {
     const s = scale(whole);
-    const base = COVER[whole.cover][(whole.tone ?? 0) % COVER_TONES];
     const tint = 0.95 + 0.1 * tintOf(whole.id);
-    const rgb = (k: number): [number, number, number, number] => [Math.min(1, base[0] * tint * k), Math.min(1, base[1] * tint * k), Math.min(1, base[2] * tint * k), 1];
-    const pattern = PATTERN[whole.cover];
     // (a building of several parts: the lower parts first, so a tower stands over a nave)
     for (const b of partsOf(whole, s).sort((a, c) => a.storeys - c.storeys)) {
+      // (a part may be roofed with something of its own: a dome of glazed tile over a hall of clay)
+      const base = COVER[b.cover][(b.tone ?? 0) % COVER_TONES];
+      const rgb = (k: number): [number, number, number, number] => [Math.min(1, base[0] * tint * k), Math.min(1, base[1] * tint * k), Math.min(1, base[2] * tint * k), 1];
+      const pattern = PATTERN[b.cover];
       fan(shadows, shadowOf(b, s), [0, 0, 0, SHADOW_ALPHA]);
       // (a dark line about the plan, then the eaves: the plan and a little more, darker than the roof, under its faces)
       const at = (u: number, v: number) => toWorld(b, s, ...onFigure(b, u, v));
@@ -119,6 +128,20 @@ export function buildingMeshes(buildings: Iterable<Building>, scale: (b: Buildin
       if (b.figure === 'round') {
         // (a round plan: a cone, each of its sides lit by the way it faces; or a flat top with its parapet)
         const ring = outline(b);
+        if (b.roof === 'dome') {
+          // (a dome: steep at its foot and nearly level at its crown, in three bands, each lit by the way it faces)
+          const bands: [number, number, number][] = [[1, 0.72, 1.9], [0.72, 0.4, 0.85], [0.4, 0, 0.3]];
+          for (const [outer, inner, pitch] of bands)
+            for (let k = 0; k < ring.length; k++) {
+              const p = ring[k];
+              const q = ring[(k + 1) % ring.length];
+              const mid = ((k + 0.5) / ring.length) * 2 * Math.PI;
+              const len = Math.hypot(1, pitch);
+              const light = rgb(faceLight([(Math.cos(mid) * pitch) / len, (Math.sin(mid) * pitch) / len, 1 / len], b.rot));
+              fan(roofs, [toWorld(b, s, p[0] * outer, p[1] * outer), toWorld(b, s, q[0] * outer, q[1] * outer), toWorld(b, s, q[0] * inner, q[1] * inner), toWorld(b, s, p[0] * inner, p[1] * inner)], light);
+            }
+          continue;
+        }
         const pitch = b.roof === 'flat' ? 0 : ROOF_PITCH;
         for (let k = 0; k < ring.length; k++) {
           const p = ring[k];

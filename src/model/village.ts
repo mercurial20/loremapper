@@ -3,6 +3,7 @@ import { inWater, Near, nearestOnRoad, onRoad, overlaps, pointAlong, refusal, ro
 import { cropChances, economyOf, fieldsReach, MIXED, pick, plotChances, tilledShare, type Economy } from './economy';
 import { planOf, type Plot, type PlotUse } from './plots';
 import { behind, trades, varyHouses } from './settlementParts';
+import { hallOf, headOf, isTemple } from './styles';
 import { layStreets, lineOf, type PlannedStreet, type TownForm, type VillageEnv, type VillageForm } from './villageStreets';
 
 export { lineOf, type PlannedStreet, type TownForm, type VillageEnv, type VillageForm } from './villageStreets';
@@ -34,7 +35,6 @@ export interface VillagePlan {
 
 /** A village house, and the larger house by the middle of the street. */
 export const VILLAGE_HOUSE: BuildingShape = { w: 9, d: 6, rot: 0, storeys: 1, roof: 'gable', cover: 'thatch' };
-export const VILLAGE_HALL: BuildingShape = { ...kindOf('church')!.shape, kind: 'church' };
 /** What a village roofs its houses with, and how likely each is: one roofing to a village, in a few of its tones, so the roofs are alike and not the same. */
 const VILLAGE_COVERS: [RoofCover, number][] = [['thatch', 0.55], ['shingle', 0.25], ['turf', 0.1], ['tile', 0.1]];
 /** How deep a house's own plot is by its use, metres: the deepest there is room for (a pen's: see where it is asked). */
@@ -65,14 +65,21 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
   const free = (b: Building, row: Building[] = []) => env.inPlace(b.x, b.y) && !(green && overlaps(b, green, s, 1)) && !refusal(b, s, [...near.about(b, made), ...row], roads, env.groundAt, env.wetAt);
   const mid = (from + to) / 2;
   const hallAt = pointAlong(main, s, mid);
+  // (the village's house of prayer: its faith's, and lying as the faith asks where it has room to, whatever way the street runs)
+  const hall0 = hallOf(env.style);
+  const head = headOf(env.style);
+  const hallowed = (b: Building): Building => {
+    const turned = { ...b, rot: head ?? b.rot };
+    return head !== null && free(turned) ? turned : b;
+  };
   if (laid.green) {
     // (the church on the green, in its middle, along it)
-    const church: Building = { id: env.newId(), ...VILLAGE_HALL, x: laid.green.x, y: laid.green.y, rot: laid.green.rot };
-    if (env.inPlace(church.x, church.y) && !refusal(church, s, near.about(church, made), roads, env.groundAt, env.wetAt)) made.push(church);
+    const church: Building = { id: env.newId(), ...hall0, x: laid.green.x, y: laid.green.y, rot: laid.green.rot };
+    if (env.inPlace(church.x, church.y) && !refusal(church, s, near.about(church, made), roads, env.groundAt, env.wetAt)) made.push(hallowed(church));
   }
   if (hallAt && !made.length) {
-    const hall = settleBeside({ id: env.newId(), x: 0, y: 0, ...VILLAGE_HALL }, main, rnd() < 0.5 ? 1 : -1, mid, s, (b) => free(b), 60);
-    if (hall) made.push(hall);
+    const hall = settleBeside({ id: env.newId(), x: 0, y: 0, ...hall0 }, main, rnd() < 0.5 ? 1 : -1, mid, s, (b) => free(b), 60);
+    if (hall) made.push(hallowed(hall));
   }
   made.push(...rowAlong(main, VILLAGE_HOUSE, s, rnd, env.newId, free, from, to, 600, laid.loose));
   for (const line of lines) if (line.id !== main.id) made.push(...rowAlong(line, VILLAGE_HOUSE, s, rnd, env.newId, free, main.halfM + 4, undefined, 600, laid.loose));
@@ -93,7 +100,7 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
   const plots: Plot[] = [];
   const chances = plotChances(eco);
   for (const b of made) {
-    if (b.kind === 'church') continue;
+    if (isTemple(b.kind)) continue;
     const at = behind(b, roads, s);
     if (!at) continue;
     const { ox, oy, len, rot, front, back } = at;
@@ -139,7 +146,7 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
   trades({ env, eco, rnd, made, plots, free, cover, tone: tones[0], reach: reachOut });
 
   // ---- the green: open ground by the church, the village's own
-  const church = made.find((b) => b.kind === 'church');
+  const church = made.find((b) => isTemple(b.kind));
   if (laid.green) plots.push(laid.green);
   else if (church) {
     const n = nearestOnRoad(main, s, church.x, church.y);

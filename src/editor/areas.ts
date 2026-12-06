@@ -3,6 +3,7 @@ import { editor } from './Editor';
 import { areaLands } from './areaLands';
 import { formatNumber, t } from '../i18n';
 import { AREA_CELLS_FINE, AREA_MIN_KM, PLACE_MAX_KM, checkArea, checkPlace, largestSideKm, placeWeight, rectKm, relinkAreas, type AreaCheck, type Rect } from '../model/areas';
+import { buildingsOf } from '../model/buildings';
 import type { Settlement } from '../model/settlements';
 import type { DetailArea } from '../model/types';
 import { useDoc } from '../store/docStore';
@@ -153,11 +154,22 @@ export function renameArea(id: string, name: string) {
   useDoc.getState().commit(t('Rename detail area'), (doc) => ({ areas: { ...doc.areas, [id]: { ...doc.areas[id], name: name.trim() } } }));
 }
 
+/**
+ * A place deleted, and with it what was made for the settlements that stood in it: their streets
+ * and the roads led to them, which lie on the map and not in the place (they bear the mark of
+ * the settlement's making, as its buildings do; those made before the marks are told by lying
+ * wholly within the place). A road drawn by hand stays.
+ */
 export function deleteArea(id: string) {
-  if (!useDoc.getState().doc.areas[id]) return;
+  const area = useDoc.getState().doc.areas[id];
+  if (!area) return;
+  const sets = new Set<string>();
+  for (const b of Object.values(buildingsOf(area))) if (b.set) sets.add(b.set);
+  const within = (p: [number, number]) => p[0] >= area.x && p[1] >= area.y && p[0] <= area.x + area.w && p[1] <= area.y + area.h;
   useDoc.getState().commit(t('Delete detail area'), (doc) => {
     const { [id]: _gone, ...rest } = doc.areas;
-    return { areas: relinkAreas(model().geo, rest) };
+    const paths = Object.fromEntries(Object.entries(doc.paths).filter(([, p]) => p.kind !== 'road' || !(p.settlement ? sets.has(p.settlement) : p.id.startsWith('v-') && p.points.every((q) => within([q[0], q[1]])))));
+    return { areas: relinkAreas(model().geo, rest), ...(Object.keys(paths).length < Object.keys(doc.paths).length ? { paths } : {}) };
   });
   if (useEditor.getState().activeArea === id) useEditor.getState().set({ activeArea: null });
   if (useEditor.getState().insideArea === id) useEditor.getState().set({ insideArea: null });

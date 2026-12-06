@@ -10,7 +10,7 @@ import { buildingThumb } from '../../buildingThumb';
 import { PlotOptions } from './PlotOptions';
 import { useDoc } from '../../../store/docStore';
 import { useEditor } from '../../../store/editorStore';
-import { Hint, Segmented, Slider } from '../../controls/controls';
+import { Hint, Segmented, Select, Slider } from '../../controls/controls';
 
 /**
  * The Building tool's settings: the shape of a building (its length along the ridge, its depth,
@@ -132,10 +132,11 @@ export function BuildingOptions() {
           { value: 'gable', label: t('Gable'), title: t('Two slopes down from a ridge') },
           { value: 'hip', label: t('Hipped'), title: t('Slopes down on all four sides') },
           { value: 'flat', label: t('Flat') },
+          { value: 'dome', label: t('Dome'), title: t('A dome over a round building; a rectangle is roofed hipped') },
         ]}
         onChange={(roof) => change({ roof }, 'roof')}
       />
-      <Segmented<RoofCover>
+      <Select<RoofCover>
         label={t('Roofing')}
         value={cur.cover}
         options={[
@@ -145,6 +146,10 @@ export function BuildingOptions() {
           { value: 'shingle', label: t('Shingle') },
           { value: 'turf', label: t('Turf') },
           { value: 'canvas', label: t('Canvas') },
+          { value: 'clay', label: t('Clay') },
+          { value: 'plaster', label: t('Whitewash') },
+          { value: 'glaze', label: t('Glazed tile') },
+          { value: 'felt', label: t('Felt') },
         ]}
         onChange={(cover) => change({ cover }, 'cover')}
       />

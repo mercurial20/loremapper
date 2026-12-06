@@ -13,7 +13,7 @@ import { roadClass } from '../model/roads';
 import { isOpenWater } from '../terrain/lakes';
 import { riverDistance } from '../terrain/riverField';
 import type { PathFeature, RoadClass, RoadSurface } from '../model/types';
-import { lineOf, planFields, planVillage, type PlannedStreet, type TownForm, type VillageEnv, type VillageForm, type VillagePlan } from '../model/village';
+import { lineOf, planFields, type PlannedStreet, type TownForm, type VillageEnv, type VillageForm, type VillagePlan } from '../model/village';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import type { AreaLand } from '../terrain/areaLand';
@@ -23,8 +23,9 @@ import { areaLands } from './areaLands';
 import { chiefOf, settlementsOf, withName } from '../model/settlements';
 import { planOf, type Plot } from '../model/plots';
 import { biomeIdAt, chooseSite, chooseSites, CITY_NEED, METROPOLIS_NEED, surroundings, TOWN_NEED, VILLAGE_NEED, withBuildings, type Survey } from '../model/site';
-import { isStead, openGroundOf, planStead, type SettlementKind } from '../model/steads';
-import { planTown } from '../model/town';
+import { isStead, openGroundOf, type SettlementKind } from '../model/steads';
+import { planSettlement } from '../model/planSettlement';
+import { styleOf, type Culture, type Style } from '../model/styles';
 import { allBuildings, groundAt, roadLines, scaleAt, wetAt, withAll, withAllPlots } from './buildings';
 import { editor } from './Editor';
 import { flyTo, flyToSettlement } from './areas';
@@ -41,6 +42,8 @@ import { atWork, shown, working } from './working';
 /** The channels of farmland and of grassland among the biomes' shares. */
 const FARM = BIOMES.findIndex((b) => b.id === 'farm');
 const GRASS = BIOMES.findIndex((b) => b.id === 'grass');
+/** The ground about the houses of a people: a temperate one's is grass, a desert people's bare and dry, a herding people's trodden steppe (see model/styles.ts). */
+const YARD_OF: Partial<Record<Culture, number>> = { desert: BIOMES.findIndex((b) => b.id === 'desert'), nomad: BIOMES.findIndex((b) => b.id === 'steppe') };
 /** The village's ground is worked out on a lattice this many metres a side, and laid on the biomes' cells smoothly between its points. */
 const FIELD_STEP_M = 6;
 /** The village's open ground reaches this far from a street's edge and from a house or its plot, metres. */
@@ -245,7 +248,7 @@ function raiseRoads(paths: Record<string, PathFeature>, raised: Linked['raised']
  * a dozen metres, so their bounds lie as a painted biome's do and not along a ruled line.
  * Returns the change of the place's biomes (already made), or null if nothing was painted.
  */
-function paintFields(land: AreaLand, plan: Ground, reach: (x: number, y: number) => boolean, streets: RoadLine[], core: Building[], strips: Plot[]): TileChange | null {
+function paintFields(land: AreaLand, plan: Ground, reach: (x: number, y: number) => boolean, streets: RoadLine[], core: Building[], strips: Plot[], yard = GRASS): TileChange | null {
   const ground = groundOf(land, plan, reach, streets, core, strips);
   // ---- laid on the place's biomes: so much of fertile land and of grass as the lattice says, the rest as it was
   const g = land.model.biome;
@@ -265,7 +268,7 @@ function paintFields(land: AreaLand, plan: Ground, reach: (x: number, y: number)
         let changed = false;
         for (let c = 0; c < C; c++) {
           const old = was ? was[o + c] : 0;
-          const to = Math.round(old * rest + 255 * (c === FARM ? ofSoil : c === GRASS ? ofYard : 0));
+          const to = Math.round(old * rest + 255 * (c === FARM ? ofSoil : c === yard ? ofYard : 0));
           if (to === old) continue;
           if (!changed) {
             now ??= was ? was.slice() : g.newTileData();
@@ -460,10 +463,11 @@ export interface Prepared {
  * there; `at`: or about this point, for whoever knows better; `form`: of this form (see
  * model/villageStreets.ts) and not the one its ground asks for; `shuffle`: another plan for the
  * same site, by another run of chances; `known`: the place as surveyed already; `size`: a town
- * of this size and not the one set in the place bar. Null: there was
+ * of this size and not the one set in the place bar; `style`: of this people and faith and
+ * not those set in the place bar. Null: there was
  * no room (and it is said why, unless `quiet`).
  */
-async function prepareSettlement(areaId: string, what: SettlementKind, at?: [number, number], form?: VillageForm | TownForm, how: { apartM?: number; quiet?: boolean; shuffle?: number; known?: { sv: Survey; land: AreaLand }; size?: Prepared['size'] } = {}): Promise<Prepared | null> {
+async function prepareSettlement(areaId: string, what: SettlementKind, at?: [number, number], form?: VillageForm | TownForm, how: { apartM?: number; quiet?: boolean; shuffle?: number; known?: { sv: Survey; land: AreaLand }; size?: Prepared['size']; style?: Style } = {}): Promise<Prepared | null> {
   const town = what === 'town';
   const stead = isStead(what) ? STEADS[what] : null;
   const size = how.size ?? useEditor.getState().townSize;
@@ -491,6 +495,7 @@ async function prepareSettlement(areaId: string, what: SettlementKind, at?: [num
   const off = 12 / s.mx;
   const inPlace = (x: number, y: number) => x >= area.x + off && y >= area.y + off && x <= area.x + area.w - off && y <= area.y + area.h - off;
   const roads = roadLines();
+  const about = surroundings(sv, site.x, site.y);
   const env: VillageEnv = {
     centre,
     scale: s,
@@ -501,12 +506,13 @@ async function prepareSettlement(areaId: string, what: SettlementKind, at?: [num
     roads,
     buildings: allBuildings(),
     newId: () => uid('v-'),
-    about: surroundings(sv, site.x, site.y),
+    about,
     biomeAt: (x, y) => biomeIdAt(sv, x, y),
     form,
     size: town ? size : undefined,
+    style: how.style ?? styleOf(about, st.settleCulture === 'auto' ? undefined : st.settleCulture, st.settleFaith === 'auto' ? undefined : st.settleFaith),
   };
-  const plan = isStead(what) ? planStead(what, env) : town ? planTown(env) : planVillage(env);
+  const plan = planSettlement(what, env);
   lastTimes.plan = Math.round(performance.now() - t0);
   if (!plan) {
     if (!how.quiet) st.notify(stead ? t(stead.none) : town ? t('No room for a town here: it needs dry ground that is not too steep, some hundreds of metres of it, inside the place.') : t('No room for a village here: it needs dry ground that is not too steep, some hundreds of metres of it, inside the place.'), 'error');
@@ -560,7 +566,7 @@ async function buildSettlement(p: Prepared, how: { quiet?: boolean; fly?: boolea
   lap('commit');
   // ---- the village's ground: the place's own land
   // (and the ground it keeps open beside: the field between two camps)
-  const change = paintFields(land, plan, fields.reach, own, [...plan.buildings, ...[...plan.plots.filter((p) => p.use !== 'jetty'), ...openGroundOf(plan.buildings, s)].map(planOf)], fields.strips);
+  const change = paintFields(land, plan, fields.reach, own, [...plan.buildings, ...[...plan.plots.filter((p) => p.use !== 'jetty'), ...openGroundOf(plan.buildings, s)].map(planOf)], fields.strips, (p.env.style && YARD_OF[p.env.style.culture]) ?? GRASS);
   if (change) areaLands.strokeEnded(land, change, label);
   lap('ground');
   // (the two are one act: undone and done again together)
@@ -592,7 +598,7 @@ async function buildSettlement(p: Prepared, how: { quiet?: boolean; fly?: boolea
  * buildSettlement) at once, shown as busy the while. Returns how many buildings it has; 0:
  * there was no room for one, or other work was going on.
  */
-export async function generateSettlement(areaId: string, what: SettlementKind, at?: [number, number], form?: VillageForm | TownForm, how: { apartM?: number; quiet?: boolean; fly?: boolean; known?: { sv: Survey; land: AreaLand }; size?: Prepared['size'] } = {}): Promise<number> {
+export async function generateSettlement(areaId: string, what: SettlementKind, at?: [number, number], form?: VillageForm | TownForm, how: { apartM?: number; quiet?: boolean; fly?: boolean; known?: { sv: Survey; land: AreaLand }; size?: Prepared['size']; style?: Style } = {}): Promise<number> {
   const run = async () => {
     if (!how.quiet) await shown(planning(what));
     const p = await prepareSettlement(areaId, what, at, form, how);

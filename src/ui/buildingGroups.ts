@@ -10,7 +10,10 @@ export const BUILDING_GROUPS: { title: string; kinds: string[] }[] = [
   { title: N_('Forest and water'), kinds: ['lodge', 'smokehouse', 'kiln', 'boathouse', 'mill', 'windmill'] },
   { title: N_('Trades'), kinds: ['smithy', 'inn', 'bakery', 'brewery', 'tannery', 'warehouse', 'bathhouse', 'stalls', 'markethall'] },
   { title: N_('Town'), kinds: ['townhouse', 'townhouse-wing', 'townhouse-shop', 'tenement', 'merchant', 'hall', 'townhall', 'guildhall', 'hospital', 'fountain'] },
-  { title: N_('Church'), kinds: ['church', 'chapel', 'monastery'] },
-  { title: N_('Defence'), kinds: ['wall', 'tower', 'roundtower', 'watchtower', 'gatehouse', 'castle', 'barracks', 'manor'] },
+  { title: N_('Church'), kinds: ['church', 'chapel', 'chapel-dome', 'monastery'] },
+  { title: N_('Other faiths'), kinds: ['mosque', 'masjid', 'madrasa', 'temple', 'shrine', 'ovoo'] },
+  { title: N_('Desert town'), kinds: ['courthouse', 'riad', 'caravanserai', 'bazaar', 'hammam'] },
+  { title: N_('Nomads'), kinds: ['yurt', 'yurt-great', 'cart'] },
+  { title: N_('Defence'), kinds: ['wall', 'tower', 'roundtower', 'watchtower', 'gatehouse', 'castle', 'barracks', 'manor', 'towerhouse', 'lighthouse'] },
   { title: N_('Camp'), kinds: ['tent', 'tent-ridge', 'pavilion'] },
 ];

@@ -70,9 +70,12 @@ export function chiefOf(buildings: Building[]): Building | undefined {
   return buildings.reduce<Building | undefined>((best, b) => (!best || weight(b) > weight(best) ? b : best), undefined);
 }
 
-/** A building's weight among its neighbours: its floor, storey by storey; a church, a hall or a manor is the chief of a village whatever its size. */
+const CHIEF: ReadonlySet<string> = new Set(['church', 'hall', 'manor', 'mosque', 'temple', 'yurt-great']);
+const SECOND: ReadonlySet<string> = new Set(['chapel', 'inn', 'tower', 'gatehouse', 'masjid', 'shrine', 'chapel-dome', 'caravanserai']);
+
+/** A building's weight among its neighbours: its floor, storey by storey; a house of prayer, a hall or a manor is the chief of a village whatever its size. */
 function weight(b: Building): number {
-  const chief = b.kind === 'church' || b.kind === 'hall' || b.kind === 'manor' ? 4 : b.kind === 'chapel' || b.kind === 'inn' || b.kind === 'tower' || b.kind === 'gatehouse' ? 2 : 1;
+  const chief = CHIEF.has(b.kind ?? '') ? 4 : SECOND.has(b.kind ?? '') ? 2 : 1;
   return b.w * b.d * b.storeys * chief;
 }
 

@@ -13,7 +13,7 @@ import type { WorldLayer } from './MapRenderer';
  */
 
 /** The signs: which kinds bear which, and which come first where two would lie on each other. */
-type Sign = 'cross' | 'castle' | 'flag' | 'mug' | 'hammer' | 'sails' | 'stall' | 'crate' | 'shoe' | 'shield' | 'anchor' | 'gate';
+type Sign = 'cross' | 'castle' | 'flag' | 'mug' | 'hammer' | 'sails' | 'stall' | 'crate' | 'shoe' | 'shield' | 'anchor' | 'gate' | 'crescent' | 'temple' | 'yurt' | 'cairn';
 const SIGN_OF: Record<string, [Sign, number]> = {
   castle: ['castle', 10],
   church: ['cross', 9],
@@ -33,6 +33,17 @@ const SIGN_OF: Record<string, [Sign, number]> = {
   chapel: ['cross', 2],
   manor: ['castle', 2],
   pavilion: ['flag', 6],
+  // (other faiths and peoples: see model/styles.ts)
+  mosque: ['crescent', 9],
+  masjid: ['crescent', 2],
+  madrasa: ['flag', 4],
+  temple: ['temple', 9],
+  shrine: ['temple', 2],
+  ovoo: ['cairn', 7],
+  'chapel-dome': ['cross', 2],
+  caravanserai: ['mug', 5],
+  bazaar: ['stall', 6],
+  'yurt-great': ['yurt', 8],
 };
 
 /** A sign is there while a metre is between these many pixels on the screen, in full between the inner two. */
@@ -57,6 +68,10 @@ function draw(g: Graphics, sign: Sign, ink: number) {
   else if (sign === 'crate') g.rect(-3.6, -3.6, 7.2, 7.2).stroke(line).moveTo(-3.6, -3.6).lineTo(3.6, 3.6).moveTo(3.6, -3.6).lineTo(-3.6, 3.6).stroke({ ...line, width: 1.1 });
   else if (sign === 'shoe') g.moveTo(-3, 4).lineTo(-3, -0.5).arc(0, -0.5, 3, Math.PI, 0).lineTo(3, 4).stroke({ ...line, width: 2 });
   else if (sign === 'shield') g.poly([-3.6, -4, 3.6, -4, 3.6, 0.6, 0, 4.6, -3.6, 0.6]).fill({ color: ink });
+  else if (sign === 'crescent') g.circle(-0.5, 0, 4.4).fill({ color: ink }).circle(1.5, 0, 3.5).cut();
+  else if (sign === 'temple') g.poly([-4.8, -1.6, 0, -4.6, 4.8, -1.6]).fill({ color: ink }).moveTo(-3.2, -1.2).lineTo(-3.2, 3.4).moveTo(0, -1.2).lineTo(0, 3.4).moveTo(3.2, -1.2).lineTo(3.2, 3.4).moveTo(-4.4, 4.2).lineTo(4.4, 4.2).stroke(line);
+  else if (sign === 'yurt') g.poly([-4.3, 4, -4.3, 0.4, -2.4, -2.6, 0, -3.8, 2.4, -2.6, 4.3, 0.4, 4.3, 4, 1.2, 4, 1.2, 1, -1.2, 1, -1.2, 4]).fill({ color: ink });
+  else if (sign === 'cairn') g.circle(-2.3, 2.5, 2.1).circle(2.3, 2.5, 2.1).circle(0, -1.2, 2.1).fill({ color: ink });
   else if (sign === 'anchor') g.moveTo(0, -4.4).lineTo(0, 4).moveTo(-2, -2.4).lineTo(2, -2.4).stroke(line).arc(0, 0.6, 3.6, 0.15, Math.PI - 0.15).stroke(line);
   else g.poly([-4, 4.2, -4, -0.6, 0, -4.4, 4, -0.6, 4, 4.2, 1.4, 4.2, 1.4, 0.6, -1.4, 0.6, -1.4, 4.2]).fill({ color: ink });
 }
