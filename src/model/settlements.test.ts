@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { withBuildings, type Building } from './buildings';
-import { settlementsOf, settlementSize } from './settlements';
+import { chiefOf, namesOf, settlementsOf, settlementSize, withName } from './settlements';
 import type { DetailArea } from './types';
 
 const s = { mx: 250, my: 250 };
@@ -32,6 +32,20 @@ describe('the settlements of a map', () => {
     // (a house so far off is a settlement of its own; a lodge with no village near is too)
     expect(settlementsOf({ a: place('a', 'Oakham', [...village, house('far', 620, 300)]) }, () => s).length).toBe(2);
     expect(settlementsOf({ a: place('a', 'Lodge', [lodge]) }, () => s).length).toBe(1);
+  });
+
+  it('bear names: the largest of a place the place\u2019s, another a name of its own where it was given one', () => {
+    const village = Array.from({ length: 20 }, (_, i) => house(`h${i}`, (i % 5) * 60, Math.floor(i / 5) * 60));
+    const other = Array.from({ length: 8 }, (_, i) => house(`o${i}`, 1500 + (i % 4) * 50, 1500 + Math.floor(i / 4) * 50));
+    const church = house('kirk', 1560, 1530, { w: 20, d: 9, kind: 'church' });
+    const a = place('a', 'Oakham', [...village, ...other, church]);
+    expect(settlementsOf({ a }, () => s).map((v) => v.name)).toEqual(['Oakham', '']);
+    const named = withName(a, 'kirk', 'Elmstow');
+    expect(namesOf(named)).toEqual({ kirk: 'Elmstow' });
+    expect(settlementsOf({ a: named }, () => s).map((v) => v.name)).toEqual(['Oakham', 'Elmstow']);
+    expect(chiefOf([...other, church])!.id).toBe('kirk');
+    // (the name taken away again)
+    expect(settlementsOf({ a: withName(named, 'kirk', '') }, () => s).map((v) => v.name)).toEqual(['Oakham', '']);
   });
 
   it('are none where a place holds no building, and sized by their buildings', () => {

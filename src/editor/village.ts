@@ -2,8 +2,9 @@ import { smoothstep, uid } from '../core/math';
 import { BIOMES } from '../core/planet';
 import { t } from '../i18n';
 import { N_ } from '../i18n/mark';
-import type { Building, Scale } from '../model/buildings';
-import type { RoadLine } from '../model/buildingRules';
+import { buildingsOf, type Building, type Scale } from '../model/buildings';
+import { runOf, type RoadLine } from '../model/buildingRules';
+import { makeName } from './generation/placeNames';
 import { history } from '../model/history';
 import { mapSpan } from '../model/names';
 import { routeRoad } from '../model/roadRoute';
@@ -17,7 +18,7 @@ import type { AreaLand } from '../terrain/areaLand';
 import type { TileChange } from '../terrain/TerrainModel';
 import type { RasterArray } from '../terrain/TileGrid';
 import { areaLands } from './areaLands';
-import { settlementsOf } from '../model/settlements';
+import { chiefOf, settlementsOf, withName } from '../model/settlements';
 import { planOf, type Plot } from '../model/plots';
 import { biomeIdAt, chooseSite, chooseSites, CITY_NEED, METROPOLIS_NEED, surroundings, TOWN_NEED, VILLAGE_NEED, withBuildings, type Survey } from '../model/site';
 import { planTown } from '../model/town';
@@ -370,6 +371,7 @@ async function buildSettlement(p: Prepared, how: { quiet?: boolean; fly?: boolea
   const { areaId, town, size, label, land, env, plan, centre, s, roads } = p;
   const began = performance.now();
   const depth = history.depth;
+  const named = Object.keys(buildingsOf(useDoc.getState().doc.areas[areaId])).length > 0;
   let t0 = performance.now();
   const lap = (name: string) => {
     lastTimes[name] = Math.round(performance.now() - t0);
@@ -388,7 +390,10 @@ async function buildSettlement(p: Prepared, how: { quiet?: boolean; fly?: boolea
   await shown(t('Building…'));
   t0 = performance.now();
   useDoc.getState().commit(label, (doc) => {
-    const areas = withAllPlots(withAll(doc.areas, plan.buildings), [...plan.plots, ...fields.strips]);
+    let areas = withAllPlots(withAll(doc.areas, plan.buildings), [...plan.plots, ...fields.strips]);
+    // (the first settlement of a place bears the place's name; one made beside it, a town's village, is given a name of its own)
+    const chief = named ? chiefOf(plan.buildings.filter((b) => b.kind !== 'castle')) : undefined;
+    if (chief) areas = { ...areas, [areaId]: withName(areas[areaId], chief.id, makeName('town', runOf(env.seed + '-name'))) };
     return { paths: { ...doc.paths, ...streets }, areas: { ...areas, [areaId]: { ...areas[areaId], kind: areas[areaId].kind === 'relief' || (town && areas[areaId].kind === 'village') ? (town ? 'city' : 'village') : areas[areaId].kind } } };
   });
   lap('commit');

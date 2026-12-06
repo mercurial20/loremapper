@@ -1,5 +1,5 @@
 import { N_ } from '../i18n/mark';
-import { buildingsOf, type Building, type Scale } from './buildings';
+import { buildingsOf, PLACE_FORMAT, type Building, type Scale } from './buildings';
 import type { DetailArea } from './types';
 
 /*
@@ -43,6 +43,31 @@ export interface Settlement {
   reachM: number;
 }
 
+/**
+ * The names of a place's settlements that have names of their own, by the id of each one's chief
+ * building: a place's largest settlement bears the place's name, the rest are nameless unless
+ * named here (the villages about a town are, when they are generated).
+ */
+export function namesOf(area: DetailArea | undefined): Record<string, string> {
+  const c = area?.content;
+  if (!c || c.format !== PLACE_FORMAT) return {};
+  return (c.data as { names?: Record<string, string> }).names ?? {};
+}
+
+/** A place with a settlement of it named (by its chief building's id); an empty name: its own name is taken from it. */
+export function withName(area: DetailArea, chief: string, name: string): DetailArea {
+  const data = area.content?.format === PLACE_FORMAT ? (area.content.data as object) : {};
+  const names = { ...namesOf(area) };
+  if (name) names[chief] = name;
+  else delete names[chief];
+  return { ...area, content: { format: PLACE_FORMAT, data: { ...data, names } } };
+}
+
+/** The chief building of some buildings standing together: a church or a hall if there is one, else the largest (see weight). */
+export function chiefOf(buildings: Building[]): Building | undefined {
+  return buildings.reduce<Building | undefined>((best, b) => (!best || weight(b) > weight(best) ? b : best), undefined);
+}
+
 /** A building's weight among its neighbours: its floor, storey by storey; a church, a hall or a manor is the chief of a village whatever its size. */
 function weight(b: Building): number {
   const chief = b.kind === 'church' || b.kind === 'hall' || b.kind === 'manor' ? 4 : b.kind === 'chapel' || b.kind === 'inn' || b.kind === 'tower' || b.kind === 'gatehouse' ? 2 : 1;
@@ -66,6 +91,7 @@ export function settlementsOf(areas: Record<string, DetailArea>, scale: (y: numb
       continue;
     }
     const out: Settlement[] = [];
+    const names = namesOf(a);
     const bs = Object.values(buildingsOf(a));
     if (!bs.length) continue;
     const s = scale(a.y + a.h / 2);
@@ -126,7 +152,7 @@ export function settlementsOf(areas: Record<string, DetailArea>, scale: (y: numb
       const chief = members.reduce((best, b) => (weight(b) > weight(best) ? b : best));
       let reachM = 0;
       for (const b of members) reachM = Math.max(reachM, Math.hypot((b.x - chief.x) * s.mx, (b.y - chief.y) * s.my));
-      out.push({ area: a.id, id: n ? `${a.id}#${n}` : a.id, name: n ? '' : a.name, size: settlementSize(members.length), count: members.length, x: chief.x, y: chief.y, chief, reachM });
+      out.push({ area: a.id, id: n ? `${a.id}#${n}` : a.id, name: names[chief.id] ?? (n ? '' : a.name), size: settlementSize(members.length), count: members.length, x: chief.x, y: chief.y, chief, reachM });
     });
     if (content) kept.set(content, { id: a.id, name: a.name, list: out });
     all.push(...out);

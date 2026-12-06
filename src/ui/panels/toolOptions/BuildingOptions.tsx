@@ -1,7 +1,8 @@
 import { Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatNumber } from '../../../i18n';
-import { groundOf, pickedBuilding, removeBuilding, updateBuilding } from '../../../editor/buildings';
+import { groundOf, nameSettlement, pickedBuilding, removeBuilding, updateBuilding } from '../../../editor/buildings';
+import { namesOf } from '../../../model/settlements';
 import { BUILDING_MAX_M, BUILDING_MIN_M, COVER_TONES, STOREYS_MAX, kindOf, ridgeM, type BuildingFigure, type BuildingShape, type RoofCover, type RoofKind } from '../../../model/buildings';
 import { BUILDING_GROUPS } from '../../buildingGroups';
 import { buildingThumb } from '../../buildingThumb';
@@ -25,6 +26,7 @@ export function BuildingOptions() {
   useDoc((s) => s.doc.areas);
   const mine = picked ? pickedBuilding() : null;
   const cur: BuildingShape = mine ? mine.b : shape;
+  const ownName = mine ? namesOf(useDoc.getState().doc.areas[mine.area])[mine.b.id] : undefined;
   const change = (patch: Partial<BuildingShape>, key: string) => {
     set({ buildingShape: { ...shape, ...patch } });
     if (mine) updateBuilding(mine.area, mine.b.id, patch, `shape-${mine.b.id}-${key}`);
@@ -35,6 +37,13 @@ export function BuildingOptions() {
   return (
     <>
       <Hint>{mine ? t('The picked building: what you set here changes it.') : t('The shape of the next building.')}</Hint>
+      {/* (a settlement named by this building, its chief one: the name its mark on the map bears) */}
+      {mine && ownName !== undefined && (
+        <label className="field">
+          <span>{t('Settlement name')}</span>
+          <input type="text" value={ownName} onChange={(e) => nameSettlement(mine.area, mine.b.id, e.target.value)} />
+        </label>
+      )}
       {/* (the pack, each kind a picture of itself: what is looked for is found by its look) */}
       <div className="building-pack" role="listbox" aria-label={t('Kind')}>
         {BUILDING_GROUPS.map((g) => (

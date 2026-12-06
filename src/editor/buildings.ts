@@ -1,5 +1,6 @@
 import { uid } from '../core/math';
 import { t } from '../i18n';
+import { withName } from '../model/settlements';
 import { buildingsOf, fitShape, groundUnder, holds, withBuildings, type Building, type BuildingShape, type Scale } from '../model/buildings';
 import { refusal, rowAlong, runOf, type Refusal, type RoadLine } from '../model/buildingRules';
 import { sampleSpline } from '../model/curves';
@@ -223,4 +224,9 @@ export function setPlaceKind(area: string, kind: AreaKind) {
   const a = useDoc.getState().doc.areas[area];
   if (!a || a.kind === kind) return;
   useDoc.getState().commit(t('Change what a place is'), (doc) => (doc.areas[area] ? { areas: { ...doc.areas, [area]: { ...doc.areas[area], kind } } } : {}));
+}
+
+/** A settlement named, by its chief building (see model/settlements.ts): its mark on the map bears the name. An empty name: it has none of its own again. */
+export function nameSettlement(area: string, chief: string, name: string) {
+  useDoc.getState().commit(t('Name a settlement'), (doc) => (doc.areas[area] ? { areas: { ...doc.areas, [area]: withName(doc.areas[area], chief, name) } } : {}), `settlement-name-${chief}`);
 }
