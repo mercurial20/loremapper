@@ -110,6 +110,37 @@ describe('a settlement built by a people of a faith', () => {
     expect(high.some((b) => b.cover === 'thatch')).toBe(false);
   });
 
+  it('nomads pitch a camp, not a town: felt tents in rings of kin, no street but the way in, no fields; a lord\u2019s camp is a ring of rings about his great tent', () => {
+    const aul = planSettlement('village', env({ culture: 'nomad', faith: 'sky' }, { form: undefined, walls: undefined }))!;
+    const yurts = (bs: typeof aul.buildings) => count(bs, (b) => b.kind === 'yurt');
+    expect(yurts(aul.buildings)).toBeGreaterThanOrEqual(8);
+    expect(yurts(aul.buildings)).toBeLessThan(40);
+    expect(aul.buildings.some((b) => b.kind === 'ovoo')).toBe(true);
+    expect(aul.buildings.every((b) => ['yurt', 'cart', 'ovoo'].includes(b.kind ?? ''))).toBe(true);
+    expect(aul.plots.some((p) => p.use === 'pen')).toBe(true);
+    expect(aul.plots.some((p) => p.use === 'strip' || p.use === 'garden')).toBe(false);
+    // (no field lies about it)
+    expect(aul.fields.innerM).toBe(aul.fields.rM);
+    const orda = planSettlement('town', env({ culture: 'nomad', faith: 'sky' }, { form: undefined, walls: undefined }))!;
+    expect(count(orda.buildings, (b) => b.kind === 'yurt-great')).toBe(1);
+    expect(yurts(orda.buildings)).toBeGreaterThan(150);
+    expect(orda.buildings.some((b) => b.kind === 'stalls')).toBe(true);
+    expect(orda.streets.length).toBeLessThanOrEqual(3);
+    // (nothing is pitched before the lord\u2019s door: the ground south of his tent is open as far as the traders)
+    const court = orda.buildings.find((b) => b.kind === 'yurt-great')!;
+    const before = orda.buildings.filter((b) => b !== court && Math.abs((b.x - court.x) * s.mx) < 14 && (b.y - court.y) * s.my > 6 && (b.y - court.y) * s.my < 60);
+    expect(before.map((b) => b.kind)).toEqual([]);
+    // (no two tents stand in one another)
+    const ys = orda.buildings.filter((b) => b.kind === 'yurt');
+    let touching = 0;
+    for (let i = 0; i < ys.length; i++) for (let j = i + 1; j < ys.length; j++) if (Math.hypot((ys[i].x - ys[j].x) * s.mx, (ys[i].y - ys[j].y) * s.my) < (ys[i].w + ys[j].w) / 2) touching++;
+    expect(touching).toBe(0);
+    // (a herding people of the mosque keeps a small one by the open ground, and a city\u2019s camp is greater)
+    const moslem = planSettlement('town', env({ culture: 'nomad', faith: 'mosque' }, { form: undefined, walls: undefined, size: 'city' }))!;
+    expect(moslem.buildings.some((b) => b.kind === 'masjid')).toBe(true);
+    expect(yurts(moslem.buildings)).toBeGreaterThan(yurts(orda.buildings) * 1.3);
+  });
+
   it('the same plan for the same seed, and a plan with no style is what the planner lays out', () => {
     const a = planSettlement('town', env({ culture: 'desert', faith: 'mosque' }))!.buildings;
     const b = planSettlement('town', env({ culture: 'desert', faith: 'mosque' }))!.buildings;

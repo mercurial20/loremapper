@@ -103,7 +103,7 @@ type Corner = [u: number, v: number, what: 'tower' | 'roundtower' | 'gatehouse' 
  * `u` to the right of that; a building's ridge lies along `u` (across the way it looks) or along
  * `v`.
  */
-function workOf(env: VillageEnv, rnd: () => number) {
+export function workOf(env: VillageEnv, rnd: () => number) {
   const s = env.scale;
   const [cx, cy] = env.centre;
   const nearM = (x: number, y: number) => Math.hypot((x - cx) * s.mx, (y - cy) * s.my) < 1500;
