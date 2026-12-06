@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.0-alpha.2] — 2026-12-07
+
+### Changed
+
+- **The official site counts a few more actions**, so we can see whether the new things are used: a settlement generated (what it is, a town's size, its people and faith, all from fixed lists), the steps on the way to one (sites offered, a site chosen, another plan, built, given up), a settlement removed or built anew, a land settled (how many places, in three ranges), a thing marked secret or covered with fog (what kind of thing), the lists of hidden and secret things used, and whether an exported image was made for the master or for the players. As before: no names, no places, nothing of a map's contents; self-hosted copies and forks count nothing. The table in the README's *Privacy and analytics* lists every one.
+
 ## [1.5.0-alpha.1] — 2026-12-07
 
 **Cities are just beginning, and your ideas are wanted.** How should a city work on your map? What is missing? Tell us on [r/LoreMapper](https://www.reddit.com/r/LoreMapper/) or in a [GitHub issue](https://github.com/mercurial20/loremapper/issues/new/choose): your idea may shape what comes next.
@@ -435,7 +441,8 @@ First public beta.
 - Export to PNG (current view or whole planet, complete map or revealed areas only), 16/8-bit heightmap PNG, and `.loremap` project archives with re-import.
 - Docker image (nginx) and `compose.yaml` for one-command self-hosting.
 
-[Unreleased]: https://github.com/mercurial20/loremapper/compare/v1.5.0-alpha.1...HEAD
+[Unreleased]: https://github.com/mercurial20/loremapper/compare/v1.5.0-alpha.2...HEAD
+[1.5.0-alpha.2]: https://github.com/mercurial20/loremapper/compare/v1.5.0-alpha.1...v1.5.0-alpha.2
 [1.5.0-alpha.1]: https://github.com/mercurial20/loremapper/compare/v1.4.1-alpha.2...v1.5.0-alpha.1
 [1.3.1-alpha.4]: https://github.com/mercurial20/loremapper/compare/v1.3.1-alpha.3...v1.3.1-alpha.4
 [1.3.1-alpha.3]: https://github.com/mercurial20/loremapper/compare/v1.3.1-alpha.2...v1.3.1-alpha.3
