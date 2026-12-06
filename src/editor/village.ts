@@ -22,7 +22,7 @@ import { biomeIdAt, chooseSite, surroundings, TOWN_NEED, VILLAGE_NEED } from '..
 import { planTown } from '../model/town';
 import { allBuildings, groundAt, roadLines, scaleAt, wetAt, withAll, withAllPlots } from './buildings';
 import { editor } from './Editor';
-import { flyToSettlement } from './areas';
+import { flyTo, flyToSettlement } from './areas';
 import { surveyPlace } from './site';
 
 /*
@@ -73,9 +73,11 @@ interface Links {
   farKm: number;
   gatherKm: number;
   gatherMost: number;
+  /** A village goes to its market: the nearest town within this many km is joined to it, whichever its nearest neighbours are. */
+  townKm: number;
 }
-const VILLAGE_LINKS: Links = { most: 2, farKm: 40, gatherKm: 0, gatherMost: 0 };
-const TOWN_LINKS: Links = { most: 4, farKm: 40, gatherKm: 8, gatherMost: 8 };
+const VILLAGE_LINKS: Links = { most: 2, farKm: 40, gatherKm: 0, gatherMost: 0, townKm: 8 };
+const TOWN_LINKS: Links = { most: 4, farKm: 40, gatherKm: 8, gatherMost: 8, townKm: 0 };
 
 /**
  * The roads from a settlement just planned to its neighbours (see Links): each led over the land
@@ -89,10 +91,11 @@ function linkRoads(plan: VillagePlan, centre: [number, number], s: Scale, roads:
   const world = editor.model!;
   const near = settlementsOf(useDoc.getState().doc.areas, scaleAt)
     .filter((v) => v.count >= 3)
-    .map((v) => ({ x: v.x, y: v.y, far: Math.hypot((v.x - centre[0]) * s.mx, (v.y - centre[1]) * s.my) / 1000 }))
+    .map((v) => ({ x: v.x, y: v.y, town: v.size === 'town', far: Math.hypot((v.x - centre[0]) * s.mx, (v.y - centre[1]) * s.my) / 1000 }))
     .filter((v) => v.far <= links.farKm)
     .sort((a, b) => a.far - b.far);
-  const take = near.filter((v, i) => i < links.most || (v.far <= links.gatherKm && i < links.gatherMost));
+  const market = near.find((v) => v.town && v.far <= links.townKm);
+  const take = near.filter((v, i) => i < links.most || (v.far <= links.gatherKm && i < links.gatherMost) || v === market);
   const m = (a: [number, number], b: [number, number]) => Math.hypot((a[0] - b[0]) * s.mx, (a[1] - b[1]) * s.my);
   const land = {
     heightAt: (x: number, y: number) => world.heightAt(x, y),
@@ -248,7 +251,7 @@ function paintFields(land: AreaLand, plan: VillagePlan, reach: (x: number, y: nu
  * model/villageStreets.ts) and not the one its ground asks for. Returns how many houses
  * it has; 0: there was no room for a village (and it is said why).
  */
-export async function generateSettlement(areaId: string, what: 'village' | 'town', at?: [number, number], form?: VillageForm | TownForm): Promise<number> {
+export async function generateSettlement(areaId: string, what: 'village' | 'town', at?: [number, number], form?: VillageForm | TownForm, how: { apartM?: number; quiet?: boolean } = {}): Promise<number> {
   const town = what === 'town';
   const label = town ? t('Generate a town') : t('Generate a village');
   const st = useEditor.getState();
@@ -259,9 +262,9 @@ export async function generateSettlement(areaId: string, what: 'village' | 'town
   if (!read) return 0;
   const { sv, land } = read;
   const count = Object.values(useDoc.getState().doc.areas).reduce((sum, a) => sum + (a.kind === 'village' ? 1 : 0), 0);
-  const site = at ? { x: at[0], y: at[1] } : chooseSite(sv, town ? TOWN_NEED : VILLAGE_NEED, `${areaId}-${count}`);
+  const site = at ? { x: at[0], y: at[1] } : chooseSite(sv, { ...(town ? TOWN_NEED : VILLAGE_NEED), ...(how.apartM ? { apartM: how.apartM } : {}) }, `${areaId}-${count}`);
   if (!site) {
-    st.notify(
+    if (!how.quiet) st.notify(
       town
         ? t('No room for a town in this place: it needs level dry ground some 600 m across with land about it, apart from the settlements that are there. A place of 3 km and more suits a town.')
         : t('No room for a village in this place: it needs level dry ground some hundreds of metres across, apart from the settlements that are there.'),
@@ -291,7 +294,7 @@ export async function generateSettlement(areaId: string, what: 'village' | 'town
   };
   const plan = town ? planTown(env) : planVillage(env);
   if (!plan) {
-    st.notify(town ? t('No room for a town here: it needs dry ground that is not too steep, some hundreds of metres of it, inside the place.') : t('No room for a village here: it needs dry ground that is not too steep, some hundreds of metres of it, inside the place.'), 'error');
+    if (!how.quiet) st.notify(town ? t('No room for a town here: it needs dry ground that is not too steep, some hundreds of metres of it, inside the place.') : t('No room for a village here: it needs dry ground that is not too steep, some hundreds of metres of it, inside the place.'), 'error');
     return 0;
   }
   const depth = history.depth;
@@ -311,7 +314,7 @@ export async function generateSettlement(areaId: string, what: 'village' | 'town
   // (the two are one act: undone and done again together)
   if (history.depth === depth + 2) history.joinTop(2, label);
   const told = { n: plan.buildings.length, m: links.length };
-  st.notify(
+  if (!how.quiet) st.notify(
     town
       ? links.length
         ? t('A town of {n} buildings was made, {m} roads led to it from its neighbours: all of it can be changed by hand', told)
@@ -321,7 +324,7 @@ export async function generateSettlement(areaId: string, what: 'village' | 'town
         : t('A village of {n} houses was made: its streets, houses and fields can be changed by hand', told),
   );
   // (the view is brought to the village: it stands where the land said, not where the view was)
-  if (!at) {
+  if (!at && !how.quiet) {
     const made = settlementsOf({ [areaId]: useDoc.getState().doc.areas[areaId] }, scaleAt).find((v) => plan.buildings.some((b) => b.id === v.chief.id));
     if (made) flyToSettlement(made);
   }
@@ -333,3 +336,33 @@ export const generateVillage = (areaId: string, at?: [number, number], form?: Vi
 
 /** A town generated in a place (see generateSettlement). */
 export const generateTown = (areaId: string, at?: [number, number], form?: TownForm) => generateSettlement(areaId, 'town', at, form);
+
+/** A town's villages stand this far apart at least, metres; and a place has one to so many square kilometres, six at most. */
+const COUNTRY_APART_M = 1500;
+const COUNTRY_KM2 = 6;
+
+/**
+ * A town with its country, generated in a place: the town where the place suits one best, then
+ * villages about it, as many as the place has room for (a market town had a ring of half a dozen
+ * within a morning's walk), each on its own site and joined by road to the town and to its
+ * neighbours. One step of the history. Returns how many villages were made beside the town; -1:
+ * there was no room for the town.
+ */
+export async function generateCountry(areaId: string): Promise<number> {
+  const st = useEditor.getState();
+  const area = useDoc.getState().doc.areas[areaId];
+  if (!area) return -1;
+  const depth = history.depth;
+  if (!(await generateSettlement(areaId, 'town', undefined, undefined, { quiet: true }))) {
+    st.notify(t('No room for a town in this place: it needs level dry ground some 600 m across with land about it, apart from the settlements that are there. A place of 3 km and more suits a town.'), 'error');
+    return -1;
+  }
+  const s = scaleAt(area.y + area.h / 2);
+  const most = Math.max(1, Math.min(6, Math.round((area.w * s.mx * area.h * s.my) / 1e6 / COUNTRY_KM2)));
+  let villages = 0;
+  while (villages < most && (await generateSettlement(areaId, 'village', undefined, undefined, { apartM: COUNTRY_APART_M, quiet: true }))) villages++;
+  if (history.depth > depth + 1) history.joinTop(history.depth - depth, t('Generate a town and its villages'));
+  st.notify(t('A town and {m} villages about it were made, joined by roads: all of it can be changed by hand', { m: villages }));
+  flyTo({ x: area.x, y: area.y, w: area.w, h: area.h }, 0.9);
+  return villages;
+}

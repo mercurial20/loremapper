@@ -12,6 +12,10 @@ import type { DetailArea } from './types';
 /** Buildings no farther apart than this, metres, are of one settlement. */
 export const SETTLEMENT_GAP_M = 220;
 
+/** What stands apart from a settlement and is yet its own: a lodge in the forest, a kiln, a mill by the water. A couple of such alone are no settlement: they are of the nearest one of their place, within this many metres. */
+const OUTLYING: ReadonlySet<string> = new Set(['lodge', 'smokehouse', 'kiln', 'windmill', 'mill', 'tannery', 'byre', 'boathouse']);
+const OUTLYING_M = 800;
+
 /** What a settlement is by how many buildings it has: a building alone, a hamlet, a village, a town. */
 export type SettlementSize = 'building' | 'hamlet' | 'village' | 'town';
 export const SETTLEMENT_SIZES: { id: SettlementSize; name: string; from: number }[] = [
@@ -78,6 +82,26 @@ export function settlementsOf(areas: Record<string, DetailArea>, scale: (y: numb
     });
     // ---- each a settlement: the largest of the place bears its name
     const found = [...groups.values()].sort((p, q) => q.length - p.length);
+    // (a lodge or two out in the forest are of the settlement they belong to)
+    for (let i = found.length - 1; i > 0; i--) {
+      const few = found[i];
+      if (few.length > 2 || !few.every((b) => OUTLYING.has(b.kind ?? ''))) continue;
+      let near = -1;
+      let best = OUTLYING_M;
+      for (let j = 0; j < found.length; j++) {
+        if (j === i || found[j].length < 3) continue;
+        for (const b of found[j]) {
+          const d = Math.hypot((b.x - few[0].x) * s.mx, (b.y - few[0].y) * s.my);
+          if (d < best) {
+            best = d;
+            near = j;
+          }
+        }
+      }
+      if (near < 0) continue;
+      found[near].push(...few);
+      found.splice(i, 1);
+    }
     found.forEach((members, n) => {
       const chief = members.reduce((best, b) => (weight(b) > weight(best) ? b : best));
       let reachM = 0;

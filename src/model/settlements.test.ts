@@ -22,6 +22,18 @@ describe('the settlements of a map', () => {
     expect(found[1]).toMatchObject({ id: 'a#1', name: '', size: 'building', count: 1 });
   });
 
+  it('count a lodge out in the forest with the village it belongs to, not as a settlement of its own', () => {
+    const village = Array.from({ length: 20 }, (_, i) => house(`h${i}`, (i % 5) * 60, Math.floor(i / 5) * 60));
+    const lodge = house('lodge', 620, 300, { kind: 'lodge' });
+    const kiln = house('kiln', -500, -300, { kind: 'kiln' });
+    const found = settlementsOf({ a: place('a', 'Oakham', [...village, lodge, kiln]) }, () => s);
+    expect(found.length).toBe(1);
+    expect(found[0].count).toBe(22);
+    // (a house so far off is a settlement of its own; a lodge with no village near is too)
+    expect(settlementsOf({ a: place('a', 'Oakham', [...village, house('far', 620, 300)]) }, () => s).length).toBe(2);
+    expect(settlementsOf({ a: place('a', 'Lodge', [lodge]) }, () => s).length).toBe(1);
+  });
+
   it('are none where a place holds no building, and sized by their buildings', () => {
     expect(settlementsOf({ a: place('a', 'Empty', []) }, () => s)).toEqual([]);
     expect([1, 2, 3, 11, 12, 149, 150].map(settlementSize)).toEqual(['building', 'building', 'hamlet', 'hamlet', 'village', 'village', 'town']);
