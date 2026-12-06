@@ -539,6 +539,22 @@ class AreaLands {
     return null;
   }
 
+  /**
+   * The area whose own land lies at a place of the world as a close view shows it, whether or
+   * not its tile there is drawn at this moment. A place on the lattice draws the tiles in view
+   * (see `shownAt`); what is worked out ahead of the drawing, about the view's edge and past it,
+   * must go by the same land, or it goes by the world's coarse one and is found wrong when the
+   * view comes there: trees stood in the water off a place's shore. Null: no area is shown there.
+   */
+  closeAt(x: number, y: number): AreaLand | null {
+    for (const land of this.lands.values()) {
+      const r = land.rect;
+      if (x < r.x || y < r.y || x >= r.x + r.w || y >= r.y + r.h) continue;
+      if (this.layer?.shows(land.id)) return land;
+    }
+    return null;
+  }
+
   /** The place on the lattice that shows its own land at a place of the world, if any (see `shownAt`). */
   placeShownAt(x: number, y: number): AreaLand | null {
     const land = this.shownAt(x, y);

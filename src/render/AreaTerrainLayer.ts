@@ -293,6 +293,11 @@ export class AreaTerrainLayer implements WorldLayer {
     }
   }
 
+  /** Whether an area is among those the layer draws. */
+  shows(id: string): boolean {
+    return this.entries.has(id);
+  }
+
   /** Whether an area's own land is drawn at a place of its grid now (a place on the lattice shows only some of its tiles: see tilesInView). */
   drawsAt(id: string, ax: number, ay: number): boolean {
     const e = this.entries.get(id);

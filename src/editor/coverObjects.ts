@@ -326,7 +326,7 @@ class CoverObjects {
     const scale = model.biome.scale;
     // (where a detail area is shown, the biomes are the area's own: the world's, with what was painted in the area on its fine grid)
     const biomeOf = (x: number, y: number, biome: number) => {
-      const area = areaLands.shownAt(x, y);
+      const area = areaLands.closeAt(x, y);
       if (!area) return model.biome.sample(x / scale, y / scale, biome) / 255;
       const [ax, ay] = area.toArea(x, y);
       const g = area.model.biome;
@@ -339,10 +339,10 @@ class CoverObjects {
       forestAt: (x, y) => biomeOf(x, y, 1),
       biomeAt: biomeOf,
       // (as the terrain shader has it: farmland goes by whole fields where its biomes' grid is coarser than a field)
-      wholeFields: (x, y) => (areaLands.shownAt(x, y)?.cellKm ?? model.geo.kmPerCellY) * 2000 >= WHOLE_FIELDS_FROM_M,
+      wholeFields: (x, y) => (areaLands.closeAt(x, y)?.cellKm ?? model.geo.kmPerCellY) * 2000 >= WHOLE_FIELDS_FROM_M,
       landAt: (x, y) => {
         // (where a detail area is shown, the land is the area's own)
-        const area = areaLands.shownAt(x, y);
+        const area = areaLands.closeAt(x, y);
         if (area) {
           const [ax, ay] = area.toArea(x, y);
           return (area.model.drawnHeightAt(ax, ay) - area.model.seaLevel > 0.05 || area.model.dryAt(Math.floor(ax), Math.floor(ay))) && !isOpenWater(area.model, ax, ay) && !this.onWay(x, y) && !this.onLot(x, y);
