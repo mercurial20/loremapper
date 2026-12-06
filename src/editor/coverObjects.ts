@@ -1,5 +1,5 @@
 import { smoothstep } from '../core/math';
-import { buildingsOf } from '../model/buildings';
+import { buildingsOf, inTurned } from '../model/buildings';
 import { sampleSpline } from '../model/curves';
 import { plotsOf } from '../model/plots';
 import { roadWidthM } from '../model/roads';
@@ -40,9 +40,13 @@ const ROAD_VERGE_M = 2.6;
 const WHOLE_FIELDS_FROM_M = 50;
 /** Rivers and roads are kept clear: their lines are sorted into squares of this many cells. */
 const BUCKET = 4;
-/** Buildings and plots are kept clear, with this much about them, m: sorted into squares of this many metres. */
+/**
+ * Buildings and plots are kept clear, with this much about them, m (a plot by a tree's crown: a
+ * plot is drawn over what stands on the land, and a crown reaching over its bound would be cut
+ * along a ruled line); sorted into squares of this many metres.
+ */
 const BUILDING_CLEAR_M = 1.5;
-const PLOT_CLEAR_M = 1;
+const PLOT_CLEAR_M = 4;
 const LOT_BUCKET_M = 32;
 
 class CoverObjects {
@@ -248,7 +252,7 @@ class CoverObjects {
     for (let i = 0; i < list.length; i += 6) {
       const du = mx - list[i];
       const dv = my - list[i + 1];
-      if (Math.abs(du * list[i + 4] + dv * list[i + 5]) <= list[i + 2] && Math.abs(-du * list[i + 4] + dv * list[i + 5]) <= list[i + 3]) return true;
+      if (inTurned(du, dv, list[i + 4], list[i + 5], list[i + 2], list[i + 3])) return true;
     }
     return false;
   }

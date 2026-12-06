@@ -35,10 +35,9 @@ const FARM = BIOMES.findIndex((b) => b.id === 'farm');
 const GRASS = BIOMES.findIndex((b) => b.id === 'grass');
 /** The village's ground is worked out on a lattice this many metres a side, and laid on the biomes' cells smoothly between its points. */
 const FIELD_STEP_M = 6;
-/** The village's open ground reaches this far from a street's edge and from a house or its plot, metres; fertile land keeps off ground steeper than this. */
+/** The village's open ground reaches this far from a street's edge and from a house or its plot, metres. */
 const YARD_BY_ROAD_M = 14;
 const YARD_BY_HOUSE_M = 22;
-const FIELD_STEEP = 0.16;
 
 /** A street of the plan as a road of the map: an earth road, of the street's true breadth. */
 function roadOf(st: PlannedStreet): PathFeature {
@@ -148,20 +147,13 @@ function paintFields(land: AreaLand, plan: VillagePlan, reach: (x: number, y: nu
   for (const b of core) lay(yard, b, YARD_BY_HOUSE_M);
   for (const r of streets)
     for (let k = 0; k < r.pts.length; k += 2) lay(yard, { x: r.pts[k][0], y: r.pts[k][1], w: 0, d: 0, rot: 0 }, r.halfM + YARD_BY_ROAD_M);
-  // (neither beyond the place nor over water, nor fertile land on ground too steep to plough)
+  // (neither beyond the place nor over water. All of a strip's ground is painted, a bump in it
+  // too: a strip was planned off ground too steep to plough, and what grew there is gone)
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
       const k = j * n + i;
       if (!soil[k] && !yard[k]) continue;
-      const x = wx(i);
-      const y = wy(j);
-      if (!land.holds(x, y) || !reach(x, y)) {
-        soil[k] = yard[k] = 0;
-        continue;
-      }
-      if (!soil[k]) continue;
-      const g = FIELD_STEP_M / 2;
-      if (Math.hypot(groundAt(x + g / s.mx, y) - groundAt(x - g / s.mx, y), groundAt(x, y + g / s.my) - groundAt(x, y - g / s.my)) / (2 * g) > FIELD_STEEP) soil[k] = 0;
+      if (!land.holds(wx(i), wy(j)) || !reach(wx(i), wy(j))) soil[k] = yard[k] = 0;
     }
   // (softened: each point takes of its neighbours, twice over)
   const soften = (of: Float32Array): Float32Array => {

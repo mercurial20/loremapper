@@ -85,6 +85,15 @@ export function corners(b: Building, s: Scale): [number, number][] {
   return [toWorld(b, s, -hw, -hd), toWorld(b, s, hw, -hd), toWorld(b, s, hw, hd), toWorld(b, s, -hw, hd)];
 }
 
+/**
+ * Whether a point lies in a turned rectangle: `du`, `dv` metres east and south of its middle,
+ * `cos`, `sin` of its turn, `hw`, `hd` its half sides. For what holds many rectangles as numbers
+ * and asks of them often (see editor/coverObjects.ts).
+ */
+export function inTurned(du: number, dv: number, cos: number, sin: number, hw: number, hd: number): boolean {
+  return Math.abs(du * cos + dv * sin) <= hw && Math.abs(-du * sin + dv * cos) <= hd;
+}
+
 /** Whether a point of the world lies on its plan (`pad`: and this many metres about it). */
 export function holds(b: Building, s: Scale, x: number, y: number, pad = 0): boolean {
   const [u, v] = toPlan(b, s, x, y);

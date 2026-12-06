@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildingMeshes, faceLight, shadowOf } from '../render/buildingGeometry';
-import { buildingsOf, corners, eavesM, fitShape, groundUnder, holds, ridgeM, roofFaces, toPlan, toWorld, withBuildings, type Building } from './buildings';
+import { buildingsOf, corners, eavesM, fitShape, groundUnder, holds, inTurned, ridgeM, roofFaces, toPlan, toWorld, withBuildings, type Building } from './buildings';
 import type { DetailArea } from './types';
 
 /*
@@ -106,5 +106,26 @@ describe('a building', () => {
     expect(buildingsOf(withBuildings(with1, {}))).toEqual({});
     const odd = fitShape({ ...house, w: 0.5, d: 500, storeys: 40 });
     expect([odd.w, odd.d, odd.storeys]).toEqual([2, 80, 6]);
+  });
+});
+
+describe('a point in a turned rectangle', () => {
+  it('is told by the sides of the rectangle itself, whichever way it is turned', () => {
+    // (a strip of a field: 200 m long, 18 m broad, turned 124 degrees; the point 15 m along it and 7 m across)
+    const rot = 2.168;
+    const c = Math.cos(rot);
+    const n = Math.sin(rot);
+    const at = (u: number, v: number): [number, number] => [u * c - v * n, u * n + v * c];
+    expect(inTurned(...at(15, 7), c, n, 100, 9)).toBe(true);
+    expect(inTurned(...at(99, -8.5), c, n, 100, 9)).toBe(true);
+    expect(inTurned(...at(15, 10), c, n, 100, 9)).toBe(false);
+    expect(inTurned(...at(101, 0), c, n, 100, 9)).toBe(false);
+    // (and as holds tells it of a building's plan)
+    const b: Building = { id: 'b', x: 10, y: 10, w: 200, d: 18, rot, storeys: 1, roof: 'flat', cover: 'turf' };
+    const s = { mx: 250, my: 250 };
+    for (const [u, v] of [[15, 7], [99, -8.5], [15, 10], [101, 0], [-60, 3]]) {
+      const [du, dv] = at(u, v);
+      expect(inTurned(du, dv, c, n, 100, 9)).toBe(holds(b, s, 10 + du / s.mx, 10 + dv / s.my));
+    }
   });
 });
