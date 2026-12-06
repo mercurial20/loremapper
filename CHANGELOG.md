@@ -6,6 +6,50 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.0-alpha.1] — 2026-12-07
+
+**Cities are just beginning, and your ideas are wanted.** How should a city work on your map? What is missing? Tell us on [r/LoreMapper](https://www.reddit.com/r/LoreMapper/) or in a [GitHub issue](https://github.com/mercurial20/loremapper/issues/new/choose): your idea may shape what comes next.
+
+### Added
+
+- **Settlements** (alpha). A detail place can be given a settlement, laid out as such places were, which is then yours to change:
+  - **A village**: its site chosen from the lie of the land (level dry ground, water at hand), one of the forms most of the world's villages have, houses of several plans, a plot behind each house and common fields about it.
+  - **A town of three sizes**: a market town of some 400 buildings, a city of about a thousand, a great city of two thousand and more. A market square, streets in blocks, quarters, a wall with towers and gates (two walls about a great city), a harbour by the water, a castle on the height.
+  - **You choose the site and see the plan first.** The best sites are offered, four at most, or click one of your own; the plan is shown before anything is built: *Build*, *Another plan*, *Another place*.
+  - **A town with its country**: the town and villages about it, as many as the place has room for.
+  - **What stands alone**: a farm, a fort, a castle with its hamlet, a monastery, the camps of two armies.
+  - **A land settled whole.** *World → Place an area → A settled land*: drag a frame over a country, and towns, villages, castles, monasteries and lone farms are set where people would have settled, each in a place of its own, joined by roads. You are told how many before anything is built.
+  - **Peoples and faiths**, chosen apart: a temperate country, a desert people, highlanders, a warm coast, nomads; a church, a mosque, a temple of the old gods, the open sky. Nomads pitch camps of felt tents; highlanders build in terraces up a hillside; a coast marks its harbour with a lighthouse. Left open, the land decides.
+  - **Roads between settlements** are led by themselves, round broad water, as one net: a new road takes the roads that are there for as far as their ways agree.
+  - **A settlement is taken away or built anew whole**, with its plots, fields, streets and roads; one step of undo brings it back.
+- **Buildings by hand.** The Building tool (J) places a building of a chosen kind, shown in pictures by group (houses, farm, forest and water, trades, town, church, defence). By a road it stands beside the road, in a row with its neighbours; Shift + click builds along the whole road. Roofs of tile, thatch, slate, shingle and turf; round plans; plots laid and changed by hand.
+- **Settlements on the map.** Where houses are too small to see, every group of buildings has a mark with its place's name; nearer, its chief buildings bear small signs.
+- **Places a metre a cell** (alpha). A detail place now lies on a lattice of the world, about a metre a cell, held tile by tile, up to 10 by 10 km:
+  - A place is **made by itself** under a brush finer than the world's grid, and **grows** to take a stroke begun by its edge.
+  - The Detail area tool tells a place's **weight** before it is made; *Expand* makes a larger place around a place; a place's **frame can be changed** whatever was made in it.
+  - A place has a **middle level** of ground (some 15 m a cell): it is shown from afar by it, and broad strokes are sculpted on it.
+  - **A bar over the map** while a place is worked in: its name, what it is (a city, a village, a fort, a farm, a battle site, a castle, a monastery), what to generate, and the way out.
+  - The Lake tool works in a place without its being entered.
+- **Secrets, and a map for the players.** Asked for on r/LoreMapper.
+  - **A secret mark.** A realm, a border, a road, a river, a map symbol and a name each have a button, *Keep secret*, beside the eye and the lock. A secret thing stays on your map as ever; it is left out of the picture made for the players. A realm is secret whole, all its pieces.
+  - **The players' map.** *Export → Map image → The map is for: the master / the players*. The players' map covers fogged areas, as before, and now leaves the secret things out; the dialog tells how many there are. A secret realm takes its own stretches of border with it, and the borders it shares with realms the players know stay, so its neighbours stay closed. In every projection.
+  - **Cover with fog.** A secret thing can be covered with fog of war in one click: over a realm's whole outline, along a line, about a symbol or a name. One step of undo.
+  - **Hidden and Secret, under the layers.** Every hidden thing of a layer stands in a list under it, with a button to show it again and *Show all*; secret things have a list of their own. A click on a name selects the thing and takes the view to it.
+
+### Changed
+
+- **Farmland is fertile land.** The farmland biome no longer draws fields by itself: fields are a village's, laid about it. Farmland painted on older maps is drawn as fertile ground.
+- The export's choice *Complete map / Revealed areas only* is now *The map is for: the master / the players*.
+- A detail place is deleted only after a question.
+- A great city is planned in a seventh of the time it took, and a building moved in a city of 1600 buildings is drawn again in about 4 ms.
+
+### Fixed
+
+- **A hidden realm, border or road could only be brought back with Undo**: hidden, it could not be clicked, so nothing could show it again. It stands in the *Hidden* list under its layer now.
+- A river was drawn in two ways on the two sides of a place's frame.
+- Trees stood in the water off a place's shore, and on a house's plot.
+- Memory held for a minute and more after a place's buildings were drawn again: dragging a house about a city could hold hundreds of megabytes.
+
 ## [1.4.1-alpha.2] — 2026-12-04
 
 ### Added
@@ -391,7 +435,8 @@ First public beta.
 - Export to PNG (current view or whole planet, complete map or revealed areas only), 16/8-bit heightmap PNG, and `.loremap` project archives with re-import.
 - Docker image (nginx) and `compose.yaml` for one-command self-hosting.
 
-[Unreleased]: https://github.com/mercurial20/loremapper/compare/v1.3.1-alpha.4...HEAD
+[Unreleased]: https://github.com/mercurial20/loremapper/compare/v1.5.0-alpha.1...HEAD
+[1.5.0-alpha.1]: https://github.com/mercurial20/loremapper/compare/v1.4.1-alpha.2...v1.5.0-alpha.1
 [1.3.1-alpha.4]: https://github.com/mercurial20/loremapper/compare/v1.3.1-alpha.3...v1.3.1-alpha.4
 [1.3.1-alpha.3]: https://github.com/mercurial20/loremapper/compare/v1.3.1-alpha.2...v1.3.1-alpha.3
 [1.3.1-alpha.2]: https://github.com/mercurial20/loremapper/compare/v1.3.1-alpha.1...v1.3.1-alpha.2
