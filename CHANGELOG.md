@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.0-alpha.3] — 2026-12-07
+
+### Fixed
+
+- **Water in a detail place no longer ends in a straight line at the place's edge.** A place laid its ground through the map's cells' own heights, while the map itself draws a smoother surface, on which a channel one cell wide is often not there at all: so a place could show a broad band of water where the map had shown dry land, cut off at its edge. A new place now stands on the ground the map draws, and a shore carries on from the map into the place. A place you have already worked in stays as it is (what you made in it stands on its old ground); to get the new ground there, make the place again.
+
+### Changed
+
+- **After a place is put down, Select is in hand** and the pointer no longer carries the frame of another place.
+- **The way into a place is shown when it is made.** For twelve seconds a bar over the map names the new place and offers *Enter*.
+- **A double click with Select enters a place.** On the selected road's or realm's own line a double click still adds a point, as before.
+- The official site counts a place entered and by which way (the bar, a double click, the list of places). As before, nothing of a map is sent.
+
 ## [1.5.0-alpha.2] — 2026-12-07
 
 ### Changed
@@ -441,7 +454,8 @@ First public beta.
 - Export to PNG (current view or whole planet, complete map or revealed areas only), 16/8-bit heightmap PNG, and `.loremap` project archives with re-import.
 - Docker image (nginx) and `compose.yaml` for one-command self-hosting.
 
-[Unreleased]: https://github.com/mercurial20/loremapper/compare/v1.5.0-alpha.2...HEAD
+[Unreleased]: https://github.com/mercurial20/loremapper/compare/v1.5.0-alpha.3...HEAD
+[1.5.0-alpha.3]: https://github.com/mercurial20/loremapper/compare/v1.5.0-alpha.2...v1.5.0-alpha.3
 [1.5.0-alpha.2]: https://github.com/mercurial20/loremapper/compare/v1.5.0-alpha.1...v1.5.0-alpha.2
 [1.5.0-alpha.1]: https://github.com/mercurial20/loremapper/compare/v1.4.1-alpha.2...v1.5.0-alpha.1
 [1.3.1-alpha.4]: https://github.com/mercurial20/loremapper/compare/v1.3.1-alpha.3...v1.3.1-alpha.4
