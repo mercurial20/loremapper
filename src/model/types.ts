@@ -97,6 +97,8 @@ export interface PathFeature {
   surface?: RoadSurface;
   /** Roads: which generated settlement's street it is, or which settlement it was led from (see Building.set in model/buildings.ts). */
   settlement?: string;
+  /** Roads: led between settlements by the generator (see editor/village.ts): a stretch of it may be raised to a greater class when a greater road takes its way. */
+  link?: boolean;
 }
 
 /** How a source's water ended: in the sea, a lake, a lake of its own with no outflow, … */

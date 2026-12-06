@@ -2,7 +2,9 @@
  * A road's way between two places over the land: the cheapest way step by step over a lattice
  * of points, where a step costs its length, more the steeper it climbs, much more through water
  * (a road keeps to dry land, and crosses a river only where going round costs more than a
- * bridge). As roads are led: round the hill, along the valley, to the ford.
+ * bridge). As roads are led: round the hill, along the valley, to the ford. And along the road
+ * that is there already: a step along one costs a share of a step over open ground, so a new
+ * road takes an old one for as far as their ways agree, and no two run side by side.
  */
 
 export interface RouteLand {
@@ -10,6 +12,10 @@ export interface RouteLand {
   heightAt(x: number, y: number): number;
   /** What a point is: dry land, a river (crossed by a bridge), or open water (not crossed). */
   waterAt(x: number, y: number): 'dry' | 'river' | 'open';
+  /** Whether a road runs by a point already. Without it no road is known. */
+  roadAt?(x: number, y: number): boolean;
+  /** Whether a point is built on: a road goes round a house. Without it nothing is. */
+  builtAt?(x: number, y: number): boolean;
   /** Metres to one unit of x and of y. */
   mx: number;
   my: number;
@@ -19,6 +25,14 @@ export interface RouteLand {
 const SLOPE_COST = 60;
 /** What crossing a river adds to a step, metres of level road; open water is not crossed at all. */
 const BRIDGE_M = 600;
+/**
+ * A step along a road already there costs this share of the same step over open ground (and a
+ * bridge there is built already): a new road takes an old one where the way round by it is not
+ * longer than the straight way by one over this, some four fifths longer.
+ */
+export const ROAD_EASE = 0.55;
+/** What a step onto built ground adds, metres of level road: a road goes round a house if there is any way round. */
+const BUILT_M = 3000;
 
 /**
  * The way from one point to another over a lattice of `step` units a side, within `margin` steps
@@ -40,7 +54,16 @@ export function routeRoad(land: RouteLand, from: [number, number], to: [number, 
   const prev = new Int32Array(W * H).fill(-1);
   const height = new Float32Array(W * H).fill(NaN);
   const h = (k: number) => (Number.isNaN(height[k]) ? (height[k] = land.heightAt(px(k), py(k))) : height[k]);
-  const far = (k: number) => Math.hypot((px(k) - px(goal)) * land.mx, (py(k) - py(goal)) * land.my);
+  // (the way still to go is counted as no dearer than it can be: all of it along roads, where roads are known)
+  const ease = land.roadAt ? ROAD_EASE : 1;
+  const far = (k: number) => ease * Math.hypot((px(k) - px(goal)) * land.mx, (py(k) - py(goal)) * land.my);
+  // (what a point is, asked once: 1 dry, 2 river, 3 open water; and +4 a road runs by it, +8 it is built on)
+  const what = new Uint8Array(W * H);
+  const at = (k: number): number => {
+    if (what[k]) return what[k];
+    const water = land.waterAt(px(k), py(k));
+    return (what[k] = (water === 'open' ? 3 : water === 'river' ? 2 : 1) + (land.roadAt?.(px(k), py(k)) ? 4 : 0) + (land.builtAt?.(px(k), py(k)) ? 8 : 0));
+  };
   // (the open points, the nearest first: a heap of [the cost so far and the way still to go, the point])
   const heap: [number, number][] = [[far(start), start]];
   cost[start] = 0;
@@ -73,19 +96,15 @@ export function routeRoad(land: RouteLand, from: [number, number], to: [number, 
     return top;
   };
   /**
-   * What water a step from one point to the next goes through: asked along the step and not at
+   * What water a step from one point to the next goes through: asked at its middle and not at
    * its end alone, for a river narrower than a step lies between the lattice's points, and a
    * road that did not see it there took it for dry land.
    */
   const waterOn = (k: number, n: number): 'dry' | 'river' | 'open' => {
-    let worst: 'dry' | 'river' = 'dry';
-    for (const f of [0.25, 0.5, 0.75, 1]) {
-      if (f === 1 && n === goal) continue;
-      const water = land.waterAt(px(k) + (px(n) - px(k)) * f, py(k) + (py(n) - py(k)) * f);
-      if (water === 'open') return 'open';
-      if (water === 'river') worst = 'river';
-    }
-    return worst;
+    const end = n === goal ? 1 : at(n) & 3;
+    if (end === 3) return 'open';
+    const mid = land.waterAt((px(k) + px(n)) / 2, (py(k) + py(n)) / 2);
+    return mid === 'open' ? 'open' : mid === 'river' || end === 2 ? 'river' : 'dry';
   };
   while (heap.length) {
     const [, k] = pop();
@@ -100,7 +119,9 @@ export function routeRoad(land: RouteLand, from: [number, number], to: [number, 
         if (water === 'open') continue;
         const len = Math.hypot(dx * step * land.mx, dy * step * land.my);
         const slope = (h(n) - h(k)) / len;
-        const c = cost[k] + len * (1 + SLOPE_COST * slope * slope) + (water === 'river' ? BRIDGE_M : 0);
+        // (along a road that is there: a share of the cost, and its bridge is built)
+        const road = (at(k) & 4) !== 0 && (at(n) & 4) !== 0;
+        const c = cost[k] + (road ? ROAD_EASE * len * (1 + SLOPE_COST * slope * slope) : len * (1 + SLOPE_COST * slope * slope) + (water === 'river' ? BRIDGE_M : 0) + (at(n) & 8 && n !== goal ? BUILT_M : 0));
         if (c >= cost[n]) continue;
         cost[n] = c;
         prev[n] = k;
@@ -112,4 +133,81 @@ export function routeRoad(land: RouteLand, from: [number, number], to: [number, 
   for (let k = prev[goal]; k >= 0 && k !== start; k = prev[k]) way.push([px(k), py(k)]);
   way.push(from);
   return way.reverse();
+}
+
+/** A road sways no farther off its straight line than this, metres, and than this share of the stretch's length; its bends lie about so far apart, metres. */
+const SWAY_M = 38;
+const SWAY_SHARE = 0.05;
+const SWAY_EVERY_M = 360;
+
+/**
+ * A way found on the lattice (routeRoad), drawn as a road is worn. The lattice knows eight
+ * directions, and a way over open level ground comes out of it as a ruled line and a diagonal
+ * with a corner between; a road goes straight for where it is bound. So the way is pulled taut:
+ * from each of its points the road goes straight to the farthest point ahead that it can reach
+ * over dry unbuilt ground at no more cost than the lattice's way there (so round a hill it
+ * still goes round). Then it is let sway a little, as a road worn by feet and wheels does and a
+ * ruled one does not: a long straight stretch bends some tens of metres to this side and that, its
+ * ends where they were. `step`: the lattice's, map units; `rnd`: the chances of its swaying.
+ */
+export function wornWay(land: RouteLand, way: [number, number][], step: number, rnd: () => number): [number, number][] {
+  if (way.length < 3) return way;
+  const stepM = step * land.mx;
+  const m = (a: [number, number], b: [number, number]) => Math.hypot((a[0] - b[0]) * land.mx, (a[1] - b[1]) * land.my);
+  const open = (x: number, y: number) => land.waterAt(x, y) === 'dry' && !land.builtAt?.(x, y);
+  /** What the straight line from one point to another costs; `clear`: and none where it leaves dry unbuilt ground. */
+  const line = (a: [number, number], b: [number, number], clear: boolean): number => {
+    const L = m(a, b);
+    const n = Math.max(1, Math.ceil(L / (stepM / 2)));
+    let cost = 0;
+    let h0 = land.heightAt(a[0], a[1]);
+    for (let k = 1; k <= n; k++) {
+      const x = a[0] + ((b[0] - a[0]) * k) / n;
+      const y = a[1] + ((b[1] - a[1]) * k) / n;
+      if (clear && k < n && !open(x, y)) return Infinity;
+      const h1 = land.heightAt(x, y);
+      const slope = (h1 - h0) / (L / n);
+      cost += (L / n) * (1 + SLOPE_COST * slope * slope);
+      h0 = h1;
+    }
+    return cost;
+  };
+  // ---- pulled taut
+  const cost = [0];
+  for (let i = 1; i < way.length; i++) cost.push(cost[i - 1] + line(way[i - 1], way[i], false));
+  const taut: [number, number][] = [way[0]];
+  for (let i = 0; i < way.length - 1; ) {
+    let j = Math.min(way.length - 1, i + 96);
+    while (j > i + 1 && line(way[i], way[j], true) > 1.03 * (cost[j] - cost[i])) j = i + Math.max(1, (j - i) >> 1);
+    taut.push(way[j]);
+    i = j;
+  }
+  // ---- and let sway: a long stretch is given points along it, each a little to one side
+  const out: [number, number][] = [taut[0]];
+  for (let i = 1; i < taut.length; i++) {
+    const a = taut[i - 1];
+    const b = taut[i];
+    const L = m(a, b);
+    const n = Math.round(L / Math.max(60, 2 * stepM));
+    if (n >= 2) {
+      const amp = Math.min(SWAY_M, SWAY_SHARE * L);
+      const knots = Math.max(1, Math.round(L / SWAY_EVERY_M));
+      const side = [0, ...Array.from({ length: knots - 1 }, () => rnd() * 2 - 1), 0];
+      // (the line's normal, map units to a metre)
+      const nx = (-(b[1] - a[1]) * land.my) / L / land.mx;
+      const ny = ((b[0] - a[0]) * land.mx) / L / land.my;
+      for (let k = 1; k < n; k++) {
+        const f = (k / n) * knots;
+        const at = Math.min(knots - 1, Math.floor(f));
+        const w = (1 - Math.cos(Math.PI * (f - at))) / 2;
+        const off = amp * (side[at] * (1 - w) + side[at + 1] * w);
+        const x = a[0] + ((b[0] - a[0]) * k) / n;
+        const y = a[1] + ((b[1] - a[1]) * k) / n;
+        out.push(open(x + nx * off, y + ny * off) ? [x + nx * off, y + ny * off] : [x, y]);
+      }
+    }
+    out.push(b);
+  }
+  // (where the way could not be pulled taut it is the lattice's still, a point a step: every other of those is enough for a smooth line)
+  return out.filter((p, i) => i === 0 || i === out.length - 1 || i % 2 === 0 || m(p, out[i - 1]) > 1.6 * stepM || m(p, out[i + 1]) > 1.6 * stepM);
 }

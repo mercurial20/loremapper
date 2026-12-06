@@ -7,10 +7,12 @@ import { runOf, type RoadLine } from '../model/buildingRules';
 import { makeName } from './generation/placeNames';
 import { history } from '../model/history';
 import { mapSpan } from '../model/names';
-import { routeRoad } from '../model/roadRoute';
+import { partsOf, ranked, RoadIndex, type RoadRank } from '../model/roadLinks';
+import { routeRoad, wornWay, type RouteLand } from '../model/roadRoute';
+import { roadClass } from '../model/roads';
 import { isOpenWater } from '../terrain/lakes';
 import { riverDistance } from '../terrain/riverField';
-import type { PathFeature } from '../model/types';
+import type { PathFeature, RoadClass, RoadSurface } from '../model/types';
 import { lineOf, planFields, planVillage, type PlannedStreet, type TownForm, type VillageEnv, type VillageForm, type VillagePlan } from '../model/village';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
@@ -90,38 +92,88 @@ const CITY_LINKS: Links = { most: 6, farKm: 60, gatherKm: 14, gatherMost: 12, to
 const needOf = (size: 'town' | 'city' | 'metropolis') => (size === 'metropolis' ? METROPOLIS_NEED : size === 'city' ? CITY_NEED : TOWN_NEED);
 
 /**
- * The roads from a settlement just planned to its neighbours (see Links): each led over the land
- * from the end of one of its main streets, or from a road just led from it that passes nearer
- * (roads to neighbours that lie the same way run together and part on the way), to the
- * neighbour's nearest road (see routeRoad: round hills, off open water, over a river only where
- * it must). None where a road already joins the two. A neighbour is a hamlet or larger: no road
- * is led to a hut alone.
+ * A road led between settlements, by its rank (see model/roadLinks.ts): a track between
+ * villages, worn by carts and a cart broad; an earth road to a town, on which two carts pass; a
+ * highway between towns, broader and gravelled.
  */
-function linkRoads(plan: VillagePlan, centre: [number, number], s: Scale, roads: RoadLine[], links: Links): PlannedStreet[] {
+const LINK_ROADS: Record<RoadRank, { roadClass: RoadClass; widthM: number; surface: RoadSurface }> = {
+  1: { roadClass: 'trail', widthM: 3, surface: 'dirt' },
+  2: { roadClass: 'road', widthM: 5, surface: 'dirt' },
+  3: { roadClass: 'highway', widthM: 7, surface: 'gravel' },
+};
+/** A road's rank, by its class. */
+const rankOf = (p: PathFeature): RoadRank => (roadClass(p) === 'highway' ? 3 : roadClass(p) === 'road' ? 2 : 1);
+/** A way is found on a lattice of so many steps from end to end, a step no shorter and no longer than this, metres. */
+const LINK_STEPS = 160;
+const LINK_STEP_LEAST_M = 25;
+const LINK_STEP_MOST_M = 250;
+
+/** The roads led from a settlement to its neighbours: the new roads, each with its rank; the stretches of roads already there raised to a greater rank (by the road, from one of its points to another); and how many neighbours it is joined to. */
+interface Linked {
+  roads: { street: PlannedStreet; rank: RoadRank }[];
+  raised: Map<string, { from: number; to: number; rank: number }[]>;
+  joined: number;
+}
+
+/**
+ * The roads from a settlement just planned to its neighbours (see Links): each led over the land
+ * from the end of one of its main streets, or from a road just led from it that passes nearer,
+ * to the neighbour's nearest road (see routeRoad: round hills and houses, off open water, over a
+ * river only where it must, and along the roads that are there, old or just led, for as far as
+ * their ways agree; then drawn as a road is worn, see wornWay). Only where the way leaves the roads that are there is a new road made, and
+ * it forks from them and joins them at their own points; a neighbour reached by old roads all
+ * the way is joined without one. Roads have a rank (see LINK_ROADS): town to town a highway, a
+ * village to a town a road, village to village a track; the greater are led first, and where a
+ * greater takes the way of a lesser led before, that stretch of the lesser is raised. A
+ * neighbour is a hamlet or larger: no road is led to a hut alone. `town`: the settlement is one.
+ */
+function linkRoads(plan: VillagePlan, centre: [number, number], s: Scale, roads: RoadLine[], links: Links, town: boolean, seed: string): Linked {
   const world = editor.model!;
+  const paths = useDoc.getState().doc.paths;
   const near = settlementsOf(useDoc.getState().doc.areas, scaleAt)
     .filter((v) => v.count >= 3)
-    .map((v) => ({ x: v.x, y: v.y, town: v.size === 'town', far: Math.hypot((v.x - centre[0]) * s.mx, (v.y - centre[1]) * s.my) / 1000 }))
+    .map((v) => ({ x: v.x, y: v.y, town: v.size === 'town' || v.size === 'city', far: Math.hypot((v.x - centre[0]) * s.mx, (v.y - centre[1]) * s.my) / 1000 }))
     .filter((v) => v.far <= links.farKm)
     .sort((a, b) => a.far - b.far);
   const market = near.find((v) => v.town && v.far <= links.townKm);
-  const take = near.filter((v, i) => i < links.most || (v.far <= links.gatherKm && i < links.gatherMost) || v === market);
+  const take = near
+    .filter((v, i) => i < links.most || (v.far <= links.gatherKm && i < links.gatherMost) || v === market)
+    .map((v) => ({ ...v, rank: (town && v.town ? 3 : town || v.town ? 2 : 1) as RoadRank }))
+    // (the greater roads first: a lesser then takes their way, and not they a lesser's)
+    .sort((a, b) => b.rank - a.rank || a.far - b.far);
+  const out: Linked = { roads: [], raised: new Map(), joined: 0 };
+  if (!take.length) return out;
   const m = (a: [number, number], b: [number, number]) => Math.hypot((a[0] - b[0]) * s.mx, (a[1] - b[1]) * s.my);
-  const land = {
-    heightAt: (x: number, y: number) => world.heightAt(x, y),
-    // (a river is bridged where it is narrow: one broader than a bridge spans is water a road goes round, as it goes round a lake)
-    waterAt: (x: number, y: number) => {
-      if (isOpenWater(world, x, y)) return 'open' as const;
-      const bank = editor.rivers ? riverDistance(editor.rivers.grid, world.geo.wrapX(x), y) * world.geo.kmPerCellY * 1000 : 1;
-      return bank < -BRIDGE_HALF_M ? ('open' as const) : bank < 0 ? ('river' as const) : ('dry' as const);
-    },
-    mx: s.mx,
-    my: s.my,
+  // ---- the roads that are there, and the houses a road goes round
+  const known = new RoadIndex(60 / s.mx, s);
+  for (const r of roads) {
+    const p = paths[r.id];
+    known.add({ id: r.id, rank: p ? rankOf(p) : 2, link: !!p?.link }, r.pts, 10);
+  }
+  const SQUARE = 64 / s.mx;
+  const built = new Map<number, Building[]>();
+  for (const b of [...allBuildings(), ...plan.buildings]) {
+    const k = Math.floor(b.x / SQUARE) * 1048576 + Math.floor(b.y / SQUARE);
+    const list = built.get(k);
+    if (list) list.push(b);
+    else built.set(k, [b]);
+  }
+  const builtAt = (x: number, y: number): boolean => {
+    for (let j = -1; j <= 1; j++)
+      for (let i = -1; i <= 1; i++)
+        for (const b of built.get((Math.floor(x / SQUARE) + i) * 1048576 + Math.floor(y / SQUARE) + j) ?? []) if (Math.hypot((b.x - x) * s.mx, (b.y - y) * s.my) < Math.max(b.w, b.d) / 2 + 6) return true;
+    return false;
+  };
+  // (a river is bridged where it is narrow: one broader than a bridge spans is water a road goes round, as it goes round a lake)
+  const waterAt = (x: number, y: number) => {
+    if (isOpenWater(world, x, y)) return 'open' as const;
+    const bank = editor.rivers ? riverDistance(editor.rivers.grid, world.geo.wrapX(x), y) * world.geo.kmPerCellY * 1000 : 1;
+    return bank < -BRIDGE_HALF_M ? ('open' as const) : bank < 0 ? ('river' as const) : ('dry' as const);
   };
   const mains = plan.streets.filter((st) => st.main);
   const ends: [number, number][] = mains.length ? mains.flatMap((st) => [st.points[0], st.points[st.points.length - 1]]) : [centre];
-  const out: PlannedStreet[] = [];
   const led: RoadLine[] = [];
+  const rnd = runOf(seed + '-roads');
   for (const n of take) {
     const there: [number, number] = [n.x, n.y];
     // (from the street's end that looks that way, or from a road just led that passes nearer; to the neighbour's road nearest us, within its village)
@@ -129,13 +181,54 @@ function linkRoads(plan: VillagePlan, centre: [number, number], s: Scale, roads:
     for (const l of led) for (const p of l.pts) if (m(p, there) < m(from, there)) from = p;
     let to = there;
     for (const r of roads) for (const p of r.pts) if (m(p, there) < 500 && m(p, from) < m(to, from)) to = p;
-    // (a road that runs by both already joins them)
-    if ([...roads, ...led].some((r) => r.pts.some((p) => m(p, from) < 300) && r.pts.some((p) => m(p, to) < 300))) continue;
-    const way = routeRoad(land, from, to, 1);
+    const stepM = Math.min(LINK_STEP_MOST_M, Math.max(LINK_STEP_LEAST_M, m(from, to) / LINK_STEPS));
+    const reachM = 0.7 * stepM;
+    const land: RouteLand = { heightAt: (x, y) => world.heightAt(x, y), waterAt, roadAt: (x, y) => known.near(x, y, reachM) !== null, builtAt, mx: s.mx, my: s.my };
+    const way = routeRoad(land, from, to, stepM / s.mx);
     if (!way) continue;
-    const street: PlannedStreet = { id: uid('v-'), points: way.filter((_, i) => i % 2 === 0 || i === way.length - 1), widthM: 5, main: true };
-    out.push(street);
-    led.push(lineOf(street, s));
+    out.joined++;
+    const parts = partsOf(way, known, reachM, 1.7 * stepM);
+    for (const piece of parts.fresh) {
+      const street: PlannedStreet = { id: uid('v-'), points: wornWay(land, piece, stepM / s.mx, rnd), widthM: LINK_ROADS[n.rank].widthM, main: n.rank > 1 };
+      out.roads.push({ street, rank: n.rank });
+      const line = lineOf(street, s);
+      led.push(line);
+      known.add({ id: street.id, rank: n.rank, link: false }, line.pts, 10);
+    }
+    // (a lesser road led before, whose way this one takes: that stretch of it is raised)
+    for (const a of parts.along) {
+      const p = paths[a.road.id];
+      if (!p || !a.road.link || a.road.rank >= n.rank) continue;
+      const at = (q: [number, number]) => p.points.reduce((best, pt, i) => (m([pt[0], pt[1]], q) < m([p.points[best][0], p.points[best][1]], q) ? i : best), 0);
+      const from = at(a.from);
+      const to = at(a.to);
+      if (from !== to) out.raised.set(p.id, [...(out.raised.get(p.id) ?? []), { from, to, rank: n.rank }]);
+    }
+  }
+  return out;
+}
+
+/** A road led between settlements as a road of the map (see roadOf), of its rank's class, breadth and surface. */
+function linkRoadOf(st: PlannedStreet, rank: RoadRank): PathFeature {
+  return { ...roadOf(st), ...LINK_ROADS[rank], link: true };
+}
+
+/**
+ * The map's roads with stretches of some raised to a greater rank (see linkRoads): a road raised
+ * for a part of its length is cut there into roads of their own, the first under its own id;
+ * each keeps what the whole had but, where raised, the rank's class, breadth and surface.
+ */
+function raiseRoads(paths: Record<string, PathFeature>, raised: Linked['raised']): Record<string, PathFeature> {
+  if (!raised.size) return paths;
+  const out = { ...paths };
+  for (const [id, parts] of raised) {
+    const p = out[id];
+    if (!p) continue;
+    const base = rankOf(p);
+    ranked(p.points.length, base, parts).forEach((run, k) => {
+      const piece: PathFeature = { ...p, id: k ? uid('v-') : id, points: p.points.slice(run.from, run.to + 1), ...(run.rank > base ? LINK_ROADS[run.rank as RoadRank] : {}) };
+      out[piece.id] = piece;
+    });
   }
   return out;
 }
@@ -148,7 +241,56 @@ function linkRoads(plan: VillagePlan, centre: [number, number], s: Scale, roads:
  * a dozen metres, so their bounds lie as a painted biome's do and not along a ruled line.
  * Returns the change of the place's biomes (already made), or null if nothing was painted.
  */
-function paintFields(land: AreaLand, plan: VillagePlan, reach: (x: number, y: number) => boolean, streets: RoadLine[], core: Building[], strips: Plot[]): TileChange | null {
+function paintFields(land: AreaLand, plan: Ground, reach: (x: number, y: number) => boolean, streets: RoadLine[], core: Building[], strips: Plot[]): TileChange | null {
+  const ground = groundOf(land, plan, reach, streets, core, strips);
+  // ---- laid on the place's biomes: so much of fertile land and of grass as the lattice says, the rest as it was
+  const g = land.model.biome;
+  const C = g.channels;
+  const TS = g.TS;
+  const before = new Map<number, RasterArray | null>();
+  const after = new Map<number, RasterArray | null>();
+  for (const [tx, ty] of ground.tiles) {
+    const was = g.tileAt(tx, ty) ?? null;
+    let now: RasterArray | null = null;
+    for (let j = 0; j < TS; j++)
+      for (let i = 0; i < TS; i++) {
+        const [ofSoil, ofYard] = ground.at(...land.toWorld((tx * TS + i + 0.5) * g.scale, (ty * TS + j + 0.5) * g.scale));
+        if (ofYard + ofSoil < GROUND_LEAST) continue;
+        const o = (j * TS + i) * C;
+        const rest = 1 - ofYard - ofSoil;
+        let changed = false;
+        for (let c = 0; c < C; c++) {
+          const old = was ? was[o + c] : 0;
+          const to = Math.round(old * rest + 255 * (c === FARM ? ofSoil : c === GRASS ? ofYard : 0));
+          if (to === old) continue;
+          if (!changed) {
+            now ??= was ? was.slice() : g.newTileData();
+            changed = true;
+          }
+          now![o + c] = to;
+        }
+      }
+    if (!now) continue;
+    before.set(g.key(tx, ty), was ? was.slice() : null);
+    after.set(g.key(tx, ty), now);
+  }
+  if (!after.size) return null;
+  const change: TileChange = { layer: 'biome', before, after };
+  land.model.applyTiles(change, 'after');
+  return change;
+}
+
+/** Where a settlement's ground lies: its middle and how far it reaches, metres. */
+type Ground = { fields: Pick<VillagePlan['fields'], 'x' | 'y' | 'rM'> };
+/** Ground with less than this share of a settlement's fertile land and grass is left as it is. */
+const GROUND_LEAST = 0.02;
+
+/**
+ * The ground of a settlement worked out (see paintFields): how much of a point is its fertile
+ * land and how much its open grass (`at`: the two shares, 0 … 1), and the tiles of the place's
+ * biomes it may lie in. `more`: all of it taken so many metres broader.
+ */
+function groundOf(land: AreaLand, plan: Ground, reach: (x: number, y: number) => boolean, streets: RoadLine[], core: Building[], strips: Plot[], more = 0): { at(x: number, y: number): [number, number]; tiles: [number, number][] } {
   const s = scaleAt(plan.fields.y);
   const { x: cx, y: cy, rM } = plan.fields;
   // ---- on a lattice of points about the middle: where fertile land lies, and where the village's own open ground
@@ -175,11 +317,11 @@ function paintFields(land: AreaLand, plan: VillagePlan, reach: (x: number, y: nu
       }
   };
   // (fertile land: under the strips that are ploughed, and a little about them; a meadow is grass)
-  for (const p of strips) lay(p.crop === 5 ? yard : soil, p, p.crop === 5 ? 5 : 9);
+  for (const p of strips) lay(p.crop === 5 ? yard : soil, p, (p.crop === 5 ? 5 : 9) + more);
   // (the village's open ground: by its streets, about its houses and their plots, its paddocks)
-  for (const b of core) lay(yard, b, YARD_BY_HOUSE_M);
+  for (const b of core) lay(yard, b, YARD_BY_HOUSE_M + more);
   for (const r of streets)
-    for (let k = 0; k < r.pts.length; k += 2) lay(yard, { x: r.pts[k][0], y: r.pts[k][1], w: 0, d: 0, rot: 0 }, r.halfM + YARD_BY_ROAD_M);
+    for (let k = 0; k < r.pts.length; k += 2) lay(yard, { x: r.pts[k][0], y: r.pts[k][1], w: 0, d: 0, rot: 0 }, r.halfM + YARD_BY_ROAD_M + more);
   // (neither beyond the place nor over water. All of a strip's ground is painted, a bump in it
   // too: a strip was planned off ground too steep to plough, and what grew there is gone)
   for (let j = 0; j < n; j++)
@@ -216,46 +358,67 @@ function paintFields(land: AreaLand, plan: VillagePlan, reach: (x: number, y: nu
     const v = fj - j;
     return (of[j * n + i] * (1 - u) + of[j * n + i + 1] * u) * (1 - v) + (of[(j + 1) * n + i] * (1 - u) + of[(j + 1) * n + i + 1] * u) * v;
   };
-  // ---- laid on the place's biomes: so much of fertile land and of grass as the lattice says, the rest as it was
   const g = land.model.biome;
-  const C = g.channels;
-  const TS = g.TS;
   const [ax0, ay0] = land.toArea(wx(0), wy(0));
   const [ax1, ay1] = land.toArea(wx(n - 1), wy(n - 1));
-  const before = new Map<number, RasterArray | null>();
-  const after = new Map<number, RasterArray | null>();
-  for (let ty = Math.max(0, Math.floor(ay0 / g.scale / TS)); ty <= Math.min(g.NY - 1, Math.floor(ay1 / g.scale / TS)); ty++)
-    for (let tx = Math.max(0, Math.floor(ax0 / g.scale / TS)); tx <= Math.min(g.NX - 1, Math.floor(ax1 / g.scale / TS)); tx++) {
-      const was = g.tileAt(tx, ty) ?? null;
-      let now: RasterArray | null = null;
-      for (let j = 0; j < TS; j++)
-        for (let i = 0; i < TS; i++) {
-          const [x, y] = land.toWorld((tx * TS + i + 0.5) * g.scale, (ty * TS + j + 0.5) * g.scale);
-          const ofYard = smoothstep(0.25, 0.75, at(yard, x, y));
-          const ofSoil = smoothstep(0.25, 0.75, at(soil, x, y)) * (1 - ofYard);
-          if (ofYard + ofSoil < 0.02) continue;
-          const o = (j * TS + i) * C;
-          const rest = 1 - ofYard - ofSoil;
-          let changed = false;
-          for (let c = 0; c < C; c++) {
-            const old = was ? was[o + c] : 0;
-            const to = Math.round(old * rest + 255 * (c === FARM ? ofSoil : c === GRASS ? ofYard : 0));
-            if (to === old) continue;
-            if (!changed) {
-              now ??= was ? was.slice() : g.newTileData();
-              changed = true;
-            }
-            now![o + c] = to;
-          }
-        }
-      if (!now) continue;
-      before.set(g.key(tx, ty), was ? was.slice() : null);
-      after.set(g.key(tx, ty), now);
-    }
-  if (!after.size) return null;
-  const change: TileChange = { layer: 'biome', before, after };
-  land.model.applyTiles(change, 'after');
-  return change;
+  const tiles: [number, number][] = [];
+  for (let ty = Math.max(0, Math.floor(ay0 / g.scale / g.TS)); ty <= Math.min(g.NY - 1, Math.floor(ay1 / g.scale / g.TS)); ty++)
+    for (let tx = Math.max(0, Math.floor(ax0 / g.scale / g.TS)); tx <= Math.min(g.NX - 1, Math.floor(ax1 / g.scale / g.TS)); tx++) tiles.push([tx, ty]);
+  return {
+    at: (x, y) => {
+      const ofYard = smoothstep(0.25, 0.75, at(yard, x, y));
+      return [smoothstep(0.25, 0.75, at(soil, x, y)) * (1 - ofYard), ofYard];
+    },
+    tiles,
+  };
+}
+
+/** The ground of a settlement taken away is let go so much broader than it was painted, metres: its painted edge faded out over some metres, and none of it is to be left as a rim. */
+const CLEAR_MORE_M = 12;
+
+/**
+ * The ground of a settlement taken away (see editor/settlements.ts), given back: where fertile
+ * land and grass were painted for it (see paintFields: under its fields, about its houses and
+ * plots, by its streets) the place's own biomes are let go, and the land is the world's again,
+ * as it grew; no ghost of its fields is left. What was painted there by hand goes with it. One
+ * step of the history, to be joined to the taking away. `at`: the settlement's middle.
+ */
+export async function clearGround(areaId: string, at: { x: number; y: number }, buildings: Building[], plots: Plot[], streets: RoadLine[], label: string): Promise<void> {
+  const land = await areaLands.open(areaId);
+  if (!land) return;
+  const s = scaleAt(at.y);
+  let rM = 100;
+  for (const q of [...buildings, ...plots]) rM = Math.max(rM, Math.hypot((q.x - at.x) * s.mx, (q.y - at.y) * s.my) + Math.max(q.w, q.d) / 2);
+  const ground = groundOf(land, { fields: { x: at.x, y: at.y, rM } }, () => true, streets, [...buildings, ...plots.filter((q) => q.use !== 'strip' && q.use !== 'jetty').map(planOf)], plots.filter((q) => q.use === 'strip'), CLEAR_MORE_M);
+  const g = land.model.biome;
+  const TS = g.TS;
+  // (a cell of the place's own biomes: its shares and a mark that it is the place's own; see AreaLand.adoptBiomes)
+  const each = g.channels + 1;
+  const before = new Map<number, Uint8Array | null>();
+  const after = new Map<number, Uint8Array | null>();
+  for (const [tx, ty] of ground.tiles) {
+    const was = land.ownBiomeTile(g.key(tx, ty));
+    if (!was) continue;
+    let now: Uint8Array | null = null;
+    for (let j = 0; j < TS; j++)
+      for (let i = 0; i < TS; i++) {
+        const o = (j * TS + i) * each;
+        if (!was[o + each - 1]) continue;
+        const [ofSoil, ofYard] = ground.at(...land.toWorld((tx * TS + i + 0.5) * g.scale, (ty * TS + j + 0.5) * g.scale));
+        if (ofYard + ofSoil < GROUND_LEAST) continue;
+        now ??= was.slice();
+        now.fill(0, o, o + each);
+      }
+    if (!now) continue;
+    // (a tile with no cell of the place's own left holds none)
+    let any = false;
+    for (let o = each - 1; o < now.length && !any; o += each) any = now[o] !== 0;
+    before.set(g.key(tx, ty), was);
+    after.set(g.key(tx, ty), any ? now : null);
+  }
+  if (!after.size) return;
+  land.setOwnBiomes(after);
+  areaLands.edited(land, [], null, label, { before, after });
 }
 
 /** What generating a settlement took last, ms by its step: survey, plan, roads, fields, commit, ground. For whoever asks where the time goes. */
@@ -378,12 +541,13 @@ async function buildSettlement(p: Prepared, how: { quiet?: boolean; fly?: boolea
     t0 = performance.now();
   };
   // ---- the streets and the houses: the document's
-  const links = linkRoads(plan, centre, s, roads, town ? (size === 'town' ? TOWN_LINKS : CITY_LINKS) : VILLAGE_LINKS);
+  const linked = linkRoads(plan, centre, s, roads, town ? (size === 'town' ? TOWN_LINKS : CITY_LINKS) : VILLAGE_LINKS, town, env.seed);
+  const links = linked.roads.map((r) => r.street);
   // (all that is made at this stroke bears one mark: the whole can be taken away or made anew: see editor/settlements.ts)
   const set = uid('set-');
   for (const b of plan.buildings) b.set = set;
   for (const q of plan.plots) q.set = set;
-  const streets = Object.fromEntries([...plan.streets.map((p) => [p.id, { ...roadOf(p, town), settlement: set }] as const), ...links.map((p) => [p.id, { ...roadOf(p), settlement: set }] as const)]);
+  const streets = Object.fromEntries([...plan.streets.map((p) => [p.id, { ...roadOf(p, town), settlement: set }] as const), ...linked.roads.map((r) => [r.street.id, { ...linkRoadOf(r.street, r.rank), settlement: set }] as const)]);
   lap('roads');
   await shown(t('Laying out the fields…'));
   t0 = performance.now();
@@ -398,7 +562,7 @@ async function buildSettlement(p: Prepared, how: { quiet?: boolean; fly?: boolea
     // (the first settlement of a place bears the place's name; one made beside it, a town's village, is given a name of its own)
     const chief = named ? chiefOf(plan.buildings.filter((b) => b.kind !== 'castle')) : undefined;
     if (chief) areas = { ...areas, [areaId]: withName(areas[areaId], chief.id, makeName('town', runOf(env.seed + '-name'))) };
-    return { paths: { ...doc.paths, ...streets }, areas: { ...areas, [areaId]: { ...areas[areaId], kind: areas[areaId].kind === 'relief' || (town && areas[areaId].kind === 'village') ? (town ? 'city' : 'village') : areas[areaId].kind } } };
+    return { paths: { ...raiseRoads(doc.paths, linked.raised), ...streets }, areas: { ...areas, [areaId]: { ...areas[areaId], kind: areas[areaId].kind === 'relief' || (town && areas[areaId].kind === 'village') ? (town ? 'city' : 'village') : areas[areaId].kind } } };
   });
   lap('commit');
   // ---- the village's ground: the place's own land
@@ -408,13 +572,13 @@ async function buildSettlement(p: Prepared, how: { quiet?: boolean; fly?: boolea
   // (the two are one act: undone and done again together)
   if (history.depth === depth + 2) history.joinTop(2, label);
   const st = useEditor.getState();
-  const told = { n: plan.buildings.length, m: links.length };
+  const told = { n: plan.buildings.length, m: linked.joined };
   if (!how.quiet) st.notify(
     town
-      ? links.length
+      ? linked.joined
         ? t('A town of {n} buildings was made, {m} roads led to it from its neighbours: all of it can be changed by hand', told)
         : t('A town of {n} buildings was made: its streets, houses and fields can be changed by hand', told)
-      : links.length
+      : linked.joined
         ? t('A village of {n} houses was made, joined by road to {m} of its neighbours: all of it can be changed by hand', told)
         : t('A village of {n} houses was made: its streets, houses and fields can be changed by hand', told),
   );

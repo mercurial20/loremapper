@@ -4,8 +4,9 @@ import { plotsOf, withPlots } from '../model/plots';
 import { namesOf, settlementsOf, withName, type Settlement } from '../model/settlements';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
-import { scaleAt } from './buildings';
-import { previewSettlement } from './village';
+import { history } from '../model/history';
+import { roadLines, scaleAt } from './buildings';
+import { clearGround, previewSettlement } from './village';
 
 /*
  * A settlement as a whole: all that stands and lies together as one village or town (its
@@ -52,20 +53,34 @@ export function wholeOf(areaId: string, buildingId: string): Whole | null {
   return { area: areaId, settlement, buildings: [...mine], plots, paths };
 }
 
-/** A settlement taken away whole: its buildings, plots, fields, streets and roads, as one step of the history. The ground painted under it stays as it was painted. */
-export function removeSettlement(w: Whole) {
-  useDoc.getState().commit(t('Remove a settlement'), (doc) => {
+/**
+ * A settlement taken away whole: its buildings, plots, fields, streets and roads, and the
+ * ground painted for it given back to what grew there (see clearGround), as one step of the
+ * history.
+ */
+export async function removeSettlement(w: Whole): Promise<void> {
+  const label = t('Remove a settlement');
+  const was = useDoc.getState().doc;
+  const gone = new Set(w.buildings);
+  const lots = new Set(w.plots);
+  const roads = new Set(w.paths);
+  // (what stood and lay there, for its ground)
+  const buildings = Object.values(buildingsOf(was.areas[w.area])).filter((b) => gone.has(b.id));
+  const plots = Object.values(plotsOf(was.areas[w.area])).filter((p) => lots.has(p.id));
+  const streets = roadLines().filter((r) => roads.has(r.id));
+  const depth = history.depth;
+  useDoc.getState().commit(label, (doc) => {
     const area = doc.areas[w.area];
     if (!area) return {};
-    const gone = new Set(w.buildings);
-    const lots = new Set(w.plots);
-    const roads = new Set(w.paths);
     let next = withBuildings(area, Object.fromEntries(Object.entries(buildingsOf(area)).filter(([id]) => !gone.has(id))) as Record<string, Building>);
     next = withPlots(next, Object.fromEntries(Object.entries(plotsOf(next)).filter(([id]) => !lots.has(id))));
     for (const id of Object.keys(namesOf(next))) if (gone.has(id)) next = withName(next, id, '');
     return { areas: { ...doc.areas, [w.area]: next }, paths: Object.fromEntries(Object.entries(doc.paths).filter(([id]) => !roads.has(id))) };
   });
   useEditor.getState().set({ building: null });
+  await clearGround(w.area, w.settlement, buildings, plots, streets, label);
+  // (the two are one act: undone and done again together)
+  if (history.depth === depth + 2) history.joinTop(2, label);
 }
 
 /**
@@ -77,6 +92,6 @@ export async function rebuildSettlement(w: Whole): Promise<void> {
   const town = w.settlement.size === 'town' || w.settlement.size === 'city';
   if (town) useEditor.getState().set({ townSize: w.settlement.count > 1500 ? 'metropolis' : w.settlement.count > 700 ? 'city' : 'town' });
   const at: [number, number] = [w.settlement.x, w.settlement.y];
-  removeSettlement(w);
+  await removeSettlement(w);
   await previewSettlement(w.area, town ? 'town' : 'village', at, Math.floor(Math.random() * 1000) + 1);
 }
