@@ -14,7 +14,7 @@ import { MapRenderer } from '../render/MapRenderer';
 import { OverlayLayer } from '../render/OverlayLayer';
 import { PathLayer } from '../render/PathLayer';
 import { RiverField } from '../terrain/riverField';
-import { STYLE_PRESETS } from '../render/styles';
+import { STYLE_PRESETS, hexToNumber } from '../render/styles';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import { useDrawProbes, useViewInfo } from '../store/viewInfo';
@@ -252,7 +252,10 @@ class Editor {
     const L = this.layers;
     if (!L || !this.renderer) return;
     if (!prev || doc.objects !== prev.objects || doc.objectLayers !== prev.objectLayers) L.objects.sync(doc);
-    if (!prev || doc.areas !== prev.areas) L.buildings.sync(doc.areas);
+    if (!prev || doc.areas !== prev.areas) {
+      L.buildings.sync(doc.areas);
+      L.buildingMarks.sync(doc.areas);
+    }
     if (!prev || doc.areas !== prev.areas || doc.nameGroups !== prev.nameGroups || doc.view.settlements !== prev.view.settlements) this.markSettlements();
     if (!prev || doc.paths !== prev.paths) {
       L.paths.sync(doc);
@@ -296,7 +299,11 @@ class Editor {
     if (!L || !model) return;
     const scale = (y: number) => ({ mx: Math.abs(model.geo.kmPerCellX(y)) * 1000, my: model.geo.kmPerCellY * 1000 });
     const group = nameGroup(doc, undefined, NAME_GROUP.places);
-    L.settlements.set(settlementsOf(doc.areas, scale), group.visible ? (doc.view.settlements ?? 'symbol') : 'off', groupStyle(group, mapLong(model.W, model.H)));
+    const style = groupStyle(group, mapLong(model.W, model.H));
+    const mark = group.visible ? (doc.view.settlements ?? 'symbol') : 'off';
+    L.settlements.set(settlementsOf(doc.areas, scale), mark, style);
+    // (the signs over a settlement's chief buildings go with its mark: shown and hidden together, in the same ink)
+    L.buildingMarks.set(mark !== 'off', hexToNumber(style.color));
     this.renderer?.requestRender();
   }
 

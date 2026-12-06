@@ -7,6 +7,7 @@ import { ObjectLayer } from '../render/ObjectLayer';
 import { OverlayLayer } from '../render/OverlayLayer';
 import { PathLayer } from '../render/PathLayer';
 import { PeakLayer } from '../render/PeakLayer';
+import { BuildingMarkLayer } from '../render/BuildingMarkLayer';
 import { SettlementLayer } from '../render/SettlementLayer';
 import { ReferenceLayer } from '../render/ReferenceLayer';
 import { LabelLayer, TerritoryLayer } from '../render/TerritoryLayer';
@@ -28,6 +29,7 @@ export interface Layers {
   names: NameLayer;
   peaks: PeakLayer;
   settlements: SettlementLayer;
+  buildingMarks: BuildingMarkLayer;
   overlay: OverlayLayer;
   reference: ReferenceLayer;
 }
@@ -82,6 +84,8 @@ export function buildLayers(renderer: MapRenderer, model: TerrainModel): Layers 
   // the marks of settlements: over the buildings they stand for, under the map's names
   const scale = (y: number) => ({ mx: Math.abs(model.geo.kmPerCellX(y)) * 1000, my: model.geo.kmPerCellY * 1000 });
   const settlements = new SettlementLayer(renderer.camera, model.W, scale);
-  renderer.addLayers([reference, territories, borders, paths, buildings, objects, settlements, names, labels, peaks], overlay);
-  return { objects, paths, buildings, borders, territories, labels, names, peaks, settlements, overlay, reference };
+  // (signs over the buildings that matter, at the middle distance: over the roofs, under the settlements' marks)
+  const buildingMarks = new BuildingMarkLayer(renderer.camera, scale);
+  renderer.addLayers([reference, territories, borders, paths, buildings, objects, buildingMarks, settlements, names, labels, peaks], overlay);
+  return { objects, paths, buildings, borders, territories, labels, names, peaks, settlements, buildingMarks, overlay, reference };
 }
