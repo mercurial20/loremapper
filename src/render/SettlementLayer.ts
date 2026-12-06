@@ -23,11 +23,11 @@ interface Marker {
 /** Font size the mark's name is set at (scaled to its size on screen). */
 const BASE = 24;
 /** A settlement's name by its size, px on screen. */
-const NAME_PX: Record<SettlementSize, number> = { building: 11, hamlet: 11, village: 12.5, town: 14.5 };
+const NAME_PX: Record<SettlementSize, number> = { building: 11, hamlet: 11, village: 12.5, town: 14.5, city: 17.5 };
 /** Its symbol's half size, px. */
-const SYMBOL_PX: Record<SettlementSize, number> = { building: 4.5, hamlet: 4.5, village: 5.5, town: 7 };
+const SYMBOL_PX: Record<SettlementSize, number> = { building: 4.5, hamlet: 4.5, village: 5.5, town: 7, city: 9.5 };
 /** Its chief building drawn as its mark: its longer side, px. */
-const BUILDING_PX: Record<SettlementSize, number> = { building: 18, hamlet: 20, village: 24, town: 30 };
+const BUILDING_PX: Record<SettlementSize, number> = { building: 18, hamlet: 20, village: 24, town: 30, city: 38 };
 /** The mark is there while the chief building's longer side is under this many px on the screen, and fades out by the second: nearer, the buildings themselves are seen. */
 const MARK_UNTIL_PX = 12;
 const MARK_GONE_PX = 20;
@@ -105,9 +105,13 @@ export class SettlementLayer implements WorldLayer {
     } else if (size === 'village') {
       g.circle(0, 0, r).stroke({ ...paper, width: 4.6 }).fill({ color: 0xffffff }).stroke({ width: 1.8, color: ink });
       g.circle(0, 0, r * 0.38).fill({ color: ink });
-    } else {
+    } else if (size === 'town') {
       g.circle(0, 0, r).stroke({ ...paper, width: 5 }).fill({ color: 0xffffff }).stroke({ width: 2, color: ink });
       g.circle(0, 0, r * 0.58).fill({ color: ink });
+    } else {
+      // (a city: a square in a round, as the maps mark their chief towns)
+      g.circle(0, 0, r).stroke({ ...paper, width: 5.5 }).fill({ color: 0xffffff }).stroke({ width: 2.2, color: ink });
+      g.rect(-r * 0.5, -r * 0.5, r, r).fill({ color: ink });
     }
   }
 

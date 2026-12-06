@@ -20,6 +20,7 @@ export function PlaceBar() {
   const kind = useDoc((s) => (id ? s.doc.areas[id]?.kind : undefined));
   const set = useEditor((s) => s.set);
   const pick = useEditor((s) => s.sitePick);
+  const townSize = useEditor((s) => s.townSize);
   if (!id || name === undefined) return null;
   // (a settlement's site is being chosen: the offers, each with what speaks for it; the map takes the click too)
   if (pick && pick.area === id)
@@ -54,6 +55,13 @@ export function PlaceBar() {
         <button className="btn small" onClick={generate} title={t('A village is made where the lie of the place suits one best: on level dry ground with water at hand, apart from the settlements that are there; with its streets, houses, plots and fields. One step to undo; everything can then be changed by hand.')}>
           <Wand2 size={13} /> {t('Generate a village')}
         </button>
+      )}
+      {(kind === 'city' || kind === 'relief' || kind === undefined) && (
+        <select className="place-kind" value={townSize} onChange={(e) => set({ townSize: e.target.value as 'town' | 'city' | 'metropolis' })} aria-label={t('How large the town is to be')} title={t('How large the town is to be: a market town of some 400 buildings, a city of about a thousand, a great city of two thousand and more. A city wants a place of 4 km and more, a great city 6 km.')}>
+          <option value="town">{t('Market town')}</option>
+          <option value="city">{t('City')}</option>
+          <option value="metropolis">{t('Great city')}</option>
+        </select>
       )}
       {(kind === 'city' || kind === 'relief' || kind === undefined) && (
         <button className="btn small" onClick={() => void offerSites(id, 'town')} title={t('A market town is made where the lie of the place suits one best: a market square with its hall, the church and the town hall by it, streets out of it to the roads, some hundreds of houses, close in the middle; and the villages about it are joined to it by road. One step to undo; everything can then be changed by hand.')}>

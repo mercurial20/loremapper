@@ -19,7 +19,7 @@ import type { RasterArray } from '../terrain/TileGrid';
 import { areaLands } from './areaLands';
 import { settlementsOf } from '../model/settlements';
 import { planOf, type Plot } from '../model/plots';
-import { biomeIdAt, chooseSite, chooseSites, surroundings, TOWN_NEED, VILLAGE_NEED } from '../model/site';
+import { biomeIdAt, chooseSite, chooseSites, CITY_NEED, METROPOLIS_NEED, surroundings, TOWN_NEED, VILLAGE_NEED } from '../model/site';
 import { planTown } from '../model/town';
 import { allBuildings, groundAt, roadLines, scaleAt, wetAt, withAll, withAllPlots } from './buildings';
 import { editor } from './Editor';
@@ -82,6 +82,11 @@ interface Links {
 }
 const VILLAGE_LINKS: Links = { most: 2, farKm: 40, gatherKm: 0, gatherMost: 0, townKm: 8 };
 const TOWN_LINKS: Links = { most: 4, farKm: 40, gatherKm: 8, gatherMost: 8, townKm: 0 };
+/** A city draws roads from farther off and from more: it is the chief place of a country, not of a parish or two. */
+const CITY_LINKS: Links = { most: 6, farKm: 60, gatherKm: 14, gatherMost: 12, townKm: 0 };
+
+/** What a town's site needs, by how large the town is to be. */
+const needOf = (size: 'town' | 'city' | 'metropolis') => (size === 'metropolis' ? METROPOLIS_NEED : size === 'city' ? CITY_NEED : TOWN_NEED);
 
 /**
  * The roads from a settlement just planned to its neighbours (see Links): each led over the land
@@ -262,6 +267,7 @@ function paintFields(land: AreaLand, plan: VillagePlan, reach: (x: number, y: nu
  */
 export async function generateSettlement(areaId: string, what: 'village' | 'town', at?: [number, number], form?: VillageForm | TownForm, how: { apartM?: number; quiet?: boolean; fly?: boolean } = {}): Promise<number> {
   const town = what === 'town';
+  const size = useEditor.getState().townSize;
   const label = town ? t('Generate a town') : t('Generate a village');
   const st = useEditor.getState();
   const area = useDoc.getState().doc.areas[areaId];
@@ -271,7 +277,7 @@ export async function generateSettlement(areaId: string, what: 'village' | 'town
   if (!read) return 0;
   const { sv, land } = read;
   const count = Object.values(useDoc.getState().doc.areas).reduce((sum, a) => sum + (a.kind === 'village' ? 1 : 0), 0);
-  const site = at ? { x: at[0], y: at[1] } : chooseSite(sv, { ...(town ? TOWN_NEED : VILLAGE_NEED), ...(how.apartM ? { apartM: how.apartM } : {}) }, `${areaId}-${count}`);
+  const site = at ? { x: at[0], y: at[1] } : chooseSite(sv, { ...(town ? needOf(size) : VILLAGE_NEED), ...(how.apartM ? { apartM: how.apartM } : {}) }, `${areaId}-${count}`);
   if (!site) {
     if (!how.quiet) st.notify(
       town
@@ -300,6 +306,7 @@ export async function generateSettlement(areaId: string, what: 'village' | 'town
     about: surroundings(sv, site.x, site.y),
     biomeAt: (x, y) => biomeIdAt(sv, x, y),
     form,
+    size: town ? size : undefined,
   };
   const plan = town ? planTown(env) : planVillage(env);
   if (!plan) {
@@ -308,7 +315,7 @@ export async function generateSettlement(areaId: string, what: 'village' | 'town
   }
   const depth = history.depth;
   // ---- the streets and the houses: the document's
-  const links = linkRoads(plan, centre, s, roads, town ? TOWN_LINKS : VILLAGE_LINKS);
+  const links = linkRoads(plan, centre, s, roads, town ? (size === 'town' ? TOWN_LINKS : CITY_LINKS) : VILLAGE_LINKS);
   const streets = Object.fromEntries([...plan.streets.map((p) => [p.id, roadOf(p, town)] as const), ...links.map((p) => [p.id, roadOf(p)] as const)]);
   // (the common fields, once every road is known: a field gives way to a road)
   const own = plan.streets.map((p) => lineOf(p, s));
@@ -367,7 +374,7 @@ export async function generateCountry(areaId: string): Promise<number> {
     return -1;
   }
   const s = scaleAt(area.y + area.h / 2);
-  const most = Math.max(1, Math.min(6, Math.round((area.w * s.mx * area.h * s.my) / 1e6 / COUNTRY_KM2)));
+  const most = Math.max(1, Math.min(st.townSize === 'town' ? 6 : 10, Math.round((area.w * s.mx * area.h * s.my) / 1e6 / COUNTRY_KM2)));
   let villages = 0;
   while (villages < most && (await generateSettlement(areaId, 'village', undefined, undefined, { apartM: COUNTRY_APART_M, quiet: true }))) villages++;
   if (history.depth > depth + 1) history.joinTop(history.depth - depth, t('Generate a town and its villages'));
@@ -393,7 +400,7 @@ export async function offerSites(areaId: string, what: 'village' | 'town'): Prom
   if (!area || !read) return;
   const { sv } = read;
   const count = Object.values(useDoc.getState().doc.areas).reduce((sum, a) => sum + (a.kind === 'village' ? 1 : 0), 0);
-  const sites = chooseSites(sv, what === 'town' ? TOWN_NEED : VILLAGE_NEED, `${areaId}-${count}`, SITES_OFFERED).map((site) => {
+  const sites = chooseSites(sv, what === 'town' ? needOf(st.townSize) : VILLAGE_NEED, `${areaId}-${count}`, SITES_OFFERED).map((site) => {
     const about = surroundings(sv, site.x, site.y);
     const [i, j] = sv.at(site.x, site.y).map(Math.round);
     const why: string[] = [];

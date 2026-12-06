@@ -17,12 +17,13 @@ const OUTLYING: ReadonlySet<string> = new Set(['lodge', 'smokehouse', 'kiln', 'w
 const OUTLYING_M = 800;
 
 /** What a settlement is by how many buildings it has: a building alone, a hamlet, a village, a town. */
-export type SettlementSize = 'building' | 'hamlet' | 'village' | 'town';
+export type SettlementSize = 'building' | 'hamlet' | 'village' | 'town' | 'city';
 export const SETTLEMENT_SIZES: { id: SettlementSize; name: string; from: number }[] = [
   { id: 'building', name: N_('Building'), from: 1 },
   { id: 'hamlet', name: N_('Hamlet'), from: 3 },
   { id: 'village', name: N_('Village'), from: 12 },
   { id: 'town', name: N_('Town'), from: 150 },
+  { id: 'city', name: N_('City'), from: 700 },
 ];
 
 export interface Settlement {

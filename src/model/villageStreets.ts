@@ -71,6 +71,8 @@ export interface VillageEnv {
   biomeAt?(x: number, y: number): string | undefined;
   /** A town: whether it has a wall about it; not given: by chance, six towns in ten. */
   walls?: boolean;
+  /** A town: how large it is (see model/town.ts); not given: a market town. */
+  size?: 'town' | 'city' | 'metropolis';
   /** The form the settlement is to have; not given: the form its ground and its living ask for. */
   form?: VillageForm | TownForm;
 }

@@ -169,6 +169,36 @@ describe('a town planned', () => {
     expect(by.buildings.filter((b) => b.kind === 'wall').length).toBeGreaterThan(14);
   });
 
+  it('is as large as it is asked to be: a city of about a thousand buildings, a great city of two thousand and more, each with its parishes', () => {
+    const big = (x: number, y: number) => Math.abs(m(x, y)[0]) < 2600 && Math.abs(m(x, y)[1]) < 2600;
+    const town = planTown(env({ walls: true }))!;
+    const t0 = Date.now();
+    const city = planTown(env({ size: 'city', walls: true, inPlace: big }))!;
+    const great = planTown(env({ size: 'metropolis', walls: true, inPlace: big }))!;
+    const t2 = Date.now();
+    const count = (p: typeof city, kind: string) => p.buildings.filter((b) => b.kind === kind).length;
+    expect(city.buildings.length).toBeGreaterThan(town.buildings.length * 1.8);
+    expect(city.buildings.length).toBeGreaterThan(750);
+    expect(great.buildings.length).toBeGreaterThan(1700);
+    // (more ways out, each through a gate; parishes with their churches; more of the great buildings)
+    expect(count(city, 'gatehouse')).toBeGreaterThanOrEqual(5);
+    expect(count(great, 'gatehouse')).toBeGreaterThanOrEqual(6);
+    expect(count(city, 'church') + count(city, 'chapel')).toBeGreaterThanOrEqual(3);
+    expect(count(great, 'church') + count(great, 'chapel')).toBeGreaterThanOrEqual(5);
+    expect(count(great, 'barracks')).toBeGreaterThanOrEqual(2);
+    expect(great.plots.filter((p) => p.use === 'square').length).toBeGreaterThanOrEqual(4);
+    // (its wall is as much longer)
+    const round = (p: typeof city) => p.buildings.filter((b) => b.kind === 'wall').reduce((sum, w) => sum + w.w, 0);
+    expect(round(great)).toBeGreaterThan(round(town) * 1.8);
+    // (no building into another, in the great city either)
+    const bs = great.buildings;
+    let bad = 0;
+    for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) if (Math.abs(bs[i].x - bs[j].x) * s.mx < 45 && Math.abs(bs[i].y - bs[j].y) * s.my < 45 && overlaps(bs[i], bs[j], s, 0)) bad++;
+    expect(bad).toBe(0);
+    // (planned in seconds)
+    expect(t2 - t0).toBeLessThan(20000);
+  }, 60000);
+
   it('is the same town for the same seed, lies along a road that is there, and is not planned in water', () => {
     const a = planTown(env())!;
     const b = planTown(env())!;

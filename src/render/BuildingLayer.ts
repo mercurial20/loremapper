@@ -2,7 +2,7 @@ import { Container, Geometry, GlProgram, Mesh, Shader, UniformGroup } from 'pixi
 import { buildingsOf, type Building, type Scale } from '../model/buildings';
 import type { DetailArea } from '../model/types';
 import { plotsOf, type Plot } from '../model/plots';
-import { buildingMeshes, outlineMesh, plotMeshes, type ColourMesh } from './buildingGeometry';
+import { buildingMeshes, massMeshes, outlineMesh, plotMeshes, type ColourMesh } from './buildingGeometry';
 import type { WorldLayer } from './MapRenderer';
 import type { ViewRect } from './vectorGeometry';
 
@@ -268,6 +268,8 @@ let program: GlProgram | null = null;
 /** A building is drawn once a metre is this wide on the screen, px, and in full from twice that: from farther off a house is under a few pixels. A plot is far larger (a strip of the fields is 200 m long): drawn from much farther off. */
 const SHOWN_FROM_PX_PER_M = 0.18;
 const PLOTS_FROM_PX_PER_M = 0.035;
+/** From afar, where the roofs are gone, the buildings are drawn as their mass (see massMeshes): from where a metre is this wide on the screen, px (a town of half a kilometre is then some six pixels across). */
+const MASS_FROM_PX_PER_M = 0.012;
 
 /** One of the layer's meshes: triangles with a colour to a corner, made again whole when what it shows changes. */
 export class Part {
@@ -314,6 +316,7 @@ export class Part {
 export class BuildingLayer implements WorldLayer {
   readonly container = new Container();
   private plots = new Part();
+  private mass = new Part();
   private shadows = new Part();
   private roofs = new Part();
   private ghost = new Part();
@@ -329,7 +332,7 @@ export class BuildingLayer implements WorldLayer {
   constructor(scale: (y: number) => Scale, redraw: () => void) {
     this.scale = scale;
     this.redraw = redraw;
-    this.container.addChild(this.plots.mesh, this.shadows.mesh, this.ghostShadow.mesh, this.roofs.mesh, this.ghost.mesh, this.mark.mesh);
+    this.container.addChild(this.plots.mesh, this.mass.mesh, this.shadows.mesh, this.ghostShadow.mesh, this.roofs.mesh, this.ghost.mesh, this.mark.mesh);
   }
 
   /** The places' buildings changed: drawn again (nothing to do while no place's content is another). */
@@ -349,6 +352,7 @@ export class BuildingLayer implements WorldLayer {
       plots.push(...Object.values(plotsOf(a)));
     }
     this.plots.set(plotMeshes(plots, this.scale));
+    this.mass.set(massMeshes(all, (b) => this.scale(b.y)));
     const { roofs, shadows } = buildingMeshes(all, (b) => this.scale(b.y));
     this.roofs.set(roofs);
     this.shadows.set(shadows);
@@ -383,7 +387,10 @@ export class BuildingLayer implements WorldLayer {
     const pxPerM = zoom / s.my;
     const k = Math.min(1, Math.max(0, (pxPerM - SHOWN_FROM_PX_PER_M) / SHOWN_FROM_PX_PER_M));
     const far = Math.min(1, Math.max(0, (pxPerM - PLOTS_FROM_PX_PER_M) / PLOTS_FROM_PX_PER_M));
-    this.container.visible = far > 0;
+    // (the mass in place of the roofs from afar: it comes as they go)
+    const seen = Math.min(1, Math.max(0, (pxPerM - MASS_FROM_PX_PER_M) / MASS_FROM_PX_PER_M));
+    this.container.visible = seen > 0;
+    this.mass.alpha(seen * (1 - k) * 0.9);
     this.roofs.alpha(k);
     this.plots.alpha(far);
     this.shadows.alpha(k);

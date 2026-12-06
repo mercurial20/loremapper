@@ -146,6 +146,28 @@ export function buildingMeshes(buildings: Iterable<Building>, scale: (b: Buildin
   return { roofs, shadows };
 }
 
+/** How far about a building its mass is drawn from afar, metres: houses in a row run together into the street's line, a town into its shape. */
+const MASS_PAD_M = 5;
+const WALL_KINDS: ReadonlySet<string> = new Set(['wall', 'tower', 'roundtower', 'gatehouse', 'castle']);
+
+/**
+ * The buildings as they are seen from afar, where a roof is under a pixel: each its plan and a
+ * little more in one flat tone of its roofing, a wall's in stone, so that a town is seen as its
+ * shape with its wall about it and a village as a few marks, and one is told from the other by
+ * its size before either is near enough for its roofs.
+ */
+export function massMeshes(buildings: Iterable<Building>, scale: (b: Building) => Scale): ColourMesh {
+  const mesh: ColourMesh = { pos: [], col: [], idx: [] };
+  for (const b of buildings) {
+    const s = scale(b);
+    const wall = WALL_KINDS.has(b.kind ?? '');
+    const base = COVER[b.cover][(b.tone ?? 0) % COVER_TONES];
+    const rgba: [number, number, number, number] = wall ? [0.34, 0.33, 0.33, 1] : [base[0] * 0.62 + 0.14, base[1] * 0.62 + 0.11, base[2] * 0.62 + 0.09, 1];
+    fan(mesh, outline({ ...b, figure: b.figure === 'skew' ? undefined : b.figure }, wall ? 2.5 : MASS_PAD_M).map(([u, v]) => toWorld(b, s, u, v)), rgba);
+  }
+  return mesh;
+}
+
 /** A line about a building's plan, `width` of the world's cells wide and `pad` metres off it: the mark of the building picked, or of one about to be placed. */
 export function outlineMesh(b: Building, s: Scale, width: number, pad: number, rgba: [number, number, number, number]): ColourMesh {
   const mesh: ColourMesh = { pos: [], col: [], idx: [] };

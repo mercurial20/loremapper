@@ -216,6 +216,9 @@ export interface SiteNeed {
 export const VILLAGE_NEED: SiteNeed = { buildM: 150, landM: 600, apartM: 700, waterM: 160 };
 /** A town's: far more ground to build on, and a village may stand a couple of kilometres off, not beside it. */
 export const TOWN_NEED: SiteNeed = { buildM: 300, landM: 900, apartM: 1500, waterM: 290 };
+/** A city's and a great city's: as much more of everything as they are larger. */
+export const CITY_NEED: SiteNeed = { buildM: 430, landM: 1100, apartM: 2000, waterM: 400 };
+export const METROPOLIS_NEED: SiteNeed = { buildM: 580, landM: 1300, apartM: 2500, waterM: 540 };
 
 export interface Site {
   /** The site's middle, in the world's cells. */

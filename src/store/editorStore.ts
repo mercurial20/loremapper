@@ -103,6 +103,8 @@ interface EditorState {
   insideArea: string | null;
   /** A settlement is about to be generated and its site is being chosen: in which place, a village or a town, and the sites offered (the world's cells, the best first, each with what speaks for it). The next click on the map chooses: an offered site, or any point of the place. */
   sitePick: { area: string; what: 'village' | 'town'; sites: { x: number; y: number; why: string[] }[] } | null;
+  /** How large the next town generated is to be: a market town, a city, a great city (see model/town.ts). */
+  townSize: 'town' | 'city' | 'metropolis';
   /**
    * When the world's relief changes under a detail area: its hand detail rides on the new land as it
    * was (`keep`), or goes where the land changed (`reset`).
@@ -289,6 +291,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   buildingShape: { w: 10, d: 7, rot: 0, storeys: 1, roof: 'gable', cover: 'tile' },
   insideArea: null,
   sitePick: null,
+  townSize: 'town',
   areaUnderWorld: 'keep',
   lowland: 'water',
   assetPanelOpen: false,

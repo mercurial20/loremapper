@@ -22,9 +22,22 @@ import { breadth, layOut, lineOf, nearestWater, slopeAt, thin, type PlannedStree
  * street and 20 to 35 m deep in the middle, 30 to 50 houses to the hectare there.
  */
 
-/** How far from the square's middle the houses stand wall to wall, and how far they are a town's at all, metres: beyond, a village's. */
-const CORE_M = 105;
-const TOWN_M = 215;
+/**
+ * How large a town is. A market town of some 400 buildings, a quarter of a kilometre from its
+ * middle to its wall; a city of about a thousand, with parish churches of its own beside the
+ * great one, six streets out of its square; a great city of two thousand and more, eight streets
+ * out and half a dozen parishes. Each: how far from the middle the houses stand wall to wall
+ * and how far they are a town's at all, metres (beyond, a village's: its suburbs); how many
+ * streets leave its square; how many parishes it has beside the middle one; how many of each of
+ * its great buildings (barracks, stables, a monastery, a hospital); how far its fields may
+ * reach, metres.
+ */
+export type TownSize = 'town' | 'city' | 'metropolis';
+const SIZES: Record<TownSize, { core: number; town: number; arms: number; parishes: number; great: number; square: number; fieldsM: number }> = {
+  town: { core: 105, town: 215, arms: 4, parishes: 0, great: 1, square: 1, fieldsM: 900 },
+  city: { core: 155, town: 335, arms: 6, parishes: 3, great: 2, square: 1.3, fieldsM: 1100 },
+  metropolis: { core: 210, town: 470, arms: 8, parishes: 6, great: 4, square: 1.6, fieldsM: 1300 },
+};
 /** How broad a street out of the square and a lane are, metres. */
 const STREET_M = 6;
 const LANE_M = 3.5;
@@ -36,8 +49,8 @@ const BRIDGE_MOST_M = 110;
 const QUAY_KEEP_M = 30;
 const TOWN_FORMS: readonly string[] = ['market', 'street', 'grid', 'bridge', 'harbour'];
 /** A town's wall: how far from the middle it runs, metres, on open ground (nearer where water or a cliff is nearer); how many corners it has; and how near the middle it may come before the town is left unwalled. */
-const WALL_M = TOWN_M + 26;
-const WALL_CORNERS = 28;
+const WALL_OUT_M = 26;
+const WALL_STEP_M = 54;
 const WALL_LEAST_M = 95;
 /** What a town roofs its houses with, and how likely each is. */
 const TOWN_COVERS: [RoofCover, number][] = [['tile', 0.55], ['slate', 0.2], ['shingle', 0.25]];
@@ -87,6 +100,13 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   const [cx, cy] = env.centre;
   if (env.wetAt(cx, cy) || !env.inPlace(cx, cy)) return null;
   const eco = env.about ? economyOf(env.about) : MIXED;
+  const size = SIZES[env.size ?? 'town'];
+  const CORE_M = size.core;
+  const TOWN_M = size.town;
+  const WALL_M = TOWN_M + WALL_OUT_M;
+  const WALL_CORNERS = Math.round((2 * Math.PI * WALL_M) / WALL_STEP_M);
+  /** How much larger than a market town it is: its streets are as much longer. */
+  const grown = TOWN_M / SIZES.town.town;
   const mOf = (x: number, y: number): [number, number] => [(x - cx) * s.mx, (y - cy) * s.my];
   const farM = (x: number, y: number) => Math.hypot(...mOf(x, y));
 
@@ -133,10 +153,10 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   // ---- the market square, in the middle: a market street town's is its high street itself, long and broad
   const square: Plot =
     form === 'street'
-      ? { id: env.newId(), x: cx, y: cy, w: 150 + rnd() * 40, d: 22 + rnd() * 6, rot, use: 'square' }
+      ? { id: env.newId(), x: cx, y: cy, w: (150 + rnd() * 40) * size.square, d: 22 + rnd() * 6 + 6 * (size.square - 1), rot, use: 'square' }
       : form === 'grid'
-        ? { id: env.newId(), x: cx, y: cy, w: 58, d: 58, rot, use: 'square' }
-        : { id: env.newId(), x: cx, y: cy, w: 54 + rnd() * 20, d: 34 + rnd() * 10, rot, use: 'square' };
+        ? { id: env.newId(), x: cx, y: cy, w: 58 * size.square, d: 58 * size.square, rot, use: 'square' }
+        : { id: env.newId(), x: cx, y: cy, w: (54 + rnd() * 20) * size.square, d: (34 + rnd() * 10) * size.square, rot, use: 'square' };
   const hw = square.w / 2;
   const hd = square.d / 2;
   const lot = planOf(square);
@@ -220,13 +240,18 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   const down = water && Math.cos(rot + Math.PI / 2 - water.a) > 0 ? 2 : 3;
   const reachDown = water && (form === 'bridge' || form === 'harbour') ? water.d + 30 : 0;
   const arms = [
-    lay(at(hw, 0), rot, Math.max(out - hw, form === 'grid' ? 215 : 200 + rnd() * 80), true, ruled),
-    lay(at(-hw, 0), rot + Math.PI, Math.max(out - hw, form === 'grid' ? 215 : 200 + rnd() * 80), true, ruled),
+    lay(at(hw, 0), rot, Math.max(out - hw, (form === 'grid' ? 215 : 200 + rnd() * 80) * grown), true, ruled),
+    lay(at(-hw, 0), rot + Math.PI, Math.max(out - hw, (form === 'grid' ? 215 : 200 + rnd() * 80) * grown), true, ruled),
     // (the street down to the water goes straight to it: any other keeps to the level, and would turn along the bank)
-    lay(at(0, hd), rot + Math.PI / 2, Math.max(out - hd, form === 'grid' ? 190 : Math.max(down === 2 ? reachDown : 0, (150 + rnd() * 70) * across)), true, reachDown && down === 2 ? 'straight' : ruled),
-    lay(at(0, -hd), rot - Math.PI / 2, Math.max(out - hd, form === 'grid' ? 190 : Math.max(down === 3 ? reachDown : 0, (150 + rnd() * 70) * across)), true, reachDown && down === 3 ? 'straight' : ruled),
+    lay(at(0, hd), rot + Math.PI / 2, Math.max(out - hd, form === 'grid' ? 190 * grown : Math.max(down === 2 ? reachDown : 0, (150 + rnd() * 70) * across * grown)), true, reachDown && down === 2 ? 'straight' : ruled),
+    lay(at(0, -hd), rot - Math.PI / 2, Math.max(out - hd, form === 'grid' ? 190 * grown : Math.max(down === 3 ? reachDown : 0, (150 + rnd() * 70) * across * grown)), true, reachDown && down === 3 ? 'straight' : ruled),
   ];
   if (arms.filter(Boolean).length < 2) return null;
+  // (a city has more ways out: streets from the square's corners, between the first four)
+  for (let k = 0; k < size.arms - 4 && form !== 'grid'; k++) {
+    const corner = [at(hw, hd), at(-hw, hd), at(-hw, -hd), at(hw, -hd)][k % 4];
+    arms.push(lay(corner, rot + Math.PI / 4 + (k * Math.PI) / 2 + (rnd() - 0.5) * 0.3, Math.max(out - Math.hypot(hw, hd), (190 + rnd() * 80) * grown), true));
+  }
   // (the wall is there from now on: lanes end at it. Where a street out of the square goes through it there is a gate: the
   // corner nearest the crossing is moved to it, before any lane is laid, for a lane ends at the wall as it will stand)
   ring = walled;
@@ -273,15 +298,17 @@ export function planTown(env: VillageEnv): VillagePlan | null {
         const p = pointAlong(arm, s, d);
         if (!p) continue;
         for (const side of [1, -1]) {
-          const lane = lay([p.x, p.y], Math.atan2(p.tx * side, -p.ty * side), k < 2 ? 190 : 215, false, how);
+          const lane = lay([p.x, p.y], Math.atan2(p.tx * side, -p.ty * side), (k < 2 ? 190 : 215) * grown, false, how);
           if (lane) lines.push(lane);
         }
       }
     }
   } else {
-    const lanes = lines.flatMap((arm) => lanesOff(arm, 50 + rnd() * 25, () => 78 + rnd() * 36, () => 90 + rnd() * 75));
-    const alleys = lanes.flatMap((lane) => (roadLength(lane, s) < 125 ? [] : lanesOff(lane, roadLength(lane, s) * (0.45 + 0.2 * rnd()), () => 1e6, () => 60 + rnd() * 50)));
-    lines.push(...lanes, ...alleys);
+    // (lanes off the streets, alleys off the lanes; in a city the lanes are longer and have an alley every so often, and the alleys their own)
+    const lanes = lines.flatMap((arm) => lanesOff(arm, 50 + rnd() * 25, () => 78 + rnd() * 36, () => (90 + rnd() * 75) * Math.sqrt(grown)));
+    const alleys = lanes.flatMap((lane) => (roadLength(lane, s) < 125 ? [] : lanesOff(lane, roadLength(lane, s) * (grown > 1 ? 0.3 : 0.45 + 0.2 * rnd()), () => (grown > 1 ? 80 + rnd() * 40 : 1e6), () => (60 + rnd() * 50) * Math.sqrt(grown))));
+    const courts = grown > 1 ? alleys.flatMap((alley) => (roadLength(alley, s) < 110 ? [] : lanesOff(alley, roadLength(alley, s) * (0.4 + 0.2 * rnd()), () => 1e6, () => 55 + rnd() * 45))) : [];
+    lines.push(...lanes, ...alleys, ...courts);
   }
   // ---- by the water: the street that goes down to it ends at the bank; a bridge and a suburb beyond, or a street along the shore
   const quays: RoadLine[] = [];
@@ -321,11 +348,14 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   // ---- where a building may stand
   const roads = [...env.roads.filter((r) => r.pts.some((p) => farM(...p) < 900)), ...lines];
   const made: Building[] = [];
+  /** The small squares of a city's parishes: kept clear as the market square is. */
+  const parishes: Plot[] = [];
   const near = new Near(s);
   for (const b of env.buildings) if (farM(b.x, b.y) < 1200) near.add(b);
   const free = (b: Building, row: Building[] = [], gap = 1, onSquare = false): boolean =>
     env.inPlace(b.x, b.y) &&
     (onSquare || !overlaps(b, lot, s, 0.5)) &&
+    !parishes.some((o) => overlaps(b, planOf(o), s, 0.5)) &&
     !near.about(b, made).some((o) => overlaps(b, o, s, gap)) &&
     !row.some((o) => overlaps(b, o, s, gap)) &&
     !onRoad(b, roads, s) &&
@@ -420,11 +450,43 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       }
     return null;
   };
-  about('monastery', 130, 200, { cover: 'slate' });
-  about('barracks', 165, 215, { cover: 'slate' });
-  about('stable', 150, 210);
-  about('stable', 150, 210);
-  about('hospital', 140, 205, { cover: 'slate' });
+  for (let k = 0; k < size.great; k++) {
+    about('monastery', TOWN_M * 0.6, TOWN_M * 0.93, { cover: 'slate' });
+    about('barracks', TOWN_M * 0.77, TOWN_M, { cover: 'slate' });
+    about('stable', TOWN_M * 0.7, TOWN_M * 0.98);
+    about('stable', TOWN_M * 0.7, TOWN_M * 0.98);
+    about('hospital', TOWN_M * 0.65, TOWN_M * 0.95, { cover: 'slate' });
+    if (k) about('guildhall', CORE_M * 0.6, CORE_M * 1.3, { cover: 'slate' });
+    if (k) about('warehouse', CORE_M * 0.8, TOWN_M * 0.8);
+    if (k) about('inn', CORE_M * 0.7, TOWN_M * 0.9);
+  }
+  // ---- a city's parishes: each a small square of its own some way out, with its church and its well
+  for (let k = 0; k < size.parishes; k++) {
+    // (somewhere in its own part of the city where the streets leave room: a score of places are tried)
+    let place: Plot | null = null;
+    let a = 0;
+    for (let tries = 0; tries < 24 && !place; tries++) {
+      a = rot + ((k + rnd()) / size.parishes) * 2 * Math.PI;
+      const r = TOWN_M * (0.42 + 0.38 * rnd());
+      const lot: Plot = { id: env.newId(), x: cx + (Math.cos(a) * r) / s.mx, y: cy + (Math.sin(a) * r) / s.my, w: 28 + rnd() * 10, d: 20 + rnd() * 8, rot: rnd() * Math.PI, use: 'square' };
+      const ground = planOf(lot);
+      if (!env.inPlace(lot.x, lot.y) || inWater(ground, s, env.wetAt) || onRoad(ground, roads, s) || near.about(lot, made).some((o) => overlaps(ground, o, s, 2)) || parishes.some((o) => overlaps(ground, planOf(o), s, 6))) continue;
+      place = lot;
+    }
+    if (!place) continue;
+    parishes.push(place);
+    // (its church by the square, on whichever side has room)
+    for (let side = 0; side < 8; side++) {
+      const way = place.rot + (side * Math.PI) / 4;
+      const off = (side % 2 ? Math.hypot(place.w, place.d) / 2 : side % 4 ? place.d / 2 : place.w / 2) + 9;
+      const church: Building = { id: env.newId(), ...kind(k % 2 ? 'chapel' : 'church'), cover: 'slate', x: place.x + (Math.cos(way) * off) / s.mx, y: place.y + (Math.sin(way) * off) / s.my, rot: way + Math.PI / 2 };
+      if (!free(church)) continue;
+      made.push(church);
+      break;
+    }
+    const well: Building = { id: env.newId(), ...kind('well'), x: place.x, y: place.y, rot: 0 };
+    made.push(well);
+  }
 
   // ---- the houses: in rows along the square's sides and along every street, by how far out they stand
   const zoneAt = (x: number, y: number) => (farM(x, y) < CORE_M ? 0 : farM(x, y) < TOWN_M ? 1 : 2);
@@ -468,7 +530,10 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   }
 
   // ---- behind every house its plot: a yard in the middle of the town, a garden farther out, a village's plot at its edge
-  const plots: Plot[] = [square];
+  const plots: Plot[] = [square, ...parishes];
+  // (plots near a plot are found as buildings near a building are: a city has thousands)
+  const lots = new Near(s);
+  const taken: Building[] = [];
   const chances = plotChances(eco);
   const fronts = [...edges, ...roads];
   for (const b of made.slice()) {
@@ -482,8 +547,10 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       const plot: Plot = { id: env.newId(), x: b.x + ((back.ox / back.len) * off) / s.mx, y: b.y + ((back.oy / back.len) * off) / s.my, w: z === 2 ? back.front : back.front - 4, d: depth, rot: back.rot, use, house: b.id };
       const plan = planOf(plot);
       if (!env.inPlace(plot.x, plot.y) || inWater(plan, s, env.wetAt) || onRoad(plan, roads, s) || overlaps(plan, lot, s, 0.5)) continue;
-      if (near.about(plot, made).some((o) => o.id !== b.id && overlaps(plan, o, s, 0)) || plots.some((o) => o !== square && overlaps(plan, planOf(o), s, 0))) continue;
+      if (parishes.some((o) => overlaps(plan, planOf(o), s, 0.5))) continue;
+      if (near.about(plot, made).some((o) => o.id !== b.id && overlaps(plan, o, s, 0)) || lots.about(plot, taken).some((o) => overlaps(plan, o, s, 0))) continue;
       plots.push(plot);
+      taken.push(plan);
       break;
     }
   }
@@ -507,5 +574,5 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     }
   trades({ env, eco, rnd, made, plots, free: (b) => free(b), cover, tone: tones[0], reach });
 
-  return { streets, buildings: made, plots, economy: eco, form, fields: { x: cx, y: cy, rM: Math.min(900, Math.max(620, reach * 1.4 + 260)) * fieldsReach(eco) + 20, turn: rot, innerM: (ring ? WALL_M : TOWN_M) + 20 } };
+  return { streets, buildings: made, plots, economy: eco, form, fields: { x: cx, y: cy, rM: Math.min(size.fieldsM, Math.max(620, reach * 1.4 + 260)) * fieldsReach(eco) + 20, turn: rot, innerM: (ring ? WALL_M : TOWN_M) + 20 } };
 }
