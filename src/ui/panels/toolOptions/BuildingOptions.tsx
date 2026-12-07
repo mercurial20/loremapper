@@ -11,7 +11,7 @@ import { buildingThumb } from '../../buildingThumb';
 import { PlotOptions } from './PlotOptions';
 import { useDoc } from '../../../store/docStore';
 import { useEditor } from '../../../store/editorStore';
-import { Hint, Segmented, Select, Slider } from '../../controls/controls';
+import { Hint, Segmented, Select, Slider, Toggle } from '../../controls/controls';
 
 /**
  * The Building tool's settings: the shape of a building (its length along the ridge, its depth,
@@ -26,6 +26,7 @@ export function BuildingOptions() {
   const shape = useEditor((s) => s.buildingShape);
   const picked = useEditor((s) => s.building);
   const mode = useEditor((s) => s.buildingMode);
+  const wallTowers = useEditor((s) => s.wallTowers);
   const set = useEditor((s) => s.set);
   // (the building's own values, and the ground under it, follow the document)
   useDoc((s) => s.doc.areas);
@@ -63,7 +64,15 @@ export function BuildingOptions() {
     <>
       {modes}
       <Hint>{mine ? t('The picked building: what you set here changes it, and the next one placed is like it. Esc lets go of it.') : t('The next building: what you set here is what the next click places. Nothing that stands is changed.')}</Hint>
-      <Hint>{t('To turn it: Shift + mouse wheel, the , and . keys (with Shift: finer), R for a quarter turn.')}</Hint>
+      {/* (a wall in hand: it is laid from corner to corner, see buildingWall.ts) */}
+      {!mine && cur.kind === 'wall' ? (
+        <>
+          <Hint>{t('A wall is laid from corner to corner: click where it begins, then each corner in turn. Click a tower, a gatehouse or the end of a wall to join the wall to it. Click the last corner again, or press Enter or Esc, to end it.')}</Hint>
+          <Toggle label={t('A tower at each corner')} checked={wallTowers} onChange={(v) => set({ wallTowers: v })} />
+        </>
+      ) : (
+        <Hint>{t('To turn it: Shift + mouse wheel, the , and . keys (with Shift: finer), R for a quarter turn.')}</Hint>
+      )}
       {/* (the settlement the building is of, as a whole: taken away or made anew at a stroke) */}
       {whole && whole.buildings.length >= 3 && (
         <div className="field settlement-whole">

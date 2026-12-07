@@ -1,8 +1,8 @@
 import { uid } from '../core/math';
 import { t } from '../i18n';
 import { withName } from '../model/settlements';
-import { buildingsOf, fitShape, groundUnder, holds, roundTurn, withBuildings, type Building, type BuildingShape, type Scale } from '../model/buildings';
-import { refusal, rowAlong, runOf, type Refusal, type RoadLine } from '../model/buildingRules';
+import { buildingsOf, fitShape, groundUnder, holds, isWall, roundTurn, withBuildings, type Building, type BuildingShape, type Scale } from '../model/buildings';
+import { GAP_M, HAND_GAP_M, refusal, rowAlong, runOf, type Refusal, type RoadLine } from '../model/buildingRules';
 import { sampleSpline } from '../model/curves';
 import { planOf, plotsOf, withPlots, type Plot } from '../model/plots';
 import { roadWidthM } from '../model/roads';
@@ -101,16 +101,25 @@ export function wetAt(x: number, y: number): boolean {
   return !!rivers && riverDistance(rivers.grid, world.geo.wrapX(x), y) * world.geo.kmPerCellY * 1000 < BANK_M;
 }
 
-/** Why a building may not stand as it is (see buildingRules.refusal); null: it may. `more`: buildings about to be placed with it. */
-export function whyNot(b: Building, more: Building[] = []): Refusal | null {
-  return refusal(b, scaleAt(b.y), more.length ? [...allBuildings(), ...more] : allBuildings(), roadLines(), groundAt, wetAt);
+/**
+ * Why a building set down by hand may not stand as it is (see buildingRules.refusal); null: it
+ * may. By hand two buildings may stand wall to wall (`gap`: the least gap between them, where
+ * another is asked). `more`: buildings about to be placed with it; `but`: buildings that are to
+ * go as it is placed, by id (the wall a tower is set into), and are not in its way.
+ */
+export function whyNot(b: Building, more: Building[] = [], gap = HAND_GAP_M, but?: ReadonlySet<string>): Refusal | null {
+  let others: Building[] = allBuildings();
+  if (but?.size) others = others.filter((o) => !but.has(o.id));
+  if (more.length) others = [...others, ...more];
+  return refusal(b, scaleAt(b.y), others, roadLines(), groundAt, wetAt, gap);
 }
 
-/** Why a building may not stand, in words. */
-export function refusalText(r: Refusal): string {
+/** Why a building may not stand, in words (`b`: the building, where what it is changes the advice). */
+export function refusalText(r: Refusal, b?: Building): string {
   if (r === 'steep') return t('Too steep here for a building: level the ground first, or turn the building along the slope.');
   if (r === 'overlap') return t('Another building stands here.');
   if (r === 'water') return t('A building does not stand in water.');
+  if (b && isWall(b)) return t('A wall does not cross a road: set a gatehouse on the road and build the wall up to it.');
   return t('A building does not stand on a road.');
 }
 
@@ -120,11 +129,45 @@ export function refusalText(r: Refusal): string {
  * what is already built stays. One step of the history. Returns how many were placed.
  */
 export function buildAlongRoad(road: RoadLine, shape: BuildingShape): number {
-  const s = scaleAt(road.pts[0][1]);
-  const row = rowAlong(road, shape, s, runOf(road.id), () => uid('bld-'), (b, set) => !!placeAt(b.x, b.y) && !whyNot(b, set));
+  const row = rowBeside(road, shape);
   if (!row.length) return 0;
   placeBuildings(t('Build along a road'), row);
   return row.length;
+}
+
+/**
+ * The row a road would be built along with (see rowAlong), not yet placed: on both its sides
+ * along the whole of it, or, told `from`, `to` (metres along it) and a side, on that side of
+ * that stretch alone. The same stretch of the same road gives the same row, so it may be shown
+ * as it is drawn out and then placed.
+ */
+export function rowBeside(road: RoadLine, shape: BuildingShape, stretch?: { from: number; to: number; side: 1 | -1 }): Building[] {
+  const s = scaleAt(road.pts[0][1]);
+  // (a row keeps the gap of a planned settlement from what stands: it is built at a stroke, not house by house)
+  const free = (b: Building, set: Building[]) => !!placeAt(b.x, b.y) && !whyNot(b, set, GAP_M);
+  if (!stretch) return rowAlong(road, shape, s, runOf(road.id), () => uid('bld-'), free);
+  return rowAlong(road, shape, s, runOf(road.id), () => uid('bld-'), free, stretch.from, stretch.to, undefined, undefined, undefined, undefined, [stretch.side]);
+}
+
+/**
+ * Buildings set down and taken away at one stroke, one step of the history: a wall with its
+ * towers; a tower set into a wall, with what is left of the wall in the wall's place. Those set
+ * down stand each in the place it lies in (one that lies in none is left out).
+ */
+export function changeBuildings(label: string, add: Building[], remove: Building[] = []) {
+  const gone = new Set(remove.map((b) => b.id));
+  useDoc.getState().commit(label, (doc) => {
+    let areas = doc.areas;
+    if (gone.size) {
+      areas = { ...areas };
+      for (const a of Object.values(doc.areas)) {
+        const have = buildingsOf(a);
+        if (!Object.keys(have).some((id) => gone.has(id))) continue;
+        areas[a.id] = withBuildings(a, Object.fromEntries(Object.entries(have).filter(([id]) => !gone.has(id))));
+      }
+    }
+    return { areas: withAll(areas, add) };
+  });
 }
 
 /** Buildings placed, each in the place it stands in, as one step of the history (those that stand in no place are left out). */

@@ -75,7 +75,7 @@ export const TOOL_GROUPS: ToolDef[][] = [
       name: N_('Building'),
       key: 'J',
       icon: Home,
-      help: N_('Click to place a building of the shape set below. By a road it stands beside the road, in a row with its neighbours (Alt: where you click). Shift + click by a road builds along the whole road. Drag to draw one: its ridge runs from the press to the release. Shift + mouse wheel, the , and . keys or R turn it. Click a building to pick it (the next one placed is like it), drag it to move it, Delete removes it, Esc lets go of it.'),
+      help: N_('Click to place a building of the shape set below. By a road it stands beside the road, in a row with its neighbours; near another building it stands wall to wall with it (Alt: where you click). Shift + click by a road builds along the whole road, Shift + drag along a part of it. A tower or a gatehouse placed on a wall is set into it; a gatehouse stands on a road. Drag to draw one: its ridge runs from the press to the release. Shift + mouse wheel, the , and . keys or R turn it. Click a building to pick it (the next one placed is like it), drag it to move it, Delete removes it, Esc lets go of it.'),
     },
   ],
 ];

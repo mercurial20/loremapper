@@ -48,7 +48,7 @@ function toolController() {
   const peak = peakTool(s);
   const measure = measureTool(s);
   const reference = referenceTool(s);
-  const keys = keyboard(s, look, draw, measure, area);
+  const keys = keyboard(s, look, draw, measure, area, building);
 
   /** What a press of the main button does, by the tool in hand (the brushes apart: theirs begins a stroke). */
   const PRESS: Partial<Record<ToolId, (e: PointerEvent, x: number, y: number) => void>> = {

@@ -1,4 +1,4 @@
-import { BUILDING_MAX_M, BUILDING_MIN_M, groundUnder, toPlan, toWorld, type Building, type BuildingShape, type Scale } from './buildings';
+import { BUILDING_MAX_M, BUILDING_MIN_M, groundUnder, isWall, toPlan, toWorld, type Building, type BuildingShape, type Scale } from './buildings';
 
 /*
  * Where a building may stand, and how it takes its place by a road. A building is drawn to a road
@@ -19,6 +19,12 @@ export const SETBACK_M = 1.5;
 export const SNAP_REACH_M = 28;
 /** The least gap between two buildings, metres. */
 export const GAP_M = 1;
+/** The least gap between two buildings set down by hand: none, they may stand wall to wall (a hair less than none, so that two set flush are not told to meet by the last digit). */
+export const HAND_GAP_M = -0.02;
+/** How near a neighbour draws a building set down by hand to itself, metres. */
+export const BESIDE_REACH_M = 2.5;
+/** A building drawn to a neighbour's side comes into line with it where its own side is within this of the neighbour's, metres. */
+const IN_LINE_M = 1;
 
 /** Why a building may not stand as it is. */
 export type Refusal = 'steep' | 'overlap' | 'road' | 'water';
@@ -259,9 +265,61 @@ export function inWater(b: Building, s: Scale, wetAt: (x: number, y: number) => 
 }
 
 /**
+ * A building set down by hand drawn to its neighbour. Where it comes within `reach` metres of
+ * another's side, or a little into it, it is moved to stand wall to wall with it; and where a
+ * side of it then lies within a metre of being in line with the neighbour's, into line (a row of
+ * houses has one front). `turn`: it is first turned as the neighbour is, the nearest of the
+ * neighbour's four ways to its own; without, it keeps its turn (it is by a road, which gave it)
+ * and is drawn only to a neighbour that lies nearly square to it. Of several neighbours, the one
+ * that moves it least. Null: none is near, or the nearest is met corner to corner.
+ */
+export function snapBeside(b: Building, others: Iterable<Building>, s: Scale, turn = true, reach = BESIDE_REACH_M): Building | null {
+  const quarter = Math.PI / 2;
+  let best: { b: Building; moved: number } | null = null;
+  for (const o of others) {
+    if (o.id === b.id) continue;
+    const [cu, cv] = toPlan(o, s, b.x, b.y);
+    // (too far for any side of it to be near, however it is turned)
+    const span = Math.hypot(b.w, b.d) / 2 + reach;
+    if (Math.abs(cu) > o.w / 2 + span || Math.abs(cv) > o.d / 2 + span) continue;
+    // (which of the neighbour's four ways is nearest its own)
+    const k = Math.round((b.rot - o.rot) / quarter);
+    const off = b.rot - (o.rot + k * quarter);
+    if (!turn && Math.abs(off) > 0.21) continue;
+    const across = (((k % 2) + 2) % 2) === 1;
+    const hu = across ? b.d / 2 : b.w / 2;
+    const hv = across ? b.w / 2 : b.d / 2;
+    const gu = Math.abs(cu) - (o.w / 2 + hu);
+    const gv = Math.abs(cv) - (o.d / 2 + hv);
+    if (gu > reach || gv > reach || (gu >= 0 && gv >= 0)) continue;
+    // (beside it along the way it is less far into it, or nearer to it)
+    const alongU = gu > gv;
+    let u = cu;
+    let v = cv;
+    const inLine = (c: number, half: number, mine: number) => {
+      for (const to of [-half + mine, half - mine]) if (Math.abs(c - to) < IN_LINE_M) return to;
+      return c;
+    };
+    if (alongU) {
+      u = Math.sign(cu || 1) * (o.w / 2 + hu);
+      v = inLine(cv, o.d / 2, hv);
+    } else {
+      v = Math.sign(cv || 1) * (o.d / 2 + hv);
+      u = inLine(cu, o.w / 2, hu);
+    }
+    const [x, y] = toWorld(o, s, u, v);
+    const moved = Math.hypot((x - b.x) * s.mx, (y - b.y) * s.my);
+    if (!best || moved < best.moved) best = { b: { ...b, x, y, rot: turn ? o.rot + k * quarter : b.rot }, moved };
+  }
+  return best ? best.b : null;
+}
+
+/**
  * Why a building may not stand as it is (null: it may): into another building (`others`: those
  * there, itself left out), on a road, in water (`wetAt`: whether a point of the world is water:
- * a river, a lake, the sea), or on ground too steep for it.
+ * a river, a lake, the sea), or on ground too steep for it. Two lengths of wall may meet: a
+ * wall's corner is one length run into another. A gatehouse stands on a road: the road goes
+ * through its gate.
  */
 export function refusal(
   b: Building,
@@ -272,8 +330,8 @@ export function refusal(
   wetAt: (x: number, y: number) => boolean = () => false,
   gap = GAP_M,
 ): Refusal | null {
-  for (const o of others) if (o.id !== b.id && overlaps(b, o, s, gap)) return 'overlap';
-  if (onRoad(b, roads, s)) return 'road';
+  for (const o of others) if (o.id !== b.id && !(isWall(b) && isWall(o)) && overlaps(b, o, s, gap)) return 'overlap';
+  if (b.kind !== 'gatehouse' && onRoad(b, roads, s)) return 'road';
   if (inWater(b, s, wetAt)) return 'water';
   if (groundUnder(b, s, heightAt).steep) return 'steep';
   return null;
@@ -322,7 +380,8 @@ export function runOf(seed: string): () => number {
  * stand as it is (asked of each, those of the row already set among the rest); `most`: no more
  * than this many; `loose`: the most a gap between two is wider than the least, metres (a town's
  * street is built close, a village's houses stand apart, each in its yard); `least`: the least
- * gap; `turned`: the share that stand gable to the road.
+ * gap; `turned`: the share that stand gable to the road; `sides`: which sides of the road are
+ * built (1: to the right of the way its line runs), both where not told.
  */
 export function rowAlong(
   road: RoadLine,
@@ -337,10 +396,11 @@ export function rowAlong(
   loose = 5,
   least = GAP_M + 1,
   turned = 0.18,
+  sides: readonly (1 | -1)[] = [1, -1],
 ): Building[] {
   const side = (m: number) => Math.min(BUILDING_MAX_M, Math.max(BUILDING_MIN_M, m));
   const row: Building[] = [];
-  for (const sideOf of [1, -1] as const) {
+  for (const sideOf of sides) {
     let pos = from + 2 + rnd() * 6;
     while (pos < to && row.length < most) {
       const w = side(shape.w * (0.8 + 0.45 * rnd()));

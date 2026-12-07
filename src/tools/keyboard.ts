@@ -51,7 +51,7 @@ const TOOL_KEYS: Record<string, ToolId> = {
 };
 
 /** The keys: shortcuts of the editor, of the draft being drawn and of the brushes, and the tools' letters. */
-export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure: MeasureTool, area: AreaTool) {
+export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure: MeasureTool, area: AreaTool, building: { endWall(): boolean }) {
   /** Space held: the pointer pans. */
   function holdSpace(e: KeyboardEvent) {
     if (!s.spaceDown) {
@@ -115,7 +115,8 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
       return;
     }
     if (st.tool === 'area') area.cancel();
-    // (the Building tool: the building picked is let go of first)
+    // (the Building tool: a wall being laid is done; else the building picked is let go of first)
+    if (st.tool === 'building' && building.endWall()) return;
     if (st.tool === 'building' && st.plot) {
       st.set({ plot: null });
       return;
@@ -133,6 +134,7 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
 
   /** Enter ends the line being drawn or measured. */
   function enter() {
+    if (s.tool === 'building' && building.endWall()) return;
     if (draw.draft) draw.finishDraft();
     else if (s.tool === 'measure') {
       measure.finish();

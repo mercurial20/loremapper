@@ -1,5 +1,6 @@
 import { COVER_TONES, groundUnder, kindOf, type Building, type BuildingShape, type RoofCover } from './buildings';
 import { inWater, Near, nearestOnRoad, onRoad, overlaps, pointAlong, roadLength, rowAlong, runOf, settleBeside, type RoadLine } from './buildingRules';
+import { WALL_PIECE_M, WALL_SHORTEST_M } from './walls';
 import { economyOf, fieldsReach, MIXED, pick, plotChances } from './economy';
 import { planOf, type Plot, type PlotUse } from './plots';
 import { behind, trades, varyHouses } from './settlementParts';
@@ -879,8 +880,8 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       // (a gatehouse stands square to its street and a tower to the wall's run, neither to this length of it: the wall stops short of their corners)
       const from = gates[j] !== undefined ? 9.5 : 5.3;
       const to = len - (gates[(j + 1) % ring.length] !== undefined ? 9.5 : 5.3);
-      const pieces = Math.ceil((to - from) / 70);
-      for (let p = 0; p < pieces && to - from >= 4; p++) {
+      const pieces = Math.ceil((to - from) / WALL_PIECE_M);
+      for (let p = 0; p < pieces && to - from >= WALL_SHORTEST_M; p++) {
         const at = from + ((to - from) * (p + 0.5)) / pieces;
         const mid: [number, number] = [ring[j][0] + ((next[0] - ring[j][0]) * at) / len, ring[j][1] + ((next[1] - ring[j][1]) * at) / len];
         const [mx, my] = world(mid);

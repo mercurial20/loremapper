@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Building } from './buildings';
-import { GAP_M, SETBACK_M, besideRoad, nearestOnRoad, onRoad, overlaps, pointAlong, refusal, roadLength, settleBeside, snapToRoad, type RoadLine } from './buildingRules';
+import { GAP_M, HAND_GAP_M, SETBACK_M, besideRoad, nearestOnRoad, onRoad, overlaps, pointAlong, refusal, roadLength, rowAlong, runOf, settleBeside, snapBeside, snapToRoad, type RoadLine } from './buildingRules';
 
 /*
  * A building is drawn to a road near it and stands beside it; it does not stand on a road, into
@@ -81,6 +81,13 @@ describe('two buildings', () => {
     expect(refusal(house(30, 20), s, others, [street], flat, (x) => (x - 100) * s.mx > 44)).toBeNull();
     // (a building is not in its own way)
     expect(refusal(house(0, 20, { id: 'x' }), s, others, [street], flat)).toBeNull();
+    // (a gatehouse stands on a road, which goes through its gate; a tower does not)
+    expect(refusal(house(40, 0, { kind: 'gatehouse' }), s, others, [street], flat)).toBeNull();
+    expect(refusal(house(40, 0, { kind: 'tower' }), s, others, [street], flat)).toBe('road');
+    // (two lengths of wall may meet, as at a wall's corner; a wall and a house may not)
+    const wall = house(0, 20, { id: 'x', kind: 'wall', w: 40, d: 2.6 });
+    expect(refusal(house(18, 30, { kind: 'wall', w: 40, d: 2.6, rot: Math.PI / 2 }), s, [wall], [street], flat)).toBeNull();
+    expect(refusal(house(18, 22), s, [wall], [street], flat)).toBe('overlap');
   });
 
   it('by a road take their places in a row: one put where another stands is moved along to beside it', () => {
@@ -96,6 +103,84 @@ describe('two buildings', () => {
     expect(metres(settleBeside(house(0, 0, { id: 'c' }), street, -1, 53, s, free)!)[0]).toBeCloseTo(53, 6);
     // (no room within reach: none)
     expect(settleBeside(house(0, 0, { id: 'd' }), street, 1, 53, s, () => false, 10)).toBeNull();
+  });
+});
+
+describe('a building set down by hand beside another', () => {
+  const a = house(0, 0, { id: 'a' });
+
+  it('is drawn to stand wall to wall with it, and into line with its front', () => {
+    // (its end a metre and a half from the neighbour's end, its front 0.6 m out of line)
+    const got = snapBeside(house(11.5, 0.6, { id: 'b' }), [a], s)!;
+    expect(metres(got)[0]).toBeCloseTo(10, 6);
+    expect(metres(got)[1]).toBeCloseTo(0, 6);
+    // (set so, they may stand: by hand two buildings need no gap between them)
+    expect(overlaps(got, a, s, HAND_GAP_M)).toBe(false);
+    expect(refusal(got, s, [a], [], flat, undefined, HAND_GAP_M)).toBeNull();
+    // (as a settlement is planned, they are too near)
+    expect(overlaps(got, a, s)).toBe(true);
+  });
+
+  it('put a little into it, is moved out of it the shorter way', () => {
+    const got = snapBeside(house(9, 3, { id: 'b' }), [a], s)!;
+    expect(metres(got)[0]).toBeCloseTo(10, 6);
+    expect(overlaps(got, a, s, HAND_GAP_M)).toBe(false);
+    // (behind it: 7 m deep each, put 6 m back)
+    const back = snapBeside(house(0.4, 6, { id: 'b' }), [a], s)!;
+    expect(metres(back)[1]).toBeCloseTo(7, 6);
+    expect(metres(back)[0]).toBeCloseTo(0, 6);
+  });
+
+  it('is turned as its neighbour is, the nearest of the neighbour’s four ways to its own', () => {
+    const turned = house(0, 0, { id: 'a', rot: 0.3 });
+    // (nearly along it: turned along it. Its place told in the neighbour’s own frame: 11 m along its ridge)
+    const along = (m: number): [number, number] => [m * Math.cos(0.3), m * Math.sin(0.3)];
+    const got = snapBeside(house(...along(11), { id: 'b', rot: 0.1 }), [turned], s)!;
+    expect(got.rot).toBeCloseTo(0.3, 9);
+    expect(metres(got)[0]).toBeCloseTo(along(10)[0], 6);
+    expect(metres(got)[1]).toBeCloseTo(along(10)[1], 6);
+    // (nearly square to it: turned square to it, its depth along the neighbour’s ridge)
+    const square = snapBeside(house(...along(9.5), { id: 'b', rot: 0.3 + Math.PI / 2 - 0.2 }), [turned], s)!;
+    expect(square.rot).toBeCloseTo(0.3 + Math.PI / 2, 9);
+    expect(metres(square)[0]).toBeCloseTo(along(8.5)[0], 6);
+  });
+
+  it('by a road keeps its turn, and is drawn only to a neighbour square to it', () => {
+    expect(snapBeside(house(11.5, 0, { id: 'b' }), [a], s, false)!.rot).toBe(0);
+    expect(snapBeside(house(11.5, 0, { id: 'b', rot: 0.5 }), [a], s, false)).toBeNull();
+  });
+
+  it('is left where it is with none near, or met corner to corner', () => {
+    expect(snapBeside(house(14, 0, { id: 'b' }), [a], s)).toBeNull();
+    expect(snapBeside(house(11, 8, { id: 'b' }), [a], s)).toBeNull();
+    expect(snapBeside(house(0, 0, { id: 'a' }), [a], s)).toBeNull();
+  });
+
+  it('of two neighbours is drawn to the one that moves it less', () => {
+    const far = house(22.4, 0, { id: 'c' });
+    // (between two houses 12.4 m apart end to end: 0.4 m from one, 2 m from the other)
+    const got = snapBeside(house(10.4, 0, { id: 'b' }), [a, far], s)!;
+    expect(metres(got)[0]).toBeCloseTo(10, 6);
+  });
+});
+
+describe('a row along a road', () => {
+  it('is built on the side asked for alone, between the points asked for', () => {
+    const always = () => true;
+    let n = 0;
+    const row = rowAlong(street, house(0, 0), s, runOf('r'), () => `b${n++}`, always, 40, 160, 600, 5, GAP_M + 1, 0.18, [1]);
+    expect(row.length).toBeGreaterThan(5);
+    for (const b of row) {
+      // (south of the street, which runs east: to the right of the way its line runs)
+      expect(metres(b)[1]).toBeGreaterThan(3);
+      expect(metres(b)[0]).toBeGreaterThan(40);
+      expect(metres(b)[0]).toBeLessThan(160);
+    }
+    // (both sides, where no side is told: the same houses on this side, and others across the street)
+    n = 0;
+    const both = rowAlong(street, house(0, 0), s, runOf('r'), () => `b${n++}`, always, 40, 160);
+    expect(both.slice(0, row.length).map(metres)).toEqual(row.map(metres));
+    expect(both.some((b) => metres(b)[1] < -3)).toBe(true);
   });
 });
 

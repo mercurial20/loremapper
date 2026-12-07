@@ -52,6 +52,12 @@ export type BuildingState = 'site' | 'ruin';
 /** The shape a building is placed with: all of a building but its id and its place. */
 export type BuildingShape = Omit<Building, 'id' | 'x' | 'y'>;
 
+/** The kind a wall's lengths are of, and the kinds a wall is joined by: its lengths end at a tower or a gatehouse (see walls.ts). */
+export const WALL_KIND = 'wall';
+const WALL_JOINTS = new Set(['tower', 'roundtower', 'watchtower', 'gatehouse']);
+export const isWall = (b: { kind?: string }): boolean => b.kind === WALL_KIND;
+export const isWallJoint = (b: { kind?: string }): boolean => !!b.kind && WALL_JOINTS.has(b.kind);
+
 /** The shape of a building that stands: what another is placed with to be its like (which settlement it is of is not part of it). */
 export function shapeOf(b: Building): BuildingShape {
   const { id: _id, x: _x, y: _y, set: _set, ...shape } = b;

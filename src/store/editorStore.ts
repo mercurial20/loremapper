@@ -110,6 +110,8 @@ interface EditorState {
   /** Building tool: the building picked (the place it stands in, and its id); and the shape the next one is placed with. */
   building: { area: string; id: string } | null;
   buildingShape: BuildingShape;
+  /** Building tool, a wall laid from corner to corner: whether a tower is set at each corner. */
+  wallTowers: boolean;
   /** The Building tool works on buildings, or on plots (the ground about them: gardens, yards, pens, fields): which; the plot picked; and what a new plot is. */
   buildingMode: 'buildings' | 'plots';
   plot: { area: string; id: string } | null;
@@ -321,6 +323,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   areaExpand: null,
   building: null,
   buildingShape: { w: 10, d: 7, rot: 0, storeys: 1, roof: 'gable', cover: 'tile' },
+  wallTowers: true,
   buildingMode: 'buildings',
   plot: null,
   plotShape: { w: 12, d: 24, rot: 0, use: 'garden' },

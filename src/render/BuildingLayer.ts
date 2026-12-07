@@ -382,8 +382,8 @@ export class BuildingLayer implements WorldLayer {
   private ghostShadow = new Part();
   private mark = new Part();
   private shown: Record<string, DetailArea> | null = null;
-  private picked: Building | null = null;
-  private draft: { b: Building; ok: boolean } | null = null;
+  private picked: Building[] = [];
+  private draft: { list: Building[]; ok: boolean } | null = null;
   private markZoom = 0;
   private scale: (y: number) => Scale;
   private redraw: () => void;
@@ -469,21 +469,22 @@ export class BuildingLayer implements WorldLayer {
     }
   }
 
-  /** The building picked, marked with a line about it (null: none). */
-  setPicked(b: Building | null) {
-    this.picked = b;
+  /** The buildings picked, each marked with a line about it. */
+  setPicked(list: Building[]) {
+    this.picked = list;
     this.markZoom = 0;
     this.redraw();
   }
 
-  /** The ghost of a building about to be placed (null: none); `ok`: whether it may stand there. */
-  setDraft(b: Building | null, ok = true) {
-    this.draft = b ? { b, ok } : null;
-    if (!b) {
+  /** The ghosts of what is about to be placed: a building, or several at a stroke (a wall with its towers, a row along a road); null or none: nothing. `ok`: whether they may stand there. */
+  setDraft(what: Building | Building[] | null, ok = true) {
+    const list = !what ? [] : Array.isArray(what) ? what : [what];
+    this.draft = list.length ? { list, ok } : null;
+    if (!list.length) {
       this.ghost.set(null);
       this.ghostShadow.set(null);
     } else {
-      const { roofs, shadows } = buildingMeshes([b], (x) => this.scale(x.y));
+      const { roofs, shadows } = buildingMeshes(list, (x) => this.scale(x.y));
       this.ghost.set(roofs);
       this.ghostShadow.set(shadows);
     }
@@ -545,8 +546,8 @@ export class BuildingLayer implements WorldLayer {
         line.col.push(...m.col);
         for (const i of m.idx) line.idx.push(base + i);
       };
-      if (this.picked) add(outlineMesh(this.picked, this.scale(this.picked.y), width, 0.8, [1, 0.86, 0.35, 1]));
-      if (this.draft) add(outlineMesh(this.draft.b, this.scale(this.draft.b.y), width, 0.5, this.draft.ok ? [1, 1, 1, 0.9] : [0.95, 0.3, 0.25, 1]));
+      for (const b of this.picked) add(outlineMesh(b, this.scale(b.y), width, 0.8, [1, 0.86, 0.35, 1]));
+      for (const b of this.draft?.list ?? []) add(outlineMesh(b, this.scale(b.y), width, 0.5, this.draft!.ok ? [1, 1, 1, 0.9] : [0.95, 0.3, 0.25, 1]));
       this.mark.set(line.idx.length ? line : null);
     }
   }
