@@ -404,6 +404,10 @@ export const BUILDING_PACK: BuildingKind[] = [
   { id: 'kiln', name: N_('Charcoal kiln'), shape: { w: 6, d: 6, rot: 0, storeys: 1, roof: 'hip', cover: 'turf', figure: 'round' } },
   { id: 'windmill', name: N_('Windmill'), shape: { w: 7, d: 7, rot: 0, storeys: 4, roof: 'hip', cover: 'shingle', figure: 'round' } },
   { id: 'boathouse', name: N_('Boathouse'), shape: { w: 10, d: 5, rot: 0, storeys: 1, roof: 'gable', cover: 'shingle' } },
+  // (a harbour's: the house where dues are paid, the shed a ship is built under, the crane on the quay)
+  { id: 'customs', name: N_('Customs house'), shape: { w: 15, d: 10, rot: 0, storeys: 2, roof: 'hip', cover: 'slate' } },
+  { id: 'shipyard', name: N_('Shipwright’s shed'), shape: { w: 24, d: 11, rot: 0, storeys: 2, roof: 'gable', cover: 'shingle' } },
+  { id: 'crane', name: N_('Harbour crane'), shape: { w: 6, d: 6, rot: 0, storeys: 3, roof: 'hip', cover: 'shingle' } },
   // (a town's houses and what a town has beside them)
   {
     id: 'townhouse-wing',

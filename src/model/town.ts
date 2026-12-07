@@ -62,7 +62,9 @@ const ROAD_NEAR_M = 220;
 /** Water this near the middle, metres, shapes the town; a river no broader than the second may be bridged; a street along the shore keeps this far from it. */
 const WATER_NEAR_M = 420;
 const BRIDGE_MOST_M = 110;
-const QUAY_KEEP_M = 30;
+const QUAY_KEEP_M = 22;
+/** A harbour town's square stands this far back from the shore, metres (times the square's size): a block of houses between it and the quay. */
+const HARBOUR_BACK_M = 80;
 const TOWN_FORMS: readonly string[] = ['market', 'street', 'grid', 'bridge', 'harbour'];
 /** A city's quarters, round its middle by turns: where its merchants live, where its crafts are worked, where its poor are housed. */
 const QUARTERS = ['merchant', 'craft', 'poor', 'craft', 'merchant'] as const;
@@ -100,18 +102,18 @@ const DRAWN_JOIN_M = 450;
 export function planTown(env: VillageEnv): VillagePlan | null {
   const rnd = runOf(env.seed + '-town');
   const s = env.scale;
-  const [cx, cy] = env.centre;
+  let [cx, cy] = env.centre;
   if (env.wetAt(cx, cy) || !env.inPlace(cx, cy)) return null;
   const eco = env.about ? economyOf(env.about) : MIXED;
   const size = SIZES[env.size ?? 'town'];
   // (a town whose ground was drawn, see model/territory.ts, is as large as its outline: its size then says how grand it is,
   // how many ways out, parishes and great houses it has, and the outline how far it reaches)
   const chief = env.drawn?.parts[0];
-  const TOWN_M = chief ? Math.min(DRAWN_MOST_M, Math.max(DRAWN_LEAST_M, chief.reachM)) : size.town;
-  const CORE_M = size.core * (chief ? Math.min(2, Math.max(0.65, TOWN_M / size.town)) : 1);
-  const WALL_M = TOWN_M + WALL_OUT_M;
+  let TOWN_M = chief ? Math.min(DRAWN_MOST_M, Math.max(DRAWN_LEAST_M, chief.reachM)) : size.town;
+  let CORE_M = size.core * (chief ? Math.min(2, Math.max(0.65, TOWN_M / size.town)) : 1);
+  let WALL_M = TOWN_M + WALL_OUT_M;
   /** How much larger than a market town it is: its streets are as much longer. */
-  const grown = TOWN_M / SIZES.town.town;
+  let grown = TOWN_M / SIZES.town.town;
   const mOf = (x: number, y: number): [number, number] => [(x - cx) * s.mx, (y - cy) * s.my];
   const farM = (x: number, y: number) => Math.hypot(...mOf(x, y));
 
@@ -124,7 +126,7 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   }
   const [gx, gy] = slopeAt(env, cx, cy);
   const found = nearestWater(env, cx, cy, WATER_NEAR_M);
-  const water = found ? { ...found, broad: breadth(env, cx, cy, found.a, found.d, 240) } : null;
+  let water = found ? { ...found, broad: breadth(env, cx, cy, found.a, found.d, 240) } : null;
   // ---- its form: by the water that is near, the road that is there, and by chance (see TownForm)
   const chance = rnd();
   let form: TownForm =
@@ -146,10 +148,35 @@ export function planTown(env: VillageEnv): VillagePlan | null {
               ? 'market'
               : 'street';
   if ((form === 'bridge' || form === 'harbour') && !water) form = 'market';
+  // ---- a harbour town stands on its harbour: its square a block back from the quay, the town in a half round about it
+  // along the shore, and not a round town some way inland with one street down to the water (the towns of a coast: the
+  // waterfront is where they began and what they live by). The middle asked for is moved to the shore; having half the
+  // ground of a round town, it reaches as much farther along the shore. A town whose ground was drawn stays where it was drawn.
+  let movedToShore = false;
+  if (form === 'harbour' && water && !chief && water.d > HARBOUR_BACK_M * size.square + 16) {
+    const go = water.d - HARBOUR_BACK_M * size.square;
+    const x = cx + (Math.cos(water.a) * go) / s.mx;
+    const y = cy + (Math.sin(water.a) * go) / s.my;
+    const to = nearestWater(env, x, y, WATER_NEAR_M);
+    if (to && to.d >= 40 && !env.wetAt(x, y) && env.inPlace(x, y) && Math.abs(env.groundAt(x, y) - env.groundAt(cx, cy)) / go < 0.14) {
+      cx = x;
+      cy = y;
+      water = { ...to, broad: breadth(env, cx, cy, to.a, to.d, 240) };
+      movedToShore = true;
+    }
+  }
+  const seaside = movedToShore || (form === 'harbour' && !!water && !chief && water.d <= HARBOUR_BACK_M * size.square + 16);
+  if (seaside) {
+    TOWN_M *= 1.2;
+    CORE_M *= 1.1;
+    WALL_M = TOWN_M + WALL_OUT_M;
+    grown = TOWN_M / SIZES.town.town;
+  }
   // (a town whose ground was drawn is not a planned one by chance: a grid laid by a line has no way of following an outline)
   if (chief && !env.form && form === 'grid') form = 'market';
   // (along the road; else along the water's edge; else along the slope)
-  if (by) rot = Math.atan2(by.ty, by.tx);
+  if (seaside && water) rot = water.a + Math.PI / 2;
+  else if (by) rot = Math.atan2(by.ty, by.tx);
   else if (water) rot = water.a + Math.PI / 2;
   else if (Math.hypot(gx, gy) > 0.02) rot = Math.atan2(gx, -gy);
   // (a town whose ground was drawn lies along its ground's middle line: its high street goes by it. Which of the line's points the town's middle is at)
@@ -599,11 +626,20 @@ export function planTown(env: VillageEnv): VillagePlan | null {
         lines.push(push({ id: env.newId(), points: [end, [(end[0] + over[0]) / 2, (end[1] + over[1]) / 2], over], widthM: STREET_M, main: true }));
         const beyond = [lay(over, here.a + Math.PI / 2, 140 + rnd() * 50, true, 'no', 46), lay(over, here.a - Math.PI / 2, 140 + rnd() * 50, true, 'no', 46), lay(over, here.a, 130 + rnd() * 60, true)].filter((l): l is RoadLine => !!l);
         lines.push(...beyond, ...beyond.flatMap((l) => lanesOff(l, 60 + rnd() * 20, () => 90 + rnd() * 30, () => 70 + rnd() * 50)));
+        // (a river town's landing: a quay along its own bank, one way from the bridge's foot)
+        const landing = lay(end, here.a + (rnd() < 0.5 ? 1 : -1) * (Math.PI / 2), (90 + rnd() * 50) * Math.sqrt(grown), true, 'no', QUAY_KEEP_M);
+        if (landing) {
+          quays.push(landing);
+          lines.push(landing);
+        }
       }
     } else {
       // (the quay: a street along the shore both ways from where the town's street comes down to it)
+      // (the street may end at the water's very edge: the quay leaves it where the quay is to run, some way back)
+      const back = Math.max(0, QUAY_KEEP_M - here.d);
+      const start: [number, number] = [end[0] - (Math.cos(here.a) * back) / s.mx, end[1] - (Math.sin(here.a) * back) / s.my];
       for (const turn of [Math.PI / 2, -Math.PI / 2]) {
-        const quay = lay(end, here.a + turn, (150 + rnd() * 60) * grown, true, 'no', QUAY_KEEP_M);
+        const quay = lay(start, here.a + turn, seaside ? TOWN_M * (0.8 + rnd() * 0.25) : (150 + rnd() * 60) * grown, true, 'no', QUAY_KEEP_M);
         if (quay) quays.push(quay);
       }
       lines.push(...quays);
@@ -624,9 +660,13 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   const parishes: Plot[] = [];
   const near = new Near(s);
   for (const b of env.buildings) if (farM(b.x, b.y) < 1200) near.add(b);
+  /** The harbour's open ground, kept clear as the squares are: the lengths of its wharf, the shipwright's timber yard; and its piers. */
+  const wharf: Plot[] = [];
+  const piers: Plot[] = [];
   const free = (b: Building, row: Building[] = [], gap = 1, onSquare = false): boolean =>
     env.inPlace(b.x, b.y) &&
     (onSquare || !overlaps(b, lot, s, 0.5)) &&
+    (onSquare || !wharf.some((o) => Math.abs(o.x - b.x) * s.mx < 40 && Math.abs(o.y - b.y) * s.my < 40 && overlaps(b, planOf(o), s, 0.5))) &&
     !parishes.some((o) => overlaps(b, planOf(o), s, 0.5)) &&
     !near.about(b, made).some((o) => overlaps(b, o, s, gap)) &&
     !row.some((o) => overlaps(b, o, s, gap)) &&
@@ -765,12 +805,115 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   inns.push(beside('inn', [[3, 0.15], [2, 0.9], [0, 0.9]]));
   // (the houses of its merchants: on the square, where there is a side left)
   for (const [side, share] of [[0, 0.12], [2, 0.08], [0, 0.92], [1, 0.1], [3, 0.88]] as const) facing('merchant', side, share);
-  // (a harbour town's warehouses stand on its quay)
-  for (const quay of quays)
-    for (const share of grown > 1 ? [0.15, 0.35, 0.55, 0.75, 0.92] : [0.35, 0.7]) {
-      const b = settleBeside({ id: env.newId(), x: 0, y: 0, ...kind('warehouse') }, quay, rnd() < 0.5 ? 1 : -1, roadLength(quay, s) * share, s, (o) => free(o), 40);
+  // ---- the harbour. A quay is not a street with a few stores on it: the stretch of it nearest the town's street down to
+  // the water is the harbour, and it is built for ships (the waterfronts of the trading towns of the north and of the
+  // inland sea alike: Bergen's wharf, Lübeck's, Gdańsk's with its crane). The ground between the quay and the water is a
+  // paved wharf, open, with piers out from it every so far; a crane stands on it at the first pier's foot; fish is sold
+  // from stalls on it. On the land side stand the customs house, at the corner where the street comes down, and
+  // warehouses, wall to wall; merchants live along the quay (their houses are made of the row built there, below). At the
+  // quay's far end, past the last warehouse, is the shipwright's yard: a shed by the water, a slip down into it, timber
+  // stacked beside. A river town's landing is the same in little: a wharf, a pier or two, a few warehouses.
+  const harbour = form === 'harbour';
+  /** How far the water is from a point the way of an angle, metres; null: not within `most`. */
+  const shoreAt = (x: number, y: number, a: number, most: number): number | null => {
+    for (let d = 1; d <= most; d++) if (env.wetAt(x + (Math.cos(a) * d) / s.mx, y + (Math.sin(a) * d) / s.my)) return d;
+    return null;
+  };
+  /** The water side of a quay at a point of it: which way the water is, square to the quay, and how far; null: no water at hand. */
+  const waterside = (p: { x: number; y: number; tx: number; ty: number }): { a: number; d: number } | null => {
+    const t = Math.atan2(p.ty, p.tx);
+    let best: { a: number; d: number } | null = null;
+    for (const a of [t + Math.PI / 2, t - Math.PI / 2]) {
+      const d = shoreAt(p.x, p.y, a, 60);
+      if (d !== null && (!best || d < best.d)) best = { a, d };
+    }
+    return best;
+  };
+  const off = (p: { x: number; y: number }, a: number, m: number): [number, number] => [p.x + (Math.cos(a) * m) / s.mx, p.y + (Math.sin(a) * m) / s.my];
+  /** How much of each quay, from the street down to the water, is the harbour, metres. */
+  const harbours: { quay: RoadLine; stretch: number }[] = [];
+  for (const [qi, quay] of quays.entries()) {
+    const len = roadLength(quay, s);
+    const stretch = Math.min(len - 6, harbour ? 60 + 55 * grown : 50 + 25 * grown);
+    const first = pointAlong(quay, s, Math.min(len / 2, 24));
+    const to0 = first && waterside(first);
+    if (!first || !to0 || stretch < 30) continue;
+    harbours.push({ quay, stretch });
+    const land = nearestOnRoad(quay, s, ...off(first, to0.a, -12))?.side ?? 1;
+    // (the wharf, length by length, and the piers out from it)
+    let pier = 14 + rnd() * 12;
+    let cranes = harbour || grown > 1.3 ? 1 : 0;
+    for (let d = 2; d + 12 <= stretch; d += 12) {
+      const p = pointAlong(quay, s, d + 6);
+      const to = p && waterside(p);
+      if (!p || !to) continue;
+      const depth = to.d - STREET_M / 2;
+      if (depth < 5 || depth > 40) continue;
+      const [x, y] = off(p, to.a, STREET_M / 2 + depth / 2);
+      wharf.push({ id: env.newId(), x, y, w: 12.8, d: depth + 1, rot: Math.atan2(p.ty, p.tx), use: 'square' });
+      if (d + 6 < pier) continue;
+      pier += 42 + rnd() * 24;
+      // (a pier as long as the water is deep before it, a ship's length and more; on a river a boat's)
+      const length = harbour ? 30 + rnd() * 18 : Math.min(22, Math.max(12, (water?.broad ?? 60) * 0.22));
+      if ([0.3, 0.65, 1].some((f) => !env.wetAt(...off(p, to.a, to.d + length * f)))) continue;
+      const [jx, jy] = off(p, to.a, to.d + length / 2 - 2.5);
+      piers.push({ id: env.newId(), x: jx, y: jy, w: length, d: harbour ? 5 : 3.2, rot: to.a, use: 'jetty' });
+      if (cranes > 0 && qi === 0) {
+        const [bx, by2] = off(p, to.a, to.d - 5.5);
+        const crane: Building = { id: env.newId(), x: bx + (Math.cos(to.a + Math.PI / 2) * 7) / s.mx, y: by2 + (Math.sin(to.a + Math.PI / 2) * 7) / s.my, ...kind('crane'), rot: to.a };
+        if (free(crane, [], 0.5, true)) {
+          made.push(crane);
+          cranes--;
+        }
+      }
+    }
+    // (the fish market: stalls on the wharf, by the water, on the second quay)
+    if (harbour && qi === Math.min(1, quays.length - 1))
+      for (let i = 0; i < 4; i++) {
+        const p = pointAlong(quay, s, 16 + i * 7.5);
+        const to = p && waterside(p);
+        if (!p || !to || to.d < 14) continue;
+        const [x, y] = off(p, to.a, to.d - 6);
+        const stall: Building = { id: env.newId(), x, y, ...kind('stalls'), rot: Math.atan2(p.ty, p.tx) };
+        if (free(stall, [], 0.5, true)) made.push(stall);
+      }
+    // (the land side: the customs house at the corner, then warehouses wall to wall, one wanting here and there)
+    if (harbour && qi === 0) {
+      const b = settleBeside({ id: env.newId(), x: 0, y: 0, ...kind('customs') }, quay, land, 13, s, (o) => free(o), 12);
       if (b) made.push(b);
     }
+    for (let d = harbour && qi === 0 ? 34 : 16; d < stretch; d += 18.5) {
+      if (rnd() < 0.14) continue;
+      const b = settleBeside({ id: env.newId(), x: 0, y: 0, ...kind('warehouse') }, quay, land, d, s, (o) => free(o), 5);
+      if (b) made.push(b);
+    }
+  }
+  // (the shipwright's yard, past the end of the longer quay, on the shore)
+  if (harbour && quays.length) {
+    const quay = quays.reduce((a, b) => (roadLength(b, s) > roadLength(a, s) ? b : a));
+    const len = roadLength(quay, s);
+    for (const back of [10, 34, 58]) {
+      const p = pointAlong(quay, s, len - back);
+      const to = p && waterside(p);
+      if (!p || !to || to.d < 17 || to.d > 34) continue;
+      // (the shed end on to the water, its slip before it; the timber beside)
+      const long = Math.min(24, to.d - STREET_M / 2 - 2);
+      const [x, y] = off(p, to.a, to.d - 1 - long / 2);
+      const shed: Building = { id: env.newId(), x, y, ...kind('shipyard'), w: long, rot: to.a };
+      if (!free(shed, [], 1, true) || [0.4, 1].some((f) => !env.wetAt(...off(p, to.a, to.d + 18 * f)))) continue;
+      made.push(shed);
+      const [sx, sy] = off(p, to.a, to.d + 7);
+      piers.push({ id: env.newId(), x: sx, y: sy, w: 20, d: 7, rot: to.a, use: 'jetty' });
+      const t = Math.atan2(p.ty, p.tx);
+      for (const side of [1, -1]) {
+        const yard: Plot = { id: env.newId(), x: x + (Math.cos(t) * side * 16) / s.mx, y: y + (Math.sin(t) * side * 16) / s.my, w: 14, d: 15, rot: to.a, use: 'woodyard' };
+        if (inWater(planOf(yard), s, env.wetAt) || onRoad(planOf(yard), roads, s) || near.about(yard, made).some((o) => overlaps(planOf(yard), o, s, 1)) || wharf.some((o) => overlaps(planOf(yard), planOf(o), s, 0.5))) continue;
+        wharf.push(yard);
+        break;
+      }
+      break;
+    }
+  }
 
   // ---- what a town has beside houses, each where it belongs: stables by the ways out, barracks under the wall, a monastery and a hospital at the town's edge
   /**
@@ -944,6 +1087,18 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       }
     }
   }
+  // ---- along the harbour live those who trade by it: of the houses built on the quay there, many are merchants'
+  for (const { quay, stretch } of harbours) {
+    if (!harbour) continue;
+    for (const b of made) {
+      if (gone.has(b) || !(b.kind?.startsWith('townhouse') || b.kind === 'tenement' || !b.kind)) continue;
+      const on = nearestOnRoad(quay, s, b.x, b.y, 20);
+      if (!on || on.along > stretch + 20 || rnd() > 0.5) continue;
+      b.kind = 'merchant';
+      b.cover = 'slate';
+      b.storeys = Math.max(3, b.storeys);
+    }
+  }
   // ---- what a town has among its houses: bakers, a brewer, a bathhouse (houses of the middle ring given to them)
   const middle = made.filter((b) => !b.kind && !gone.has(b) && zoneAt(b.x, b.y) === 1 && b.w >= b.d);
   for (const [k, id] of ['bakery', 'bakery', 'brewery', 'bathhouse', 'bakery'].entries()) {
@@ -952,7 +1107,7 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   }
 
   // ---- behind every house its plot: a yard in the middle of the town, a garden farther out, a village's plot at its edge
-  const plots: Plot[] = [square, ...parishes];
+  const plots: Plot[] = [square, ...parishes, ...wharf, ...piers];
   // (plots near a plot are found as buildings near a building are: a city has thousands)
   const lots = new Near(s);
   const taken: Building[] = [];

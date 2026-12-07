@@ -7,8 +7,8 @@ import { N_ } from '../i18n/mark';
 export const BUILDING_GROUPS: { title: string; kinds: string[] }[] = [
   { title: N_('Houses'), kinds: ['house', 'house-wing', 'house-outshot', 'house-porch', 'house-two', 'house-cross', 'cottage', 'farmhouse', 'longhouse'] },
   { title: N_('Farm'), kinds: ['barn', 'shed', 'byre', 'granary', 'stable', 'well'] },
-  { title: N_('Forest and water'), kinds: ['lodge', 'smokehouse', 'kiln', 'boathouse', 'mill', 'windmill'] },
-  { title: N_('Trades'), kinds: ['smithy', 'inn', 'bakery', 'brewery', 'tannery', 'warehouse', 'bathhouse', 'stalls', 'markethall'] },
+  { title: N_('Forest and water'), kinds: ['lodge', 'smokehouse', 'kiln', 'boathouse', 'shipyard', 'crane', 'mill', 'windmill'] },
+  { title: N_('Trades'), kinds: ['smithy', 'inn', 'bakery', 'brewery', 'tannery', 'warehouse', 'customs', 'bathhouse', 'stalls', 'markethall'] },
   { title: N_('Town'), kinds: ['townhouse', 'townhouse-wing', 'townhouse-shop', 'tenement', 'merchant', 'hall', 'townhall', 'guildhall', 'hospital', 'fountain'] },
   { title: N_('Church'), kinds: ['church', 'chapel', 'chapel-dome', 'monastery'] },
   { title: N_('Other faiths'), kinds: ['mosque', 'masjid', 'madrasa', 'temple', 'shrine', 'ovoo'] },

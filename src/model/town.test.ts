@@ -140,6 +140,47 @@ describe('a town planned', () => {
     for (const b of port.buildings) expect(m(b.x, b.y)[1]).toBeLessThan(260);
   }, 60000);
 
+  it('by the sea: the square a block from the shore, a quay along the waterfront with its wharf, piers, crane, customs house, warehouses, a shipwright\u2019s yard and merchants\u2019 houses', () => {
+    const land = { grass: 1, forest: 0, farm: 0, desert: 0, swamp: 0, snow: 0, rock: 0, steppe: 0 };
+    // (all the south is water from 240 m: the town is asked for well inland of it, and comes down to the shore)
+    const SHORE = 240;
+    const sea = (x: number, y: number) => m(x, y)[1] > SHORE;
+    const plan = planTown(env({ form: undefined, wetAt: sea, about: { land, wet: 0, riverM: Infinity, stillM: SHORE, slope: 0.01, reliefM: 5 } }))!;
+    expect(plan.form).toBe('harbour');
+    const back = (p: { x: number; y: number }) => SHORE - m(p.x, p.y)[1];
+    // (its market square stands a block back from the water)
+    const square = plan.plots.find((p) => p.use === 'square')!;
+    expect(back(square)).toBeGreaterThan(40);
+    expect(back(square)).toBeLessThan(140);
+    // (the quay: main streets along the shore, 8 to 75 m from it, 300 m and more of them)
+    const quays = plan.streets.filter((st) => st.main && st.points.every((p) => SHORE - m(...p)[1] > 8 && SHORE - m(...p)[1] < 75));
+    let quayM = 0;
+    for (const st of quays) for (let i = 1; i < st.points.length; i++) quayM += Math.hypot(m(...st.points[i])[0] - m(...st.points[i - 1])[0], m(...st.points[i])[1] - m(...st.points[i - 1])[1]);
+    expect(quayM).toBeGreaterThan(300);
+    // (the wharf: paved ground between the quay and the water; piers out over the water)
+    const wharf = plan.plots.filter((p) => p !== square && p.use === 'square' && back(p) < 30);
+    expect(wharf.length).toBeGreaterThanOrEqual(6);
+    for (const p of wharf) expect(back(p)).toBeGreaterThan(0);
+    const piers = plan.plots.filter((p) => p.use === 'jetty' && back(p) < 0 && Math.max(p.w, p.d) >= 28);
+    expect(piers.length).toBeGreaterThanOrEqual(2);
+    // (what a harbour has: one crane at the water, one customs house, warehouses behind the quay, a shipwright\u2019s shed, merchants)
+    const of = (kind: string) => plan.buildings.filter((b) => b.kind === kind);
+    expect(of('crane').length).toBe(1);
+    expect(back(of('crane')[0])).toBeLessThan(22);
+    expect(of('customs').length).toBe(1);
+    expect(back(of('customs')[0])).toBeLessThan(70);
+    expect(of('warehouse').filter((b) => back(b) < 80).length).toBeGreaterThanOrEqual(4);
+    expect(of('shipyard').length).toBe(1);
+    expect(back(of('shipyard')[0])).toBeLessThan(40);
+    expect(of('merchant').length).toBeGreaterThanOrEqual(2);
+    // (nothing stands in the water but the piers, and no building on the wharf\u2019s paving but the crane and the stalls)
+    for (const b of plan.buildings) expect(sea(b.x, b.y)).toBe(false);
+    // (the town lies along the shore: more of it to the sides than inland)
+    const xs = plan.buildings.map((b) => m(b.x, b.y)[0]);
+    const deep = Math.max(...plan.buildings.map(back));
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(deep);
+  }, 60000);
+
   it('has a wall about it: towers at its corners, a gatehouse where a street goes through, a castle; lanes end at it, houses stand within and a few without', () => {
     const plan = planTown(env({ walls: true }))!;
     const bs = plan.buildings;

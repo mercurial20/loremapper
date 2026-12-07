@@ -158,9 +158,14 @@ export function nearestWater(env: VillageEnv, x: number, y: number, reach: numbe
   let best: { a: number; d: number } | null = null;
   for (let k = 0; k < 24; k++) {
     const a = (k / 24) * 2 * Math.PI;
-    for (let d = 8; d <= (best ? best.d : reach); d += 8)
-      if (env.wetAt(x + (Math.cos(a) * d) / env.scale.mx, y + (Math.sin(a) * d) / env.scale.my)) {
-        if (!best || d < best.d) best = { a, d };
+    const wet = (d: number) => env.wetAt(x + (Math.cos(a) * d) / env.scale.mx, y + (Math.sin(a) * d) / env.scale.my);
+    for (let d = 8; d <= (best ? best.d + 8 : reach); d += 8)
+      if (wet(d)) {
+        // (to the metre: the shore lies within the last step. Told by the step, the way to water near at hand is out by
+        // a twelfth of a turn, and a street laid along the shore by it walks into the water)
+        let near = d;
+        while (near > 1 && wet(near - 1)) near--;
+        if (!best || near < best.d) best = { a, d: near };
         break;
       }
   }
@@ -195,11 +200,13 @@ export function layOut(env: VillageEnv, from: [number, number], dir: [number, nu
     if (!straight) heading += (rnd() - 0.5) * 0.3;
     const water = keep ? nearestWater(env, x, y, keep + 140) : null;
     if (water) {
-      // (along the shore: across the way the water lies; and back to its distance from it)
-      towards(water.a + Math.PI / 2, 0.8);
-      const off = Math.max(-1, Math.min(1, (water.d - keep) / 60));
-      const to = Math.atan2(Math.sin(water.a - heading), Math.cos(water.a - heading));
-      heading += Math.sign(to) * off * 0.35;
+      // (along the shore: across the way the water lies, of the two ways the one nearer the way it is going; and turned
+      // towards the water or from it by as much as it is farther off or nearer than it is to keep)
+      let along = water.a + Math.PI / 2;
+      if (Math.cos(along - heading) < 0) along += Math.PI;
+      const toWater = Math.sign(Math.atan2(Math.sin(water.a - along), Math.cos(water.a - along)));
+      const want = along + toWater * Math.atan2(water.d - keep, 40);
+      heading += Math.atan2(Math.sin(want - heading), Math.cos(want - heading)) * 0.8;
     } else if (!straight) {
       // (along the slope: the way across the rise nearest the way it is going)
       const [gx, gy] = slopeAt(env, x, y);

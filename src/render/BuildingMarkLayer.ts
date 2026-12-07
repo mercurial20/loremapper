@@ -30,6 +30,8 @@ const SIGN_OF: Record<string, [Sign, number]> = {
   stable: ['shoe', 2],
   warehouse: ['crate', 2],
   boathouse: ['anchor', 2],
+  customs: ['flag', 4],
+  shipyard: ['anchor', 3],
   chapel: ['cross', 2],
   manor: ['castle', 2],
   pavilion: ['flag', 6],
