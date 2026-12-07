@@ -251,6 +251,42 @@ describe('a town planned', () => {
     expect(onRoadGates.some((b) => m(b.x, b.y)[0] < -60)).toBe(true);
   }, 60000);
 
+  it('has a new town: a suburb walled in its turn, its wall sprung from the old wall\u2019s towers, the old gate within, a gate of its own, no wall built twice, no field within', () => {
+    for (const [size, seed] of [['town', 'new-1'], ['town', 'new-2'], ['city', 'new-3']] as const) {
+      const e = env({ seed, size, walls: true, newTown: true, inPlace: (x, y) => Math.abs(m(x, y)[0]) < 2600 && Math.abs(m(x, y)[1]) < 2600 });
+      const plan = planTown(e)!;
+      const plain = planTown(env({ seed, size, walls: true, newTown: false, inPlace: e.inPlace }))!;
+      // (the new town's ground is told with the fields, which keep out of it)
+      const keep = plan.fields.keepOut![0];
+      expect(plain.fields.keepOut).toBeUndefined();
+      const within = (x: number, y: number) => {
+        let inside = false;
+        for (let i = 0, j = keep.length - 1; i < keep.length; j = i++) if (keep[i][1] > y !== keep[j][1] > y && x < ((keep[j][0] - keep[i][0]) * (y - keep[i][1])) / (keep[j][1] - keep[i][1]) + keep[i][0]) inside = !inside;
+        return inside;
+      };
+      const of = (p: typeof plan, ...kinds: string[]) => p.buildings.filter((b) => kinds.includes(b.kind ?? ''));
+      // (twenty-five buildings and more within it, an inn and a house of prayer among them)
+      const inNew = plan.buildings.filter((b) => !['wall', 'tower', 'roundtower', 'gatehouse'].includes(b.kind ?? '') && within(b.x, b.y));
+      expect(inNew.length).toBeGreaterThanOrEqual(25);
+      expect(inNew.some((b) => b.kind === 'inn')).toBe(true);
+      expect(inNew.some((b) => b.kind === 'chapel')).toBe(true);
+      // (it has more wall and towers than the same town without, and one gate more or two: its own, past the old one)
+      expect(of(plan, 'wall').length).toBeGreaterThan(of(plain, 'wall').length + 3);
+      expect(of(plan, 'tower', 'roundtower').length).toBeGreaterThan(of(plain, 'tower', 'roundtower').length + 3);
+      const wallM = Math.max(...of(plain, 'wall', 'tower', 'roundtower', 'gatehouse').map(far));
+      expect(of(plan, 'gatehouse').some((b) => far(b) > wallM + 80)).toBe(true);
+      // (no length of wall and no tower stands twice where the two walls are one)
+      const walls = of(plan, 'wall');
+      for (let i = 0; i < walls.length; i++) for (let j = i + 1; j < walls.length; j++) expect(Math.hypot((walls[i].x - walls[j].x) * s.mx, (walls[i].y - walls[j].y) * s.my)).toBeGreaterThan(6);
+      const towers = of(plan, 'tower', 'roundtower', 'gatehouse');
+      for (let i = 0; i < towers.length; i++) for (let j = i + 1; j < towers.length; j++) expect(Math.hypot((towers[i].x - towers[j].x) * s.mx, (towers[i].y - towers[j].y) * s.my)).toBeGreaterThan(14);
+      // (no strip of the fields lies within the new wall)
+      const fields = planFields(e, plan, plan.streets.map((st) => lineOf(st, s)));
+      expect(fields.strips.length).toBeGreaterThan(50);
+      for (const q of fields.strips) expect(within(q.x, q.y)).toBe(false);
+    }
+  }, 60000);
+
   it('by broad water: the wall ends at the shore and the waterfront is open; towers stand evenly; what the town builds stands by a street, none past the river', () => {
     // (a river 120 m broad, its near bank 150 m south of the square)
     const river = (x: number, y: number) => m(x, y)[1] > 150 && m(x, y)[1] < 270;

@@ -28,8 +28,8 @@ export interface VillagePlan {
   /** What the village lives by (see model/economy.ts), and how it lies (see villageStreets.ts). */
   economy: Economy;
   form: VillageForm | TownForm;
-  /** The round of fields about the village: its middle (the world's cells), its radius, metres, and which way its main street runs by its middle (the furlongs are laid along it); `innerM`: no field lies nearer the middle than this (a town's fields begin where its houses end, though there is open ground among them). */
-  fields: { x: number; y: number; rM: number; turn: number; innerM?: number };
+  /** The round of fields about the village: its middle (the world's cells), its radius, metres, and which way its main street runs by its middle (the furlongs are laid along it); `innerM`: no field lies nearer the middle than this (a town's fields begin where its houses end, though there is open ground among them); `keepOut`: outlines, in the world's cells, no field lies within (the ground a town has walled past that round: a new town before a gate). */
+  fields: { x: number; y: number; rM: number; turn: number; innerM?: number; keepOut?: [number, number][][] };
   /** Where its roads to its neighbours begin (the world's cells): outside its gates. Not given: at the ends of its main streets. */
   gates?: [number, number][];
   /** Where farmsteads stand among its fields (the world's cells): a town's, see planSettlement.ts. */
@@ -387,7 +387,7 @@ export function planFields(env: VillageEnv, plan: VillagePlan, roads: RoadLine[]
             // (the water and the place's edge: asked at the strip's sides and its middle)
             if (side !== -half && side !== 0 && side !== half) continue;
             const [x, y] = wOf(u, v);
-            if (!mayBe(x, y) || env.wetAt(x, y) || (built.length && inOutlines(built, x, y))) return false;
+            if (!mayBe(x, y) || env.wetAt(x, y) || (built.length && inOutlines(built, x, y)) || (plan.fields.keepOut && inOutlines(plan.fields.keepOut, x, y))) return false;
           }
           return true;
         };
