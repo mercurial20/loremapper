@@ -43,6 +43,16 @@ export function plotsOf(area: DetailArea | undefined): Record<string, Plot> {
   return (c.data as { plots?: Record<string, Plot> }).plots ?? {};
 }
 
+/** Whether anything stands in a place: a building or a plot. */
+export function builtOn(area: DetailArea | undefined): boolean {
+  const c = area?.content;
+  if (!c || c.format !== PLACE_FORMAT) return false;
+  const d = c.data as { buildings?: object; plots?: object };
+  for (const _ in d.buildings ?? {}) return true;
+  for (const _ in d.plots ?? {}) return true;
+  return false;
+}
+
 /** A place with these plots for its own. */
 export function withPlots(area: DetailArea, plots: Record<string, Plot>): DetailArea {
   const data = area.content?.format === PLACE_FORMAT ? (area.content.data as object) : {};

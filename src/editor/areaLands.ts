@@ -3,6 +3,7 @@ import { t } from '../i18n';
 import { brushLeast, brushRange } from '../terrain/brushes';
 import { AREA_MIN_KM, AUTO_PLACE_KM, checkArea, checkPlace, gridOf, latticeAt, nextAreaName, onLattice, rectAround, rectKm, relinkAreas, type Rect } from '../model/areas';
 import { history } from '../model/history';
+import { builtOn } from '../model/plots';
 import type { AreaLake, DetailArea } from '../model/types';
 import { MIDDLE_SUFFIX, areaTileBytes, dropOrphanAreaTiles, loadAreaBiomeTiles, loadAreaLakeTiles, loadAreaTiles, saveAreaBiomeTiles, saveAreaDetailTiles, saveAreaLakeTiles, saveAreaTiles } from '../persistence/areaTiles';
 import { AreaLakeLayer } from '../render/AreaLakeLayer';
@@ -583,12 +584,23 @@ class AreaLands {
     return dx < v.x1 - v.x0 && dx + a.w > 0 && a.y < v.y1 && a.y + a.h > v.y0;
   }
 
+  /**
+   * Whether an area's own land is what the map shows of it, entered or not: it has relief of its
+   * own kept, or something stands in it. What stands in a place stands on the place's ground (a
+   * house by its shore, a jetty over its water), and the world's map draws that ground a little
+   * otherwise (its shore is fretted close up, the place's is not): shown on the world's land, a
+   * place's houses by the water stood in it as soon as the place was left.
+   */
+  private own(a: DetailArea): boolean {
+    return !!a.baked || builtOn(a);
+  }
+
   /** Load the areas in view, show those that exist, let go of those not wanted. */
   private async update() {
     if (!this.layer || !this.world) return;
     const areas = useDoc.getState().doc.areas;
     for (const a of Object.values(areas)) {
-      if (!a.baked || !this.wanted(a)) continue;
+      if (!this.own(a) || !this.wanted(a)) continue;
       this.seen = [...this.seen.filter((id) => id !== a.id), a.id];
       if (!this.lands.has(a.id)) void this.open(a.id);
     }
@@ -596,7 +608,7 @@ class AreaLands {
       const a = areas[id];
       // (an area deleted is hidden, not dropped: undoing the deletion brings it back as it was)
       if (!a) this.layer.remove(id);
-      else if (land.fresh && id !== this.insideId && !this.held.has(id)) this.close(id);
+      else if (land.fresh && id !== this.insideId && !this.held.has(id) && !builtOn(a)) this.close(id);
       else this.layer.add(land);
     }
     this.drawLakes();
@@ -719,8 +731,8 @@ class AreaLands {
     }
     this.worldBrushes = null;
     const land = this.lands.get(id);
-    // (entered and left without an edit: it was never kept, and goes)
-    if (land?.fresh) this.close(id);
+    // (entered and left without an edit: it was never kept, and goes, unless something stands in it: see `own`)
+    if (land?.fresh && !builtOn(useDoc.getState().doc.areas[id])) this.close(id);
     this.schedule(0);
   }
 
