@@ -40,11 +40,14 @@ export interface Building {
   figure?: BuildingFigure;
   /** Built as a dry land builds: every part of it flat-roofed whatever its kind's parts are roofed with (its domes and round towers kept). */
   flat?: boolean;
+  /** How it stands, where it is not whole: being built (its walls up, its roof's timbers bare, a scaffold by it) or a ruin (what is left of its walls, open to the sky). None: whole. */
+  state?: BuildingState;
   /** Which generated settlement it is of: what was made with it at one stroke (its houses, plots and streets) bears the same, so the whole can be taken away or made anew. None: set down by hand, or made before settlements were told apart so. */
   set?: string;
 }
 
 export type BuildingFigure = 'round' | 'skew';
+export type BuildingState = 'site' | 'ruin';
 
 /** The shape a building is placed with: all of a building but its id and its place. */
 export type BuildingShape = Omit<Building, 'id' | 'x' | 'y'>;

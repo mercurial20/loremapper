@@ -107,6 +107,104 @@ export function shadowOf(b: Building, s: Scale): [number, number][] {
   return hull([...c, ...c.map(([x, y]): [number, number] => [x + dx, y + dy])]);
 }
 
+/** A building that is not whole casts the shadow of what stands of it: its walls to the eaves where it is being built, a man's height of wall where it is a ruin. */
+const RUIN_WALL_M = 1.8;
+/** What a building being built is drawn in: new timber, new masonry, and the bare ground within; a ruin: weathered stone, and what has grown within. */
+const NEW_TIMBER: [number, number, number] = [0.84, 0.72, 0.5];
+const NEW_WALL: [number, number, number] = [0.76, 0.7, 0.6];
+const BARE_FLOOR: [number, number, number] = [0.43, 0.38, 0.32];
+const OLD_STONE: [number, number, number] = [0.6, 0.58, 0.54];
+const OVERGROWN: [number, number, number] = [0.46, 0.49, 0.35];
+
+/**
+ * A part of a building that is not whole, from above. Being built: its walls stand to the eaves, pale and new, the
+ * ground within bare; the joists and rafters lie across it, timber by timber, with the ridge beam along them, nothing
+ * laid on them yet; along one side a scaffold on its poles. A ruin: its walls stand in lengths, broken off where they
+ * fell, weeds within and a few stones of them lying there, a charred beam or two.
+ */
+function unwhole(roofs: ColourMesh, shadows: ColourMesh, whole: Building, b: Building, s: Scale, tint: number) {
+  const at = (u: number, v: number) => toWorld(b, s, ...onFigure(b, u, v));
+  const tone = (c: [number, number, number], k = 1): [number, number, number, number] => [Math.min(1, c[0] * tint * k), Math.min(1, c[1] * tint * k), Math.min(1, c[2] * tint * k), 1];
+  const box = (u0: number, v0: number, u1: number, v1: number, rgba: [number, number, number, number]) => fan(roofs, [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)], rgba);
+  const lit = faceLight([0, 0, 1], b.rot);
+  const hw = b.w / 2;
+  const hd = b.d / 2;
+  // (its shadow: of its walls, not of a roof)
+  const h = (whole.state === 'ruin' ? RUIN_WALL_M : eavesM(b)) * SHADOW_PER_M;
+  const c = b.figure ? outline(b).map(([u, v]) => toWorld(b, s, u, v)) : corners(b, s);
+  fan(shadows, hull([...c, ...c.map(([x, y]): [number, number] => [x + (SHADOW_DIR[0] * h) / s.mx, y + (SHADOW_DIR[1] * h) / s.my])]), [0, 0, 0, SHADOW_ALPHA * (whole.state === 'ruin' ? 0.7 : 1)]);
+  const chance = (k: number) => tintOf(`${whole.id}/${b.w.toFixed(1)}/${k}`);
+  if (whole.state === 'site') {
+    const wall = Math.min(0.6, Math.min(hw, hd) * 0.3);
+    fan(roofs, outline(b, RIM_M * 0.6).map(([u, v]) => toWorld(b, s, u, v)), tone(NEW_WALL, 0.3));
+    fan(roofs, outline(b).map(([u, v]) => toWorld(b, s, u, v)), tone(NEW_WALL, lit));
+    fan(roofs, outline(b, -wall).map(([u, v]) => toWorld(b, s, u, v)), tone(BARE_FLOOR, 0.9));
+    if (b.figure === 'round') return;
+    // (the roof's timbers: one across every stride and a half, the ridge along them; none where the frame is not yet raised, at one end)
+    const raised = 0.55 + 0.45 * chance(1);
+    const from = chance(2) < 0.5 ? -hw : hw - 2 * hw * raised;
+    for (let u = from + 0.5; u <= from + 2 * hw * raised - 0.3; u += 1.5) box(u - 0.14, -hd, u + 0.14, hd, tone(NEW_TIMBER, lit));
+    box(from, -0.17, from + 2 * hw * raised, 0.17, tone(NEW_TIMBER, lit * 1.06));
+    // (the scaffold: planks on poles along the side away from the street as likely as not)
+    const side = chance(3) < 0.5 ? 1 : -1;
+    const v0 = side * (hd + 0.5);
+    const v1 = side * (hd + 1.5);
+    box(-hw - 0.4, Math.min(v0, v1), hw + 0.4, Math.max(v0, v1), tone(NEW_TIMBER, 0.38));
+    box(-hw - 0.3, Math.min(v0, v1) + 0.12, hw + 0.3, Math.max(v0, v1) - 0.12, tone(NEW_TIMBER, lit * 0.86));
+    for (let u = -hw - 0.2; u <= hw + 0.21; u += Math.max(1.6, (2 * hw + 0.4) / Math.max(1, Math.round((2 * hw + 0.4) / 2.6)))) box(u - 0.2, side * (hd + 1.45) - 0.2, u + 0.2, side * (hd + 1.45) + 0.2, tone(NEW_TIMBER, 0.5));
+    return;
+  }
+  // ---- a ruin
+  fan(roofs, outline(b, 0.3).map(([u, v]) => toWorld(b, s, u, v)), tone(OVERGROWN, 0.82));
+  fan(roofs, outline(b, -0.5).map(([u, v]) => toWorld(b, s, u, v)), tone(OVERGROWN, 1));
+  if (b.figure === 'round') {
+    // (a round one: its wall in sides, some fallen)
+    const ring = outline(b);
+    for (let k = 0; k < ring.length; k++) {
+      if (chance(10 + k) < 0.38) continue;
+      const p = ring[k];
+      const q = ring[(k + 1) % ring.length];
+      fan(roofs, [toWorld(b, s, ...p), toWorld(b, s, ...q), toWorld(b, s, q[0] * 0.8, q[1] * 0.8), toWorld(b, s, p[0] * 0.8, p[1] * 0.8)], tone(OLD_STONE, lit));
+    }
+    return;
+  }
+  const thick = Math.min(0.8, Math.min(hw, hd) * 0.35);
+  // (each side in lengths, some standing: a dark line under each and the stone on it)
+  const length = (u0: number, v0: number, u1: number, v1: number) => {
+    box(Math.min(u0, u1) - 0.18, Math.min(v0, v1) - 0.18, Math.max(u0, u1) + 0.18, Math.max(v0, v1) + 0.18, tone(OLD_STONE, 0.32));
+    box(Math.min(u0, u1), Math.min(v0, v1), Math.max(u0, u1), Math.max(v0, v1), tone(OLD_STONE, lit * (0.9 + 0.2 * chance(u0 * 7 + v0 * 13))));
+  };
+  let k = 0;
+  for (const [long, fixed, sign] of [[hw, hd, -1], [hw, hd, 1], [hd, hw, -1], [hd, hw, 1]] as const) {
+    const along = k < 2;
+    const parts = Math.max(2, Math.round((2 * long) / 3.2));
+    for (let i = 0; i < parts; i++, k += 7) {
+      // (the corners stand longest; a length in the middle of a side has fallen as often as not)
+      const corner = i === 0 || i === parts - 1;
+      if (chance(20 + k + i) < (corner ? 0.22 : 0.55)) continue;
+      const a0 = -long + (2 * long * i) / parts + (corner ? 0 : 0.5 * chance(40 + k + i));
+      const a1 = -long + (2 * long * (i + 1)) / parts - (corner ? 0 : 0.5 * chance(60 + k + i));
+      const f0 = sign * fixed;
+      const f1 = sign * (fixed - thick);
+      if (along) length(a0, f0, a1, f1);
+      else length(f0, a0, f1, a1);
+    }
+    k++;
+  }
+  // (stones of it lying within, and a charred beam fallen across)
+  for (let i = 0; i < 3 + Math.round(4 * chance(80)); i++) {
+    const u = (chance(90 + i) * 2 - 1) * (hw - thick - 0.6);
+    const v = (chance(110 + i) * 2 - 1) * (hd - thick - 0.6);
+    const r = 0.25 + 0.3 * chance(130 + i);
+    box(u - r, v - r * 0.8, u + r, v + r * 0.8, tone(OLD_STONE, lit * 0.86));
+  }
+  if (chance(150) < 0.6 && hw > 2.5) {
+    const v = (chance(151) - 0.5) * hd;
+    const lean = (chance(152) - 0.5) * hd * 0.8;
+    fan(roofs, [at(-hw * 0.6, v - 0.16), at(hw * 0.5, v + lean - 0.16), at(hw * 0.5, v + lean + 0.16), at(-hw * 0.6, v + 0.16)], [0.2, 0.17, 0.15, 1]);
+  }
+}
+
 /** The roofs of buildings, and their shadows (drawn under all the roofs), as meshes. `scale`: metres to a cell where a building stands. */
 export function buildingMeshes(buildings: Iterable<Building>, scale: (b: Building) => Scale): { roofs: ColourMesh; shadows: ColourMesh } {
   const roofs: ColourMesh = { pos: [], col: [], idx: [], pat: [] };
@@ -120,6 +218,11 @@ export function buildingMeshes(buildings: Iterable<Building>, scale: (b: Buildin
       const base = COVER[b.cover][(b.tone ?? 0) % COVER_TONES];
       const rgb = (k: number): [number, number, number, number] => [Math.min(1, base[0] * tint * k), Math.min(1, base[1] * tint * k), Math.min(1, base[2] * tint * k), 1];
       const pattern = PATTERN[b.cover];
+      // (one being built, or a ruin: its walls and what is within them, no roof)
+      if (whole.state) {
+        unwhole(roofs, shadows, whole, b, s, tint);
+        continue;
+      }
       fan(shadows, shadowOf(b, s), [0, 0, 0, SHADOW_ALPHA]);
       // (a dark line about the plan, then the eaves: the plan and a little more, darker than the roof, under its faces)
       const at = (u: number, v: number) => toWorld(b, s, ...onFigure(b, u, v));
@@ -187,7 +290,8 @@ export function massMeshes(buildings: Iterable<Building>, scale: (b: Building) =
     const s = scale(b);
     const wall = WALL_KINDS.has(b.kind ?? '');
     const base = COVER[b.cover][(b.tone ?? 0) % COVER_TONES];
-    const rgba: [number, number, number, number] = wall ? [0.34, 0.33, 0.33, 1] : [base[0] * 0.62 + 0.14, base[1] * 0.62 + 0.11, base[2] * 0.62 + 0.09, 1];
+    // (one being built is seen from afar as its new timber, a ruin as its grey stone, and a ruin as less than its plan)
+    const rgba: [number, number, number, number] = wall ? [0.34, 0.33, 0.33, 1] : b.state === 'site' ? [0.66, 0.58, 0.44, 1] : b.state === 'ruin' ? [0.47, 0.47, 0.42, 1] : [base[0] * 0.62 + 0.14, base[1] * 0.62 + 0.11, base[2] * 0.62 + 0.09, 1];
     fan(mesh, outline({ ...b, figure: b.figure === 'skew' ? undefined : b.figure }, wall ? 2.5 : MASS_PAD_M).map(([u, v]) => toWorld(b, s, u, v)), rgba);
   }
   return mesh;

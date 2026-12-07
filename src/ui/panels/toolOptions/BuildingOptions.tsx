@@ -5,7 +5,7 @@ import { formatNumber } from '../../../i18n';
 import { groundOf, nameSettlement, pickedBuilding, removeBuilding, updateBuilding } from '../../../editor/buildings';
 import { namesOf } from '../../../model/settlements';
 import { rebuildSettlement, removeSettlement, wholeOf } from '../../../editor/settlements';
-import { BUILDING_MAX_M, BUILDING_MIN_M, COVER_TONES, STOREYS_MAX, kindOf, ridgeM, type BuildingFigure, type BuildingShape, type RoofCover, type RoofKind } from '../../../model/buildings';
+import { BUILDING_MAX_M, BUILDING_MIN_M, COVER_TONES, STOREYS_MAX, kindOf, ridgeM, type BuildingFigure, type BuildingShape, type BuildingState, type RoofCover, type RoofKind } from '../../../model/buildings';
 import { BUILDING_GROUPS } from '../../buildingGroups';
 import { buildingThumb } from '../../buildingThumb';
 import { PlotOptions } from './PlotOptions';
@@ -125,6 +125,16 @@ export function BuildingOptions() {
           { value: 'round', label: t('Round'), title: t('A round, or an oval where its length and its depth differ') },
         ]}
         onChange={(figure) => change({ figure: figure === 'straight' ? undefined : figure }, 'figure')}
+      />
+      <Segmented<'whole' | BuildingState>
+        label={t('It stands')}
+        value={cur.state ?? 'whole'}
+        options={[
+          { value: 'whole', label: t('Whole') },
+          { value: 'site', label: t('Being built'), title: t('Its walls up, the timbers of its roof bare, a scaffold by it') },
+          { value: 'ruin', label: t('A ruin'), title: t('What is left of its walls, open to the sky') },
+        ]}
+        onChange={(state) => change({ state: state === 'whole' ? undefined : state }, 'state')}
       />
       <Segmented<RoofKind>
         label={t('Roof')}

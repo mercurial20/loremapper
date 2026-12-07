@@ -26,7 +26,47 @@ export function planSettlement(what: SettlementKind, env: VillageEnv): VillagePl
   if (env.drawn) plan.fields = drawnRound(env, plan);
   if (what === 'town' && !camp) farmsteads(env, plan);
   dress(plan.buildings, env.style, runOf(env.seed + '-dress'));
+  if (!camp && !isStead(what)) unfinished(env, plan, what === 'town');
   return plan;
+}
+
+/**
+ * How many of a settlement's plain houses are not whole, as shares of them: one being built, more of them at its edge
+ * than in its midst (a place grows at its edge); a ruin, burnt or fallen and not yet built again; and, in a town, a lot
+ * left empty in a row, where a house stood and none stands. A village has a ruin or a house in building at times, and
+ * no empty lots to tell: its houses stand apart.
+ */
+const SITES_SHARE = { middle: 0.008, edge: 0.04 };
+const RUINS_SHARE = 0.007;
+const EMPTY_SHARE = 0.015;
+
+/**
+ * No settlement is finished: of a street's houses one is being built, one has burnt and stands a ruin, and in a town a
+ * lot here and there lies empty between two houses. A plain house only is so: what a settlement has one of, its church,
+ * its inn, its smithy, stands whole. An empty lot's house is not built, and the ground behind it is left as it lies.
+ */
+function unfinished(env: VillageEnv, plan: VillagePlan, town: boolean): void {
+  const rnd = runOf(env.seed + '-unfinished');
+  const s = env.scale;
+  const f = plan.fields;
+  const farM = (b: { x: number; y: number }) => Math.hypot((b.x - f.x) * s.mx, (b.y - f.y) * s.my);
+  const plain = (b: { kind?: string }) => !b.kind || b.kind.startsWith('house') || b.kind.startsWith('townhouse') || b.kind === 'cottage';
+  // (how far out its edge is: where nine in ten of its houses stand nearer; a farm out in the fields is not its edge)
+  const fars = plan.buildings.filter(plain).map(farM).sort((a, b) => a - b);
+  const reach = Math.max(1, fars[Math.floor(fars.length * 0.9)] ?? 1);
+  const empty = new Set<string>();
+  for (const b of plan.buildings) {
+    if (!plain(b)) continue;
+    const out = Math.min(1, farM(b) / reach);
+    const chance = rnd();
+    const sites = SITES_SHARE.middle + (SITES_SHARE.edge - SITES_SHARE.middle) * out * out;
+    if (chance < sites) b.state = 'site';
+    else if (chance < sites + RUINS_SHARE) b.state = 'ruin';
+    else if (town && chance < sites + RUINS_SHARE + EMPTY_SHARE) empty.add(b.id);
+  }
+  if (!empty.size) return;
+  plan.buildings = plan.buildings.filter((b) => !empty.has(b.id));
+  plan.plots = plan.plots.filter((p) => !p.house || !empty.has(p.house));
 }
 
 /** How many farmsteads stand among a town's fields, by its size. */

@@ -287,6 +287,47 @@ describe('a town planned', () => {
     }
   }, 60000);
 
+  it('is not finished: of its plain houses a few are being built, more of them at its edge, a few are ruins, and a lot here and there lies empty; what it has one of stands whole', () => {
+    let sites = 0;
+    let ruins = 0;
+    let empty = 0;
+    let houses = 0;
+    const outOf = { site: 0, all: 0 };
+    for (const seed of ['un-1', 'un-2', 'un-3', 'un-4']) {
+      const e = env({ seed, form: undefined, walls: undefined });
+      const plan = planSettlement('town', e)!;
+      const bare = planTown(env({ seed, form: undefined, walls: undefined }))!;
+      const plain = (b: Building) => !b.kind || b.kind.startsWith('house') || b.kind.startsWith('townhouse') || b.kind === 'cottage';
+      for (const b of plan.buildings) {
+        if (!b.state) continue;
+        // (only a plain house is so)
+        expect(plain(b)).toBe(true);
+        if (b.state === 'site') sites++;
+        else ruins++;
+      }
+      houses += plan.buildings.filter(plain).length;
+      // (how far out the houses in building stand, beside all the houses)
+      const fars = plan.buildings.filter(plain).map(far).sort((a, b) => a - b);
+      const mid = fars[Math.floor(fars.length / 2)];
+      outOf.all += plan.buildings.filter((b) => plain(b) && far(b) > mid).length / Math.max(1, fars.length);
+      outOf.site += plan.buildings.filter((b) => b.state === 'site' && far(b) > mid).length;
+      // (an empty lot: a house of the town's plan that is not built, and no plot is left that was that house's)
+      const ids = new Set(plan.buildings.map((b) => b.id));
+      empty += bare.buildings.filter((b) => !ids.has(b.id)).length;
+      for (const p of plan.plots) if (p.house) expect(ids.has(p.house)).toBe(true);
+    }
+    // (of some 1600 houses: one to four in a hundred in building, a few in a thousand ruined, one or two in a hundred lots empty)
+    expect(houses).toBeGreaterThan(1000);
+    expect(sites / houses).toBeGreaterThan(0.008);
+    expect(sites / houses).toBeLessThan(0.045);
+    expect(ruins / houses).toBeGreaterThan(0.002);
+    expect(ruins / houses).toBeLessThan(0.02);
+    expect(empty / houses).toBeGreaterThan(0.005);
+    expect(empty / houses).toBeLessThan(0.03);
+    // (more of the houses in building stand in the outer half than in the inner)
+    expect(outOf.site / sites).toBeGreaterThan(0.5);
+  }, 60000);
+
   it('by broad water: the wall ends at the shore and the waterfront is open; towers stand evenly; what the town builds stands by a street, none past the river', () => {
     // (a river 120 m broad, its near bank 150 m south of the square)
     const river = (x: number, y: number) => m(x, y)[1] > 150 && m(x, y)[1] < 270;
