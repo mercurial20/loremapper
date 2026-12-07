@@ -9,7 +9,8 @@ import { areaAt, enterArea, flyToSettlement } from '../editor/areas';
 import { pickLake } from '../editor/lakes';
 import { fixedOutline } from '../model/curves';
 import { pathLayerOf, pathShown } from '../model/layers';
-import type { MapDocument, MapObject, PathOutlet, SelectionRef, Territory, Vec2 } from '../model/types';
+import { roadSnapAt } from '../model/roadSnap';
+import type { MapDocument, MapObject, PathFeature, PathOutlet, SelectionRef, Territory, Vec2 } from '../model/types';
 import { pathFraction } from '../render/NameLayer';
 import { territoryLabelPos } from '../render/TerritoryLayer';
 import { useDoc } from '../store/docStore';
@@ -18,7 +19,7 @@ import { lakeAt, lakeDepthAt } from '../terrain/lakes';
 import { riverSnapAt } from '../terrain/riverSnap';
 import { hitAny, hitVertex, insertionIndex, lineDistance, nearX, objectHandleHit } from './hitTest';
 import type { PointerLook } from './pointerLook';
-import { riverSnapRadius } from './reach';
+import { riverSnapRadius, ROAD_SNAP_PX } from './reach';
 import type { Gesture, Session } from './session';
 import { t } from '../i18n';
 
@@ -370,7 +371,12 @@ export function selectTool(s: Session, look: PointerLook) {
     const item = d.ref.kind === 'path' ? doc.paths[d.ref.id] : doc.territories[d.ref.id];
     if (!item) return;
     const pts = item.points.slice();
-    pts[d.index] = [nearX(editor.model!.geo, item.points[0][0], x), y];
+    // (a road's point dragged near another road stands on it, as when the road is drawn; Alt: where the pointer is)
+    const geo = editor.model!.geo;
+    const road = d.ref.kind === 'path' && (item as PathFeature).kind === 'road' && !s.alt && doc.systemLayers[pathLayerOf('road')].visible;
+    const snap = road ? roadSnapAt(Object.values(doc.paths), [x, y], ROAD_SNAP_PX / editor.zoom, editor.zoom, item.id, (ref, at) => ref + geo.deltaX(ref, at)) : null;
+    if (d.ref.kind === 'path' && (item as PathFeature).kind === 'road') s.overlay().set({ snap: snap ? snap.at : null });
+    pts[d.index] = [nearX(geo, item.points[0][0], snap ? snap.at[0] : x), snap ? snap.at[1] : y];
     if (d.ref.kind === 'path') updateFeature('path', d.ref.id, { points: pts }, t('Edit path'), d.key);
     else updateFeature('territory', d.ref.id, { points: pts }, t('Edit border'), d.key);
   }
@@ -380,6 +386,10 @@ export function selectTool(s: Session, look: PointerLook) {
     if (d.ref.kind !== 'path') return;
     const paths = useDoc.getState().doc.paths;
     const p = paths[d.ref.id];
+    if (p?.kind === 'road') {
+      s.overlay().set({ snap: null });
+      editor.requestRender();
+    }
     if (!p || p.kind !== 'river' || d.index !== p.points.length - 1) return;
     const end = p.points[d.index];
     const target = riverSnapAt(editor.model!, paths, end, riverSnapRadius(editor.zoom), p.id);

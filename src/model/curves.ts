@@ -17,6 +17,36 @@ export function sampleSpline(points: Vec2[], zoom: number, closed = false, pxSte
   return catmullRom(points, perSeg, closed);
 }
 
+/** The rectangle a line's points lie in and how far its curve may swing past them (a part of the longest step between two): kept by the points, which are others once the line is changed. */
+const reaches = new WeakMap<Vec2[], { x0: number; y0: number; x1: number; y1: number; swing: number }>();
+function reachOf(points: Vec2[]) {
+  let r = reaches.get(points);
+  if (!r) {
+    r = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, swing: 0 };
+    for (let i = 0; i < points.length; i++) {
+      const [x, y] = points[i];
+      r.x0 = Math.min(r.x0, x);
+      r.x1 = Math.max(r.x1, x);
+      r.y0 = Math.min(r.y0, y);
+      r.y1 = Math.max(r.y1, y);
+      if (i) r.swing = Math.max(r.swing, 0.25 * Math.hypot(x - points[i - 1][0], y - points[i - 1][1]));
+    }
+    reaches.set(points, r);
+  }
+  return r;
+}
+
+/**
+ * Whether the curve through these points may pass within `within` of a place: told by the
+ * rectangle of the points, before the curve is laid out. Of the thousands of lines of a map a few
+ * are near a place, and what asks at every move of the pointer passes the rest over by this.
+ */
+export function curveNear(points: Vec2[], x: number, y: number, within: number): boolean {
+  const r = reachOf(points);
+  const off = within + r.swing;
+  return x >= r.x0 - off && x <= r.x1 + off && y >= r.y0 - off && y <= r.y1 + off;
+}
+
 /** Outlines of more corners than this are traced, not drawn: they are shown as they are, corner to corner. */
 export const DENSE_OUTLINE = 300;
 

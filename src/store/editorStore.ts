@@ -76,7 +76,8 @@ interface EditorState {
   /** New rivers use metres; roads and borders use a share of the map's shorter side. */
   pathDefaults: {
     river: { widthM: number; color: string; taper: boolean };
-    road: { share: number; color: string; style: RoadStyle };
+    /** (`inherit`: a road begun on another road is of that road's kind, not of what is set here) */
+    road: { share: number; color: string; style: RoadStyle; inherit: boolean };
     /** (`follow`: the line between the points set is led along the crest of the mountains or along a river) */
     border: { share: number; color: string; style: RoadStyle; follow: BorderFollow };
   };
@@ -292,7 +293,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   activeObjectLayer: 'layer-settlements',
   pathDefaults: {
     river: { widthM: 150, color: '#4f86ad', taper: true },
-    road: { share: 1 / 1500, color: '#7a5532', style: 'dashed' },
+    road: { share: 1 / 1500, color: '#7a5532', style: 'dashed', inherit: true },
     border: { share: 1 / 1100, color: '#5a2a22', style: 'dashed', follow: 'free' },
   },
   territoryDefaults: { type: 'kingdom', color: '#b5452f', borderStyle: 'dashed', piece: false, method: 'draw' },

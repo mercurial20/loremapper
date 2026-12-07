@@ -5,6 +5,8 @@ export const SOURCE_HIT_PX = 12;
 
 /** How close to a crest (screen px) a new line's end joins it. */
 export const CREST_SNAP_PX = 14;
+/** How close to another road (screen px) a road's point stands on it. */
+export const ROAD_SNAP_PX = 12;
 /** How close to a shore or another river (screen px) a river's end snaps to it. */
 export const RIVER_SNAP_PX = 24;
 /** The snapping distance in world cells at a zoom: the screen distance, kept to 3 … 15 cells. */

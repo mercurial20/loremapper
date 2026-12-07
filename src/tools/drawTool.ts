@@ -7,8 +7,10 @@ import { fillAt } from '../editor/regions';
 import { routeThrough } from '../model/borderRoute';
 import { sampleSpline } from '../model/curves';
 import { history } from '../model/history';
+import { pathLayerOf } from '../model/layers';
 import { mapSpan } from '../model/names';
 import { autoNameSize, joinRealm } from '../model/realms';
+import { roadKindOf, roadSnapAt, type RoadSnap } from '../model/roadSnap';
 import { curveLengths, riverCurve, riverNet, widthAt } from '../model/rivers';
 import type { PathFeature, Territory, Vec2 } from '../model/types';
 import { hexToNumber } from '../render/styles';
@@ -19,7 +21,7 @@ import { crestCurve } from '../terrain/ranges';
 import { cellsAlong, erodeRiver } from '../terrain/riverErosion';
 import { riverSnapAt, snapRiver, type SnappedRiver } from '../terrain/riverSnap';
 import { nearX } from './hitTest';
-import { CREST_SNAP_PX, riverSnapRadius } from './reach';
+import { CREST_SNAP_PX, riverSnapRadius, ROAD_SNAP_PX } from './reach';
 import type { Session } from './session';
 import type { SourceTool } from './sourceTool';
 import { t } from '../i18n';
@@ -29,6 +31,8 @@ interface FreehandDrag {
   points: Vec2[];
   startScreen: Vec2;
   moved: boolean;
+  /** Alt was held at the press: a road's point is put where the pointer is, not on a road near it. */
+  free: boolean;
 }
 
 function darken(hex: string): string {
@@ -39,8 +43,8 @@ function darken(hex: string): string {
 
 /** The tools that draw lines, by clicks or freehand: rivers, roads, borders, realms, the crests of ranges. */
 export function drawTool(s: Session, source: SourceTool) {
-  /** Draft for click-to-add drawing (paths, territories). */
-  let draft: { tool: ToolId; points: Vec2[] } | null = null;
+  /** Draft for click-to-add drawing (paths, territories). `on`: for each point of a road, the road it was put on (none: put freely). */
+  let draft: { tool: ToolId; points: Vec2[]; on: (string | null)[] } | null = null;
 
   function down(e: PointerEvent, x: number, y: number) {
     const tool = s.tool;
@@ -53,7 +57,7 @@ export function drawTool(s: Session, source: SourceTool) {
       source.down(e, x, y);
       return;
     }
-    const d: FreehandDrag = { points: [[x, y]], startScreen: [e.clientX, e.clientY], moved: false };
+    const d: FreehandDrag = { points: [[x, y]], startScreen: [e.clientX, e.clientY], moved: false, free: e.altKey };
     s.drag = {
       kind: 'freehand',
       move(e, x, y) {
@@ -70,7 +74,10 @@ export function drawTool(s: Session, source: SourceTool) {
 
   /** The free pointer: the draft runs on to it, and where a line's end would snap is marked. */
   function hover(x: number, y: number) {
-    if (draft) showDraft(draft.points, [nearX(editor.model!.geo, draft.points[0][0], x), y]);
+    // (a road's next point would stand on a road near the pointer: the draft runs on to there)
+    const snap = s.tool === 'road' ? roadSnap(x, y) : null;
+    if (draft) showDraft(draft.points, [nearX(editor.model!.geo, draft.points[0][0], snap ? snap.at[0] : x), snap ? snap.at[1] : y]);
+    if (s.tool === 'road') showSnap(snap ? snap.at : null);
     if (crestLines()) showCrestSnap(x, y);
     if (s.tool === 'river' && useEditor.getState().riverMode !== 'source') showRiverSnap(x, y);
   }
@@ -79,7 +86,10 @@ export function drawTool(s: Session, source: SourceTool) {
   function dblclick(): boolean {
     if (!draft) return false;
     // the second click of the double-click already added a point; drop it
-    if (draft.points.length > 2) draft.points.pop();
+    if (draft.points.length > 2) {
+      draft.points.pop();
+      draft.on.pop();
+    }
     finishDraft();
     return true;
   }
@@ -89,15 +99,30 @@ export function drawTool(s: Session, source: SourceTool) {
     return s.tool === 'ridge' && useEditor.getState().rangeMode === 'lines';
   }
 
-  /** Mark the point of a crest a line would branch from, when starting or ending one near it. */
-  /** River tool: where the river's end would snap (a shore, or another river). */
-  function showRiverSnap(x: number, y: number) {
-    const at = riverSnapAt(editor.model!, useDoc.getState().doc.paths, [x, y], riverSnapRadius(editor.zoom));
+  /** The mark of where a line's point would snap (none: nowhere), drawn anew only when it moves. */
+  function showSnap(next: Vec2 | null) {
     const prev = s.overlay().state.snap;
-    const next = at && at.d > 0 ? at.at : null;
     if (prev === next || (prev && next && prev[0] === next[0] && prev[1] === next[1])) return;
     s.overlay().set({ snap: next });
     editor.requestRender();
+  }
+
+  /** River tool: where the river's end would snap (a shore, or another river). */
+  function showRiverSnap(x: number, y: number) {
+    const at = riverSnapAt(editor.model!, useDoc.getState().doc.paths, [x, y], riverSnapRadius(editor.zoom));
+    showSnap(at && at.d > 0 ? at.at : null);
+  }
+
+  /**
+   * Road tool: where a point put here would stand on another road, a dozen pixels of the screen
+   * off at the most, so that roads meet without the map being brought close (none: no road is
+   * near, the roads are hidden, or the point is put freely: Alt held).
+   */
+  function roadSnap(x: number, y: number, free = s.alt): RoadSnap | null {
+    const doc = useDoc.getState().doc;
+    if (free || !doc.systemLayers[pathLayerOf('road')].visible) return null;
+    const geo = editor.model!.geo;
+    return roadSnapAt(Object.values(doc.paths), [x, y], ROAD_SNAP_PX / editor.zoom, editor.zoom, undefined, (ref, at) => ref + geo.deltaX(ref, at));
   }
 
   function showCrestSnap(x: number, y: number) {
@@ -145,15 +170,25 @@ export function drawTool(s: Session, source: SourceTool) {
         const near = (p: Vec2) => Math.hypot(p[0] - fx, p[1] - fy) * editor.zoom < 14;
         while (pts.length > 3 && near(pts[pts.length - 1])) pts = pts.slice(0, -1);
       }
+      // (a road drawn in one stroke: each of its ends stands on the road it was begun or ended near)
+      const on: (string | null)[] = pts.map(() => null);
+      if (tool === 'road' && !d.free)
+        for (const i of [0, pts.length - 1]) {
+          const snap = roadSnap(pts[i][0], pts[i][1], false);
+          if (!snap) continue;
+          pts[i] = snap.at;
+          on[i] = snap.id;
+        }
       draft = null;
-      commitDrawing(tool, pts);
+      commitDrawing(tool, pts, on);
       s.overlay().set({ draft: null });
       editor.requestRender();
       return;
     }
     // click mode: add a vertex to the draft
-    const p = d.points[0];
-    if (!draft || draft.tool !== tool) draft = { tool, points: [] };
+    const snap = tool === 'road' ? roadSnap(d.points[0][0], d.points[0][1], d.free) : null;
+    const p = snap ? snap.at : d.points[0];
+    if (!draft || draft.tool !== tool) draft = { tool, points: [], on: [] };
     const pts = draft.points;
     if (tool === 'territory' && pts.length >= 3) {
       const [fx, fy] = pts[0];
@@ -163,6 +198,7 @@ export function drawTool(s: Session, source: SourceTool) {
       }
     }
     pts.push(pts.length ? [nearX(editor.model!.geo, pts[0][0], p[0]), p[1]] : p);
+    draft.on.push(snap ? snap.id : null);
     showDraft(pts, null);
   }
 
@@ -172,7 +208,7 @@ export function drawTool(s: Session, source: SourceTool) {
     s.overlay().set({ draft: null });
     editor.requestRender();
     if (!dr) return;
-    commitDrawing(dr.tool, dr.points);
+    commitDrawing(dr.tool, dr.points, dr.on);
   }
 
   /** A drawn river and the valley it cuts, as one undo step. */
@@ -208,7 +244,8 @@ export function drawTool(s: Session, source: SourceTool) {
     editor.requestRender();
   }
 
-  function commitDrawing(tool: ToolId, raw: Vec2[]) {
+  /** `on`: for each point of a road, the road it was put on (none: put freely). */
+  function commitDrawing(tool: ToolId, raw: Vec2[], on: (string | null)[] = []) {
     const st = useEditor.getState();
     const geo = editor.model!.geo;
     if (!raw.length) return;
@@ -248,6 +285,10 @@ export function drawTool(s: Session, source: SourceTool) {
       // a width on the map, the same whatever the zoom it is drawn at; a tributary starts narrower
       // than the river it joins, so it does not come out as wide as it, or as a thread
       const paths = useDoc.getState().doc.paths;
+      // (a road begun on another may be of that road's kind: its class, true width and surface, and its line's look)
+      const startOn = tool === 'road' ? (on[0] ?? null) : null;
+      const endOn = tool === 'road' ? (on[pts.length - 1] ?? null) : null;
+      const like = startOn && st.pathDefaults.road.inherit ? paths[startOn] : undefined;
       const net = riverNet(paths);
       const widthFor = (r: SnappedRiver) => {
         const w = st.pathDefaults.river.widthM / (1000 * geo.kmPerCellY);
@@ -269,12 +310,14 @@ export function drawTool(s: Session, source: SourceTool) {
         name: '',
         hidden: false,
         locked: false,
+        ...(like ? roadKindOf(like) : {}),
       });
       const all = [snapped, ...(snapped.more ?? [])].filter((r) => r.points.length >= 2).map(make);
       if (!all.length) return;
       if (tool === 'river' && st.riverCarve) for (const p of all) addRiverWithValley(p);
       else if (all.length > 1) addFeatures('path', all, t('Draw river'));
       else addFeature('path', all[0], tool === 'river' ? t('Draw river') : t('Draw road'));
+      if (tool === 'road') track('road_drawn', { snap: startOn ? (endOn ? 'both' : 'start') : endOn ? 'end' : 'none', kind: like ? 'as_joined' : 'own' });
       st.select(all.map((p) => ({ kind: 'path' as const, id: p.id })));
     } else if (tool === 'territory' && pts.length >= 3) addTerritory(pts);
   }

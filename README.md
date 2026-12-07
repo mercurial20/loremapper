@@ -430,6 +430,7 @@ uses two small analytics services and a counter, only so we can see whether the 
   | a step on the way to a settlement | which: sites offered, an offered site or a point of your own chosen, another plan, another place, built, given up |
   | a settlement was removed or built anew | which of the two |
   | a detail area was entered | by which way: the offer shown when it is made, a double click, or its button in the list |
+  | a road was drawn | which of its ends were put on another road (none, the first, the last, both), and whether it took the kind of the road it starts on |
   | a land was settled | how many places (1–9, 10–29, 30 or more), how densely, its people and faith, whether the work was stopped |
   | a thing was marked secret or no longer, or covered with fog | what kind of thing (realm, line, map symbol, name, or several) |
   | the lists of hidden and secret things were used (once per visit for each) | which: show, show all, go to |

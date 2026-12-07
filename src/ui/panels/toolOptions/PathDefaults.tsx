@@ -72,17 +72,30 @@ export function PathDefaults({ tool }: { tool: 'river' | 'road' | 'border' }) {
           <Hint>{t('End a border at the shore or on another border. Then, with the Territory tool, fill the land between borders: neighbours share the line, with no gaps and no overlaps.')}</Hint>
         </>
       ) : tool === 'road' ? (
-        <Select<RoadStyle>
-          label={t('Line style')}
-          value={st.pathDefaults.road.style}
-          options={[
-            { value: 'dashed', label: t('Dashed track') },
-            { value: 'solid', label: t('Paved') },
-            { value: 'dotted', label: t('Footpath (dotted)') },
-            { value: 'double', label: t('Highway (double)') },
-          ]}
-          onChange={(v) => st.set({ pathDefaults: { ...st.pathDefaults, road: { ...st.pathDefaults.road, style: v } } })}
-        />
+        <>
+          <Select<RoadStyle>
+            label={t('Line style')}
+            value={st.pathDefaults.road.style}
+            options={[
+              { value: 'dashed', label: t('Dashed track') },
+              { value: 'solid', label: t('Paved') },
+              { value: 'dotted', label: t('Footpath (dotted)') },
+              { value: 'double', label: t('Highway (double)') },
+            ]}
+            onChange={(v) => st.set({ pathDefaults: { ...st.pathDefaults, road: { ...st.pathDefaults.road, style: v } } })}
+          />
+          <Toggle
+            label={t('Same kind as the road it starts on')}
+            checked={st.pathDefaults.road.inherit}
+            onChange={(v) => st.set({ pathDefaults: { ...st.pathDefaults, road: { ...st.pathDefaults.road, inherit: v } } })}
+          />
+          <Hint>
+            {st.pathDefaults.road.inherit
+              ? t('A road begun on another road takes its class, true width, surface and line. One begun on open land is as set here.')
+              : t('Every new road is as set here, whatever road it starts on.')}
+          </Hint>
+          <Hint>{t('A point put near another road stands on it, so roads meet without zooming in. Hold Alt to put a point freely. A road’s point dragged with Select does the same.')}</Hint>
+        </>
       ) : (
         <Toggle label={t('Taper from source to mouth')} checked={st.pathDefaults.river.taper} onChange={(v) => st.set({ pathDefaults: { ...st.pathDefaults, river: { ...st.pathDefaults.river, taper: v } } })} />
       )}
