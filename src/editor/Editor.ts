@@ -1,5 +1,5 @@
 import { assetLibrary } from '../assets/library';
-import { ANNOUNCEMENT, ANNOUNCEMENT_KEY } from '../announcement';
+import { ANNOUNCEMENT, ANNOUNCEMENT_KEY, NEWS_KEY, NEWS_SINCE } from '../announcement';
 import { refreshGeographyIfShown, resetGeography } from './geography/current';
 import { brushRange } from '../terrain/brushes';
 import { history } from '../model/history';
@@ -79,11 +79,15 @@ class Editor {
       if (!useEditor.getState().readOnly && (await getSetting<string | null>(ANNOUNCEMENT_KEY, null)) !== ANNOUNCEMENT && !useEditor.getState().dialog) {
         useEditor.getState().set({ dialog: 'whatsNew' });
         track('whats_new', { action: 'shown' });
+      } else if ((await getSetting<string | null>(NEWS_KEY, null)) !== NEWS_SINCE) {
+        // (a smaller release's news is not put before anyone: a dot on the top bar's button, until the dialog is opened)
+        useEditor.getState().set({ newsUnseen: true });
       }
     } else {
       useEditor.getState().set({ welcome: true });
       // a first visit: everything is new, there is nothing to announce
       void setSetting(ANNOUNCEMENT_KEY, ANNOUNCEMENT);
+      void setSetting(NEWS_KEY, NEWS_SINCE);
     }
     useEditor.getState().set({ busy: null });
     window.addEventListener('pagehide', () => void this.saveNow());

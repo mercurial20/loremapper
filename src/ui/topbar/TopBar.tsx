@@ -23,6 +23,7 @@ export function TopBar() {
   const view = useDoc((s) => s.doc.view);
   const setView = useDoc((s) => s.setView);
   const readOnly = useEditor((s) => s.readOnly);
+  const newsUnseen = useEditor((s) => s.newsUnseen);
   return (
     <header ref={header} className={'topbar' + (readOnly ? ' viewer' : '')}>
       <div className="brand">
@@ -107,7 +108,7 @@ export function TopBar() {
             <button className="icon-btn" onClick={() => set({ dialog: 'shortcuts' })} title={t('Keyboard shortcuts (?)')}>
               <Keyboard size={18} />
             </button>
-            <button className="icon-btn" onClick={() => set({ dialog: 'whatsNew' })} title={t("What's new")}>
+            <button className={'icon-btn' + (newsUnseen ? ' has-news' : '')} onClick={() => set({ dialog: 'whatsNew' })} title={newsUnseen ? t("What's new: there is news you have not seen") : t("What's new")}>
               <Sparkles size={18} />
             </button>
           </div>

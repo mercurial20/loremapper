@@ -163,6 +163,8 @@ interface EditorState {
   busyCancel: (() => void) | null;
   /** First launch (no maps in this browser): show the welcome screen. */
   welcome: boolean;
+  /** There is news the user has not opened yet (see NEWS_SINCE in announcement.ts): a dot on the top bar's What's new button. */
+  newsUnseen: boolean;
   /** Which raise-brush preset the terrain brush follows ('custom' once a slider is moved). */
   terrainPreset: TerrainPreset;
   /** Read-only viewer (phones and tablets): look around, no editing. */
@@ -346,6 +348,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   busy: null,
   busyCancel: null,
   welcome: false,
+  newsUnseen: false,
   terrainPreset: 'plains',
   readOnly: detectViewer(),
   inspect: null,

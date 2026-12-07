@@ -332,6 +332,22 @@ code {
   color: var(--accent-2);
   background: var(--accent-soft);
 }
+/* (there is news not seen yet: a dot at the button's corner) */
+.icon-btn.has-news {
+  position: relative;
+  color: var(--text);
+}
+.icon-btn.has-news::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent-2);
+  box-shadow: 0 0 0 2px var(--panel);
+}
 .icon-btn.small {
   width: 24px;
   height: 24px;
@@ -3108,6 +3124,11 @@ input[type='range']::-moz-range-thumb {
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+.whats-new-earlier.first {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
 }
 .whats-new-text h3 {
   margin: 0;

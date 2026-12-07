@@ -1,6 +1,6 @@
-import { Fragment } from 'react';
+import { Fragment, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ANNOUNCEMENT, ANNOUNCEMENT_KEY } from '../../announcement';
+import { ANNOUNCEMENT, ANNOUNCEMENT_KEY, NEWS_KEY, NEWS_SINCE } from '../../announcement';
 import { track } from '../../analytics';
 import { COMMUNITY_LINKS } from '../../community';
 import { N_ } from '../../i18n';
@@ -13,11 +13,13 @@ import { Modal } from './Modal';
  * What is new in this release, for those who used Loremapper before it: shown once after the
  * update (not on a first visit, not to viewers of a shared map), and from the top bar again.
  * For the next one: bump ANNOUNCEMENT, write its NEWS, and move this one's down to EARLIER.
+ * A smaller release since has its cards in LATEST, at the head: the dialog is not opened for it,
+ * a dot on the top bar's button says it is there (NEWS_SINCE in announcement.ts).
  */
 
 interface News {
   /** What the card is about; "Try it" takes its user there (see `tryIt`). */
-  id: 'secrets' | 'settle' | 'towns' | 'peoples' | 'steads' | 'land' | 'workspace' | 'realms' | 'areas' | 'roads';
+  id: 'ground' | 'snap' | 'secrets' | 'settle' | 'towns' | 'peoples' | 'steads' | 'land' | 'workspace' | 'realms' | 'areas' | 'roads';
   title: string;
   text: string;
   image: string;
@@ -25,6 +27,27 @@ interface News {
   /** The release's chief news: a card as wide as the dialog, under a picture as wide. */
   chief?: boolean;
 }
+
+/** What a smaller release since has brought (NEWS_SINCE): told at the head of the dialog, with no announcement. */
+const LATEST: News[] = [
+  {
+    id: 'ground',
+    title: N_('Draw where a settlement stands'),
+    text: N_(
+      'When a settlement is to be placed, press “Draw its ground” and outline where it is built, in one part or several, of any shape: bent round a hill, long by a river, on both banks. Outline its fields too, as many as you like. Leave either undrawn and it is laid out by itself, as before.',
+    ),
+    image: 'whats-new/ground.jpg',
+    alpha: true,
+  },
+  {
+    id: 'snap',
+    title: N_('Roads that meet'),
+    text: N_(
+      'A road’s point put near another road stands on it, at any zoom, so junctions have no gaps and no stubs; Alt puts a point freely. A road begun on another can take its kind. And where roads meet close up, the junction is one paved place.',
+    ),
+    image: 'whats-new/junctions.jpg',
+  },
+];
 
 /** This release's news, the chief of it first. */
 const NEWS: News[] = [
@@ -119,6 +142,11 @@ const EARLIER: News[] = [
 export function WhatsNewDialog() {
   const { t } = useTranslation();
   const set = useEditor((s) => s.set);
+  // (opened, the quiet news is seen: the dot on the top bar's button goes)
+  useEffect(() => {
+    void setSetting(NEWS_KEY, NEWS_SINCE);
+    useEditor.getState().set({ newsUnseen: false });
+  }, []);
   const close = () => {
     void setSetting(ANNOUNCEMENT_KEY, ANNOUNCEMENT);
     track('whats_new', { action: 'close' });
@@ -136,7 +164,12 @@ export function WhatsNewDialog() {
       st.setTool('area');
       st.set({ areaMode: 'place' });
     }
-    else if (n.id === 'roads') st.setTool('road');
+    else if (n.id === 'roads' || n.id === 'snap') st.setTool('road');
+    else if (n.id === 'ground') {
+      st.setTool('area');
+      st.set({ areaMode: 'place' });
+      st.notify(t('Place a frame, enter the place, press Generate on the bar over the map, and then “Draw its ground”'));
+    }
     else if (n.id === 'secrets') {
       // (the mark is a button of whatever is selected; the lists of hidden and secret things are under the layers)
       st.setTool('select');
@@ -204,6 +237,9 @@ export function WhatsNewDialog() {
       }
     >
       <div className="whats-new">
+        <h4 className="whats-new-earlier first">{t('New in {v}', { v: NEWS_SINCE })}</h4>
+        {LATEST.map(card)}
+        <h4 className="whats-new-earlier">{t('In {v}', { v: ANNOUNCEMENT })}</h4>
         {NEWS.map((n) => (
           <Fragment key={n.id}>
             {card(n)}
