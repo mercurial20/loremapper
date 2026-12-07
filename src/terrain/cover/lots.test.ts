@@ -106,6 +106,30 @@ describe('the lots the land’s things keep clear of', () => {
     expect(tiles.size).toBeLessThanOrEqual(8);
   });
 
+  it('holds a land of fields in a few squares each, and tells of it what the rectangles tell', () => {
+    // (strips of the fields, 230 m by 340, side by side and turned a little: a lot is in four squares at the most)
+    const plots: Record<string, Plot> = {};
+    for (let j = 0; j < 6; j++) for (let i = 0; i < 8; i++) plots[`f${j}-${i}`] = { id: `f${j}-${i}`, x: (3000 + i * 240) / CELL_M, y: (3000 + j * 350) / CELL_M, w: 227, d: 340, rot: 0.2 } as unknown as Plot;
+    // (and one larger than the largest square)
+    plots.common = { id: 'common', x: 9000 / CELL_M, y: 4000 / CELL_M, w: 2600, d: 700, rot: -0.5 } as unknown as Plot;
+    const lots = fresh({ a: place('a', { h: house('h', 2950, 2800) }, plots) });
+    expect(lots.size).toBeLessThanOrEqual(4 * 49 + 9);
+    const inside = (x: number, y: number) =>
+      inTurned(x - 2950, y - 2800, 1, 0, 6.5, 5.5) || Object.values(plots).some((p) => inTurned(x - p.x * CELL_M, y - p.y * CELL_M, Math.cos(p.rot), Math.sin(p.rot), p.w / 2 + 4, p.d / 2 + 4));
+    let wrong = 0;
+    let on = 0;
+    for (let y = 2500; y < 5500; y += 13)
+      for (let x = 2500; x < 10600; x += 13) {
+        const told = lots.has(x / CELL_M, y / CELL_M);
+        if (told) on++;
+        if (told !== inside(x, y)) wrong++;
+      }
+    expect(wrong).toBe(0);
+    expect(on).toBeGreaterThan(20000);
+    lots.sync({}, CELL_M);
+    expect(lots.size).toBe(0);
+  });
+
   it('keeps a plot clear with more room than a building', () => {
     const plot = { id: 'p', x: 1000 / CELL_M, y: 1000 / CELL_M, w: 20, d: 20, rot: 0 } as unknown as Plot;
     const lots = fresh({ a: place('a', {}, { p: plot }) });

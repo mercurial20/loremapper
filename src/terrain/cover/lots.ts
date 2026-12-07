@@ -8,16 +8,22 @@ import { COVER_TILE_M } from './forest';
  * through a roof, in a garden's beds or on a ploughed strip. They are sorted into squares, and
  * kept sorted as they change: what came is put in and what went taken out, the rest left where it
  * is, so a map of ten thousand buildings is not sorted again whole for one house moved.
+ *
+ * The squares are of several sizes, and a lot is sorted into those of the smallest size it is no
+ * larger than, so into four of them at the most. In squares of one size, small enough for
+ * houses, a field's strip of 230 m by 340 lay in a hundred, and a settled land of 150 thousand
+ * strips held 14 million rectangles in its squares: 1.9 GB of a browser tab's memory.
  */
 
 /**
  * Buildings and plots are kept clear, with this much about them, m (a plot by a tree's crown: a
  * plot is drawn over what stands on the land, and a crown reaching over its bound would be cut
- * along a ruled line); sorted into squares of this many metres.
+ * along a ruled line); sorted into squares of these many metres, the smallest a lot is no larger
+ * than (a lot larger than the largest: into every square of the largest it reaches).
  */
 const BUILDING_CLEAR_M = 1.5;
 const PLOT_CLEAR_M = 4;
-const SQUARE_M = 32;
+const SQUARES_M = [32, 128, 512, 2048];
 
 /** A building or a plot as the things keep clear of it: a turned rectangle (its middle in cells of the world, its sides in metres). */
 interface Lot {
@@ -29,15 +35,15 @@ interface Lot {
 }
 
 export class Lots {
-  /** The lots as turned rectangles (middle, half sides, the turn's cosine and sine: metres), by the squares they reach. */
-  private squares = new Map<number, number[]>();
+  /** The lots as turned rectangles (middle, half sides, the turn's cosine and sine: metres), by the squares they reach: for each size of square. */
+  private squares = SQUARES_M.map(() => new Map<number, number[]>());
   /** What each place has among them: its buildings and its plots as they were sorted. */
   private sorted = new Map<string, { buildings: Record<string, Lot>; plots: Record<string, Lot> }>();
   /** A cell of the world, m. */
   private cellM = 1;
 
   clear() {
-    this.squares.clear();
+    for (const squares of this.squares) squares.clear();
     this.sorted.clear();
   }
 
@@ -64,19 +70,22 @@ export class Lots {
 
   /** Whether a place (cells of the world) lies on a building or a plot. */
   has(x: number, y: number): boolean {
-    if (!this.squares.size) return false;
     const mx = x * this.cellM;
     const my = y * this.cellM;
-    const list = this.squares.get(Math.floor(my / SQUARE_M) * 1000003 + Math.floor(mx / SQUARE_M));
-    if (!list) return false;
-    for (let i = 0; i < list.length; i += 6) if (inTurned(mx - list[i], my - list[i + 1], list[i + 4], list[i + 5], list[i + 2], list[i + 3])) return true;
+    for (let k = 0; k < SQUARES_M.length; k++) {
+      const squares = this.squares[k];
+      if (!squares.size) continue;
+      const list = squares.get(Math.floor(my / SQUARES_M[k]) * 1000003 + Math.floor(mx / SQUARES_M[k]));
+      if (!list) continue;
+      for (let i = 0; i < list.length; i += 6) if (inTurned(mx - list[i], my - list[i + 1], list[i + 4], list[i + 5], list[i + 2], list[i + 3])) return true;
+    }
     return false;
   }
 
   /** How many rectangles the squares hold (a lot is in every square it reaches). */
   get size(): number {
     let n = 0;
-    for (const list of this.squares.values()) n += list.length / 6;
+    for (const squares of this.squares) for (const list of squares.values()) n += list.length / 6;
     return n;
   }
 
@@ -102,12 +111,16 @@ export class Lots {
     // 200 m long and 10 across is in the squares along it, not in every square about it)
     const ex = Math.abs(c) * hw + Math.abs(s) * hd;
     const ey = Math.abs(s) * hw + Math.abs(c) * hd;
-    for (let gy = Math.floor((my - ey) / SQUARE_M); gy <= Math.floor((my + ey) / SQUARE_M); gy++)
-      for (let gx = Math.floor((mx - ex) / SQUARE_M); gx <= Math.floor((mx + ex) / SQUARE_M); gx++) {
+    let k = 0;
+    while (k < SQUARES_M.length - 1 && SQUARES_M[k] < 2 * Math.max(ex, ey)) k++;
+    const squares = this.squares[k];
+    const side = SQUARES_M[k];
+    for (let gy = Math.floor((my - ey) / side); gy <= Math.floor((my + ey) / side); gy++)
+      for (let gx = Math.floor((mx - ex) / side); gx <= Math.floor((mx + ex) / side); gx++) {
         const key = gy * 1000003 + gx;
-        let list = this.squares.get(key);
+        let list = squares.get(key);
         if (on) {
-          if (!list) this.squares.set(key, (list = []));
+          if (!list) squares.set(key, (list = []));
           list.push(mx, my, hw, hd, c, s);
         } else if (list) {
           for (let i = 0; i < list.length; i += 6)
@@ -115,7 +128,7 @@ export class Lots {
               list.splice(i, 6);
               break;
             }
-          if (!list.length) this.squares.delete(key);
+          if (!list.length) squares.delete(key);
         }
       }
     for (let ty = Math.floor((my - ey) / COVER_TILE_M); ty <= Math.floor((my + ey) / COVER_TILE_M); ty++)
