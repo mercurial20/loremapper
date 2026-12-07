@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.0-alpha.4] — 2026-12-07
+
+### Fixed
+
+- **A large settled map moves and zooms smoothly.** On a map of hundreds of places and thousands of roads, turning the wheel stood still for a second and more at a time, and dragging the map close to the ground ran at a dozen frames a second. Three things took the time: the buildings of every place were drawn at every frame, on the screen or not; every road of the map was made again at each step of the zoom; and at every move of the pointer every road was gone through to tell which lies under it. Now what is off the screen is neither made nor drawn, and roads are made again a few to a frame. Measured on a map of 701 places and 5,484 roads: the wheel from the whole map down to the streets took 100 ms a frame in the mean and 1.3 s at the worst, and takes 18 ms and 67 ms; on a processor four times slower, 426 ms and 3.5 s before, 37 ms and 0.2 s now. The picture is the same.
+- **Houses by the water no longer stand in it when their place is left.** Inside a place its shore was smooth and its houses stood dry; with the place left, the map drew another, fretted shore there, and the houses by it stood in the water. This showed in places that hold buildings but whose ground was never changed (buildings put by hand, or a map assembled outside the app). A place that holds a building or a plot now shows its own land whether it is entered or not, as a place with relief of its own does.
+
+### Changed
+
+- While the zoom is turned fast, a road may be drawn a little broader or thinner than it is to be for a fraction of a second, until its turn comes to be made again.
+- What lies under the pointer (the status bar's height and coordinates) is told a dozen times a second, and once more where the pointer comes to rest.
+
 ## [1.5.0-alpha.3] — 2026-12-07
 
 ### Fixed
@@ -454,7 +466,8 @@ First public beta.
 - Export to PNG (current view or whole planet, complete map or revealed areas only), 16/8-bit heightmap PNG, and `.loremap` project archives with re-import.
 - Docker image (nginx) and `compose.yaml` for one-command self-hosting.
 
-[Unreleased]: https://github.com/mercurial20/loremapper/compare/v1.5.0-alpha.3...HEAD
+[Unreleased]: https://github.com/mercurial20/loremapper/compare/v1.5.0-alpha.4...HEAD
+[1.5.0-alpha.4]: https://github.com/mercurial20/loremapper/compare/v1.5.0-alpha.3...v1.5.0-alpha.4
 [1.5.0-alpha.3]: https://github.com/mercurial20/loremapper/compare/v1.5.0-alpha.2...v1.5.0-alpha.3
 [1.5.0-alpha.2]: https://github.com/mercurial20/loremapper/compare/v1.5.0-alpha.1...v1.5.0-alpha.2
 [1.5.0-alpha.1]: https://github.com/mercurial20/loremapper/compare/v1.4.1-alpha.2...v1.5.0-alpha.1
