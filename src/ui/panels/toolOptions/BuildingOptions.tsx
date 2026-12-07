@@ -18,7 +18,8 @@ import { Hint, Segmented, Select, Slider } from '../../controls/controls';
  * its turn, its storeys, its roof and what covers it). With a building picked they are that
  * building's, changed as they are set, and the ground under it is told: how far it drops across
  * the plan, and whether that is too steep for a house without a terrace. With none picked they
- * are the shape the next one is placed with.
+ * are the shape the next one is placed with. A building just placed is not picked (see
+ * buildingTool.ts): choosing the next one's kind here changes nothing that stands.
  */
 export function BuildingOptions() {
   const { t } = useTranslation();
@@ -38,7 +39,8 @@ export function BuildingOptions() {
   };
   const ground = mine ? groundOf(mine.area, mine.b) : null;
   const m = (v: number) => `${formatNumber(v, v < 10 ? 1 : 0)} ${t('m')}`;
-  const deg = (((cur.rot * 180) / Math.PI) % 180 + 180) % 180;
+  // (a full round: a church's tower is at one end of it, and it is turned end for end too)
+  const deg = (((cur.rot * 180) / Math.PI) % 360 + 360) % 360;
   const modes = (
     <Segmented<'buildings' | 'plots'>
       label={t('Work on')}
@@ -60,7 +62,8 @@ export function BuildingOptions() {
   return (
     <>
       {modes}
-      <Hint>{mine ? t('The picked building: what you set here changes it.') : t('The shape of the next building.')}</Hint>
+      <Hint>{mine ? t('The picked building: what you set here changes it, and the next one placed is like it. Esc lets go of it.') : t('The next building: what you set here is what the next click places. Nothing that stands is changed.')}</Hint>
+      <Hint>{t('To turn it: Shift + mouse wheel, the , and . keys (with Shift: finer), R for a quarter turn.')}</Hint>
       {/* (the settlement the building is of, as a whole: taken away or made anew at a stroke) */}
       {whole && whole.buildings.length >= 3 && (
         <div className="field settlement-whole">
@@ -114,7 +117,7 @@ export function BuildingOptions() {
       </div>
       <Slider label={t('Length')} value={cur.w} min={BUILDING_MIN_M} max={BUILDING_MAX_M} step={0.5} log format={m} onChange={(w) => change({ w }, 'w')} />
       <Slider label={t('Depth')} value={cur.d} min={BUILDING_MIN_M} max={BUILDING_MAX_M} step={0.5} log format={m} onChange={(d) => change({ d }, 'd')} />
-      <Slider label={t('Turn')} value={deg} min={0} max={179} step={1} format={(v) => `${Math.round(v)}°`} onChange={(v) => change({ rot: (v * Math.PI) / 180 }, 'rot')} />
+      <Slider label={t('Turn')} value={deg} min={0} max={359} step={1} format={(v) => `${Math.round(v)}°`} onChange={(v) => change({ rot: (v * Math.PI) / 180 }, 'rot')} />
       <Slider label={t('Storeys')} value={cur.storeys} min={1} max={STOREYS_MAX} step={1} format={(v) => String(Math.round(v))} onChange={(v) => change({ storeys: Math.round(v) }, 'storeys')} />
       <Segmented<'straight' | BuildingFigure>
         label={t('Figure')}

@@ -52,6 +52,20 @@ export type BuildingState = 'site' | 'ruin';
 /** The shape a building is placed with: all of a building but its id and its place. */
 export type BuildingShape = Omit<Building, 'id' | 'x' | 'y'>;
 
+/** The shape of a building that stands: what another is placed with to be its like (which settlement it is of is not part of it). */
+export function shapeOf(b: Building): BuildingShape {
+  const { id: _id, x: _x, y: _y, set: _set, ...shape } = b;
+  return shape;
+}
+
+/** A turn brought within one round: 0 up to, not reaching, two right angles twice over. */
+export function roundTurn(rot: number): number {
+  const full = 2 * Math.PI;
+  const r = ((rot % full) + full) % full;
+  // (a hair under a full round is none)
+  return full - r < 1e-9 ? 0 : r;
+}
+
 /** A storey's height, metres; a pitched roof's slope, as rise over run (40 degrees). */
 export const STOREY_M = 3;
 export const ROOF_PITCH = Math.tan((40 * Math.PI) / 180);

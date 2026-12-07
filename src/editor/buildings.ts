@@ -1,7 +1,7 @@
 import { uid } from '../core/math';
 import { t } from '../i18n';
 import { withName } from '../model/settlements';
-import { buildingsOf, fitShape, groundUnder, holds, withBuildings, type Building, type BuildingShape, type Scale } from '../model/buildings';
+import { buildingsOf, fitShape, groundUnder, holds, roundTurn, withBuildings, type Building, type BuildingShape, type Scale } from '../model/buildings';
 import { refusal, rowAlong, runOf, type Refusal, type RoadLine } from '../model/buildingRules';
 import { sampleSpline } from '../model/curves';
 import { planOf, plotsOf, withPlots, type Plot } from '../model/plots';
@@ -231,6 +231,26 @@ export function removeBuilding(area: string, id: string) {
   });
   const p = useEditor.getState().building;
   if (p?.area === area && p.id === id) useEditor.getState().set({ building: null });
+}
+
+/**
+ * What the Building tool has in hand turned by an angle (radians, towards the south as the map's
+ * y grows): the building picked, or the plot; with none picked, the shape the next one is placed
+ * with. All the turns of one picked thing in a row are one step of the history.
+ */
+export function turnInHand(by: number) {
+  const st = useEditor.getState();
+  if (st.buildingMode === 'plots') {
+    const mine = pickedPlot();
+    const rot = roundTurn((mine ? mine.p.rot : st.plotShape.rot) + by);
+    st.set({ plotShape: { ...st.plotShape, rot } });
+    if (mine) updatePlot(mine.area, mine.p.id, { rot }, `plot-${mine.p.id}-rot`);
+    return;
+  }
+  const mine = pickedBuilding();
+  const rot = roundTurn((mine ? mine.b.rot : st.buildingShape.rot) + by);
+  st.set({ buildingShape: { ...st.buildingShape, rot } });
+  if (mine) updateBuilding(mine.area, mine.b.id, { rot }, `shape-${mine.b.id}-rot`);
 }
 
 /** What a place is (see AreaKind), set as a step of the history. */

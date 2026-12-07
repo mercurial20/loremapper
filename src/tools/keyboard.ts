@@ -1,5 +1,5 @@
 import { track } from '../analytics';
-import { removeBuilding, removePlot } from '../editor/buildings';
+import { removeBuilding, removePlot, turnInHand } from '../editor/buildings';
 import { clamp } from '../core/math';
 import { BIOMES } from '../core/planet';
 import { clampRadius } from '../editor/brushSize';
@@ -184,6 +184,19 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
     }
   }
 
+  /**
+   * The Building tool's keys that turn what is in hand: the comma and the full stop by 15 degrees
+   * (Shift: by 5), R by a quarter (Shift: back). Told by the key's place on the board, so they
+   * are the same keys whatever letters the board types. True: the key was one of them.
+   */
+  function turnKey(e: KeyboardEvent): boolean {
+    const deg = e.code === 'Comma' ? -(e.shiftKey ? 5 : 15) : e.code === 'Period' ? (e.shiftKey ? 5 : 15) : e.code === 'KeyR' ? (e.shiftKey ? -90 : 90) : 0;
+    if (!deg) return false;
+    turnInHand((deg * Math.PI) / 180);
+    e.preventDefault();
+    return true;
+  }
+
   /** A digit picks the biome to paint. */
   function pickBiome(st: ReturnType<typeof useEditor.getState>, k: string) {
     st.set({ biome: Number(k) - 1 });
@@ -214,6 +227,7 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
     if (k.startsWith('Arrow') && st.selection.length) return nudge(e, st, k);
     if (k === '[' || k === ']' || k === '{' || k === '}') return resize(e, st, k);
     if (st.tool === 'paint' && /^[1-8]$/.test(k)) return pickBiome(st, k);
+    if (st.tool === 'building' && turnKey(e)) return;
     const tool = TOOL_KEYS[k.toLowerCase()];
     if (tool && !e.altKey) {
       st.setTool(tool);

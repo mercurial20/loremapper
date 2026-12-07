@@ -1,8 +1,8 @@
 import { nextAreaName, rectAround } from '../model/areas';
-import type { Building } from '../model/buildings';
+import { shapeOf, type Building } from '../model/buildings';
 import { settleBeside, snapToRoad, type RoadLine } from '../model/buildingRules';
 import { createArea } from '../editor/areas';
-import { addBuilding, addPlot, buildAlongRoad, buildingAt, pickedBuilding, pickedPlot, placeAt, plotAt, refusalText, roadLines, scaleAt, updateBuilding, updatePlot, whyNot } from '../editor/buildings';
+import { addBuilding, addPlot, buildAlongRoad, buildingAt, pickedBuilding, pickedPlot, placeAt, plotAt, refusalText, roadLines, scaleAt, turnInHand, updateBuilding, updatePlot, whyNot } from '../editor/buildings';
 import { planOf } from '../model/plots';
 import { editor } from '../editor/Editor';
 import { t } from '../i18n';
@@ -14,6 +14,9 @@ import type { Session } from './session';
 const CLICK_PX = 5;
 /** The size of the place made for a building placed where there is none, km. */
 const NEW_PLACE_KM = 1;
+/** The wheel turns what is in hand by this much (radians) for every so much of its travel. */
+const WHEEL_TURN = (5 * Math.PI) / 180;
+const WHEEL_PER_TURN = 40;
 
 /**
  * The Building tool. A ghost of a building of the shape set in the tool's options follows the
@@ -22,9 +25,13 @@ const NEW_PLACE_KM = 1;
  * the ghost is drawn to the road: it stands beside it, its ridge along it, in a row with the
  * buildings already there (Alt: where the pointer is); Shift + click by a road builds along the
  * whole of it. A building is not placed into another, on a road, or on ground too steep for it:
- * the ghost is marked, and the click says why. A click on a building picks it (its shape shows
- * in the options, where it is changed), a drag on one moves it, Delete removes it. A building
- * stands in a detail place: placed where there is none, a place is made about it.
+ * the ghost is marked, and the click says why. A building placed is not picked: the tool is in
+ * hand for the next one, and what is set in the options is the next one's. A click on a building
+ * picks it (its shape shows in the options, where it is changed, and is the next one's too: one
+ * like it is placed by the next click on open ground), a drag on one moves it, Delete removes
+ * it, Escape lets go of it. Shift + the wheel turns what is in hand: the building picked, or with
+ * none the one about to be placed. A building stands in a detail place: placed where there is
+ * none, a place is made about it.
  */
 export function buildingTool(s: Session) {
   const layer = () => editor.layers?.buildings ?? null;
@@ -109,7 +116,7 @@ export function buildingTool(s: Session) {
     const hit = buildingAt(x, y);
     if (hit) {
       // (picked; held and moved, it is carried: all of one drag is one step of the history)
-      st.set({ building: { area: hit.area, id: hit.b.id }, buildingShape: { w: hit.b.w, d: hit.b.d, rot: hit.b.rot, storeys: hit.b.storeys, roof: hit.b.roof, cover: hit.b.cover } });
+      st.set({ building: { area: hit.area, id: hit.b.id }, buildingShape: shapeOf(hit.b) });
       showGhost(null);
       const off: [number, number] = [x - hit.b.x, y - hit.b.y];
       const key = `move-${hit.b.id}-${Date.now()}`;
@@ -165,11 +172,22 @@ export function buildingTool(s: Session) {
         const area = placeFor(b.x, b.y);
         if (!area) return;
         const { id: _ghost, x: bx, y: by, ...shape } = b;
-        const id = addBuilding(area, { x: bx, y: by }, shape);
-        // (a drawn one's length and turn are the next one's too)
-        useEditor.getState().set({ building: { area, id }, buildingShape: { ...st.buildingShape, w: shape.w, rot: shape.rot } });
+        addBuilding(area, { x: bx, y: by }, shape);
+        // (none is picked: the next click places the next one, and what is chosen in the options is the next one's.
+        // A drawn one's length and turn are the next one's too)
+        useEditor.getState().set({ building: null, ...(drawn ? { buildingShape: { ...st.buildingShape, w: shape.w, rot: shape.rot } } : {}) });
       },
     };
+  }
+
+  let turned = 0;
+  /** The wheel turned with Shift held: what is in hand is turned, a step for every so much of the wheel's travel. */
+  function wheel(delta: number) {
+    turned += delta;
+    const steps = Math.trunc(turned / WHEEL_PER_TURN);
+    if (!steps) return;
+    turned -= steps * WHEEL_PER_TURN;
+    turnInHand(steps * WHEEL_TURN);
   }
 
   /** The building picked is marked on the map; picked no more when the tool is put down or the building goes. */
@@ -185,11 +203,12 @@ export function buildingTool(s: Session) {
       showGhost(null);
       if (st.building) st.set({ building: null });
     }
-    // (the options changed: the ghost is of the new shape when the pointer next moves)
+    // (the shape of the next one changed, in the options or by a turn: its ghost is of the new shape where the pointer is)
+    if (st.buildingShape !== was.buildingShape && st.tool === 'building' && s.pointer.inside && !s.drag) hover(s.pointer.x, s.pointer.y);
   });
   useDoc.subscribe((d, was) => {
     if (d.doc.areas !== was.doc.areas) mark();
   });
 
-  return { hover, down, leave };
+  return { hover, down, leave, wheel };
 }

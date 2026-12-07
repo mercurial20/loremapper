@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildingMeshes, faceLight, shadowOf } from '../render/buildingGeometry';
-import { buildingsOf, corners, eavesM, fitShape, groundUnder, holds, inTurned, ridgeM, roofFaces, toPlan, toWorld, withBuildings, type Building } from './buildings';
+import { buildingsOf, corners, eavesM, fitShape, groundUnder, holds, inTurned, ridgeM, roofFaces, roundTurn, shapeOf, toPlan, toWorld, withBuildings, type Building } from './buildings';
 import type { DetailArea } from './types';
 
 /*
@@ -127,5 +127,28 @@ describe('a point in a turned rectangle', () => {
       const [du, dv] = at(u, v);
       expect(inTurned(du, dv, c, n, 100, 9)).toBe(holds(b, s, 10 + du / s.mx, 10 + dv / s.my));
     }
+  });
+});
+
+describe('the shape of a building that stands', () => {
+  it('is all of its look, so that another placed with it is its like: its kind, its figure, its tone, how it stands', () => {
+    const church: Building = { id: 'c', x: 3, y: 4, w: 26, d: 12, rot: 1, storeys: 3, roof: 'gable', cover: 'slate', kind: 'church', figure: 'skew', tone: 2, state: 'ruin', set: 'town-1' };
+    expect(shapeOf(church)).toEqual({ w: 26, d: 12, rot: 1, storeys: 3, roof: 'gable', cover: 'slate', kind: 'church', figure: 'skew', tone: 2, state: 'ruin' });
+  });
+
+  it('is not of the settlement the building is of: one placed by hand after it is no part of that', () => {
+    expect('set' in shapeOf({ id: 'h', x: 0, y: 0, w: 10, d: 7, rot: 0, storeys: 1, roof: 'gable', cover: 'tile', set: 'village-1' })).toBe(false);
+  });
+});
+
+describe('a turn', () => {
+  it('is kept within one round, whichever way it is turned and however far', () => {
+    const deg = (d: number) => (d * Math.PI) / 180;
+    expect(roundTurn(deg(350) + deg(15))).toBeCloseTo(deg(5), 9);
+    expect(roundTurn(deg(5) - deg(15))).toBeCloseTo(deg(350), 9);
+    expect(roundTurn(deg(90) * 4)).toBe(0);
+    expect(roundTurn(-deg(720))).toBe(0);
+    // (end for end is another turn: a church's tower is at one end of it)
+    expect(roundTurn(deg(180))).toBeCloseTo(deg(180), 9);
   });
 });

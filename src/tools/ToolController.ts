@@ -290,6 +290,11 @@ function toolController() {
       area.move(s.pointer.x, s.pointer.y, s.pointer.sx, s.pointer.sy);
       return;
     }
+    // (the Building tool: Shift + the wheel turns what is in hand. A wheel with Shift held tells its travel sideways in some browsers)
+    if (e.shiftKey && s.tool === 'building') {
+      building.wheel(Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? dy : e.deltaX * unit);
+      return;
+    }
     if (e.altKey && brushGroupOf(s.tool)) {
       const g = brushGroupOf(s.tool)!;
       const b = useEditor.getState().brushes[g];
