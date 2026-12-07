@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.1-alpha.1] — 2026-12-07
+
+### Added
+
+- **Draw where a settlement stands.** When a settlement is to be placed in a detail place, the bar that offers its sites has a new button, «Draw its ground». Outline where it is built, in one part or several and of any shape: bent round a hill, long by a winding river, on both banks of it. Outline its fields too, as many as you like: a farm of one house may have a dozen. Each outline is one stroke with the button held; the last can be taken away; then the plan is shown as for any site, and from the plan you can go back to the drawing. Either kind left undrawn is laid out by itself as before, and choosing among the offered sites is still the first thing offered. A village, a town and a lone stead all keep to what was drawn: the main street runs along the middle of the outline's length, streets go into its lobes, parts are joined by a street, over water by a bridge; a town is as large as its outline, and its wall follows it.
+- **A road's point put near another road stands on it.** With the Road tool, a point put within a dozen pixels of another road stands on that road's line, and near its end on the end, at any zoom: junctions have no gaps and no stubs, without bringing the map close. This is so for a road clicked point by point, for both ends of one drawn in a stroke, and for a road's point dragged with Select. <kbd>Alt</kbd> puts a point where the pointer is. A new setting of the tool, on by default, «Same kind as the road it starts on»: a road begun on another takes its class, width, surface and line.
+- **News of a smaller release, told quietly.** The What's new dialog has this release's two cards at its head. It is not opened for anyone: a dot on the top bar's button says there is something new, until the dialog is opened.
+
+### Changed
+
+- **Where roads meet close up, the junction is one paved place.** Roads were paved in the order they were made, so one lay across the other with its side courses and rim, as on a bridge over it. Now the greater road lies over the lesser, whenever they were made, and where two meet, the paving of each lies over the other's edge.
+- **A town's wall ends at broad water, and its towers stand evenly.** The wall ran all along a river, towers a dozen metres apart, and shut the bank with its boats and jetties out of the town. Now, where a town comes down to water 40 m broad or more, the wall ends at the shore in a tower at the water's edge and the waterfront is open: streets come down to it, the boathouses stand within the town. Towers stand every 54 m of the wall's length, wherever it runs. A stream narrower than that the wall still stands behind.
+
+### Fixed
+
+- **A parish church no longer stands alone past the river.** What a town builds for itself (a parish church, a monastery, a hospital, barracks, stables, an inn) was put by a distance from the middle wherever the ground was free, and could land in the wood on the far bank with no way to it. It now stands by a street of the town, with dry ground between.
+
 ## [1.5.0-alpha.5] — 2026-12-07
 
 ### Fixed
@@ -472,7 +489,8 @@ First public beta.
 - Export to PNG (current view or whole planet, complete map or revealed areas only), 16/8-bit heightmap PNG, and `.loremap` project archives with re-import.
 - Docker image (nginx) and `compose.yaml` for one-command self-hosting.
 
-[Unreleased]: https://github.com/mercurial20/loremapper/compare/v1.5.0-alpha.5...HEAD
+[Unreleased]: https://github.com/mercurial20/loremapper/compare/v1.5.1-alpha.1...HEAD
+[1.5.1-alpha.1]: https://github.com/mercurial20/loremapper/compare/v1.5.0-alpha.5...v1.5.1-alpha.1
 [1.5.0-alpha.5]: https://github.com/mercurial20/loremapper/compare/v1.5.0-alpha.4...v1.5.0-alpha.5
 [1.5.0-alpha.4]: https://github.com/mercurial20/loremapper/compare/v1.5.0-alpha.3...v1.5.0-alpha.4
 [1.5.0-alpha.3]: https://github.com/mercurial20/loremapper/compare/v1.5.0-alpha.2...v1.5.0-alpha.3
