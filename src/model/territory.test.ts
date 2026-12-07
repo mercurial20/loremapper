@@ -115,6 +115,35 @@ describe('a settlement whose ground was drawn', () => {
     expect(crossing).toBe(true);
   });
 
+  it('one outline drawn across a river is built on both banks: each bank a part, a street over the water between them', () => {
+    // (a river 60 m broad from north to south; the outline 340 m of its west bank and 600 m of its east)
+    const wet = (x: number, y: number) => m(x, y)[0] > -60 && m(x, y)[0] < 0;
+    const across = outline([-400, -300], [600, -300], [600, 300], [-400, 300]);
+    const ground = drawnGround({ built: [across], fields: [] }, s, () => true, (x, y) => !wet(x, y));
+    expect(ground.parts.length).toBe(2);
+    expect(m(...ground.parts[0].heart)[0]).toBeGreaterThan(0);
+    expect(m(...ground.parts[1].heart)[0]).toBeLessThan(-60);
+    expect(ground.parts[1].holds(...w(-200, 0))).toBe(true);
+    expect(ground.parts[1].holds(...w(200, 0))).toBe(false);
+    // (an islet of a few houses' room is no part, and is not built on)
+    const islet = (x: number, y: number) => wet(x, y) || (m(x, y)[0] < -360 && !(m(x, y)[0] < -380 && Math.abs(m(x, y)[1]) < 20));
+    const lone = drawnGround({ built: [across], fields: [] }, s, () => true, (x, y) => !islet(x, y));
+    expect(lone.parts.length).toBe(2);
+    expect(lone.inPlace(...w(-390, 0))).toBe(false);
+    for (const what of ['village', 'town'] as const) {
+      const plan = planSettlement(what, env([across], [], { wetAt: wet, size: what === 'town' ? 'town' : undefined, walls: false }))!;
+      expect(plan).not.toBeNull();
+      const at = plan.buildings.map((b) => m(b.x, b.y)[0]);
+      expect(at.filter((u) => u < -60).length).toBeGreaterThan(12);
+      expect(at.filter((u) => u > 0).length).toBeGreaterThan(12);
+      const over = plan.streets.some((st) => {
+        const us = lineOf(st, s).pts.map((p) => m(...p)[0]);
+        return Math.min(...us) < -60 && Math.max(...us) > 0;
+      });
+      expect(over).toBe(true);
+    }
+  });
+
   it('a town lies along its ground: its high street by the middle line of the band, built all its length, the square on it', () => {
     const e = env([band], [], { size: 'town', walls: false });
     const plan = planSettlement('town', e)!;

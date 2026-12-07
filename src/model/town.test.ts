@@ -177,6 +177,32 @@ describe('a town planned', () => {
     expect(by.buildings.filter((b) => b.kind === 'wall').length).toBeGreaterThan(14);
   }, 60000);
 
+  it('by broad water: the wall ends at the shore and the waterfront is open; towers stand evenly; what the town builds stands by a street, none past the river', () => {
+    // (a river 120 m broad, its near bank 150 m south of the square)
+    const river = (x: number, y: number) => m(x, y)[1] > 150 && m(x, y)[1] < 270;
+    for (const size of ['town', 'city'] as const) {
+      const plan = planTown(env({ size, walls: true, wetAt: river, inPlace: (x, y) => far({ x, y }) < 2400 }))!;
+      const bs = plan.buildings;
+      const towers = bs.filter((b) => ['tower', 'roundtower', 'gatehouse'].includes(b.kind ?? '')).map((b) => m(b.x, b.y));
+      expect(towers.length).toBeGreaterThan(8);
+      // (no wall and no tower along the bank, but the towers the wall ends in: the bank between them is the town's)
+      const along = [...towers, ...bs.filter((b) => b.kind === 'wall').map((b) => m(b.x, b.y))].filter(([u, v]) => v > 100 && Math.abs(u) < 100);
+      expect(along.length).toBe(0);
+      expect(towers.filter(([, v]) => v > 120 && v <= 150).length).toBeGreaterThanOrEqual(2);
+      // (a tower's nearest neighbour is neither on top of it nor far off)
+      for (const [u, v] of towers) {
+        const next = Math.min(...towers.filter((q) => q[0] !== u || q[1] !== v).map((q) => Math.hypot(q[0] - u, q[1] - v)));
+        expect(next).toBeGreaterThan(22);
+        expect(next).toBeLessThan(80);
+      }
+      // (nothing of the town's own stands past the river, where no street of it goes)
+      const own = bs.filter((b) => ['church', 'chapel', 'monastery', 'hospital', 'barracks', 'stable', 'inn', 'guildhall'].includes(b.kind ?? ''));
+      expect(own.length).toBeGreaterThan(2);
+      for (const b of own) expect(m(b.x, b.y)[1]).toBeLessThan(150);
+      for (const b of bs) expect(river(b.x, b.y)).toBe(false);
+    }
+  });
+
   it('is as large as it is asked to be: a city of about a thousand buildings, a great city of two thousand and more, each with its parishes', () => {
     const big = (x: number, y: number) => Math.abs(m(x, y)[0]) < 2600 && Math.abs(m(x, y)[1]) < 2600;
     const town = planTown(env({ walls: true }))!;

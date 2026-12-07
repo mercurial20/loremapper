@@ -69,6 +69,11 @@ const QUARTERS = ['merchant', 'craft', 'poor', 'craft', 'merchant'] as const;
 /** A town's wall: how far from the middle it runs, metres, on open ground (nearer where water or a cliff is nearer); how many corners it has; and how near the middle it may come before the town is left unwalled. */
 const WALL_OUT_M = 26;
 const WALL_STEP_M = 54;
+/** How far the wall may stand is asked every so far round the town, metres; and water this broad is a waterfront the wall leaves open (narrower, a stream the wall stands behind). */
+/** What a town builds for itself stands no farther from a street than this, metres. */
+const STREET_BY_M = 75;
+const WALL_RAY_M = 12;
+const WALL_WATER_M = 40;
 const WALL_LEAST_M = 95;
 /** A height within the wall is the castle's where it stands so far above the square, metres. */
 const CASTLE_RISE_M = 8;
@@ -219,25 +224,93 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   // ---- the wall, about the town's middle: a ring on open ground, drawn in where water or a cliff is near (laid out now,
   // built when the streets out of the square are laid: they go through it, each by a gate, and so reach past it)
   const bend = [rnd() * 6.28, rnd() * 6.28];
-  /** A wall laid out some way from the middle: its corners; null: there is no room for it (water or a cliff too near the middle). */
+  /** The corners of a wall that stand on the shore of broad water: between two of them no wall is built (see layRing). */
+  const onShore = new Set<[number, number]>();
+  /**
+   * A wall laid out some way from the middle: its corners; null: there is no room for it (a cliff or a stream too near
+   * the middle, or water all round). How far out it may stand is asked by rays about the middle, close set, and its
+   * corners are then set along the line the rays give, one every so far of its length: so the towers stand evenly, on a
+   * stretch that runs towards the middle as on one that runs round it. Where the town comes down to broad water the wall
+   * ends at the shore and the waterfront is left open: the water is the town's defence there, and the bank with its boats
+   * and its quay is the town's own, not shut out behind the wall. The line goes on along the shore, corner by corner, to
+   * tell what lies within.
+   */
   const layRing = (far: number): [number, number][] | null => {
-    const count = Math.round((2 * Math.PI * far) / WALL_STEP_M);
-    const corners: [number, number][] = [];
+    const count = Math.max(48, Math.round((2 * Math.PI * far) / WALL_RAY_M));
+    const line: [number, number][] = [];
+    const shore: boolean[] = [];
     for (let k = 0; k < count; k++) {
       const a = (k / count) * 2 * Math.PI;
+      const at = (r: number): [number, number] => [cx + (Math.cos(a) * r) / s.mx, cy + (Math.sin(a) * r) / s.my];
       // (no town's wall is a round: it runs farther out here and nearer there, as the town grew)
       const most = far * (1 + 0.1 * Math.sin(2 * a + bend[0]) + 0.07 * Math.sin(3 * a + bend[1]));
       let r = 60;
-      for (; r < most; r += 10) {
-        const x = cx + (Math.cos(a) * (r + 24)) / s.mx;
-        const y = cy + (Math.sin(a) * (r + 24)) / s.my;
-        const x0 = cx + (Math.cos(a) * (r + 4)) / s.mx;
-        const y0 = cy + (Math.sin(a) * (r + 4)) / s.my;
-        if (!env.inPlace(x, y) || env.wetAt(x, y) || Math.abs(env.groundAt(x, y) - env.groundAt(x0, y0)) / 20 > 0.3) break;
+      let water = false;
+      for (; r < most; r += 4) {
+        const [x, y] = at(r + 24);
+        water = env.wetAt(x, y);
+        if (water || !env.inPlace(x, y) || Math.abs(env.groundAt(x, y) - env.groundAt(...at(r + 4))) / 20 > 0.3) break;
       }
-      corners.push([Math.cos(a) * r, Math.sin(a) * r]);
+      let open = false;
+      if (water) {
+        // (the shore itself: the last dry ground this way; and whether the water is broad)
+        let e = r;
+        if (env.wetAt(...at(e))) while (e > 10 && env.wetAt(...at(e))) e -= 2;
+        else while (e < r + 26 && !env.wetAt(...at(e + 2))) e += 2;
+        open = [0.25, 0.5, 0.75, 1].every((f) => env.wetAt(...at(e + 2 + WALL_WATER_M * f)));
+        if (open) r = e;
+      }
+      line.push([Math.cos(a) * r, Math.sin(a) * r]);
+      shore.push(open);
     }
-    return corners.every(([u, v]) => Math.hypot(u, v) >= WALL_LEAST_M) ? corners : null;
+    if (line.some((p, k) => !shore[k] && Math.hypot(...p) < WALL_LEAST_M)) return null;
+    /** A run of the line's points as corners: so many lengths of wall, each as long as the next. */
+    const spaced = (run: [number, number][], lengths: number): [number, number][] => {
+      const before = [0];
+      for (let i = 1; i < run.length; i++) before.push(before[i - 1] + Math.hypot(run[i][0] - run[i - 1][0], run[i][1] - run[i - 1][1]));
+      const out: [number, number][] = [];
+      for (let n = 0, i = 1; n <= lengths; n++) {
+        const d = (before[before.length - 1] * n) / lengths;
+        while (i < run.length - 1 && before[i] < d) i++;
+        const f = (d - before[i - 1]) / (before[i] - before[i - 1] || 1);
+        out.push([run[i - 1][0] + (run[i][0] - run[i - 1][0]) * f, run[i - 1][1] + (run[i][1] - run[i - 1][1]) * f]);
+      }
+      return out;
+    };
+    const lengthOf = (run: [number, number][]) => run.reduce((sum, p, i) => sum + (i ? Math.hypot(p[0] - run[i - 1][0], p[1] - run[i - 1][1]) : 0), 0);
+    // (between two points of the shore the line is the waterfront; any other stretch of it is wall)
+    const front = (k: number) => shore[k % count] && shore[(k + 1) % count];
+    let start = -1;
+    for (let k = 0; k < count && start < 0; k++) if (front(k + count - 1) && !front(k)) start = k;
+    if (start < 0) {
+      // (no waterfront: the wall goes all round; or water all round: no wall)
+      if (shore[0]) return null;
+      const round = spaced([...line, line[0]], Math.max(3, Math.round(lengthOf([...line, line[0]]) / WALL_STEP_M)));
+      return round.slice(0, -1);
+    }
+    const corners: [number, number][] = [];
+    for (let k = start; k < start + count; ) {
+      // (a stretch of wall, from the shore to the shore: its ends stand at the water's edge)
+      let e = k;
+      while (!front(e)) e++;
+      const run = Array.from({ length: e - k + 1 }, (_, i) => line[(k + i) % count]);
+      const len = lengthOf(run);
+      const wall = len >= WALL_STEP_M * 0.75 ? spaced(run, Math.max(2, Math.round(len / WALL_STEP_M))) : [run[0], run[run.length - 1]];
+      onShore.add(wall[0]);
+      onShore.add(wall[wall.length - 1]);
+      corners.push(...wall);
+      // (the waterfront on from it: a corner every so far along the shore, none of them built)
+      let gone = 0;
+      for (k = e + 1; front(k) && k < start + count; k++) {
+        gone += Math.hypot(line[k % count][0] - line[(k - 1) % count][0], line[k % count][1] - line[(k - 1) % count][1]);
+        if (gone < 30) continue;
+        gone = 0;
+        const p: [number, number] = [...line[k % count]];
+        onShore.add(p);
+        corners.push(p);
+      }
+    }
+    return corners.some((p) => !onShore.has(p)) ? corners : null;
   };
   // (a great city has two: the old town's wall within, the city's without; the land between them was built up when the town outgrew its first wall)
   const walled: [number, number][][] = [];
@@ -253,6 +326,8 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     const [u, v] = mOf(x, y);
     for (const ring of rings)
       for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        // (the waterfront is no wall)
+        if (onShore.has(ring[i]) && onShore.has(ring[j])) continue;
         const du = ring[i][0] - ring[j][0];
         const dv = ring[i][1] - ring[j][1];
         const t = Math.max(0, Math.min(1, ((u - ring[j][0]) * du + (v - ring[j][1]) * dv) / (du * du + dv * dv || 1)));
@@ -357,12 +432,20 @@ export function planTown(env: VillageEnv): VillagePlan | null {
           }
         }
         const next = (seg + 1) % ring.length;
-        const at = Math.hypot(ring[seg][0] - u, ring[seg][1] - v) < 16 ? seg : Math.hypot(ring[next][0] - u, ring[next][1] - v) < 16 ? next : -1;
+        // (a street that leaves the town over its waterfront, by a bridge, goes through no wall)
+        if (onShore.has(ring[seg]) && onShore.has(ring[next])) break;
+        // (a corner at hand is one within a few metres; a plain corner of the wall is moved farther than that, for a gate
+        // set into the wall a few steps from a tower is two towers side by side)
+        const off = (j: number) => Math.hypot(ring[j][0] - u, ring[j][1] - v);
+        const atHand = (j: number) => off(j) < 16 || (off(j) < 30 && gates[j] === undefined && !onShore.has(ring[j]));
+        const at = atHand(seg) && (!atHand(next) || off(seg) <= off(next)) ? seg : atHand(next) ? next : -1;
         if (at < 0) {
           ring.splice(seg + 1, 0, [u, v]);
           gates.splice(seg + 1, 0, way);
         } else if (gates[at] === undefined) {
-          ring[at] = [u, v];
+          const gate: [number, number] = [u, v];
+          if (onShore.has(ring[at])) onShore.add(gate);
+          ring[at] = gate;
           gates[at] = way;
         }
         break;
@@ -577,9 +660,12 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       const next = ring[(j + 1) % ring.length];
       const prev = ring[(j + ring.length - 1) % ring.length];
       const along = Math.atan2(next[1] - prev[1], next[0] - prev[0]);
-      if (!env.wetAt(x, y)) made.push(gates[j] !== undefined ? { id: env.newId(), x, y, ...kindOf('gatehouse')!.shape, kind: 'gatehouse', rot: gates[j]! + Math.PI / 2, ...stone } : { id: env.newId(), x, y, ...kindOf(j % 2 ? 'roundtower' : 'tower')!.shape, kind: j % 2 ? 'roundtower' : 'tower', rot: along, ...stone });
+      // (the waterfront: no wall along it, and no tower but the two the wall ends in at the water's edge)
+      const front = onShore.has(ring[j]) && onShore.has(next);
+      if (!env.wetAt(x, y) && !(front && onShore.has(prev))) made.push(gates[j] !== undefined ? { id: env.newId(), x, y, ...kindOf('gatehouse')!.shape, kind: 'gatehouse', rot: gates[j]! + Math.PI / 2, ...stone } : { id: env.newId(), x, y, ...kindOf(j % 2 ? 'roundtower' : 'tower')!.shape, kind: j % 2 ? 'roundtower' : 'tower', rot: along, ...stone });
       // (the wall on to the next corner, from this corner's tower or gatehouse to the next one's: in lengths no longer than a building may be)
       const len = Math.hypot(next[0] - ring[j][0], next[1] - ring[j][1]);
+      if (front) continue;
       // (a gatehouse stands square to its street and a tower to the wall's run, neither to this length of it: the wall stops short of their corners)
       const from = gates[j] !== undefined ? 9.5 : 5.3;
       const to = len - (gates[(j + 1) % ring.length] !== undefined ? 9.5 : 5.3);
@@ -687,13 +773,28 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     }
 
   // ---- what a town has beside houses, each where it belongs: stables by the ways out, barracks under the wall, a monastery and a hospital at the town's edge
+  /**
+   * Whether a street of the town is at hand: one within so many metres, the way to it dry. What the town builds for
+   * itself, a parish church, a hospital, barracks, stands where a street leads: not alone in the wood past the town's
+   * last houses, nor on the far bank of its river.
+   */
+  const streetBy = (x: number, y: number, within: number): boolean => {
+    for (const line of lines) {
+      const to = nearestOnRoad(line, s, x, y, within);
+      if (!to || to.d > within) continue;
+      let dry = true;
+      for (let i = 1; i < 6 && dry; i++) dry = !env.wetAt(x + ((to.x - x) * i) / 6, y + ((to.y - y) * i) / 6);
+      if (dry) return true;
+    }
+    return false;
+  };
   const about = (id: string, r0: number, r1: number, more: Partial<BuildingShape> = {}): Building | null => {
     const turn = rnd() * 2 * Math.PI;
     for (let r = r0; r <= r1; r += 14)
       for (let k = 0; k < 18; k++) {
         const a = turn + (k / 18) * 2 * Math.PI;
         const b: Building = { id: env.newId(), ...kind(id), ...more, x: cx + (Math.cos(a) * r) / s.mx, y: cy + (Math.sin(a) * r) / s.my, rot: a + Math.PI / 2 };
-        if (withinWall(b.x, b.y) >= Math.min(1, rings.length) && !byWall(b.x, b.y, 16) && free(b)) return made.push(b), b;
+        if (withinWall(b.x, b.y) >= Math.min(1, rings.length) && !byWall(b.x, b.y, 16) && streetBy(b.x, b.y, STREET_BY_M) && free(b)) return made.push(b), b;
       }
     return null;
   };
@@ -723,7 +824,7 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       const r = TOWN_M * (0.42 + 0.38 * rnd());
       const lot: Plot = { id: env.newId(), x: cx + (Math.cos(a) * r) / s.mx, y: cy + (Math.sin(a) * r) / s.my, w: 28 + rnd() * 10, d: 20 + rnd() * 8, rot: rnd() * Math.PI, use: 'square' };
       const ground = planOf(lot);
-      if (!env.inPlace(lot.x, lot.y) || inWater(ground, s, env.wetAt) || onRoad(ground, roads, s) || near.about(lot, made).some((o) => overlaps(ground, o, s, 2)) || parishes.some((o) => overlaps(ground, planOf(o), s, 6))) continue;
+      if (!env.inPlace(lot.x, lot.y) || !streetBy(lot.x, lot.y, STREET_BY_M) || inWater(ground, s, env.wetAt) || onRoad(ground, roads, s) || near.about(lot, made).some((o) => overlaps(ground, o, s, 2)) || parishes.some((o) => overlaps(ground, planOf(o), s, 6))) continue;
       place = lot;
     }
     if (!place) continue;

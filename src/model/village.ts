@@ -336,7 +336,7 @@ export function planFields(env: VillageEnv, plan: VillagePlan, roads: RoadLine[]
   const strips: Plot[] = [];
   // (a settlement that keeps its fields out of its midst, a town, whose built ground was drawn: they lie outside the
   // outlines drawn for building and not outside a round, for the ground drawn may be of any shape)
-  const built = !filled && plan.fields.innerM !== undefined && plan.fields.innerM < rM ? (env.drawn?.parts ?? []).map((p) => p.outline) : [];
+  const built = !filled && plan.fields.innerM !== undefined && plan.fields.innerM < rM ? [...new Set((env.drawn?.parts ?? []).map((p) => p.outline))] : [];
   const inner = filled || built.length ? 0 : (plan.fields.innerM ?? 0);
   // (drawn fields: the rectangles that hold their outlines, in metres about the middle; a furlong that touches none is passed over)
   const held = (env.drawn?.fields ?? []).map((o) => {
