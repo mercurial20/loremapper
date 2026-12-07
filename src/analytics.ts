@@ -83,7 +83,7 @@ const SCHEMA = {
   secret_marked: { kind: ['territory', 'path', 'object', 'label', 'several'], action: ['keep', 'end'] },
   fog_cover: { kind: ['territory', 'path', 'object', 'label', 'several'] },
   set_aside: { action: ['show', 'show_all', 'go'] },
-  whats_new: { action: ['shown', 'close', 'ideas', 'walls', 'group', 'ground', 'snap', 'secrets', 'settle', 'towns', 'peoples', 'steads', 'land', 'workspace', 'realms', 'areas', 'roads'] },
+  whats_new: { action: ['shown', 'close', 'ideas', 'places', 'fields', 'walls', 'group', 'ground', 'snap', 'secrets', 'settle', 'towns', 'peoples', 'steads', 'land', 'workspace', 'realms', 'areas', 'roads'] },
 } as const;
 
 type Schema = typeof SCHEMA;

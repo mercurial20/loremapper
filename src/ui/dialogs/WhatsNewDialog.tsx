@@ -20,7 +20,7 @@ import { Modal } from './Modal';
 
 interface News {
   /** What the card is about; "Try it" takes its user there (see `tryIt`). */
-  id: 'walls' | 'group' | 'ground' | 'snap' | 'secrets' | 'settle' | 'towns' | 'peoples' | 'steads' | 'land' | 'workspace' | 'realms' | 'areas' | 'roads';
+  id: 'places' | 'fields' | 'walls' | 'group' | 'ground' | 'snap' | 'secrets' | 'settle' | 'towns' | 'peoples' | 'steads' | 'land' | 'workspace' | 'realms' | 'areas' | 'roads';
   title: string;
   text: string;
   image: string;
@@ -32,42 +32,67 @@ interface News {
 /** What a smaller release since has brought (NEWS_SINCE): told at the head of the dialog, with no announcement. */
 const LATEST: News[] = [
   {
-    id: 'walls',
-    title: N_('Lay a wall from corner to corner'),
+    id: 'places',
+    title: N_('Places have a tab of their own'),
     text: N_(
-      'Take the town wall in the Building tool and click from corner to corner: the wall is laid between, with a tower at each corner, and is done when it comes round to where it began. A tower or a gatehouse put on a wall is set into it, and a gatehouse stands astride a road.',
+      'What is made in fine detail has moved out of World into a new tab, Places: the place tool, Building and Road, and the list of places, with a search by name and by kind, however many there are. World is about the world alone and fits one screen. In the Building tool the 74 kinds are in groups, with a search and the kinds you chose last.',
     ),
-    image: 'whats-new/walls.jpg',
+    image: 'whats-new/places.jpg',
   },
   {
-    id: 'group',
-    title: N_('A block of houses as one'),
+    id: 'fields',
+    title: N_('Fields of every size, and roads between them'),
     text: N_(
-      'Shift + click, or Ctrl or Cmd + drag a frame, picks several buildings: drag them together, turn them, copy them beside, change them all at once. A house takes its garden with it, houses set by hand stand wall to wall, and a building just placed is no longer changed by what you choose next.',
+      'A village’s fields are no longer a chequerboard: a long furlong lies beside two short, with strips broad in one and narrow in the next. A road is led round a neighbour’s fields, and where it must cross them, or where you draw a road over a field yourself, the field parts for it.',
     ),
-    image: 'whats-new/group.jpg',
+    image: 'whats-new/fields.jpg',
   },
 ];
 
-/** The smaller release before that one: its cards stay, under their own heading. */
-const BEFORE_IN = '1.5.1';
-const BEFORE: News[] = [
+/** The smaller releases before that one, the latest first: their cards stay, each release's under its own heading. */
+const BEFORE: { in: string; news: News[] }[] = [
   {
-    id: 'ground',
-    title: N_('Draw where a settlement stands'),
-    text: N_(
-      'When a settlement is to be placed, press “Draw its ground” and outline where it is built, in one part or several, of any shape: bent round a hill, long by a river, on both banks. Outline its fields too, as many as you like. Leave either undrawn and it is laid out by itself, as before.',
-    ),
-    image: 'whats-new/ground.jpg',
-    alpha: true,
+    in: '1.5.2',
+    news: [
+      {
+        id: 'walls',
+        title: N_('Lay a wall from corner to corner'),
+        text: N_(
+          'Take the town wall in the Building tool and click from corner to corner: the wall is laid between, with a tower at each corner, and is done when it comes round to where it began. A tower or a gatehouse put on a wall is set into it, and a gatehouse stands astride a road.',
+        ),
+        image: 'whats-new/walls.jpg',
+      },
+      {
+        id: 'group',
+        title: N_('A block of houses as one'),
+        text: N_(
+          'Shift + click, or Ctrl or Cmd + drag a frame, picks several buildings: drag them together, turn them, copy them beside, change them all at once. A house takes its garden with it, houses set by hand stand wall to wall, and a building just placed is no longer changed by what you choose next.',
+        ),
+        image: 'whats-new/group.jpg',
+      },
+    ],
   },
   {
-    id: 'snap',
-    title: N_('Roads that meet'),
-    text: N_(
-      'A road’s point put near another road stands on it, at any zoom, so junctions have no gaps and no stubs; Alt puts a point freely. A road begun on another can take its kind. And where roads meet close up, the junction is one paved place.',
-    ),
-    image: 'whats-new/junctions.jpg',
+    in: '1.5.1',
+    news: [
+      {
+        id: 'ground',
+        title: N_('Draw where a settlement stands'),
+        text: N_(
+          'When a settlement is to be placed, press “Draw its ground” and outline where it is built, in one part or several, of any shape: bent round a hill, long by a river, on both banks. Outline its fields too, as many as you like. Leave either undrawn and it is laid out by itself, as before.',
+        ),
+        image: 'whats-new/ground.jpg',
+        alpha: true,
+      },
+      {
+        id: 'snap',
+        title: N_('Roads that meet'),
+        text: N_(
+          'A road’s point put near another road stands on it, at any zoom, so junctions have no gaps and no stubs; Alt puts a point freely. A road begun on another can take its kind. And where roads meet close up, the junction is one paved place.',
+        ),
+        image: 'whats-new/junctions.jpg',
+      },
+    ],
   },
 ];
 
@@ -187,6 +212,12 @@ export function WhatsNewDialog() {
       st.set({ areaMode: 'place' });
     }
     else if (n.id === 'roads' || n.id === 'snap') st.setTool('road');
+    else if (n.id === 'places') st.set({ task: 'places', taskPanelOpen: true });
+    else if (n.id === 'fields') {
+      st.setTool('area');
+      st.set({ areaMode: 'place' });
+      st.notify(t('Place a frame, enter the place, and press Generate on the bar over the map: a village or a farm comes with its fields'));
+    }
     else if (n.id === 'walls') {
       const wall = kindOf('wall');
       st.setTool('building');
@@ -270,8 +301,12 @@ export function WhatsNewDialog() {
       <div className="whats-new">
         <h4 className="whats-new-earlier first">{t('New in {v}', { v: NEWS_SINCE })}</h4>
         {LATEST.map(card)}
-        <h4 className="whats-new-earlier">{t('In {v}', { v: BEFORE_IN })}</h4>
-        {BEFORE.map(card)}
+        {BEFORE.map((b) => (
+          <Fragment key={b.in}>
+            <h4 className="whats-new-earlier">{t('In {v}', { v: b.in })}</h4>
+            {b.news.map(card)}
+          </Fragment>
+        ))}
         <h4 className="whats-new-earlier">{t('In {v}', { v: ANNOUNCEMENT })}</h4>
         {NEWS.map((n) => (
           <Fragment key={n.id}>

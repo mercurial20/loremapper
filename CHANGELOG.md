@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.3-alpha.1] — 2026-12-07
+
+### Added
+
+- **Places, a tab of their own.** What is made in fine detail has a tab on the rail after Countries: the place tool («New place»), Building and Road, and the list of places. The frames of places show on the map while it is open. The road is a tool of Countries and of Places: taken up in Places it leaves Places open, so a town’s streets and houses are drawn in turn with no change of panel.
+- **A list of places that holds hundreds.** The place picked is told once, in a card: its name, kind, size, cell and weight, with Enter or Leave, Size, rename and delete. Under it the places are names to pick from, a line each: a click picks a place and shows it on the map, a double click enters it. Above the list, a search by name and the kinds there are, each with its count. The list is in the order of its names and is shown fifty at a time.
+- **The Building tool’s kinds in groups, with a search.** Of the 74 kinds one group is shown at a time, chosen by a row of the groups’ names; above it a search by name and the four kinds chosen last. The shape’s settings are folded into three lines that tell what they are set to: «Size and turn», «Roof», «It stands». The tool’s help is folded at the foot under «How to use».
+- **Fields of differing sizes.** A village’s fields were a chequerboard: every furlong 200 m by 200 m, of ten strips of 20 m. Now its ploughland lies in two to five great fields, each going out from the houses its own way, and a great field is parted unevenly into furlongs: a long one beside two short, sides of some 60 to 320 m, strips 15 to 30 m broad, of one breadth within a furlong. A farm’s holding is parted the same way. As much is ploughed as before.
+
+### Changed
+
+- **World is about the world alone.** «Generate world» and «Map settings» at its head, the lands and seas, the height layer and the picture to trace from: it fits one screen. It has no tools of its own: places, buildings and the list of places are in Places. Gone from it, as said twice: «All maps» (in the top bar), the second switch of units (in the top bar), «Place an area» under the list (the tool is at the head of Places).
+- **With a tool in hand, the Places panel is that tool’s settings alone.** The list is folded into one line, «All places», that puts the tool down and brings the list back as it was left: its search, its kind, how far it was shown. Nothing in the panel scrolls but the panel itself.
+- **One word for one thing: a place.** What was a detail area in one text, a place in another and an area in a third is a place in all of them. Maps made before keep the names their places have.
+- **A road is led round a neighbour’s fields.** A road from a new settlement to its neighbours goes round the fields that are there where the way round is not more than thrice as long, and takes a road that is there through them before it makes a way of its own.
+
+### Fixed
+
+- **A road no longer runs over a field.** A settlement’s own fields gave way to its roads, but a road made later did not part a field that was there: built after a farm, a village led its road over the farm’s strips. Now the strips under a new road are parted, cut back from its verge on either side, for the roads and streets of a settlement just built and for a road drawn by hand with the Road tool; undone, the field is whole again.
+- **Two settlements’ fields no longer lie on each other.** A new settlement’s fields are not laid where a neighbour ploughs already.
+- **<kbd>J</kbd> takes up the Building tool.** Its button showed the letter, and the key did nothing.
+- **The lands’ hint named a tool that is no more.** It names Select.
+
 ## [1.5.2-alpha.1] — 2026-12-07
 
 ### Added
@@ -535,7 +558,8 @@ First public beta.
 - Export to PNG (current view or whole planet, complete map or revealed areas only), 16/8-bit heightmap PNG, and `.loremap` project archives with re-import.
 - Docker image (nginx) and `compose.yaml` for one-command self-hosting.
 
-[Unreleased]: https://github.com/mercurial20/loremapper/compare/v1.5.2-alpha.1...HEAD
+[Unreleased]: https://github.com/mercurial20/loremapper/compare/v1.5.3-alpha.1...HEAD
+[1.5.3-alpha.1]: https://github.com/mercurial20/loremapper/compare/v1.5.2-alpha.1...v1.5.3-alpha.1
 [1.5.2-alpha.1]: https://github.com/mercurial20/loremapper/compare/v1.5.1-alpha.2...v1.5.2-alpha.1
 [1.5.1-alpha.2]: https://github.com/mercurial20/loremapper/compare/v1.5.1-alpha.1...v1.5.1-alpha.2
 [1.5.1-alpha.1]: https://github.com/mercurial20/loremapper/compare/v1.5.0-alpha.5...v1.5.1-alpha.1
