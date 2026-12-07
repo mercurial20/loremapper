@@ -143,6 +143,8 @@ const LANE_WIDTH_M = 3;
 /** Water this near the village's middle, metres, shapes the village; a street along water keeps this far from it. */
 const WATER_NEAR_M = 260;
 const WATER_KEEP_M = 62;
+/** A fishing village's street keeps this far from the shore, metres: room for a row of houses and the boats' ground. */
+const FISHER_KEEP_M = 42;
 /** A river no broader than this, metres, may be bridged: a village may lie on both its banks. */
 const BRIDGE_MOST_M = 110;
 
@@ -378,15 +380,17 @@ export function layStreets(env: VillageEnv, eco: Economy, rnd: () => number): La
 
   if ((form === 'waterside' || form === 'banks') && water) {
     // ---- along the water: the street begins a little back from the bank, down from the middle if the middle is far, and follows the shore
+    // (a village that lives by still water at its door stands close on it, its houses' backs to the shore)
+    const keep = eco.fishing >= 1 && water.broad > BRIDGE_MOST_M ? FISHER_KEEP_M : WATER_KEEP_M;
     let at: [number, number] = [cx, cy];
-    for (let d = STEP_M; water.d - d >= WATER_KEEP_M; d += STEP_M) {
+    for (let d = STEP_M; water.d - d >= keep; d += STEP_M) {
       const x = cx + (Math.cos(water.a) * d) / s.mx;
       const y = cy + (Math.sin(water.a) * d) / s.my;
       if (!env.inPlace(x, y) || env.wetAt(x, y) || Math.abs(env.groundAt(x, y) - env.groundAt(...at)) / STEP_M > STEEP_ALONG) break;
       at = [x, y];
     }
     const along: [number, number] = [-Math.sin(water.a), Math.cos(water.a)];
-    const street = through(env, at, along, half, rnd, true, WATER_KEEP_M);
+    const street = through(env, at, along, half, rnd, true, keep);
     if (!street) return null;
     const main = lineOf(street, s);
     const to = roadLength(main, s);

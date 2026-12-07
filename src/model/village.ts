@@ -5,7 +5,7 @@ import { planOf, type Plot, type PlotUse } from './plots';
 import { behind, trades, varyHouses } from './settlementParts';
 import { hallOf, headOf, isTemple } from './styles';
 import { inOutlines } from './territory';
-import { layStreets, lineOf, type PlannedStreet, type TownForm, type VillageEnv, type VillageForm } from './villageStreets';
+import { breadth, layStreets, lineOf, type PlannedStreet, type TownForm, type VillageEnv, type VillageForm } from './villageStreets';
 
 export { lineOf, type PlannedStreet, type TownForm, type VillageEnv, type VillageForm } from './villageStreets';
 
@@ -102,6 +102,7 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
   // ---- every house's own plot: behind it, at right angles to its street, as deep as there is room for, fenced
   const plots: Plot[] = [];
   const chances = plotChances(eco);
+  const fisher = eco.fishing >= 1 && form === 'waterside';
   for (const b of made) {
     if (isTemple(b.kind)) continue;
     const at = behind(b, roads, s);
@@ -118,6 +119,8 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
       const plot: Plot = { id: env.newId(), x: b.x + ((ox / len) * off) / s.mx, y: b.y + ((oy / len) * off) / s.my, w: breadth, d: depth, rot, use, house: b.id, ...(crop === undefined ? {} : { crop }) };
       const plan = planOf(plot);
       if (!env.inPlace(plot.x, plot.y) || inWater(plan, s, env.wetAt) || onRoad(plan, roads, s)) continue;
+      // (a fishing village's shore is the boats' ground: no garden comes down to the water)
+      if (fisher && inWater({ ...plan, w: plan.w + 2 * SHORE_FREE_M, d: plan.d + 2 * SHORE_FREE_M }, s, env.wetAt)) continue;
       if (near.about(plot, made, Math.hypot(plot.w, plot.d) / 2 + 30).some((o) => o.id !== b.id && overlaps(plan, o, s, 0)) || plots.some((o) => overlaps(plan, planOf(o), s, 0))) continue;
       plots.push(plot);
       break;
@@ -137,6 +140,8 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
       const a = (k / 24) * 2 * Math.PI;
       const at = (m: number): [number, number] => [cx + (Math.cos(a) * m) / s.mx, cy + (Math.sin(a) * m) / s.my];
       if (env.wetAt(...at(r)) || !env.wetAt(...at(r + 14))) continue;
+      // (a wheel is turned by running water: a river, not a lake's or the sea's shore)
+      if (breadth(env, cx, cy, a, r + 14, 240) > MILL_WATER_MOST_M) continue;
       const b: Building = { id: env.newId(), x: at(r)[0], y: at(r)[1], ...kindOf('mill')!.shape, rot: a + Math.PI / 2, kind: 'mill' };
       if (!free(b)) continue;
       made.push(b);
@@ -146,7 +151,7 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
   // ---- what the village lives by, beside its houses: built about it where each belongs (see settlementParts.ts)
   let reachOut = 0;
   for (const b of made) reachOut = Math.max(reachOut, Math.hypot((b.x - cx) * s.mx, (b.y - cy) * s.my));
-  trades({ env, eco, rnd, made, plots, free, cover, tone: tones[0], reach: reachOut });
+  trades({ env, eco, rnd, made, plots, free, cover, tone: tones[0], reach: reachOut, village: true });
 
   // ---- the green: open ground by the church, the village's own
   const church = made.find((b) => isTemple(b.kind));
@@ -183,6 +188,10 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
  * real village's reach a kilometre and more (some ten hectares of ploughland to a household);
  * here they are held to what a place of a couple of kilometres has room for.
  */
+/** A fishing village keeps this much of its shore free of gardens, metres: where the boats are drawn up and the nets dried. */
+const SHORE_FREE_M = 18;
+/** A water mill stands by water no broader than this, metres: a river; a lake's or the sea's shore turns no wheel. */
+const MILL_WATER_MOST_M = 120;
 const FIELDS_LEAST_M = 620;
 const FIELDS_MOST_M = 900;
 /** A furlong's side and a strip's breadth, metres; a strip is cut where it meets what it may not lie on, and a piece shorter than this is left out. */

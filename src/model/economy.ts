@@ -28,12 +28,13 @@ export function economyOf(about: Surroundings): Economy {
   const barren = desert + snow + rock + swamp;
   // (hill land is grazed, not ploughed)
   const hilly = clamp(about.slope / 0.1);
+  // (a lake a few minutes' walk off is fished; one at the door is lived by, and less is ploughed)
+  const fishing = about.stillM < 300 ? 1 : about.stillM < 700 ? 0.6 : about.riverM < 250 ? 0.4 : 0;
   return {
-    arable: clamp(0.35 + 0.65 * farm + 0.25 * grass + 0.1 * steppe - 0.45 * forest - 0.7 * barren - 0.5 * hilly, 0.08),
+    arable: clamp(0.35 + 0.65 * farm + 0.25 * grass + 0.1 * steppe - 0.45 * forest - 0.7 * barren - 0.5 * hilly - (fishing >= 1 ? 0.2 : 0), 0.08),
     herds: clamp(0.15 + 0.75 * steppe + 0.25 * grass + 0.35 * hilly + 0.2 * desert - 0.1 * forest),
     forest: clamp(1.2 * forest),
-    // (a lake a few minutes' walk off is fished; one at the door is lived by)
-    fishing: about.stillM < 300 ? 1 : about.stillM < 700 ? 0.6 : about.riverM < 250 ? 0.4 : 0,
+    fishing,
   };
 }
 

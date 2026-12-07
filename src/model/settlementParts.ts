@@ -2,7 +2,7 @@ import { kindOf, type Building, type BuildingShape, type RoofCover, type Scale }
 import { inWater, nearestOnRoad, overlaps, type RoadLine } from './buildingRules';
 import { pick, type Economy } from './economy';
 import { planOf, type Plot } from './plots';
-import type { VillageEnv } from './villageStreets';
+import { nearestWater, type VillageEnv } from './villageStreets';
 
 /*
  * What villages and towns are made of alike: the ground behind a house, where its plot lies; and
@@ -47,6 +47,8 @@ export interface TradesOf {
   cover: RoofCover;
   tone: number;
   reach: number;
+  /** A village, not a town: one at the door of a lake or the sea is a fishing village, with a boat to every few houses and a pier of its own. */
+  village?: boolean;
 }
 
 /** What a settlement lives by, beside its houses: built about it where each belongs (see model/economy.ts). */
@@ -115,22 +117,52 @@ export function trades(ctx: TradesOf): void {
   if (eco.fishing > 0) {
     // (by the water: boathouses end on to the shore, a jetty out from each, the nets on racks beside)
     let placed = 0;
+    // (a village at the door of still water lives by it: a boat to every five houses, and no fewer than a fished lake's four)
+    const fisher = !!ctx.village && eco.fishing >= 1;
+    const boats = fisher ? Math.min(12, Math.max(4, Math.round(made.filter((b) => !b.kind || b.kind.startsWith('house')).length / 5))) : 1 + Math.round(3 * eco.fishing);
+    let first: { a: number; r: number } | null = null;
     // (the shore is looked for closely, every few metres out and every five degrees round: by a town the shore at hand is
     // built up, and a boathouse stands where there is still room, which a coarser search stepped over)
-    shore: for (let r = 30; r <= 720 && placed < 1 + Math.round(3 * eco.fishing); r += 8)
+    shore: for (let r = 30; r <= 720 && placed < boats; r += 8)
       for (let k = 0; k < 72; k++) {
         const a = (k / 72) * 2 * Math.PI;
         const at = (m: number): [number, number] => [cx + (Math.cos(a) * m) / s.mx, cy + (Math.sin(a) * m) / s.my];
         if (env.wetAt(...at(r)) || !env.wetAt(...at(r + 9)) || !env.wetAt(...at(r + 24))) continue;
-        const boat: Building = { id: env.newId(), ...kind('boathouse'), x: at(r - 2)[0], y: at(r - 2)[1], rot: a };
+        // (end on to the shore as it runs there, which is not always the way from the village's middle)
+        const [bx, by] = at(r - 2);
+        const shore = nearestWater(env, bx, by, 30);
+        const to = shore && shore.d <= 14 ? shore.a : a;
+        const out = (m: number, side = 0): [number, number] => [bx + (Math.cos(to) * m - Math.sin(to) * side) / s.mx, by + (Math.sin(to) * m + Math.cos(to) * side) / s.my];
+        const boat: Building = { id: env.newId(), ...kind('boathouse'), x: bx, y: by, rot: to };
         if (!clearOf(boat) || made.some((o) => o.kind === 'boathouse' && Math.hypot((o.x - boat.x) * s.mx, (o.y - boat.y) * s.my) < 28)) continue;
         made.push(boat);
+        first ??= { a, r };
         // (the water begins somewhere within those nine metres: the jetty starts on the land and runs out)
-        plots.push({ id: env.newId(), x: at(r + 13)[0], y: at(r + 13)[1], w: 20, d: 2.6, rot: a, use: 'jetty' });
-        const racks: Plot = { id: env.newId(), x: at(r - 2)[0] - (10 * Math.sin(a)) / s.mx, y: at(r - 2)[1] + (10 * Math.cos(a)) / s.my, w: 12, d: 9, rot: a, use: 'racks' };
+        plots.push({ id: env.newId(), x: out(15)[0], y: out(15)[1], w: 20, d: 2.6, rot: to, use: 'jetty' });
+        const racks: Plot = { id: env.newId(), x: out(0, 10)[0], y: out(0, 10)[1], w: 12, d: 9, rot: to, use: 'racks' };
         if (!inWater(planOf(racks), s, env.wetAt) && !made.some((o) => overlaps(planOf(racks), o, s, 1)) && !plots.some((o) => overlaps(planOf(racks), planOf(o), s, 1))) plots.push(racks);
-        if (++placed >= 1 + Math.round(3 * eco.fishing)) break shore;
+        if (++placed >= boats) break shore;
       }
+    // (a fishing village's own pier, where the catch is landed: the longest, by the boathouses nearest the village, out
+    // to water that floats a laden boat; the smokehouse stands at its foot)
+    if (fisher && first) {
+      pier: for (let r = Math.max(14, first.r - 40); r <= first.r + 160; r += 6)
+        for (let k = 0; k < 72; k++) {
+          const a = first.a + (((k % 2 ? 1 : -1) * Math.ceil(k / 2)) / 72) * 2 * Math.PI;
+          const at = (m: number, side = 0): [number, number] => [cx + (Math.cos(a) * m - Math.sin(a) * side) / s.mx, cy + (Math.sin(a) * m + Math.cos(a) * side) / s.my];
+          if (env.wetAt(...at(r)) || !env.wetAt(...at(r + 8)) || !env.wetAt(...at(r + 20)) || !env.wetAt(...at(r + 38))) continue;
+          const pier: Plot = { id: env.newId(), x: at(r + 18)[0], y: at(r + 18)[1], w: 40, d: 3.8, rot: a, use: 'jetty' };
+          if (plots.some((o) => overlaps(planOf(pier), planOf(o), s, 6)) || made.some((o) => overlaps(planOf(pier), o, s, 3))) continue;
+          plots.push(pier);
+          for (const side of [10, -10]) {
+            const smoke: Building = { id: env.newId(), ...kind('smokehouse'), x: at(r - 6, side)[0], y: at(r - 6, side)[1], rot: a };
+            if (inWater(smoke, s, env.wetAt) || !clearOf(smoke, 1)) continue;
+            made.push(smoke);
+            break;
+          }
+          break pier;
+        }
+    }
   }
 }
 

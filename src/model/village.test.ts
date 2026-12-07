@@ -243,6 +243,49 @@ describe('a village planned', () => {
     expect(farms.buildings.length).toBeGreaterThan(6);
   });
 
+  it('at the door of a lake or the sea is a fishing village: its street close along the shore, a boat to every few houses, a pier with its smokehouse, no garden down to the water, fewer fields, no water mill', () => {
+    const land = { grass: 1, forest: 0, farm: 0, desert: 0, swamp: 0, snow: 0, rock: 0, steppe: 0 };
+    const sea = (x: number, y: number) => m(x, y)[1] > 150;
+    const e = env({ form: undefined, wetAt: sea, about: { land, wet: 0, riverM: Infinity, stillM: 150, slope: 0.01, reliefM: 5 } });
+    const plan = planVillage(e)!;
+    expect(plan.form).toBe('waterside');
+    expect(plan.economy.fishing).toBe(1);
+    const back = (p: { x: number; y: number }) => 150 - m(p.x, p.y)[1];
+    // (the street: 30 to 60 m from the water all its length)
+    const main = plan.streets.find((st) => st.main)!;
+    for (const p of main.points) {
+      expect(150 - m(...p)[1]).toBeGreaterThan(30);
+      expect(150 - m(...p)[1]).toBeLessThan(60);
+    }
+    // (boats: a boathouse to every five houses or so, four at the least, each end on to the water with a jetty over it)
+    const boats = plan.buildings.filter((b) => b.kind === 'boathouse');
+    const houses = plan.buildings.filter((b) => !b.kind || b.kind.startsWith('house'));
+    expect(boats.length).toBeGreaterThanOrEqual(Math.min(4, Math.round(houses.length / 5)));
+    expect(boats.length).toBeGreaterThanOrEqual(4);
+    for (const b of boats) {
+      expect(back(b)).toBeLessThan(14);
+      expect(Math.abs(Math.sin(b.rot))).toBeGreaterThan(0.95);
+    }
+    // (the pier: the longest jetty, out over the water; a smokehouse by its foot)
+    const jetties = plan.plots.filter((p) => p.use === 'jetty');
+    expect(jetties.length).toBeGreaterThanOrEqual(boats.length + 1);
+    const pier = jetties.slice().sort((a, b) => b.w - a.w)[0];
+    expect(pier.w).toBeGreaterThanOrEqual(36);
+    expect(back(pier)).toBeLessThan(0);
+    const smoke = plan.buildings.find((b) => b.kind === 'smokehouse')!;
+    expect(smoke).toBeTruthy();
+    expect(Math.hypot((smoke.x - pier.x) * s.mx, (smoke.y - pier.y) * s.my)).toBeLessThan(40);
+    // (the shore is the boats\u2019: no garden, orchard or pen within 10 m of the water)
+    for (const p of plan.plots) if (p.use === 'garden' || p.use === 'orchard' || p.use === 'pen') expect(back(p) - p.d / 2).toBeGreaterThan(10);
+    // (a wheel is not turned by a lake)
+    expect(plan.buildings.some((b) => b.kind === 'mill')).toBe(false);
+    for (const b of plan.buildings) expect(sea(b.x, b.y)).toBe(false);
+    // (it ploughs less than the same village inland would)
+    const inland = planVillage(env({ form: undefined, about: { land, wet: 0, riverM: Infinity, stillM: Infinity, slope: 0.01, reliefM: 5 } }))!;
+    expect(plan.economy.arable).toBeLessThan(inland.economy.arable);
+    expect(plan.fields.rM).toBeLessThan(inland.fields.rM);
+  });
+
   it('is not planned in water, or where there is no room', () => {
     expect(planVillage(env({ wetAt: () => true }))).toBeNull();
     expect(planVillage(env({ inPlace: (x, y) => Math.hypot(...m(x, y)) < 30 }))).toBeNull();
