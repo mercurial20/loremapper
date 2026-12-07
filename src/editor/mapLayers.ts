@@ -76,7 +76,7 @@ export function buildLayers(renderer: MapRenderer, model: TerrainModel): Layers 
   const overlay = new OverlayLayer(model.geo, (id) => labels.bounds(id));
   {
     const st = useEditor.getState();
-    overlay.set({ areas: { show: st.task === 'world' || st.tool === 'area', active: null, hover: null, handles: st.tool === 'area' } });
+    overlay.set({ areas: { show: st.task === 'places' || st.tool === 'area', active: null, hover: null, handles: st.tool === 'area' } });
   }
   // the tracing picture sits on the terrain, under borders, rivers and symbols
   const reference = new ReferenceLayer((id) => assetLibrary.referenceBlob(id), () => renderer.requestRender());

@@ -21,7 +21,7 @@ export function AreaDialog() {
   const r = useEditor((s) => s.areaPending);
   const units = useEditor((s) => s.units);
   const areas = useDoc((s) => s.doc.areas);
-  const [name, setName] = useState(() => nextAreaName(areas, t('Detail area')));
+  const [name, setName] = useState(() => nextAreaName(areas, t('Place')));
   const close = () => set({ dialog: null, areaPending: null });
   if (!r || !editor.model) return null;
   const c = check(r);
@@ -31,7 +31,7 @@ export function AreaDialog() {
   const w = placeWeight(wKm, hKm, cellM);
   const heavy = Math.max(wKm, hKm) > HEAVY_KM;
   const create = () => {
-    const id = createArea(r, name.trim() || nextAreaName(areas, t('Detail area')));
+    const id = createArea(r, name.trim() || nextAreaName(areas, t('Place')));
     if (!id) return;
     close();
     // (the place is made: the pointer no longer carries the frame of another one, and the way into this one is shown in plain sight)
@@ -40,7 +40,7 @@ export function AreaDialog() {
   };
   return (
     <Modal
-      title={t('New detail area')}
+      title={t('New place')}
       onClose={close}
       footer={
         <div className="btn-row end">
@@ -48,7 +48,7 @@ export function AreaDialog() {
             {t('Cancel')}
           </button>
           <button className="btn primary" onClick={create} disabled={!!c.problem}>
-            {t('Create area')}
+            {t('Create place')}
           </button>
         </div>
       }

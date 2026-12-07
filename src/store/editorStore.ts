@@ -386,7 +386,7 @@ export const useEditor = create<EditorState>((set, get) => ({
       set({ viewProjection: null });
       get().notify(t('Back to the editable map: editing works in the equirectangular view'));
     }
-    const task = taskOf(tool);
+    const task = taskOf(tool, get().task);
     if (task) lastTool[task] = tool;
     set({ tool, task: task ?? get().task, prevTool: cur, assetPanelOpen: tool === 'object' ? true : get().assetPanelOpen, referenceEdit: false, ...keptOnSwitch(get(), tool) });
   },
@@ -398,8 +398,14 @@ export const useEditor = create<EditorState>((set, get) => ({
     const last = lastTool[task];
     if (last) return s.setTool(last);
     if (UNIVERSAL_TOOLS.includes(s.tool)) return;
-    // the world is looked at with Select (its one tool, for detail areas, is taken up when wanted)
-    s.setTool(task === 'world' ? 'select' : (TASK_TOOLS[task][0] ?? 'select'));
+    // (a tool of both tasks stays in hand: the road, between the countries and the places)
+    if (TASK_TOOLS[task].includes(s.tool)) {
+      lastTool[task] = s.tool;
+      return;
+    }
+    // the world has no tools of its own, and places are looked at with Select: a click with the
+    // place tool makes a place, so it is taken up when wanted
+    s.setTool(task === 'places' ? 'select' : (TASK_TOOLS[task][0] ?? 'select'));
   },
   deselect() {
     set({ selection: [], inspect: null, selectedLake: null });

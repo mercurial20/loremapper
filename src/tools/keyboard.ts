@@ -12,7 +12,7 @@ import { ICON_SHARE_MAX, ICON_SHARE_MIN } from '../model/names';
 import { dropPreview } from '../editor/village';
 import { useDoc } from '../store/docStore';
 import { brushGroupOf, togglePanel, useEditor } from '../store/editorStore';
-import type { ToolId } from '../store/tools';
+import { TOOL_KEYS } from '../store/tools';
 import type { AreaTool } from './areaTool';
 import type { DrawTool } from './drawTool';
 import type { MeasureTool } from './measureTool';
@@ -25,31 +25,6 @@ function isTyping(e: KeyboardEvent) {
   if (!t) return false;
   return t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT';
 }
-
-/** The letter of each tool. */
-const TOOL_KEYS: Record<string, ToolId> = {
-  v: 'select',
-  h: 'pan',
-  r: 'raise',
-  l: 'lower',
-  s: 'smooth',
-  f: 'flatten',
-  m: 'ridge',
-  b: 'paint',
-  e: 'erase',
-  w: 'river',
-  k: 'lake',
-  d: 'road',
-  n: 'border',
-  o: 'object',
-  t: 'label',
-  g: 'territory',
-  x: 'fog',
-  i: 'select',
-  u: 'measure',
-  p: 'peak',
-  a: 'area',
-};
 
 /** The keys: shortcuts of the editor, of the draft being drawn and of the brushes, and the tools' letters. */
 export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure: MeasureTool, area: AreaTool, building: { endWall(): boolean }) {

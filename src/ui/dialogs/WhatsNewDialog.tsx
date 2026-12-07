@@ -77,7 +77,7 @@ const NEWS: News[] = [
     id: 'towns',
     title: N_('Villages, towns and cities, generated'),
     text: N_(
-      'In a detail place, generate a village, a market town, a city or a great city of two thousand buildings: streets laid by the lie of the ground, a market square, walls and gates, a harbour, a plot behind every house and fields about. You choose the site among the best and see the plan before it is built; then all of it is yours to change. Place an area, enter it from the list of areas, and press Generate on the bar over the map.',
+      'In a detail place, generate a village, a market town, a city or a great city of two thousand buildings: streets laid by the lie of the ground, a market square, walls and gates, a harbour, a plot behind every house and fields about. You choose the site among the best and see the plan before it is built; then all of it is yours to change. Take New place in Places, click the map, enter the place, and press Generate on the bar over the map.',
     ),
     image: 'whats-new/towns.jpg',
     alpha: true,
@@ -87,7 +87,7 @@ const NEWS: News[] = [
     id: 'settle',
     title: N_('A land settled in one drag'),
     text: N_(
-      'Drag a frame over a country: towns, villages, castles, monasteries and lone farms are set where people would have settled, each on ground of its own, joined by roads. You are told how many before anything is built, and one Undo takes it all away. World → Place an area → A settled land.',
+      'Drag a frame over a country: towns, villages, castles, monasteries and lone farms are set where people would have settled, each on ground of its own, joined by roads. You are told how many before anything is built, and one Undo takes it all away. Places → New place → A settled land.',
     ),
     image: 'whats-new/settle.jpg',
     alpha: true,
@@ -149,7 +149,7 @@ const EARLIER: News[] = [
   {
     id: 'areas',
     title: N_('Places in fine detail'),
-    text: N_('Mark a place, from a few hundred metres to tens of kilometres across, and it gets a much finer grid of its own, down to about a metre a cell: a city, a battle site, close-up relief. World → Place an area.'),
+    text: N_('Mark a place, from a few hundred metres to tens of kilometres across, and it gets a much finer grid of its own, down to about a metre a cell: a city, a battle site, close-up relief. Places → New place.'),
     image: 'whats-new/areas.jpg',
     alpha: true,
   },
@@ -213,7 +213,7 @@ export function WhatsNewDialog() {
     } else if (n.id === 'towns') {
       st.setTool('area');
       st.set({ areaMode: 'place' });
-      st.notify(t('Place a frame, enter the place from the list of areas, and press Generate on the bar over the map'));
+      st.notify(t('Place a frame, enter the place from the list of places, and press Generate on the bar over the map'));
     } else if (n.id === 'steads') st.setTool('building');
   };
   const card = (n: News) => (

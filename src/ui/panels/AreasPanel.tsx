@@ -1,4 +1,4 @@
-import { LogIn, LogOut, Maximize2, Pencil, SquareDashed, Trash2 } from 'lucide-react';
+import { LogIn, LogOut, Maximize2, Pencil, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatLength } from '../../core/units';
@@ -98,8 +98,8 @@ function AreaRow({ a }: { a: DetailArea }) {
       <button
         className="icon-btn"
         onClick={() => (inside ? set({ insideArea: null, activeArea: a.id }) : enterArea(a.id, 'panel'))}
-        aria-label={inside ? t('Leave the area') : t('Work inside the area')}
-        title={inside ? t('Leave the area (Esc)') : t('Work inside the area: relief brushes shape its own fine grid')}
+        aria-label={inside ? t('Leave the place') : t('Work inside the place')}
+        title={inside ? t('Leave the place (Esc)') : t('Work inside the place: relief brushes shape its own fine grid')}
       >
         {inside ? <LogOut size={13} /> : <LogIn size={13} />}
       </button>
@@ -143,8 +143,6 @@ function AreaRow({ a }: { a: DetailArea }) {
 export function AreasList() {
   const { t } = useTranslation();
   const areas = useDoc((s) => s.doc.areas);
-  const tool = useEditor((s) => s.tool);
-  const setTool = useEditor((s) => s.setTool);
   const [storage, setStorage] = useState<{ usage: number; quota: number } | null>(null);
   const list = Object.values(areas).sort((a, b) => a.createdAt - b.createdAt);
   // (worked out again when the areas change; the rest of the map is not watched here)
@@ -161,12 +159,7 @@ export function AreasList() {
           ))}
         </ul>
       ) : (
-        <p className="hint">{t('No detail areas yet. An area is a place with a much finer grid of its own: a city, a battle site, close-up relief.')}</p>
-      )}
-      {tool !== 'area' && (
-        <button className="btn small" onClick={() => setTool('area')}>
-          <SquareDashed size={13} /> {t('Place an area')}
-        </button>
+        <p className="hint">{t('No places yet. A place has a much finer grid of its own: a city, a battle site, close-up relief. Take “New place” above and click the map.')}</p>
       )}
       <p className="hint">
         {t('This map: {size}', { size: formatBytes(bytes) })}

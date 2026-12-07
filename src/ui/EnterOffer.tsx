@@ -34,7 +34,7 @@ export function EnterOffer() {
     <div className="projection-banner place-bar enter-offer" role="status" onMouseEnter={() => setHeldFor(id)} onMouseLeave={() => setHeldFor(null)}>
       <SquareDashed size={14} /> <b>{name}</b>
       <span>{t('is made. Enter it to generate a settlement or to shape its land')}</span>
-      <button className="btn small primary" onClick={() => enterArea(id, 'offer')} title={t('Work inside the area (a double click on it with Select does the same)')}>
+      <button className="btn small primary" onClick={() => enterArea(id, 'offer')} title={t('Work inside the place (a double click on it with Select does the same)')}>
         <LogIn size={13} /> {t('Enter')}
       </button>
       <button className="icon-btn" onClick={() => set({ enterOffer: null })} aria-label={t('Close')} title={t('Close')}>

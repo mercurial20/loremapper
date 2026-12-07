@@ -49,7 +49,7 @@ function ExpandOldAreaDialog() {
   const most = largestSideKm(geo, inner.y + inner.h / 2, cells);
   const preset = GROW_TO_KM.find((km) => size.w === km && size.h === km);
   const make = () => {
-    if (!createArea(rect, nextAreaName(areas, t('Detail area')), cells)) return;
+    if (!createArea(rect, nextAreaName(areas, t('Place')), cells)) return;
     close();
     flyTo(rect);
   };

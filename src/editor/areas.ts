@@ -47,19 +47,19 @@ export function check(r: Rect, self?: string, cells?: number): AreaCheck {
 export function problemText(c: AreaCheck, r: Rect, short = false): string {
   switch (c.problem) {
     case 'edge':
-      return t('An area must lie on the map');
+      return t('A place must lie on the map');
     case 'cross':
-      return short ? t('Crosses the edge of another area') : t('Areas may lie apart or one inside another, not across another’s edge');
+      return short ? t('Crosses the edge of another place') : t('Places may lie apart or one inside another, not across another’s edge');
     case 'small':
-      return t('An area is at least {km} across', { km: formatLength(AREA_MIN_KM, useEditor.getState().units) });
+      return t('A place is at least {km} across', { km: formatLength(AREA_MIN_KM, useEditor.getState().units) });
     case 'coarse':
       // (a place on the lattice within another: their cells are the same)
       if (c.lattice && c.parent?.lattice) return t('“{name}” is a detail place already', { name: c.parent.name });
       return c.parent
-        ? t('Too big for an area inside “{name}”', { name: c.parent.name })
-        : t('Too big: here an area is at most {km} across', { km: formatLength(largestSideKm(model().geo, r.y + r.h / 2, AREA_CELLS_FINE), useEditor.getState().units) });
+        ? t('Too big for a place inside “{name}”', { name: c.parent.name })
+        : t('Too big: here a place is at most {km} across', { km: formatLength(largestSideKm(model().geo, r.y + r.h / 2, AREA_CELLS_FINE), useEditor.getState().units) });
     case 'holds':
-      return t('An area inside it would be no finer than it');
+      return t('A place inside it would be no finer than it');
     case 'big':
       return t('A detail place is at most {km} across', { km: formatLength(PLACE_MAX_KM, useEditor.getState().units) });
     default:
@@ -99,7 +99,7 @@ export function createArea(r: Rect, name: string, cells?: number): string | null
   const id = 'area-' + crypto.randomUUID().slice(0, 8);
   const f = c.rect ?? r;
   const area: DetailArea = { id, name, kind: 'relief', x: f.x, y: f.y, w: f.w, h: f.h, cells: cells ?? Math.round(Math.max(f.w, f.h) * c.lattice!), ...(cells ? {} : { lattice: c.lattice }), createdAt: Date.now() };
-  useDoc.getState().commit(t('Add detail area'), (doc) => ({ areas: relinkAreas(model().geo, { ...doc.areas, [id]: area }) }));
+  useDoc.getState().commit(t('Add a place'), (doc) => ({ areas: relinkAreas(model().geo, { ...doc.areas, [id]: area }) }));
   useEditor.getState().set({ activeArea: id });
   return id;
 }
@@ -120,7 +120,7 @@ export function resizeArea(id: string, r: Rect): boolean {
   if (!a) return false;
   const st = useEditor.getState();
   if (a.baked && !a.lattice) {
-    st.notify(t('An area with relief keeps its frame'), 'error');
+    st.notify(t('A place with relief keeps its frame'), 'error');
     return false;
   }
   const c = check(r, id, a.lattice ? undefined : a.cells);
@@ -135,7 +135,7 @@ export function resizeArea(id: string, r: Rect): boolean {
   const geo = model().geo;
   const was = rectKm(geo, a);
   const hidden = areaLands.get(id)?.hiddenTiles ?? 0;
-  useDoc.getState().commit(t('Resize detail area'), (doc) => ({ areas: relinkAreas(geo, { ...doc.areas, [id]: { ...doc.areas[id], x: f.x, y: f.y, w: f.w, h: f.h, cells } }) }));
+  useDoc.getState().commit(t('Resize a place'), (doc) => ({ areas: relinkAreas(geo, { ...doc.areas, [id]: { ...doc.areas[id], x: f.x, y: f.y, w: f.w, h: f.h, cells } }) }));
   if (!a.lattice) return true;
   const now = rectKm(geo, f);
   if ((areaLands.get(id)?.hiddenTiles ?? 0) > hidden) st.notify(t('What was made outside the new frame is hidden, not removed: it comes back when the frame is drawn over it again.'));
@@ -177,7 +177,7 @@ export function enterArea(id: string, via: 'offer' | 'double_click' | 'panel') {
 export function renameArea(id: string, name: string) {
   const a = useDoc.getState().doc.areas[id];
   if (!a || !name.trim() || name === a.name) return;
-  useDoc.getState().commit(t('Rename detail area'), (doc) => ({ areas: { ...doc.areas, [id]: { ...doc.areas[id], name: name.trim() } } }));
+  useDoc.getState().commit(t('Rename a place'), (doc) => ({ areas: { ...doc.areas, [id]: { ...doc.areas[id], name: name.trim() } } }));
 }
 
 /**
@@ -192,7 +192,7 @@ export function deleteArea(id: string) {
   const sets = new Set<string>();
   for (const b of Object.values(buildingsOf(area))) if (b.set) sets.add(b.set);
   const within = (p: [number, number]) => p[0] >= area.x && p[1] >= area.y && p[0] <= area.x + area.w && p[1] <= area.y + area.h;
-  useDoc.getState().commit(t('Delete detail area'), (doc) => {
+  useDoc.getState().commit(t('Delete a place'), (doc) => {
     const { [id]: _gone, ...rest } = doc.areas;
     const paths = Object.fromEntries(Object.entries(doc.paths).filter(([, p]) => p.kind !== 'road' || !(p.settlement ? sets.has(p.settlement) : p.id.startsWith('v-') && p.points.every((q) => within([q[0], q[1]])))));
     return { areas: relinkAreas(model().geo, rest), ...(Object.keys(paths).length < Object.keys(doc.paths).length ? { paths } : {}) };

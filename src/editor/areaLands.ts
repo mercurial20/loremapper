@@ -388,7 +388,7 @@ class AreaLands {
       }
       if (rect) {
         id = 'area-' + crypto.randomUUID().slice(0, 8);
-        const area: DetailArea = { id, name: nextAreaName(areas, t('Detail area')), kind: 'relief', x: rect.x, y: rect.y, w: rect.w, h: rect.h, cells: Math.round(Math.max(rect.w, rect.h) * lattice), lattice, createdAt: Date.now() };
+        const area: DetailArea = { id, name: nextAreaName(areas, t('Place')), kind: 'relief', x: rect.x, y: rect.y, w: rect.w, h: rect.h, cells: Math.round(Math.max(rect.w, rect.h) * lattice), lattice, createdAt: Date.now() };
         before = areas;
         setAreas(relinkAreas(geo, { ...areas, [id]: area }));
       }
@@ -691,7 +691,7 @@ class AreaLands {
     const area = useDoc.getState().doc.areas[id];
     if (!area || !this.renderer) return;
     if (this.insideId && this.insideId !== id) this.leave();
-    st.set({ busy: area.baked ? t('Opening the area…') : t('Making the area’s relief…'), busyCancel: null });
+    st.set({ busy: area.baked ? t('Opening the place…') : t('Making the place’s relief…'), busyCancel: null });
     let land: AreaLand | null = null;
     try {
       land = await this.open(id);
@@ -717,7 +717,7 @@ class AreaLands {
     st.notify(t('Inside “{name}”: brushes shape its own fine grid. Esc leaves it.', { name: area.name }));
   }
 
-  /** Leave the area being worked in: the view is free again, the brushes as they were. */
+  /** Leave the place being worked in: the view is free again, the brushes as they were. */
   leave() {
     const id = this.insideId;
     if (!id) return;

@@ -1,8 +1,8 @@
-import { Download, FolderOpen, Settings2, WandSparkles } from 'lucide-react';
+import { Download, Settings2, WandSparkles } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SystemLayerId } from '../model/types';
-import { TASK_TOOLS, UNIVERSAL_TOOLS, taskOf, type TaskId, type ToolId } from '../store/tools';
+import { TASK_TOOLS, UNIVERSAL_TOOLS, type TaskId, type ToolId } from '../store/tools';
 import { useEditor } from '../store/editorStore';
 import { useDrawProbes } from '../store/viewInfo';
 import { Segmented, Toggle } from './controls/controls';
@@ -16,8 +16,10 @@ import { ViewMenu } from './topbar/ViewMenu';
 
 /**
  * The left side of the editor: a rail with the tools at hand everywhere and the tasks (world,
- * relief, water, climate, countries, names, display), and beside it the open task's panel: its
- * tools, the settings of the tool in hand, what else the task needs, and its layers.
+ * relief, water, climate, countries, places, names, display), and beside it the open task's
+ * panel: its tools, the settings of the tool in hand, what else the task needs, and its layers.
+ * A task holds one kind of work: the world is generated and measured in World, and what is made
+ * in fine detail (places, their buildings and streets) is in Places.
  */
 
 /** Each task's own layers (Display lists all of them). */
@@ -27,6 +29,7 @@ const TASK_LAYERS: Record<TaskId, SystemLayerId[] | null> = {
   water: ['paths'],
   climate: ['biomes'],
   realms: ['territories', 'roads', 'objects'],
+  places: ['roads', 'objects'],
   names: ['labels', 'peaks'],
   show: null,
 };
@@ -101,31 +104,19 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function WorldPart() {
+/** What is done to the world as a whole: the head of the World task, above all else in it. */
+function WorldActions() {
   const { t } = useTranslation();
   const set = useEditor((s) => s.set);
   return (
-    <>
-      <div className="task-actions">
-        <button className="btn primary" onClick={() => set({ dialog: 'generate' })}>
-          <WandSparkles size={15} /> {t('Generate world')}…
-        </button>
-        <div className="btn-row">
-          <button className="btn small" onClick={() => set({ dialog: 'planet' })}>
-            <Settings2 size={13} /> {t('Map settings')}
-          </button>
-          <button className="btn small" onClick={() => set({ dialog: 'projects' })}>
-            <FolderOpen size={13} /> {t('All maps')}
-          </button>
-        </div>
-      </div>
-      <Part title={t('Detail areas')}>
-        <AreasList />
-      </Part>
-      <Part title={t('Lands & seas')}>
-        <LandsList />
-      </Part>
-    </>
+    <div className="task-actions">
+      <button className="btn primary" onClick={() => set({ dialog: 'generate' })}>
+        <WandSparkles size={15} /> {t('Generate world')}…
+      </button>
+      <button className="btn small" onClick={() => set({ dialog: 'planet' })}>
+        <Settings2 size={13} /> {t('Map settings')}
+      </button>
+    </div>
   );
 }
 
@@ -170,7 +161,7 @@ export function TaskPanel() {
   const def = TASKS.find((d) => d.id === task)!;
   const tools = TASK_TOOLS[task];
   // the settings of the tool in hand: one of this task's, or one at hand everywhere
-  const own = taskOf(tool) === task || UNIVERSAL_TOOLS.includes(tool);
+  const own = tools.includes(tool) || UNIVERSAL_TOOLS.includes(tool);
   const layers = TASK_LAYERS[task];
   return (
     <aside className="task-panel" aria-label={t(def.name)}>
@@ -178,6 +169,7 @@ export function TaskPanel() {
         <h2>{t(def.name)}</h2>
       </header>
       <div className="task-scroll">
+        {task === 'world' && <WorldActions />}
         {tools.length > 0 && (
           <div className="task-tools">
             {tools.map((id) => (
@@ -191,7 +183,16 @@ export function TaskPanel() {
             <ToolOptions />
           </Part>
         )}
-        {task === 'world' && <WorldPart />}
+        {task === 'world' && (
+          <Part title={t('Lands & seas')}>
+            <LandsList />
+          </Part>
+        )}
+        {task === 'places' && (
+          <Part title={t('Places')}>
+            <AreasList />
+          </Part>
+        )}
         {task === 'names' && (
           <Part title={t('Names on the map')}>
             <NameGroupsPanel />

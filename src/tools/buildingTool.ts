@@ -100,7 +100,7 @@ export function buildingTool(s: Session) {
     const have = placeAt(x, y);
     if (have) return have.id;
     const geo = editor.model!.geo;
-    const id = createArea(rectAround(geo, x, y, NEW_PLACE_KM, NEW_PLACE_KM), nextAreaName(useDoc.getState().doc.areas, t('Detail area')));
+    const id = createArea(rectAround(geo, x, y, NEW_PLACE_KM, NEW_PLACE_KM), nextAreaName(useDoc.getState().doc.areas, t('Place')));
     if (id) useEditor.getState().notify(t('A detail place was made here for the building'));
     return id;
   }

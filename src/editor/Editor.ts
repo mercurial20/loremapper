@@ -417,11 +417,11 @@ class Editor {
       this.peaks.push();
       renderer.requestRender();
     }
-    // detail areas show while the world task or the area tool is open, or one is worked in
+    // places show while the places task or the place tool is open, or one is worked in
     if (s.task !== prev.task || s.tool !== prev.tool || s.activeArea !== prev.activeArea || s.insideArea !== prev.insideArea) {
       const inside = s.insideArea ? useDoc.getState().doc.areas[s.insideArea] : null;
       overlay.set({
-        areas: { ...overlay.state.areas, show: s.task === 'world' || s.tool === 'area' || !!inside, active: s.insideArea ?? s.activeArea, handles: s.tool === 'area' },
+        areas: { ...overlay.state.areas, show: s.task === 'places' || s.tool === 'area' || !!inside, active: s.insideArea ?? s.activeArea, handles: s.tool === 'area' },
         dim: inside ? { x: inside.x, y: inside.y, w: inside.w, h: inside.h } : null,
       });
       renderer.requestRender();

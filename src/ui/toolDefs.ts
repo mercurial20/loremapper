@@ -1,5 +1,5 @@
 /** Toolbar tool definitions (name, shortcut, icon, help text). */
-import { CaseSensitive, CloudSun, Droplets, Eraser, Flag, Frame, Globe, Hand, Home, Mountain, MousePointer2, Ruler, Shapes, SquareDashed, Type, Waves } from 'lucide-react';
+import { CaseSensitive, Castle, CloudSun, Droplets, Eraser, Flag, Frame, Globe, Hand, Home, Mountain, MousePointer2, Ruler, Shapes, SquareDashed, Type, Waves } from 'lucide-react';
 import type { ComponentType, SVGProps } from 'react';
 import type { TaskId, ToolId } from '../store/tools';
 import {
@@ -65,10 +65,10 @@ export const TOOL_GROUPS: ToolDef[][] = [
   [
     {
       id: 'area',
-      name: N_('Detail area'),
+      name: N_('New place'),
       key: 'A',
       icon: SquareDashed,
-      help: N_('A place with a much finer grid of its own, for a city, a battle site or close-up relief. Click to place the frame, or drag to draw it; Alt + mouse wheel changes its size. From afar a click first brings you near the place. Drag a corner of the chosen area to resize it.'),
+      help: N_('A place with a much finer grid of its own, for a city, a battle site or close-up relief. Click to place the frame, or drag to draw it; Alt + mouse wheel changes its size. From afar a click first brings you near the place. Drag a corner of the chosen place to resize it.'),
     },
     {
       id: 'building',
@@ -96,6 +96,7 @@ export const TASKS: TaskDef[] = [
   { id: 'water', name: N_('Water'), icon: Droplets, help: N_('Rivers, their sources, and lakes.') },
   { id: 'climate', name: N_('Climate'), icon: CloudSun, help: N_('Forests, deserts, steppe and the rest of the land’s cover.') },
   { id: 'realms', name: N_('Countries'), icon: Flag, help: N_('Realms and their borders, roads, towns and other objects.') },
+  { id: 'places', name: N_('Places'), icon: Castle, help: N_('Places in fine detail: a town, a battle site, close-up relief. Their buildings, walls and streets.') },
   { id: 'names', name: N_('Names'), icon: CaseSensitive, help: N_('Labels, named peaks and how names look on the map.') },
   { id: 'show', name: N_('Display'), icon: Frame, help: N_('Map style, what the map shows, fog of war, all layers, export.') },
 ];

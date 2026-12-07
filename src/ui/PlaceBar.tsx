@@ -198,7 +198,7 @@ export function PlaceBar() {
       <button className="btn small" onClick={generate} title={title}>
         <Wand2 size={13} /> {t('Generate')}
       </button>
-      <button className="btn small" onClick={() => set({ insideArea: null })} title={t('Leave the area (Esc)')}>
+      <button className="btn small" onClick={() => set({ insideArea: null })} title={t('Leave the place (Esc)')}>
         {t('Leave')}
       </button>
     </div>

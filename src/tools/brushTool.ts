@@ -121,7 +121,7 @@ export function brushTool(s: Session, lake: LakeTool) {
       }
       if (s.drag === wait) s.drag = null;
       if (!got.land && got.why === 'room') {
-        useEditor.getState().notify(t('No room here for a detail place: this brush is finer than the map’s grid holds. Use a larger brush, or place an area by hand.'), 'error');
+        useEditor.getState().notify(t('No room here for a detail place: this brush is finer than the map’s grid holds. Use a larger brush, or make a place by hand.'), 'error');
         return;
       }
       if (got.land && got.made) {

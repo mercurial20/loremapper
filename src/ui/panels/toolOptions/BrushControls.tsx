@@ -165,11 +165,11 @@ function AreaUnderWorld() {
   if (!any) return null;
   return (
     <Segmented
-      label={t('Detail areas under the brush')}
+      label={t('Places under the brush')}
       value={mode}
       options={[
-        { value: 'keep', label: t('Keep their detail'), title: t('The detail sculpted in an area rides on the new land, as it was') },
-        { value: 'reset', label: t('Reset them'), title: t('The detail sculpted in an area goes where the brush changed the land') },
+        { value: 'keep', label: t('Keep their detail'), title: t('The detail sculpted in a place rides on the new land, as it was') },
+        { value: 'reset', label: t('Reset them'), title: t('The detail sculpted in a place goes where the brush changed the land') },
       ]}
       onChange={(v) => set({ areaUnderWorld: v })}
     />

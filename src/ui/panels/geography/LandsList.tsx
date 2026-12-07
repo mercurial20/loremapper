@@ -11,7 +11,6 @@ import type { RegionInfo } from '../../../terrain/geography';
 import { Hint, Segmented } from '../../controls/controls';
 import { useTranslation } from 'react-i18next';
 import { formatNumber } from '../../../i18n';
-import { UnitsToggle } from './RegionInspector';
 
 /** Every landmass (or body of water), largest first. */
 export function LandsList() {
@@ -53,17 +52,14 @@ export function LandsList() {
           </>
         )}
       </p>
-      <div className="grid2">
-        <Segmented
-          value={tab}
-          onChange={setTab}
-          options={[
-            { value: 'land', label: t('Land') },
-            { value: 'water', label: t('Water') },
-          ]}
-        />
-        <UnitsToggle compact />
-      </div>
+      <Segmented
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: 'land', label: t('Land') },
+          { value: 'water', label: t('Water') },
+        ]}
+      />
       <ul className="region-list">
         {shown.map((r) => {
           const on = inspect?.land === r.land && inspect.id === r.id;
@@ -101,7 +97,7 @@ export function LandsList() {
           {tab === 'land' ? t('Show smaller islets ({n})', { n: hidden }) : t('Show smaller lakes ({n})', { n: hidden })}
         </button>
       )}
-      <Hint>{useEditor.getState().readOnly ? t('Tap land or water on the map to see its size.') : t('Use the Info tool (I): point at land or water to see its name and size, click it for the full card.')}</Hint>
+      <Hint>{useEditor.getState().readOnly ? t('Tap land or water on the map to see its size.') : t('With Select (V), point at land or water to see its name and size; click it for the full card.')}</Hint>
     </>
   );
 }
