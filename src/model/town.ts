@@ -61,6 +61,14 @@ const LANE_M = 3.5;
 const ROAD_NEAR_M = 220;
 /** Water this near the middle, metres, shapes the town; a river no broader than the second may be bridged; a street along the shore keeps this far from it. */
 const WATER_NEAR_M = 420;
+/** How many of a walled town's gates have a suburb before them; and how far a town's suburb reaches past the wall, metres, the least and the most (a larger town's: farther, as it is larger). */
+/** A water mill stands by water no broader than this, metres (as a village's: see village.ts). */
+const MILL_WATER_MOST_M = 120;
+const SUBURB_CHANCE = 0.6;
+const SUBURB_M: [number, number] = [110, 280];
+/** A suburb of so many houses has a chapel of its own; and its inn stands within so many metres of the gate. */
+const SUBURB_CHAPEL_FROM = 22;
+const SUBURB_INN_M = 90;
 const BRIDGE_MOST_M = 110;
 const QUAY_KEEP_M = 22;
 /** A harbour town's square stands this far back from the shore, metres (times the square's size): a block of houses between it and the quay. */
@@ -347,7 +355,14 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     if (inner) walled.push(inner);
     if (outer) walled.push(outer);
   }
-  const out = walled.length ? WALL_M + 45 : 0;
+  /**
+   * How far from the middle a street out of the square reaches. A walled town's goes through the wall by a gate and on:
+   * a few houses' length past it, or, more often than not, as a suburb. A town that has outgrown its wall grows along
+   * the roads out of its gates (the faubourgs of French towns, the Vorstädte of German ones): a street of houses
+   * before the gate, lanes off it, an inn for those who come after the gates are shut, and, where it is large, a chapel
+   * of its own. Each gate's suburb is of its own length, and some gates have none.
+   */
+  const beyond = (): number => (walled.length ? WALL_M + (rnd() < SUBURB_CHANCE ? (SUBURB_M[0] + rnd() * (SUBURB_M[1] - SUBURB_M[0])) * Math.sqrt(grown) : 45) : 0);
   /** Whether a point of the world lies within so many metres of the wall's line. */
   const byWall = (x: number, y: number, within: number): boolean => {
     const [u, v] = mOf(x, y);
@@ -389,17 +404,17 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     return points.length > 1 && farM(...points[points.length - 1]) > hw + 50 ? push({ id: env.newId(), points, widthM: STREET_M, main: true }) : null;
   };
   const arms = [
-    byLine(at(hw, 0), chief?.spine.slice(spineAt + 1) ?? []) ?? lay(at(hw, 0), rot + turned(), Math.max(out - hw, (form === 'grid' ? 215 : 200 + rnd() * 80) * grown), true, ruled),
-    byLine(at(-hw, 0), chief?.spine.slice(0, Math.max(0, spineAt)).reverse() ?? []) ?? lay(at(-hw, 0), rot + Math.PI + turned(), Math.max(out - hw, (form === 'grid' ? 215 : 200 + rnd() * 80) * grown), true, ruled),
+    byLine(at(hw, 0), chief?.spine.slice(spineAt + 1) ?? []) ?? lay(at(hw, 0), rot + turned(), Math.max(beyond() - hw, (form === 'grid' ? 215 : 200 + rnd() * 80) * grown), true, ruled),
+    byLine(at(-hw, 0), chief?.spine.slice(0, Math.max(0, spineAt)).reverse() ?? []) ?? lay(at(-hw, 0), rot + Math.PI + turned(), Math.max(beyond() - hw, (form === 'grid' ? 215 : 200 + rnd() * 80) * grown), true, ruled),
     // (the street down to the water goes straight to it: any other keeps to the level, and would turn along the bank)
-    lay(at(0, hd), rot + Math.PI / 2 + (reachDown && down === 2 ? 0 : turned()), Math.max(out - hd, form === 'grid' ? 190 * grown : Math.max(down === 2 ? reachDown : 0, (150 + rnd() * 70) * across * grown)), true, reachDown && down === 2 ? 'straight' : ruled),
-    lay(at(0, -hd), rot - Math.PI / 2 + (reachDown && down === 3 ? 0 : turned()), Math.max(out - hd, form === 'grid' ? 190 * grown : Math.max(down === 3 ? reachDown : 0, (150 + rnd() * 70) * across * grown)), true, reachDown && down === 3 ? 'straight' : ruled),
+    lay(at(0, hd), rot + Math.PI / 2 + (reachDown && down === 2 ? 0 : turned()), Math.max(beyond() - hd, form === 'grid' ? 190 * grown : Math.max(down === 2 ? reachDown : 0, (150 + rnd() * 70) * across * grown)), true, reachDown && down === 2 ? 'straight' : ruled),
+    lay(at(0, -hd), rot - Math.PI / 2 + (reachDown && down === 3 ? 0 : turned()), Math.max(beyond() - hd, form === 'grid' ? 190 * grown : Math.max(down === 3 ? reachDown : 0, (150 + rnd() * 70) * across * grown)), true, reachDown && down === 3 ? 'straight' : ruled),
   ];
   if (arms.filter(Boolean).length < 2) return null;
   // (a city has more ways out: streets from the square's corners, between the first four)
   for (let k = 0; k < size.arms - 4 && form !== 'grid'; k++) {
     const corner = [at(hw, hd), at(-hw, hd), at(-hw, -hd), at(hw, -hd)][k % 4];
-    arms.push(lay(corner, rot + Math.PI / 4 + (k * Math.PI) / 2 + (rnd() - 0.5) * (0.3 + 0.5 * loose), Math.max(out - Math.hypot(hw, hd), (190 + rnd() * 80) * grown), true));
+    arms.push(lay(corner, rot + Math.PI / 4 + (k * Math.PI) / 2 + (rnd() - 0.5) * (0.3 + 0.5 * loose), Math.max(beyond() - Math.hypot(hw, hd), (190 + rnd() * 80) * grown), true));
   }
   // ---- the further parts of a town whose ground was drawn: a street along each part's middle line (a part too small for
   // such a line: a street through its heart), and a street from it to the nearest street of the chief part, over water by a
@@ -437,14 +452,26 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   const allGates = rings.map((ring) => ring.map((): number | undefined => undefined));
   for (const [ri, ring] of rings.entries()) {
     const gates = allGates[ri];
-    for (const st of streets) {
-      if (!st.main) continue;
-      const pts = lineOf(st, s).pts;
+    // (the town's streets out of the square, each where it first goes through; and a road that was there before the town,
+    // wherever it goes through: the wall was built across it, and has a gate there too)
+    const through: { pts: [number, number][]; all: boolean }[] = [...streets.filter((st) => st.main).map((st) => ({ pts: lineOf(st, s).pts, all: false })), ...env.roads.map((road) => ({ pts: road.pts, all: true }))];
+    for (const { pts, all } of through) {
       for (let k = 1; k < pts.length; k++) {
+        if (all && farM(...pts[k]) > WALL_M + 400) continue;
         if (insideOf(ring, ...pts[k - 1]) === insideOf(ring, ...pts[k])) continue;
         // (the crossing is a corner of the wall and its gate: a corner that is there, if one is at hand; else a new one, set
         // into the length of wall the street crosses, so the wall keeps its line)
-        const [u, v] = mOf(...pts[k]);
+        // (a road's points lie farther apart than a street's: where it crosses is found between the two)
+        let cross = pts[k];
+        if (all) {
+          let lo = pts[k - 1];
+          for (let i = 0; i < 6; i++) {
+            const mid: [number, number] = [(lo[0] + cross[0]) / 2, (lo[1] + cross[1]) / 2];
+            if (insideOf(ring, ...mid) === insideOf(ring, ...lo)) lo = mid;
+            else cross = mid;
+          }
+        }
+        const [u, v] = mOf(...cross);
         const way = Math.atan2((pts[k][1] - pts[k - 1][1]) * s.my, (pts[k][0] - pts[k - 1][0]) * s.mx);
         let seg = 0;
         let least = Infinity;
@@ -460,7 +487,10 @@ export function planTown(env: VillageEnv): VillagePlan | null {
         }
         const next = (seg + 1) % ring.length;
         // (a street that leaves the town over its waterfront, by a bridge, goes through no wall)
-        if (onShore.has(ring[seg]) && onShore.has(ring[next])) break;
+        if (onShore.has(ring[seg]) && onShore.has(ring[next])) {
+          if (all) continue;
+          break;
+        }
         // (a corner at hand is one within a few metres; a plain corner of the wall is moved farther than that, for a gate
         // set into the wall a few steps from a tower is two towers side by side)
         const off = (j: number) => Math.hypot(ring[j][0] - u, ring[j][1] - v);
@@ -475,7 +505,7 @@ export function planTown(env: VillageEnv): VillagePlan | null {
           ring[at] = gate;
           gates[at] = way;
         }
-        break;
+        if (!all) break;
       }
     }
   }
@@ -1106,6 +1136,36 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     if (b && !b.kind) b.kind = id;
   }
 
+  // ---- the suburbs: before the gate of each of the two largest an inn; in the largest, if it is large, a chapel
+  if (rings.length) {
+    const ring = rings[rings.length - 1];
+    const gatesAt = ring.filter((_, j) => allGates[rings.length - 1][j] !== undefined);
+    const without = made.filter((b) => !b.kind && !gone.has(b) && withinWall(b.x, b.y) === 0);
+    const off = (b: Building, g: [number, number]) => Math.hypot(mOf(b.x, b.y)[0] - g[0], mOf(b.x, b.y)[1] - g[1]);
+    const suburbs = gatesAt
+      .map((g) => ({ g, houses: without.filter((b) => off(b, g) < 420 && gatesAt.every((o) => o === g || off(b, o) >= off(b, g))) }))
+      .filter((o) => o.houses.length >= 8)
+      .sort((a, b) => b.houses.length - a.houses.length);
+    for (const [k, sub] of suburbs.entries()) {
+      // (a people that lodges its travellers in a great house of its own, a caravanserai, has it within: see above)
+      if (k < 2 && kindIn(env.style, 'inn') === 'inn') {
+        const inn = sub.houses.filter((b) => b.w >= b.d && off(b, sub.g) < SUBURB_INN_M).sort((a, b) => off(a, sub.g) - off(b, sub.g))[0];
+        if (inn) inn.kind = 'inn';
+      }
+      if (k === 0 && sub.houses.length >= SUBURB_CHAPEL_FROM) {
+        // (the chapel takes a house's ground in the suburb's midst, if it has room there)
+        const byMid = sub.houses.filter((b) => !b.kind).sort((a, b) => Math.abs(off(a, sub.g) - 130) - Math.abs(off(b, sub.g) - 130));
+        for (const house of byMid.slice(0, 8)) {
+          const chapel: Building = { id: house.id, ...kind('chapel'), x: house.x, y: house.y, rot: house.rot };
+          if (near.about(chapel, made).some((o) => o !== house && overlaps(chapel, o, s, 1)) || onRoad(chapel, roads, s) || inWater(chapel, s, env.wetAt)) continue;
+          // (the house becomes the chapel: the same building of the list, so what is kept of where each stands holds)
+          Object.assign(house, chapel);
+          break;
+        }
+      }
+    }
+  }
+
   // ---- behind every house its plot: a yard in the middle of the town, a garden farther out, a village's plot at its edge
   const plots: Plot[] = [square, ...parishes, ...wharf, ...piers];
   // (plots near a plot are found as buildings near a building are: a city has thousands)
@@ -1168,6 +1228,8 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       const a = (k / 24) * 2 * Math.PI;
       const on = (m: number): [number, number] => [cx + (Math.cos(a) * m) / s.mx, cy + (Math.sin(a) * m) / s.my];
       if (env.wetAt(...on(r)) || !env.wetAt(...on(r + 14))) continue;
+      // (a wheel is turned by running water: a mill stands by a river, not on a lake's or the sea's shore)
+      if (byWater[0] === 'mill' && breadth(env, cx, cy, a, r + 14, 240) > MILL_WATER_MOST_M) continue;
       const b: Building = { id: env.newId(), x: on(r)[0], y: on(r)[1], ...kind(byWater[0]), rot: a + Math.PI / 2 };
       if (!free(b) || plots.some((o) => overlaps(b, planOf(o), s, 1)) || made.some((o) => (o.kind === 'mill' || o.kind === 'tannery') && Math.hypot((o.x - b.x) * s.mx, (o.y - b.y) * s.my) < 70)) continue;
       made.push(b);

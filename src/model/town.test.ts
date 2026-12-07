@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Building } from './buildings';
-import { onRoad, overlaps, type RoadLine } from './buildingRules';
+import { nearestOnRoad, onRoad, overlaps, type RoadLine } from './buildingRules';
 import { planOf } from './plots';
 import { planSettlement } from './planSettlement';
 import { planTown } from './town';
@@ -217,6 +217,38 @@ describe('a town planned', () => {
     const by = planTown(env({ walls: true, wetAt: river }))!;
     for (const b of by.buildings) expect(river(b.x, b.y)).toBe(false);
     expect(by.buildings.filter((b) => b.kind === 'wall').length).toBeGreaterThan(14);
+  }, 60000);
+
+  it('has suburbs before its gates: a street of houses past the wall, an inn by the gate, a chapel in a large one; and a gate where a road that was there goes through the wall', () => {
+    // (of five walled towns: how far their houses reach past the wall)
+    let withSuburb = 0;
+    let withInn = 0;
+    let withChapel = 0;
+    for (const seed of ['sub-1', 'sub-2', 'sub-3', 'sub-4', 'sub-5']) {
+      const plan = planTown(env({ seed, walls: true }))!;
+      const wallM = Math.max(...plan.buildings.filter((b) => b.kind === 'wall' || b.kind === 'tower' || b.kind === 'gatehouse').map(far));
+      const gates = plan.buildings.filter((b) => b.kind === 'gatehouse');
+      expect(gates.length).toBeGreaterThanOrEqual(2);
+      const gateBy = (b: { x: number; y: number }) => gates.slice().sort((g, h) => Math.hypot((g.x - b.x) * s.mx, (g.y - b.y) * s.my) - Math.hypot((h.x - b.x) * s.mx, (h.y - b.y) * s.my))[0];
+      const toGate = (b: { x: number; y: number }) => Math.hypot((gateBy(b).x - b.x) * s.mx, (gateBy(b).y - b.y) * s.my);
+      // (a house past the wall: farther from the middle than the wall's farthest corner, or, by a gate, than the gate)
+      const without = plan.buildings.filter((b) => (!b.kind || b.kind.startsWith('house') || b.kind === 'inn' || b.kind === 'chapel' || b.kind === 'smithy') && toGate(b) > 14 && (far(b) > wallM + 10 || (toGate(b) < 150 && far(b) > far(gateBy(b)) + 10)));
+      if (without.length >= 15 && Math.max(...without.map(toGate)) > 110) withSuburb++;
+      if (without.some((b) => b.kind === 'inn' && toGate(b) < 110)) withInn++;
+      if (without.some((b) => b.kind === 'chapel')) withChapel++;
+      // (every house past the wall stands by a street: within 40 m of one)
+      const lines = plan.streets.map((st) => lineOf(st, s));
+      for (const b of without) expect(lines.some((line) => (nearestOnRoad(line, s, b.x, b.y, 40)?.d ?? 99) <= 40)).toBe(true);
+    }
+    expect(withSuburb).toBeGreaterThanOrEqual(4);
+    expect(withInn).toBeGreaterThanOrEqual(3);
+    expect(withChapel).toBeGreaterThanOrEqual(1);
+    // (an old road east to west 150 m south of the middle goes through the wall twice: a gatehouse on it each time)
+    const road: RoadLine = { id: 'old', pts: Array.from({ length: 141 }, (_, i): [number, number] => [500 + (i * 10 - 700) / s.mx, 500 + 150 / s.my]), halfM: 3 };
+    const by = planTown(env({ seed: 'sub-1', form: 'market', walls: true, roads: [road] }))!;
+    const onRoadGates = by.buildings.filter((b) => b.kind === 'gatehouse' && Math.abs(m(b.x, b.y)[1] - 150) < 12);
+    expect(onRoadGates.some((b) => m(b.x, b.y)[0] > 60)).toBe(true);
+    expect(onRoadGates.some((b) => m(b.x, b.y)[0] < -60)).toBe(true);
   }, 60000);
 
   it('by broad water: the wall ends at the shore and the waterfront is open; towers stand evenly; what the town builds stands by a street, none past the river', () => {
