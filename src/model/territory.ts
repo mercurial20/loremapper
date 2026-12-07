@@ -1,0 +1,362 @@
+import { pointInPolygon } from '../core/math';
+import type { Scale } from './buildings';
+
+/*
+ * The ground of a settlement drawn by hand. A settlement is laid out by itself where the lie of
+ * the land suits it, a round of fields about it; whoever knows better draws its ground: outlines
+ * of where it is built (one, or several: a town on both banks, a village in two ends) and
+ * outlines of where its fields lie (a farm of one house may have dozens). Either may be left
+ * undrawn, and is then laid out as it always was.
+ *
+ * A built outline may be of any shape: bent round a hill, long by a winding river. What is made
+ * of it here is its middle line, the way through its length that keeps to its midst: the
+ * planners lay the main street along it and lanes off it to the outline's edges, so the
+ * settlement takes the shape that was drawn.
+ */
+
+/** The ground drawn for a settlement, in the world's cells: outlines of its built ground and of its fields. */
+export interface Territory {
+  built: [number, number][][];
+  fields: [number, number][][];
+}
+
+/** A part of a settlement's built ground: an outline and what the planners need of it. */
+export interface Part {
+  outline: [number, number][];
+  /** Its middle line, from one end of its length to the other; fewer than two points: it is too small to have one. */
+  spine: [number, number][];
+  /**
+   * The middle lines of what the first leaves aside: an outline is seldom one band, and a lobe
+   * of it the middle line passes by has a line of its own, from the lines laid before it to the
+   * lobe's end. With the first they are the outline's frame: no ground of it lies far from them.
+   */
+  branches: [number, number][][];
+  /** The point of the middle line with the most ground about it: where the part's middle is; and which of the line's points it is. */
+  heart: [number, number];
+  heartAt: number;
+  /** How far the outline's edge is from the heart, metres; the middle line's length; how far the outline reaches from the heart at the most; and its ground, m². */
+  halfM: number;
+  lengthM: number;
+  reachM: number;
+  areaM2: number;
+}
+
+/** Whether a point lies within any of some outlines. */
+export function inOutlines(outlines: [number, number][][], x: number, y: number): boolean {
+  for (const o of outlines) if (pointInPolygon(x, y, o)) return true;
+  return false;
+}
+
+/** An outline is worked out on a lattice of about so many points a side, a point no nearer the next than the first and no farther than the second, metres. */
+const LATTICE = 90;
+const STEP_LEAST_M = 4;
+const STEP_MOST_M = 25;
+/** The middle line ends this far short of the outline's tip, metres (less in a narrow outline); and its points lie about this far apart. */
+const END_OFF_M = 20;
+const POINT_M = 26;
+/** Ground this far from every middle line by the way within the outline, metres, has a branch laid to it; and an outline has so many branches at the most. */
+const BRANCH_FROM_M = 150;
+const BRANCHES_MOST = 8;
+
+/**
+ * A drawn outline as a part of a settlement's built ground (see Part). `dry`: whether a point
+ * can be built on (not water); the middle line keeps to such ground, and to the largest piece
+ * of it where water cuts the outline in pieces. Null: the outline holds no ground.
+ */
+export function partOf(outline: [number, number][], s: Scale, dry: (x: number, y: number) => boolean = () => true): Part | null {
+  if (outline.length < 3) return null;
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const [x, y] of outline) {
+    x0 = Math.min(x0, x);
+    y0 = Math.min(y0, y);
+    x1 = Math.max(x1, x);
+    y1 = Math.max(y1, y);
+  }
+  const wM = (x1 - x0) * s.mx;
+  const hM = (y1 - y0) * s.my;
+  if (!(wM > 0) || !(hM > 0)) return null;
+  const step = Math.min(STEP_MOST_M, Math.max(STEP_LEAST_M, Math.sqrt(wM * hM) / LATTICE));
+  // (a rim of points outside it all round: the edge is told from within)
+  const nx = Math.ceil(wM / step) + 3;
+  const ny = Math.ceil(hM / step) + 3;
+  const wx = (i: number) => x0 + ((i - 1) * step) / s.mx;
+  const wy = (j: number) => y0 + ((j - 1) * step) / s.my;
+  const inside = new Uint8Array(nx * ny);
+  for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) if (pointInPolygon(wx(i), wy(j), outline) && dry(wx(i), wy(j))) inside[j * nx + i] = 1;
+
+  // ---- the largest piece of its ground
+  const piece = new Int32Array(nx * ny);
+  let best = 0;
+  let bestSize = 0;
+  const stack: number[] = [];
+  for (let k = 0, id = 0; k < inside.length; k++) {
+    if (!inside[k] || piece[k]) continue;
+    id++;
+    let size = 0;
+    piece[k] = id;
+    stack.push(k);
+    while (stack.length) {
+      const c = stack.pop()!;
+      size++;
+      for (const n of [c - 1, c + 1, c - nx, c + nx]) {
+        if (!inside[n] || piece[n]) continue;
+        piece[n] = id;
+        stack.push(n);
+      }
+    }
+    if (size > bestSize) {
+      bestSize = size;
+      best = id;
+    }
+  }
+  if (!best) return null;
+  const own = (k: number) => piece[k] === best;
+
+  // ---- how far each point is from the edge, metres: two passes over the lattice, a step along 1 and a step aslant √2
+  const far = new Float32Array(nx * ny);
+  for (let k = 0; k < far.length; k++) far[k] = own(k) ? Infinity : 0;
+  const pass = (k: number, a: number, b: number, c: number, d: number) => {
+    if (!far[k]) return;
+    far[k] = Math.min(far[k], far[k + a] + step, far[k + b] + step, far[k + c] + step * Math.SQRT2, far[k + d] + step * Math.SQRT2);
+  };
+  for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) pass(j * nx + i, -1, -nx, -nx - 1, -nx + 1);
+  for (let j = ny - 2; j > 0; j--) for (let i = nx - 2; i > 0; i--) pass(j * nx + i, 1, nx, nx + 1, nx - 1);
+  let deep = 0;
+  let most = 0;
+  for (let k = 0; k < far.length; k++)
+    if (far[k] > most) {
+      most = far[k];
+      deep = k;
+    }
+
+  // ---- the two ends of its length: the point farthest from its deepest by the way within it, and the point farthest from that
+  const NEAR = [-1, 1, -nx, nx, -nx - 1, -nx + 1, nx - 1, nx + 1];
+  /** The ways from a point to every other within the piece, a step costing its length times `cost`: how far each is, and the point each was come to from. */
+  const ways = (from: number[], cost: (k: number) => number): { gone: Float64Array; by: Int32Array } => {
+    const gone = new Float64Array(nx * ny).fill(Infinity);
+    const by = new Int32Array(nx * ny).fill(-1);
+    // (a heap of points by how far they were when put in it; a point come to by a shorter way is put in again, and its older entry passed over.
+    // The points set out from are all as far, none: put in as they come, they are a heap)
+    const heapK: number[] = from.slice();
+    const heapD: number[] = from.map(() => 0);
+    for (const k of from) gone[k] = 0;
+    const swap = (a: number, b: number) => {
+      [heapK[a], heapK[b]] = [heapK[b], heapK[a]];
+      [heapD[a], heapD[b]] = [heapD[b], heapD[a]];
+    };
+    while (heapK.length) {
+      const c = heapK[0];
+      const d = heapD[0];
+      const lastK = heapK.pop()!;
+      const lastD = heapD.pop()!;
+      if (heapK.length) {
+        heapK[0] = lastK;
+        heapD[0] = lastD;
+        for (let i = 0; ; ) {
+          const l = 2 * i + 1;
+          const r = l + 1;
+          let m = i;
+          if (l < heapK.length && heapD[l] < heapD[m]) m = l;
+          if (r < heapK.length && heapD[r] < heapD[m]) m = r;
+          if (m === i) break;
+          swap(i, m);
+          i = m;
+        }
+      }
+      if (d > gone[c]) continue;
+      for (let n = 0; n < 8; n++) {
+        const k = c + NEAR[n];
+        if (!own(k)) continue;
+        const to = d + (n < 4 ? step : step * Math.SQRT2) * cost(k);
+        if (to >= gone[k]) continue;
+        gone[k] = to;
+        by[k] = c;
+        heapK.push(k);
+        heapD.push(to);
+        for (let i = heapK.length - 1; i > 0; ) {
+          const p = (i - 1) >> 1;
+          if (heapD[i] >= heapD[p]) break;
+          swap(i, p);
+          i = p;
+        }
+      }
+    }
+    return { gone, by };
+  };
+  const farthest = (gone: Float64Array): number => {
+    let at = -1;
+    for (let k = 0; k < gone.length; k++) if (own(k) && gone[k] < Infinity && (at < 0 || gone[k] > gone[at])) at = k;
+    return at;
+  };
+  const one = farthest(ways([deep], () => 1).gone);
+  const other = farthest(ways([one], () => 1).gone);
+  // ---- the middle line: the way from end to end that keeps off the edge (a step near the edge costs many in the midst)
+  const midst = (k: number) => (most / Math.max(far[k], step / 2)) ** 1.5;
+  const { by } = ways([one], midst);
+  const walk: number[] = [];
+  for (let k = other; k >= 0; k = by[k]) walk.push(k);
+  const at = (k: number): [number, number] => [wx(k % nx), wy(Math.floor(k / nx))];
+  const mOf = (p: [number, number], q: [number, number]) => Math.hypot((p[0] - q[0]) * s.mx, (p[1] - q[1]) * s.my);
+  // (short of the outline's tips: a street does not run to the very edge)
+  const off = Math.min(END_OFF_M, most * 0.7);
+  /**
+   * A walk's last stretch set right. The farthest point of an outline is a corner of it, and the walk comes out of the
+   * corner aslant before it finds the midst: that climb is cut off, and the walk carried on from the midst straight the
+   * way it was going, to where the edge is near. So a line ends in the middle of its outline's end, not in a corner.
+   */
+  const ended = (cells: number[]): number[] => {
+    let e = cells.length - 1;
+    let gone = 0;
+    while (e > 0 && far[cells[e - 1]] > far[cells[e]]) {
+      gone += mOf(at(cells[e - 1]), at(cells[e]));
+      // (a climb is as long as it is high, or little more: a walk that rises slowly is in an outline that widens, and is left)
+      if (gone > 1.7 * far[cells[e - 1]]) break;
+      e--;
+    }
+    const before = cells[Math.max(0, e - 6)];
+    if (before === cells[e]) {
+      const kept = cells.slice();
+      while (kept.length > 1 && far[kept[kept.length - 1]] < off) kept.pop();
+      return kept;
+    }
+    const kept = cells.slice(0, e + 1);
+    const i0 = cells[e] % nx;
+    const j0 = Math.floor(cells[e] / nx);
+    const di = i0 - (before % nx);
+    const dj = j0 - Math.floor(before / nx);
+    const len = Math.hypot(di, dj);
+    for (let t = 1; ; t++) {
+      const k = Math.round(j0 + (dj / len) * t) * nx + Math.round(i0 + (di / len) * t);
+      if (!own(k) || far[k] < off) break;
+      if (k !== kept[kept.length - 1]) kept.push(k);
+    }
+    while (kept.length > 1 && far[kept[kept.length - 1]] < off) kept.pop();
+    return kept;
+  };
+  const cut = ended(ended(walk).reverse()).reverse();
+
+  /** A walk over the lattice as a line: its points every so far along it, smoothed (the walk goes by the lattice's steps); and how far from the edge each is. */
+  const lineOf = (cells: number[]): { line: [number, number][]; depth: number[] } => {
+    let line: [number, number][] = [];
+    const depth: number[] = [];
+    let run = POINT_M;
+    for (let i = 0; i < cells.length; i++) {
+      if (i) run += mOf(at(cells[i]), at(cells[i - 1]));
+      if (run < POINT_M && i < cells.length - 1) continue;
+      // (the last point: not on top of the one before)
+      if (i === cells.length - 1 && line.length > 1 && run < POINT_M / 2) {
+        line.pop();
+        depth.pop();
+      }
+      line.push(at(cells[i]));
+      depth.push(far[cells[i]]);
+      run = 0;
+    }
+    for (let turn = 0; turn < 2 && line.length > 2; turn++) line = line.map((p, i) => (i === 0 || i === line.length - 1 ? p : [(line[i - 1][0] + 2 * p[0] + line[i + 1][0]) / 4, (line[i - 1][1] + 2 * p[1] + line[i + 1][1]) / 4]));
+    return { line, depth };
+  };
+  const { line, depth } = lineOf(cut);
+  let lengthM = 0;
+  for (let i = 1; i < line.length; i++) lengthM += mOf(line[i], line[i - 1]);
+
+  // ---- its branches: while ground lies far from every line laid, a line to the farthest of it, from the lines laid, by the midst
+  const branches: [number, number][][] = [];
+  const frame = walk.slice();
+  while (branches.length < BRANCHES_MOST && line.length > 1) {
+    const plain = ways(frame, () => 1).gone;
+    const tip = farthest(plain);
+    if (tip < 0 || plain[tip] < BRANCH_FROM_M) break;
+    const back = ways(frame, midst).by;
+    const cells: number[] = [];
+    for (let k = tip; k >= 0; k = back[k]) cells.push(k);
+    frame.push(...cells);
+    // (from the lines laid to the lobe's end, short of its tip)
+    const branch = lineOf(ended(cells.reverse())).line;
+    if (branch.length > 1) branches.push(branch);
+  }
+
+  // ---- its heart: of the line's broadest points, the one nearest the line's middle
+  let heartAt = 0;
+  let broad = 0;
+  for (const d of depth) broad = Math.max(broad, d);
+  for (let i = 0; i < line.length; i++) {
+    if (depth[i] < broad * 0.85) continue;
+    if (depth[heartAt] < broad * 0.85 || Math.abs(i - (line.length - 1) / 2) < Math.abs(heartAt - (line.length - 1) / 2)) heartAt = i;
+  }
+  const heart = line.length ? line[heartAt] : at(deep);
+  let reachM = 0;
+  for (const p of outline) reachM = Math.max(reachM, mOf(p, heart));
+  return { outline, spine: line.length > 1 ? line : [], branches, heart, heartAt: line.length > 1 ? heartAt : 0, halfM: line.length ? depth[heartAt] : most, lengthM, reachM, areaM2: bestSize * step * step };
+}
+
+/** The parts of a settlement's built ground, of its drawn outlines: the largest the first (it is the chief: the settlement's middle is in it). */
+export function partsOf(built: [number, number][][], s: Scale, dry?: (x: number, y: number) => boolean): Part[] {
+  return built
+    .map((o) => partOf(o, s, dry))
+    .filter((p): p is Part => !!p)
+    .sort((a, b) => b.areaM2 - a.areaM2);
+}
+
+/** A round that holds all of some outlines and points: its middle and how far it reaches, metres. */
+export function roundOf(points: [number, number][], s: Scale): { x: number; y: number; rM: number } {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const [x, y] of points) {
+    x0 = Math.min(x0, x);
+    y0 = Math.min(y0, y);
+    x1 = Math.max(x1, x);
+    y1 = Math.max(y1, y);
+  }
+  const x = (x0 + x1) / 2;
+  const y = (y0 + y1) / 2;
+  let rM = 0;
+  for (const p of points) rM = Math.max(rM, Math.hypot((p[0] - x) * s.mx, (p[1] - y) * s.my));
+  return { x, y, rM };
+}
+
+/** A line drawn by hand as an outline: its points thinned to one every so many metres, the stroke closed. Null: it holds no ground to speak of (less than `leastM` across). */
+export function outlineOf(stroke: [number, number][], s: Scale, everyM: number, leastM = 30): [number, number][] | null {
+  const out: [number, number][] = [];
+  for (const p of stroke) {
+    const last = out[out.length - 1];
+    if (!last || Math.hypot((p[0] - last[0]) * s.mx, (p[1] - last[1]) * s.my) >= everyM) out.push(p);
+  }
+  // (the stroke's end come back to its start: not twice)
+  if (out.length > 3 && Math.hypot((out[0][0] - out[out.length - 1][0]) * s.mx, (out[0][1] - out[out.length - 1][1]) * s.my) < everyM) out.pop();
+  if (out.length < 3) return null;
+  const { rM } = roundOf(out, s);
+  let area = 0;
+  for (let i = 0, j = out.length - 1; i < out.length; j = i++) area += (out[j][0] * out[i][1] - out[i][0] * out[j][1]) * s.mx * s.my;
+  return rM * 2 >= leastM && Math.abs(area) / 2 >= (leastM * leastM) / 2 ? out : null;
+}
+
+/** A settlement's drawn ground as its planner is told of it (see VillageEnv.drawn, and `inPlace` there). */
+export interface DrawnGround {
+  parts: Part[];
+  fields: [number, number][][];
+  /** Where it may be built: within the place and, where built ground was drawn, within it. */
+  inPlace(x: number, y: number): boolean;
+  /** Where a field of it may lie: within the place and, where fields were drawn, within them. */
+  fieldsAt(x: number, y: number): boolean;
+}
+
+/**
+ * The ground drawn for a settlement made ready for its planner: the parts of its built ground
+ * and where it may build and plough. `within`: whether a point lies in the place it is planned
+ * for; `dry`: whether it is not water.
+ */
+export function drawnGround(t: Territory, s: Scale, within: (x: number, y: number) => boolean, dry?: (x: number, y: number) => boolean): DrawnGround {
+  const parts = partsOf(t.built, s, dry);
+  const built = parts.map((p) => p.outline);
+  return {
+    parts,
+    fields: t.fields,
+    inPlace: (x, y) => within(x, y) && (!built.length || inOutlines(built, x, y)),
+    fieldsAt: (x, y) => within(x, y) && (!t.fields.length || inOutlines(t.fields, x, y)),
+  };
+}

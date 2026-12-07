@@ -1,0 +1,192 @@
+import { describe, expect, it } from 'vitest';
+import { pointInPolygon } from '../core/math';
+import { planSettlement } from './planSettlement';
+import { drawnGround, inOutlines, outlineOf, partOf } from './territory';
+import { planFields, type VillageEnv } from './village';
+import { lineOf } from './villageStreets';
+
+/*
+ * A settlement's ground drawn by hand: an outline's middle line runs its length within it, a
+ * village and a town take the shape drawn, and drawn fields are filled and nothing else.
+ */
+
+const s = { mx: 244, my: 244 };
+/** A point of the world, of metres east and south of the middle. */
+const w = (u: number, v: number): [number, number] => [500 + u / s.mx, 500 + v / s.my];
+const m = (x: number, y: number): [number, number] => [(x - 500) * s.mx, (y - 500) * s.my];
+const outline = (...pts: [number, number][]) => pts.map((p) => w(...p));
+
+/** A horseshoe about a hill: two arms 180 m broad and 700 m long, joined at the north; open to the south. */
+const horseshoe = outline([-500, -400], [500, -400], [500, 500], [320, 500], [320, -220], [-320, -220], [-320, 500], [-500, 500]);
+/** A band 200 m broad and 1.6 km long, winding. */
+const band = (() => {
+  const mid = Array.from({ length: 33 }, (_, i): [number, number] => [-800 + i * 50, 220 * Math.sin(i / 5)]);
+  return outline(...mid.map(([u, v]): [number, number] => [u, v - 100]), ...mid.reverse().map(([u, v]): [number, number] => [u, v + 100]));
+})();
+
+function env(built: [number, number][][], fields: [number, number][][], over: Partial<VillageEnv> = {}): VillageEnv {
+  let n = 0;
+  const wet = over.wetAt ?? (() => false);
+  const ground = drawnGround({ built, fields }, s, (x, y) => Math.abs(m(x, y)[0]) < 3000 && Math.abs(m(x, y)[1]) < 3000, (x, y) => !wet(x, y));
+  return {
+    centre: ground.parts[0]?.heart ?? [500, 500],
+    scale: s,
+    seed: 'drawn-1',
+    groundAt: () => 100,
+    wetAt: wet,
+    inPlace: ground.inPlace,
+    roads: [],
+    buildings: [],
+    newId: () => `id-${n++}`,
+    drawn: ground,
+    ...over,
+  };
+}
+
+describe('a drawn outline', () => {
+  it('has a middle line that runs its length within it, round a bend and along a winding band', () => {
+    const shoe = partOf(horseshoe, s)!;
+    // (down one arm, across the top and down the other: some 790 + 820 + 790 m, less the ends and the corners cut)
+    expect(shoe.lengthM).toBeGreaterThan(1900);
+    expect(shoe.lengthM).toBeLessThan(2500);
+    for (const p of shoe.spine) expect(pointInPolygon(p[0], p[1], horseshoe)).toBe(true);
+    // (its ends are in the two arms, by their southern ends)
+    const ends = [shoe.spine[0], shoe.spine[shoe.spine.length - 1]].map((p) => m(...p));
+    expect(Math.sign(ends[0][0])).toBe(-Math.sign(ends[1][0]));
+    for (const e of ends) expect(e[1]).toBeGreaterThan(380);
+    // (it keeps to the midst: some 90 m from the edge all along)
+    expect(shoe.halfM).toBeGreaterThan(70);
+    expect(shoe.halfM).toBeLessThan(110);
+    expect(Math.round(shoe.areaM2 / 1e4)).toBeGreaterThan(40);
+
+    const long = partOf(band, s)!;
+    expect(long.lengthM).toBeGreaterThan(1500);
+    for (const p of long.spine) expect(pointInPolygon(p[0], p[1], band)).toBe(true);
+    // (the heart is on the line, near its middle)
+    expect(long.spine[long.heartAt]).toEqual(long.heart);
+    expect(Math.abs(m(...long.heart)[0])).toBeLessThan(400);
+  });
+
+  it('keeps its middle line off water, and is none where it holds no ground', () => {
+    // (a lake in the band's middle third: the line is of the larger dry piece)
+    const wet = (x: number, y: number) => Math.abs(m(x, y)[0] + 300) < 60;
+    const part = partOf(band, s, (x, y) => !wet(x, y))!;
+    for (const p of part.spine) expect(m(...p)[0]).toBeGreaterThan(-240);
+    expect(partOf(band, s, () => false)).toBeNull();
+    expect(partOf([w(0, 0), w(10, 0)], s)).toBeNull();
+  });
+
+  it('is made of a stroke of the hand: thinned and closed, and none of a scribble', () => {
+    const round = Array.from({ length: 400 }, (_, i) => w(150 * Math.cos(i / 63), 150 * Math.sin(i / 63)));
+    const made = outlineOf(round, s, 12)!;
+    expect(made.length).toBeGreaterThan(40);
+    expect(made.length).toBeLessThan(90);
+    expect(outlineOf(round.slice(0, 5), s, 12)).toBeNull();
+    expect(outlineOf(Array.from({ length: 50 }, (_, i) => w(i * 10, 0)), s, 12)).toBeNull();
+  });
+});
+
+describe('a settlement whose ground was drawn', () => {
+  it('a village takes the shape drawn: its street goes round the horseshoe, its houses stand in both arms and none outside', () => {
+    const e = env([horseshoe], []);
+    const plan = planSettlement('village', e)!;
+    expect(plan).not.toBeNull();
+    for (const b of plan.buildings) expect(pointInPolygon(b.x, b.y, horseshoe)).toBe(true);
+    const at = plan.buildings.map((b) => m(b.x, b.y));
+    expect(at.filter(([u, v]) => u < -300 && v > 0).length).toBeGreaterThan(10);
+    expect(at.filter(([u, v]) => u > 300 && v > 0).length).toBeGreaterThan(10);
+    expect(at.filter(([, v]) => v < -220).length).toBeGreaterThan(10);
+    // (far more houses than a village laid out by itself has: the ground drawn is built along all its length)
+    expect(plan.buildings.length).toBeGreaterThan(110);
+    // (the round of its ground holds all of it)
+    for (const b of plan.buildings) expect(Math.hypot((b.x - plan.fields.x) * s.mx, (b.y - plan.fields.y) * s.my)).toBeLessThan(plan.fields.rM);
+  });
+
+  it('a village in two parts has a street in each, joined by a street between them', () => {
+    const west = outline([-500, -150], [-100, -150], [-100, 150], [-500, 150]);
+    const east = outline([80, -100], [380, -100], [380, 100], [80, 100]);
+    const plan = planSettlement('village', env([west, east], []))!;
+    const at = plan.buildings.map((b) => m(b.x, b.y));
+    expect(at.filter(([u]) => u < -100).length).toBeGreaterThan(15);
+    expect(at.filter(([u]) => u > 80).length).toBeGreaterThan(8);
+    for (const b of plan.buildings) expect(inOutlines([west, east], b.x, b.y)).toBe(true);
+    // (a street crosses the gap between them)
+    const crossing = plan.streets.some((st) => lineOf(st, s).pts.some((p) => Math.abs(m(...p)[0]) < 40));
+    expect(crossing).toBe(true);
+  });
+
+  it('a town lies along its ground: its high street by the middle line of the band, built all its length, the square on it', () => {
+    const e = env([band], [], { size: 'town', walls: false });
+    const plan = planSettlement('town', e)!;
+    expect(plan).not.toBeNull();
+    for (const b of plan.buildings) expect(pointInPolygon(b.x, b.y, band)).toBe(true);
+    const at = plan.buildings.map((b) => m(b.x, b.y));
+    expect(at.filter(([u]) => u < -500).length).toBeGreaterThan(20);
+    expect(at.filter(([u]) => u > 500).length).toBeGreaterThan(20);
+    expect(plan.buildings.length).toBeGreaterThan(300);
+    expect(plan.plots.filter((p) => p.use === 'square').length).toBeGreaterThanOrEqual(1);
+    // (streets out of the square reach both ends of the band)
+    const mains = plan.streets.filter((st) => st.main).flatMap((st) => st.points.map((p) => m(...p)[0]));
+    expect(Math.min(...mains)).toBeLessThan(-650);
+    expect(Math.max(...mains)).toBeGreaterThan(650);
+  });
+
+  it('has its fields where they were drawn: the outlines are filled with strips, however far off, and none lies outside them', () => {
+    // (a farm of a few buildings, and two grounds of fields: one beside it, one a kilometre off)
+    const yard = outline([-60, -60], [60, -60], [60, 60], [-60, 60]);
+    const near = outline([100, -300], [700, -300], [700, 300], [100, 300]);
+    const off = outline([-1500, -200], [-1000, -260], [-900, 240], [-1500, 200]);
+    const e = env([yard], [near, off]);
+    const plan = planSettlement('farm', e)!;
+    expect(plan).not.toBeNull();
+    for (const b of plan.buildings) expect(pointInPolygon(b.x, b.y, yard)).toBe(true);
+    const fields = planFields(e, plan, plan.streets.map((st) => lineOf(st, s)));
+    expect(fields.strips.length).toBeGreaterThan(150);
+    for (const q of fields.strips) expect(inOutlines([near, off], q.x, q.y)).toBe(true);
+    const inNear = fields.strips.filter((q) => pointInPolygon(q.x, q.y, near));
+    const inOff = fields.strips.filter((q) => pointInPolygon(q.x, q.y, off));
+    // (each is filled: most of its ground is under strips)
+    const under = (qs: typeof fields.strips) => qs.reduce((sum, q) => sum + q.w * q.d, 0);
+    expect(under(inNear) / (600 * 600)).toBeGreaterThan(0.7);
+    expect(under(inOff) / (550 * 440)).toBeGreaterThan(0.6);
+  });
+
+  it('with built ground drawn and no fields, has its round of fields about it as ever, outside the outline too', () => {
+    const west = outline([-250, -120], [250, -120], [250, 120], [-250, 120]);
+    const e = env([west], []);
+    const plan = planSettlement('village', e)!;
+    const fields = planFields(e, plan, plan.streets.map((st) => lineOf(st, s)));
+    expect(fields.strips.length).toBeGreaterThan(60);
+    expect(fields.strips.filter((q) => !pointInPolygon(q.x, q.y, west)).length).toBeGreaterThan(50);
+  });
+});
+
+describe('an outline with lobes', () => {
+  /** A cross: a band 1.2 km long west to east, and an arm 500 m long off its middle to the south. */
+  const cross = outline([-600, -90], [600, -90], [600, 90], [90, 90], [90, 600], [-90, 600], [-90, 90], [-600, 90]);
+
+  it('has a branch of its middle line into the lobe the line passes by, and a village built along it', () => {
+    const part = partOf(cross, s)!;
+    expect(part.lengthM).toBeGreaterThan(1000);
+    expect(part.branches.length).toBe(1);
+    const tip = m(...part.branches[0][part.branches[0].length - 1]);
+    expect(tip[1]).toBeGreaterThan(480);
+    expect(Math.abs(tip[0])).toBeLessThan(60);
+    // (it begins on the middle line)
+    expect(Math.abs(m(...part.branches[0][0])[1])).toBeLessThan(40);
+    // (a plain band has none)
+    expect(partOf(band, s)!.branches.length).toBe(0);
+    const plan = planSettlement('village', env([cross], []))!;
+    expect(plan.buildings.filter((b) => m(b.x, b.y)[1] > 200).length).toBeGreaterThan(20);
+    for (const b of plan.buildings) expect(pointInPolygon(b.x, b.y, cross)).toBe(true);
+  });
+
+  it('a town on drawn ground has its fields about it, outside the ground drawn for building', () => {
+    const e = env([cross], [], { size: 'town', walls: false });
+    const plan = planSettlement('town', e)!;
+    expect(plan.buildings.filter((b) => m(b.x, b.y)[1] > 250).length).toBeGreaterThan(20);
+    const fields = planFields(e, plan, plan.streets.map((st) => lineOf(st, s)));
+    expect(fields.strips.length).toBeGreaterThan(200);
+    for (const q of fields.strips) expect(pointInPolygon(q.x, q.y, cross)).toBe(false);
+  });
+});

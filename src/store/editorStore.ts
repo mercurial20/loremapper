@@ -11,6 +11,7 @@ import type { BuildingShape } from '../model/buildings';
 import type { PlotUse } from '../model/plots';
 import type { SettlementKind } from '../model/steads';
 import type { Culture, Faith } from '../model/styles';
+import type { Territory } from '../model/territory';
 import { t } from '../i18n';
 import { TERRAIN_PRESETS, type TerrainPreset } from './terrainPresets';
 import { type BrushGroup, TASK_TOOLS, TERRAIN_TOOLS, type TaskId, type ToolId, UNIVERSAL_TOOLS, taskOf } from './tools';
@@ -116,14 +117,20 @@ interface EditorState {
   /** The detail area being worked inside (its relief brushes shape its own grid), if any. */
   insideArea: string | null;
   /** A settlement is about to be generated and its site is being chosen: in which place, a village or a town, and the sites offered (the world's cells, the best first, each with what speaks for it). The next click on the map chooses: an offered site, or any point of the place. */
-  sitePick: { area: string; what: SettlementKind; sites: { x: number; y: number; why: string[] }[] } | null;
+  sitePick: {
+    area: string;
+    what: SettlementKind;
+    sites: { x: number; y: number; why: string[] }[];
+    /** Its ground is being drawn by hand and not a site chosen (see model/territory.ts): which is drawn by the next stroke, where it is built or where its fields lie, and the outlines drawn so far, in the world's cells. */
+    draw?: { kind: 'built' | 'fields'; built: [number, number][][]; fields: [number, number][][] };
+  } | null;
   /** How large the next town generated is to be: a market town, a city, a great city (see model/town.ts). */
   townSize: 'town' | 'city' | 'metropolis';
   /** Whose the next settlement generated is to be: the people that builds it and the faith it keeps (see model/styles.ts); auto: as its land makes likeliest, the faith as that people's is. */
   settleCulture: Culture | 'auto';
   settleFaith: Faith | 'auto';
   /** A settlement's plan is shown and not yet built (see editor/village.ts, previewSettlement): in which place, what it is, where, which of the plans for that site it is, and how many buildings it has. */
-  planPreview: { area: string; what: SettlementKind; at: [number, number]; shuffle: number; buildings: number } | null;
+  planPreview: { area: string; what: SettlementKind; at: [number, number]; shuffle: number; buildings: number; drawn?: Territory } | null;
   /**
    * When the world's relief changes under a detail area: its hand detail rides on the new land as it
    * was (`keep`), or goes where the land changed (`reset`).

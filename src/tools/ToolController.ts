@@ -1,7 +1,7 @@
 import { track } from '../analytics';
 import { clampRadius, fitBrushToView } from '../editor/brushSize';
 import { editor } from '../editor/Editor';
-import { pickSite, previewSettlement } from '../editor/village';
+import { addOutline, pickSite, previewSettlement } from '../editor/village';
 import { useDoc } from '../store/docStore';
 import { brushGroupOf, useEditor } from '../store/editorStore';
 import type { ToolId } from '../store/tools';
@@ -167,7 +167,24 @@ function toolController() {
     const [x, y] = s.world(e);
     s.pointer = { ...s.pointer, x, y, inside: true };
     // (a settlement's site is being chosen: this click chooses it, whatever tool is in hand)
-    if (e.button === 0 && useEditor.getState().sitePick) {
+    const pick = useEditor.getState().sitePick;
+    if (e.button === 0 && pick?.draw) {
+      // (or its ground is being drawn: this stroke, closed, is an outline of it)
+      const stroke: [number, number][] = [[x, y]];
+      s.drag = {
+        kind: 'ground',
+        move(_e, mx, my) {
+          stroke.push([mx, my]);
+          editor.layers?.sitePick.stroke(stroke, pick.draw!.kind);
+        },
+        end() {
+          editor.layers?.sitePick.stroke(null);
+          addOutline(stroke);
+        },
+      };
+      return;
+    }
+    if (e.button === 0 && pick) {
       void pickSite(x, y);
       return;
     }
@@ -175,9 +192,10 @@ function toolController() {
     const shown = useEditor.getState().planPreview;
     if (e.button === 0 && shown) {
       const a = useDoc.getState().doc.areas[shown.area];
-      if (a && x >= a.x && y >= a.y && x <= a.x + a.w && y <= a.y + a.h) {
+      // (one whose built ground was drawn stands where that was drawn: a click moves nothing; with its fields alone drawn, it is planned at the click, the fields as drawn)
+      if (a && x >= a.x && y >= a.y && x <= a.x + a.w && y <= a.y + a.h && !shown.drawn?.built.length) {
         track('settlement_plan', { action: 'site_own' });
-        void previewSettlement(shown.area, shown.what, [x, y]);
+        void previewSettlement(shown.area, shown.what, [x, y], 0, shown.drawn);
       }
       return;
     }

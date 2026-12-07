@@ -27,6 +27,7 @@ import { biomeIdAt, chooseSite, chooseSites, CITY_NEED, METROPOLIS_NEED, surroun
 import { isStead, openGroundOf, type SettlementKind } from '../model/steads';
 import { planSettlement } from '../model/planSettlement';
 import { styleOf, type Culture, type Style } from '../model/styles';
+import { drawnGround, outlineOf, roundOf, type Territory } from '../model/territory';
 import { allBuildings, groundAt, roadLines, scaleAt, wetAt, withAll, withAllPlots } from './buildings';
 import { editor } from './Editor';
 import { flyTo, flyToSettlement } from './areas';
@@ -477,10 +478,12 @@ export interface Prepared {
  * model/villageStreets.ts) and not the one its ground asks for; `shuffle`: another plan for the
  * same site, by another run of chances; `known`: the place as surveyed already; `size`: a town
  * of this size and not the one set in the place bar; `style`: of this people and faith and
- * not those set in the place bar. Null: there was
+ * not those set in the place bar; `drawn`: on ground drawn by hand (see model/territory.ts):
+ * it is built within the outlines drawn for that, its middle in the largest of them wherever
+ * `at` is, and its fields fill the outlines drawn for them. Null: there was
  * no room (and it is said why, unless `quiet`).
  */
-async function prepareSettlement(areaId: string, what: SettlementKind, at?: [number, number], form?: VillageForm | TownForm, how: { apartM?: number; quiet?: boolean; shuffle?: number; known?: { sv: Survey; land: AreaLand }; size?: Prepared['size']; style?: Style } = {}): Promise<Prepared | null> {
+async function prepareSettlement(areaId: string, what: SettlementKind, at?: [number, number], form?: VillageForm | TownForm, how: { apartM?: number; quiet?: boolean; shuffle?: number; known?: { sv: Survey; land: AreaLand }; size?: Prepared['size']; style?: Style; drawn?: Territory } = {}): Promise<Prepared | null> {
   const town = what === 'town';
   const stead = isStead(what) ? STEADS[what] : null;
   const size = how.size ?? useEditor.getState().townSize;
@@ -497,16 +500,24 @@ async function prepareSettlement(areaId: string, what: SettlementKind, at?: [num
   lastTimes.survey = Math.round(performance.now() - t0);
   t0 = performance.now();
   const count = Object.values(useDoc.getState().doc.areas).reduce((sum, a) => sum + (a.kind === 'village' ? 1 : 0), 0);
-  const site = at ? { x: at[0], y: at[1] } : chooseSite(sv, { ...needFor(what, size, how.style?.culture), ...(how.apartM ? { apartM: how.apartM } : {}) }, `${areaId}-${count}`);
+  // (a house or a street keeps a little off the place's edge, where its land fades into the world's)
+  const off = 12 / scaleAt(area.y + area.h / 2).mx;
+  const within = (x: number, y: number) => x >= area.x + off && y >= area.y + off && x <= area.x + area.w - off && y <= area.y + area.h - off;
+  // (its ground as drawn, if it was: the parts of its built ground are worked out on dry land)
+  const ground = how.drawn && how.drawn.built.length + how.drawn.fields.length ? drawnGround(how.drawn, scaleAt(area.y + area.h / 2), within, (x, y) => !wetAt(x, y)) : null;
+  if (ground && how.drawn!.built.length && !ground.parts.length) {
+    if (!how.quiet) st.notify(t('The ground drawn for building holds no dry land within the place: draw it on land.'), 'error');
+    return null;
+  }
+  const heart = ground?.parts[0]?.heart;
+  const site = heart ? { x: heart[0], y: heart[1] } : at ? { x: at[0], y: at[1] } : chooseSite(sv, { ...needFor(what, size, how.style?.culture), ...(how.apartM ? { apartM: how.apartM } : {}) }, `${areaId}-${count}`);
   if (!site) {
     if (!how.quiet) st.notify(noSite(what), 'error');
     return null;
   }
   const centre: [number, number] = [site.x, site.y];
   const s = scaleAt(centre[1]);
-  // (a house or a street keeps a little off the place's edge, where its land fades into the world's)
-  const off = 12 / s.mx;
-  const inPlace = (x: number, y: number) => x >= area.x + off && y >= area.y + off && x <= area.x + area.w - off && y <= area.y + area.h - off;
+  const inPlace = ground?.inPlace ?? within;
   const roads = roadLines();
   const about = surroundings(sv, site.x, site.y);
   const env: VillageEnv = {
@@ -524,11 +535,13 @@ async function prepareSettlement(areaId: string, what: SettlementKind, at?: [num
     form,
     size: town ? size : undefined,
     style: how.style ?? styleOf(about, st.settleCulture === 'auto' ? undefined : st.settleCulture, st.settleFaith === 'auto' ? undefined : st.settleFaith),
+    drawn: ground ?? undefined,
   };
   const plan = planSettlement(what, env);
   lastTimes.plan = Math.round(performance.now() - t0);
   if (!plan) {
-    if (!how.quiet) st.notify(stead ? t(stead.none) : town ? t('No room for a town here: it needs dry ground that is not too steep, some hundreds of metres of it, inside the place.') : t('No room for a village here: it needs dry ground that is not too steep, some hundreds of metres of it, inside the place.'), 'error');
+    if (!how.quiet && ground?.parts.length) st.notify(t('No room for it in the ground drawn: draw the built ground larger, on dry land that is not too steep.'), 'error');
+    else if (!how.quiet) st.notify(stead ? t(stead.none) : town ? t('No room for a town here: it needs dry ground that is not too steep, some hundreds of metres of it, inside the place.') : t('No room for a village here: it needs dry ground that is not too steep, some hundreds of metres of it, inside the place.'), 'error');
     return null;
   }
   return { areaId, what, town, size, label, land, env, plan, centre, s, roads };
@@ -680,7 +693,7 @@ const SITE_HIT_PX = 18;
  * chooses one of them, or any point of the place (see pickSite). The view is brought to the
  * whole place, so that the offers are all seen.
  */
-export async function offerSites(areaId: string, what: SettlementKind): Promise<void> {
+export async function offerSites(areaId: string, what: SettlementKind, drawn?: Territory): Promise<void> {
   const st = useEditor.getState();
   if (atWork()) return;
   const area = useDoc.getState().doc.areas[areaId];
@@ -708,7 +721,8 @@ export async function offerSites(areaId: string, what: SettlementKind): Promise<
     st.notify(noSite(what), 'error');
     return;
   }
-  st.set({ sitePick: { area: areaId, what, sites } });
+  // (come back from a plan of drawn ground: the drawing is there to be gone on with)
+  st.set({ sitePick: { area: areaId, what, sites, ...(drawn ? { draw: { kind: 'built' as const, built: drawn.built, fields: drawn.fields } } : {}) } });
   track('settlement_plan', { action: 'offered' });
   flyTo({ x: area.x, y: area.y, w: area.w, h: area.h }, 0.85);
 }
@@ -720,23 +734,93 @@ export const previewedPlan = (): Prepared | null => previewed;
 /**
  * A settlement planned at a point of a place and its plan shown on the map, nothing built: the
  * user looks at it, asks for another plan of the same site (`shuffle`: which), tries another
- * place, or has it built (see buildPreviewed). The view is brought to the plan.
+ * place, or has it built (see buildPreviewed). The view is brought to the plan. `drawn`: on
+ * ground drawn by hand (see prepareSettlement); a plan that finds no room there leaves the
+ * drawing as it was, to be drawn larger.
  */
-export async function previewSettlement(areaId: string, what: SettlementKind, at: [number, number], shuffle = 0): Promise<void> {
+export async function previewSettlement(areaId: string, what: SettlementKind, at: [number, number], shuffle = 0, drawn?: Territory): Promise<void> {
   await working(undefined, async () => {
     await shown(planning(what));
-    const p = await prepareSettlement(areaId, what, at, undefined, { shuffle });
+    const p = await prepareSettlement(areaId, what, at, undefined, { shuffle, drawn });
     const st = useEditor.getState();
     previewed = p;
-    st.set({ sitePick: null, planPreview: p ? { area: areaId, what, at, shuffle, buildings: p.plan.buildings.length } : null });
+    if (!p && drawn) {
+      st.set({ planPreview: null });
+      return;
+    }
+    st.set({ sitePick: null, planPreview: p ? { area: areaId, what, at: p.centre, shuffle, buildings: p.plan.buildings.length, ...(drawn ? { drawn } : {}) } : null });
     if (!p) return;
     // (the view to the plan: all of it, with a little about it)
-    let reach = 80;
-    for (const b of p.plan.buildings) reach = Math.max(reach, Math.hypot((b.x - at[0]) * p.s.mx, (b.y - at[1]) * p.s.my));
-    const w = (2 * (reach + 60)) / p.s.mx;
-    const h = (2 * (reach + 60)) / p.s.my;
-    flyTo({ x: at[0] - w / 2, y: at[1] - h / 2, w, h }, 0.92);
+    const round = roundOf([...p.plan.buildings.map((b): [number, number] => [b.x, b.y]), ...(drawn?.fields.flat() ?? [])], p.s);
+    const w = (2 * (Math.max(80, round.rM) + 60)) / p.s.mx;
+    const h = (2 * (Math.max(80, round.rM) + 60)) / p.s.my;
+    flyTo({ x: round.x - w / 2, y: round.y - h / 2, w, h }, 0.92);
   });
+}
+
+/** An outline is drawn of points no nearer one another than so many pixels of the screen, and holds ground no less than so many metres across. */
+const OUTLINE_POINT_PX = 7;
+const OUTLINE_LEAST_M = 30;
+
+/** The drawing of a settlement's ground begun (see model/territory.ts) in the place of choosing a site, or given up for choosing one. */
+export function drawGround(on: boolean): void {
+  const st = useEditor.getState();
+  const pick = st.sitePick;
+  if (!pick) return;
+  const { draw: _, ...rest } = pick;
+  st.set({ sitePick: on ? { ...pick, draw: pick.draw ?? { kind: 'built', built: [], fields: [] } } : rest });
+}
+
+/**
+ * A stroke drawn while a settlement's ground is being drawn: closed, it is one more outline of
+ * what is being drawn, built ground or fields. Only what of it lies in the place counts (a
+ * settlement is made in the place one is in); a stroke too small to hold ground is passed over.
+ */
+export function addOutline(stroke: [number, number][]): void {
+  const st = useEditor.getState();
+  const pick = st.sitePick;
+  const area = pick && useDoc.getState().doc.areas[pick.area];
+  if (!pick?.draw || !area || !editor.renderer) return;
+  const s = scaleAt(area.y + area.h / 2);
+  const held = stroke.map(([x, y]): [number, number] => [Math.min(area.x + area.w, Math.max(area.x, x)), Math.min(area.y + area.h, Math.max(area.y, y))]);
+  const outline = outlineOf(held, s, (OUTLINE_POINT_PX / editor.renderer.camera.zoom) * s.mx, OUTLINE_LEAST_M);
+  if (!outline) {
+    st.notify(t('Draw round the ground with the button held: a closed outline some tens of metres across at the least, within the place.'), 'error');
+    return;
+  }
+  const { draw } = pick;
+  st.set({ sitePick: { ...pick, draw: { ...draw, [draw.kind]: [...draw[draw.kind], outline] } } });
+}
+
+/** The outline drawn last, of the kind being drawn, taken away. */
+export function dropOutline(): void {
+  const st = useEditor.getState();
+  const pick = st.sitePick;
+  if (!pick?.draw) return;
+  const { draw } = pick;
+  st.set({ sitePick: { ...pick, draw: { ...draw, [draw.kind]: draw[draw.kind].slice(0, -1) } } });
+}
+
+/**
+ * The settlement planned on the ground drawn (see previewSettlement). Built ground drawn: it
+ * stands there. Fields alone drawn: it stands where the lie of the place suits it, on the
+ * offered site nearest its fields.
+ */
+export async function previewDrawn(): Promise<void> {
+  const st = useEditor.getState();
+  const pick = st.sitePick;
+  if (!pick?.draw) return;
+  const { built, fields } = pick.draw;
+  if (!built.length && !fields.length) {
+    st.notify(t('Nothing is drawn yet: draw round the ground with the button held.'), 'error');
+    return;
+  }
+  const area = useDoc.getState().doc.areas[pick.area];
+  const s = scaleAt(area ? area.y + area.h / 2 : pick.sites[0].y);
+  const by = fields.length ? roundOf(fields.flat(), s) : pick.sites[0];
+  const site = pick.sites.reduce((a, b) => (Math.hypot((b.x - by.x) * s.mx, (b.y - by.y) * s.my) < Math.hypot((a.x - by.x) * s.mx, (a.y - by.y) * s.my) ? b : a));
+  track('settlement_plan', { action: 'site_drawn', ground: built.length && fields.length ? 'both' : built.length ? 'built' : 'fields' });
+  await previewSettlement(pick.area, pick.what, [site.x, site.y], 0, { built, fields });
 }
 
 /** The settlement whose plan is shown, built as planned (see previewSettlement). */

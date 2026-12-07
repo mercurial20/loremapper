@@ -1,10 +1,10 @@
-import { Check, MapPin, Shuffle, SquareDashed, Wand2 } from 'lucide-react';
+import { Check, MapPin, Pencil, Shuffle, SquareDashed, Undo2, Wand2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { setPlaceKind } from '../editor/buildings';
 import { STEADS } from '../editor/steadKinds';
 import { track } from '../analytics';
-import { buildPreviewed, dropPreview, generateCountry, offerSites, pickSite, previewSettlement } from '../editor/village';
+import { buildPreviewed, drawGround, dropOutline, dropPreview, generateCountry, offerSites, pickSite, previewDrawn, previewSettlement } from '../editor/village';
 import { N_ } from '../i18n/mark';
 import { isStead, type SettlementKind } from '../model/steads';
 import { CULTURES, CULTURE_NAMES, FAITHS, FAITH_NAMES, type Culture, type Faith } from '../model/styles';
@@ -60,6 +60,37 @@ export function PlaceBar() {
   // (what the user chose to generate, kept while the place and its kind are the same)
   const [chosen, setChosen] = useState<{ area: string; kind: AreaKind | undefined; what: Generated } | null>(null);
   if (!id || name === undefined) return null;
+  // (a settlement's ground is being drawn by hand: what the next stroke draws, what is drawn so far, and on to its plan)
+  if (pick && pick.area === id && pick.draw) {
+    const draw = pick.draw;
+    const kinds = [
+      { kind: 'built' as const, label: t('Built ground · {n}', { n: draw.built.length }), title: t('The outlines you draw next are where it is built: its streets and houses keep within them, the main street along the middle of each. Several may be drawn: a town on both banks, a village in two ends. None drawn: it stands where the lie of the place suits it.') },
+      { kind: 'fields' as const, label: t('Fields · {n}', { n: draw.fields.length }), title: t('The outlines you draw next are where its fields lie: they are filled with ploughed strips, however far from the houses, and a farm of one house may have dozens. None drawn: a round of fields about it, as ever.') },
+    ];
+    return (
+      <div className="projection-banner place-bar site-pick" role="status">
+        <Pencil size={14} /> <b>{t('Draw its ground:')}</b>
+        {kinds.map((k) => (
+          <button key={k.kind} className={draw.kind === k.kind ? `btn small primary ground-${k.kind}` : `btn small ground-${k.kind}`} aria-pressed={draw.kind === k.kind} onClick={() => set({ sitePick: { ...pick, draw: { ...draw, kind: k.kind } } })} title={k.title}>
+            {k.label}
+          </button>
+        ))}
+        <span className="site-pick-own">{t('draw round it on the map with the button held, of any shape and in several parts; what you leave undrawn is laid out by itself')}</span>
+        <button className="btn small" disabled={!draw[draw.kind].length} onClick={() => dropOutline()} title={t('Take away the outline drawn last, of the kind chosen')}>
+          <Undo2 size={13} /> {t('Undo outline')}
+        </button>
+        <button className="btn small primary" disabled={!draw.built.length && !draw.fields.length} onClick={() => void previewDrawn()} title={t('Plan the settlement on the ground drawn: its plan is shown, and nothing is built until you say so')}>
+          <Check size={13} /> {t('Show the plan')}
+        </button>
+        <button className="btn small" onClick={() => drawGround(false)} title={t('Choose one of the offered sites, or a point of your own, and let it be laid out by itself')}>
+          {t('Choose a site instead')}
+        </button>
+        <button className="btn small" onClick={() => set({ sitePick: null })} title={t('Give up (Esc)')}>
+          {t('Cancel')}
+        </button>
+      </div>
+    );
+  }
   // (a settlement's site is being chosen: the offers, each with what speaks for it; the map takes the click too)
   if (pick && pick.area === id)
     return (
@@ -71,6 +102,9 @@ export function PlaceBar() {
           </button>
         ))}
         <span className="site-pick-own">{t('or click any place of your own on the map')}</span>
+        <button className="btn small" onClick={() => drawGround(true)} title={t('Draw where it is built and where its fields lie, of any shape: round a hill, along a winding river, in several parts, a farm with dozens of fields. What you do not draw is laid out by itself.')}>
+          <Pencil size={13} /> {t('Draw its ground')}
+        </button>
         <button className="btn small" onClick={() => set({ sitePick: null })} title={t('Give up (Esc)')}>
           {t('Cancel')}
         </button>
@@ -85,13 +119,19 @@ export function PlaceBar() {
         <button className="btn small primary" onClick={() => void buildPreviewed()} title={t('Build it as it is planned')}>
           <Check size={13} /> {t('Build')}
         </button>
-        <button className="btn small" onClick={() => (track('settlement_plan', { action: 'another_plan' }), void previewSettlement(plan.area, plan.what, plan.at, plan.shuffle + 1))} title={t('Another plan for the same site: other streets, another form by chance')}>
+        <button className="btn small" onClick={() => (track('settlement_plan', { action: 'another_plan' }), void previewSettlement(plan.area, plan.what, plan.at, plan.shuffle + 1, plan.drawn))} title={t('Another plan for the same site: other streets, another form by chance')}>
           <Shuffle size={13} /> {t('Another plan')}
         </button>
-        <button className="btn small" onClick={() => (track('settlement_plan', { action: 'another_place' }), dropPreview(), void offerSites(plan.area, plan.what))} title={t('Choose another site')}>
-          {t('Another place')}
-        </button>
-        <span className="site-pick-own">{t('or click another place on the map')}</span>
+        {plan.drawn ? (
+          <button className="btn small" onClick={() => (track('settlement_plan', { action: 'another_place' }), dropPreview(), void offerSites(plan.area, plan.what, plan.drawn))} title={t('Back to the drawing: add an outline, take one away, or choose a site instead')}>
+            <Pencil size={13} /> {t('Change the ground')}
+          </button>
+        ) : (
+          <button className="btn small" onClick={() => (track('settlement_plan', { action: 'another_place' }), dropPreview(), void offerSites(plan.area, plan.what))} title={t('Choose another site')}>
+            {t('Another place')}
+          </button>
+        )}
+        {!plan.drawn?.built.length && <span className="site-pick-own">{t('or click another place on the map')}</span>}
         <button className="btn small" onClick={() => (track('settlement_plan', { action: 'cancel' }), dropPreview())} title={t('Give up (Esc)')}>
           {t('Cancel')}
         </button>

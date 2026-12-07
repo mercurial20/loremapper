@@ -4,6 +4,7 @@ import { cropChances, economyOf, fieldsReach, MIXED, pick, plotChances, tilledSh
 import { planOf, type Plot, type PlotUse } from './plots';
 import { behind, trades, varyHouses } from './settlementParts';
 import { hallOf, headOf, isTemple } from './styles';
+import { inOutlines } from './territory';
 import { layStreets, lineOf, type PlannedStreet, type TownForm, type VillageEnv, type VillageForm } from './villageStreets';
 
 export { lineOf, type PlannedStreet, type TownForm, type VillageEnv, type VillageForm } from './villageStreets';
@@ -222,11 +223,18 @@ export interface VillageFields {
  * joined to its middle without crossing water (a road over the water joins the banks). Where a
  * strip meets a road, water, a house, a house's plot, steep ground or the place's edge it is
  * cut, and goes on beyond if there is room.
+ *
+ * Where the fields' ground was drawn by hand (see model/territory.ts) the furlongs fill the
+ * drawn outlines and lie nowhere else: all of them ploughed, as far from the houses as they were
+ * drawn and beyond water if so drawn, for whoever drew them knew where the fields are.
  */
 export function planFields(env: VillageEnv, plan: VillagePlan, roads: RoadLine[]): VillageFields {
   const s = env.scale;
   const rnd = runOf(env.seed + '-fields');
   const { x: cx, y: cy, rM, turn } = plan.fields;
+  /** Where a field may lie; and whether the fields' ground was drawn. */
+  const mayBe = env.drawn?.fieldsAt ?? env.inPlace;
+  const filled = !!env.drawn?.fields.length;
   const mOf = (x: number, y: number): [number, number] => [(x - cx) * s.mx, (y - cy) * s.my];
   const wOf = (u: number, v: number): [number, number] => [cx + u / s.mx, cy + v / s.my];
 
@@ -291,12 +299,12 @@ export function planFields(env: VillageEnv, plan: VillagePlan, roads: RoadLine[]
     const v = j * REACH_STEP_M - rh;
     if (Math.hypot(u, v) > rM) return false;
     const [x, y] = wOf(u, v);
-    return env.inPlace(x, y) && (!env.wetAt(x, y) || at(way, u, v) > 0);
+    return mayBe(x, y) && (!env.wetAt(x, y) || at(way, u, v) > 0);
   };
   const mid = Math.floor(rn / 2);
   const queue: number[] = [];
-  // (from the middle, or the nearest open ground to it)
-  seed: for (let r = 0; r < 6; r++)
+  // (from the middle, or the nearest open ground to it; drawn fields are not asked whether they are joined to it)
+  seed: for (let r = 0; r < 6 && !filled; r++)
     for (let j = mid - r; j <= mid + r; j++)
       for (let i = mid - r; i <= mid + r; i++)
         if (open(i, j)) {
@@ -317,6 +325,7 @@ export function planFields(env: VillageEnv, plan: VillagePlan, roads: RoadLine[]
     }
   }
   const reachM = (u: number, v: number): boolean => {
+    if (filled) return Math.hypot(u, v) <= rM;
     const i = Math.round((u + rh) / REACH_STEP_M);
     const j = Math.round((v + rh) / REACH_STEP_M);
     return i >= 0 && j >= 0 && i < rn && j < rn && own[j * rn + i] > 0;
@@ -325,7 +334,16 @@ export function planFields(env: VillageEnv, plan: VillagePlan, roads: RoadLine[]
 
   // ---- the furlongs, on a lattice laid along the main street; each strip walked along and cut where it may not lie
   const strips: Plot[] = [];
-  const inner = plan.fields.innerM ?? 0;
+  // (a settlement that keeps its fields out of its midst, a town, whose built ground was drawn: they lie outside the
+  // outlines drawn for building and not outside a round, for the ground drawn may be of any shape)
+  const built = !filled && plan.fields.innerM !== undefined && plan.fields.innerM < rM ? (env.drawn?.parts ?? []).map((p) => p.outline) : [];
+  const inner = filled || built.length ? 0 : (plan.fields.innerM ?? 0);
+  // (drawn fields: the rectangles that hold their outlines, in metres about the middle; a furlong that touches none is passed over)
+  const held = (env.drawn?.fields ?? []).map((o) => {
+    const at = o.map((p) => mOf(...p));
+    return [Math.min(...at.map((p) => p[0])), Math.min(...at.map((p) => p[1])), Math.max(...at.map((p) => p[0])), Math.max(...at.map((p) => p[1]))];
+  });
+  const span = FURLONG_M * Math.SQRT1_2 + STRIP_M;
   // (a forest row's ploughland is its farms' own strips: it has little in common)
   const share = tilledShare(plan.economy) * (plan.form === 'row' ? 0.3 : 1);
   const crops = cropChances(plan.economy);
@@ -339,11 +357,12 @@ export function planFields(env: VillageEnv, plan: VillagePlan, roads: RoadLine[]
       if (Math.hypot(fu, fv) > rM + FURLONG_M / 2) continue;
       const mu = fu * Math.cos(turn) - fv * Math.sin(turn);
       const mv = fu * Math.sin(turn) + fv * Math.cos(turn);
+      if (filled && !held.some(([u0, v0, u1, v1]) => mu + span >= u0 && mu - span <= u1 && mv + span >= v0 && mv - span <= v1)) continue;
       const rot = turn + ((i + j) & 1 ? Math.PI / 2 : 0);
       const cs = Math.cos(rot);
       const sn = Math.sin(rot);
       // (a furlong left as it grew, where the village does not live by its fields; else what it bears this year)
-      const tilled = rnd() < share;
+      const tilled = rnd() < share || filled;
       const crop = pick(crops.map((v, c): [number, number] => [c, v]), rnd());
       if (!tilled) continue;
       for (let k = 0; k < FURLONG_M / STRIP_M; k++) {
@@ -353,11 +372,11 @@ export function planFields(env: VillageEnv, plan: VillagePlan, roads: RoadLine[]
         const free = (along: number): boolean => {
           for (const side of [-half, -half / 2, 0, half / 2, half]) {
             const [u, v] = lineAt(along, side);
-            if (Math.hypot(u, v) > fieldsReachM(plan.fields, Math.atan2(v, u)) - 12 || Math.hypot(u, v) < inner || at(taken, u, v) || !reachM(u, v)) return false;
+            if ((!filled && Math.hypot(u, v) > fieldsReachM(plan.fields, Math.atan2(v, u)) - 12) || Math.hypot(u, v) < inner || at(taken, u, v) || !reachM(u, v)) return false;
             // (the water and the place's edge: asked at the strip's sides and its middle)
             if (side !== -half && side !== 0 && side !== half) continue;
             const [x, y] = wOf(u, v);
-            if (!env.inPlace(x, y) || env.wetAt(x, y)) return false;
+            if (!mayBe(x, y) || env.wetAt(x, y) || (built.length && inOutlines(built, x, y))) return false;
           }
           return true;
         };

@@ -19,6 +19,13 @@ import { breadth, layOut, lineOf, nearestWater, slopeAt, thin, type PlannedStree
  * fields lie round it. A plan only, as a village's is (model/village.ts): what is made of it is
  * the editor's.
  *
+ * A town whose ground was drawn by hand (see model/territory.ts) keeps to the outlines drawn and
+ * is as large as they are: its high street goes by the middle line of the chief part of its
+ * ground, both ways from the square, so a town drawn long by a winding river lies along it; each
+ * further part has a street by its own middle line, joined to the chief part's streets; a lobe
+ * of a part that its middle line passes by has a street of its own; and
+ * lanes, houses and the wall end at the outline as they end at water.
+ *
  * Sizes are a real small town's: a square of a quarter of a hectare, plots some 7 m broad on the
  * street and 20 to 35 m deep in the middle, 30 to 50 houses to the hectare there.
  */
@@ -79,6 +86,11 @@ const ZONES: { shape: BuildingShape; loose: number; least: number; gap: number; 
   { shape: VILLAGE_HOUSE, loose: 17, least: 3, gap: 1, turned: 0.18, depths: [60, 42, 26] },
 ];
 
+/** A town whose ground was drawn reaches no less and no more than this from its middle, metres, as its streets, wall and quarters are reckoned; and a further part of it is joined to the chief one by a street where they lie no farther apart than this. */
+const DRAWN_LEAST_M = 140;
+const DRAWN_MOST_M = 1600;
+const DRAWN_JOIN_M = 450;
+
 /** A town planned about a point (see the file's head). Null: there is no room for one there. */
 export function planTown(env: VillageEnv): VillagePlan | null {
   const rnd = runOf(env.seed + '-town');
@@ -87,8 +99,11 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   if (env.wetAt(cx, cy) || !env.inPlace(cx, cy)) return null;
   const eco = env.about ? economyOf(env.about) : MIXED;
   const size = SIZES[env.size ?? 'town'];
-  const CORE_M = size.core;
-  const TOWN_M = size.town;
+  // (a town whose ground was drawn, see model/territory.ts, is as large as its outline: its size then says how grand it is,
+  // how many ways out, parishes and great houses it has, and the outline how far it reaches)
+  const chief = env.drawn?.parts[0];
+  const TOWN_M = chief ? Math.min(DRAWN_MOST_M, Math.max(DRAWN_LEAST_M, chief.reachM)) : size.town;
+  const CORE_M = size.core * (chief ? Math.min(2, Math.max(0.65, TOWN_M / size.town)) : 1);
   const WALL_M = TOWN_M + WALL_OUT_M;
   /** How much larger than a market town it is: its streets are as much longer. */
   const grown = TOWN_M / SIZES.town.town;
@@ -126,10 +141,27 @@ export function planTown(env: VillageEnv): VillagePlan | null {
               ? 'market'
               : 'street';
   if ((form === 'bridge' || form === 'harbour') && !water) form = 'market';
+  // (a town whose ground was drawn is not a planned one by chance: a grid laid by a line has no way of following an outline)
+  if (chief && !env.form && form === 'grid') form = 'market';
   // (along the road; else along the water's edge; else along the slope)
   if (by) rot = Math.atan2(by.ty, by.tx);
   else if (water) rot = water.a + Math.PI / 2;
   else if (Math.hypot(gx, gy) > 0.02) rot = Math.atan2(gx, -gy);
+  // (a town whose ground was drawn lies along its ground's middle line: its high street goes by it. Which of the line's points the town's middle is at)
+  let spineAt = -1;
+  if (chief && chief.spine.length > 2) {
+    let least = 40;
+    chief.spine.forEach((p, i) => {
+      if (farM(...p) >= least) return;
+      least = farM(...p);
+      spineAt = i;
+    });
+    if (spineAt >= 0) {
+      const a = chief.spine[Math.max(0, spineAt - 1)];
+      const b = chief.spine[Math.min(chief.spine.length - 1, spineAt + 1)];
+      rot = Math.atan2((b[1] - a[1]) * s.my, (b[0] - a[0]) * s.mx);
+    }
+  }
   const c = Math.cos(rot);
   const n = Math.sin(rot);
   /** A point of the town's own frame, metres along its high street and across, in the world. */
@@ -247,9 +279,16 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   // (by the water the street that goes down to it is as long as the way there)
   const down = water && Math.cos(rot + Math.PI / 2 - water.a) > 0 ? 2 : 3;
   const reachDown = water && (form === 'bridge' || form === 'harbour') ? water.d + 30 : 0;
+  /** The high street of a town whose ground was drawn, one way from the square: the ground's middle line from the square's end to the line's; null: the ground was not drawn, the town is a planned one, or the line ends by the square. */
+  const byLine = (from: [number, number], rest: [number, number][]): RoadLine | null => {
+    if (spineAt < 0 || form === 'grid') return null;
+    const first = rest.findIndex((p) => farM(...p) > hw + 14);
+    const points = first < 0 ? [] : [from, ...rest.slice(first)];
+    return points.length > 1 && farM(...points[points.length - 1]) > hw + 50 ? push({ id: env.newId(), points, widthM: STREET_M, main: true }) : null;
+  };
   const arms = [
-    lay(at(hw, 0), rot + turned(), Math.max(out - hw, (form === 'grid' ? 215 : 200 + rnd() * 80) * grown), true, ruled),
-    lay(at(-hw, 0), rot + Math.PI + turned(), Math.max(out - hw, (form === 'grid' ? 215 : 200 + rnd() * 80) * grown), true, ruled),
+    byLine(at(hw, 0), chief?.spine.slice(spineAt + 1) ?? []) ?? lay(at(hw, 0), rot + turned(), Math.max(out - hw, (form === 'grid' ? 215 : 200 + rnd() * 80) * grown), true, ruled),
+    byLine(at(-hw, 0), chief?.spine.slice(0, Math.max(0, spineAt)).reverse() ?? []) ?? lay(at(-hw, 0), rot + Math.PI + turned(), Math.max(out - hw, (form === 'grid' ? 215 : 200 + rnd() * 80) * grown), true, ruled),
     // (the street down to the water goes straight to it: any other keeps to the level, and would turn along the bank)
     lay(at(0, hd), rot + Math.PI / 2 + (reachDown && down === 2 ? 0 : turned()), Math.max(out - hd, form === 'grid' ? 190 * grown : Math.max(down === 2 ? reachDown : 0, (150 + rnd() * 70) * across * grown)), true, reachDown && down === 2 ? 'straight' : ruled),
     lay(at(0, -hd), rot - Math.PI / 2 + (reachDown && down === 3 ? 0 : turned()), Math.max(out - hd, form === 'grid' ? 190 * grown : Math.max(down === 3 ? reachDown : 0, (150 + rnd() * 70) * across * grown)), true, reachDown && down === 3 ? 'straight' : ruled),
@@ -259,6 +298,35 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   for (let k = 0; k < size.arms - 4 && form !== 'grid'; k++) {
     const corner = [at(hw, hd), at(-hw, hd), at(-hw, -hd), at(hw, -hd)][k % 4];
     arms.push(lay(corner, rot + Math.PI / 4 + (k * Math.PI) / 2 + (rnd() - 0.5) * (0.3 + 0.5 * loose), Math.max(out - Math.hypot(hw, hd), (190 + rnd() * 80) * grown), true));
+  }
+  // ---- the further parts of a town whose ground was drawn: a street along each part's middle line (a part too small for
+  // such a line: a street through its heart), and a street from it to the nearest street of the chief part, over water by a
+  // bridge. Laid before the wall stands, so that they go through it by gates as the streets out of the square do.
+  const further: RoadLine[] = [];
+  // (and a street into each lobe of the chief part that its middle line passes by, along the lobe's own middle line)
+  if (spineAt >= 0 && form !== 'grid') for (const points of chief!.branches) further.push(push({ id: env.newId(), points, widthM: STREET_M, main: true }));
+  for (const part of (env.drawn?.parts ?? []).slice(1)) {
+    const chiefAt = streets.flatMap((st) => lineOf(st, s).pts);
+    const own: RoadLine[] = [];
+    if (part.spine.length > 2 && part.lengthM >= 60) {
+      own.push(push({ id: env.newId(), points: part.spine, widthM: STREET_M, main: true }));
+      for (const points of part.branches) own.push(push({ id: env.newId(), points, widthM: STREET_M, main: true }));
+    } else {
+      const any = rnd() * Math.PI;
+      for (const a of [any, any + Math.PI]) {
+        const line = lay(part.heart, a, 120, true);
+        if (line) own.push(line);
+      }
+    }
+    let join: { from: [number, number]; to: [number, number]; d: number } | null = null;
+    for (const line of own)
+      for (const p of line.pts)
+        for (const q of chiefAt) {
+          const d = Math.hypot((p[0] - q[0]) * s.mx, (p[1] - q[1]) * s.my);
+          if (d <= DRAWN_JOIN_M && (!join || d < join.d)) join = { from: q, to: p, d };
+        }
+    if (join && join.d > 8) own.push(push({ id: env.newId(), points: [join.from, [(join.from[0] + join.to[0]) / 2, (join.from[1] + join.to[1]) / 2], join.to], widthM: STREET_M, main: true }));
+    further.push(...own);
   }
   // (the wall is there from now on: lanes end at it. Where a street out of the square goes through it there is a gate: the
   // corner nearest the crossing is moved to it, before any lane is laid, for a lane ends at the wall as it will stand)
@@ -370,6 +438,8 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       }
     }
   }
+  // (the streets of a drawn town's further parts: built along and lanes laid off them, as with any street)
+  lines.push(...further);
   if (form === 'grid') {
     // (a planned town: streets off the high street every 72 m, both ways, by a line; then the cross streets, through them all)
     for (const [k, how] of [[0, 'straight'], [1, 'straight'], [2, 'across'], [3, 'across']] as const) {
@@ -850,5 +920,6 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     }
   trades({ env, eco, rnd, made, plots, free: (b) => free(b), cover, tone: tones[0], reach });
 
-  return { streets, buildings: gone.size ? made.filter((b) => !gone.has(b)) : made, plots, economy: eco, form, fields: { x: cx, y: cy, rM: Math.min(size.fieldsM, Math.max(620, reach * 1.4 + 260)) * fieldsReach(eco) + 20, turn: rot, innerM: (rings.length ? WALL_M : TOWN_M) + 20 } };
+  // (the fields keep out of the town: outside a round about its middle; of a town whose ground was drawn, outside what was drawn, see planFields)
+  return { streets, buildings: gone.size ? made.filter((b) => !gone.has(b)) : made, plots, economy: eco, form, fields: { x: cx, y: cy, rM: Math.min(size.fieldsM, Math.max(620, reach * 1.4 + 260)) * fieldsReach(eco) + 20, turn: rot, innerM: chief ? 0 : (rings.length ? WALL_M : TOWN_M) + 20 } };
 }

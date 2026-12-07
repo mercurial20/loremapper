@@ -427,7 +427,7 @@ uses two small analytics services and a counter, only so we can see whether the 
   | a project was imported, a reference image added, *Share on r/LoreMapper* clicked | — |
   | a tool, map style or projection was used (once per visit for each) | the tool's, style's or projection's name |
   | a settlement was generated | what it is (village, town, a town with its villages, farm, fort, castle, monastery, camps), a town's size, its people and faith from the fixed lists, and whether the people was chosen or left to the land |
-  | a step on the way to a settlement | which: sites offered, an offered site or a point of your own chosen, another plan, another place, built, given up |
+  | a step on the way to a settlement | which: sites offered, an offered site or a point of your own chosen, its ground drawn by hand (and what was drawn: the built ground, the fields, or both), another plan, another place, built, given up |
   | a settlement was removed or built anew | which of the two |
   | a detail area was entered | by which way: the offer shown when it is made, a double click, or its button in the list |
   | a road was drawn | which of its ends were put on another road (none, the first, the last, both), and whether it took the kind of the road it starts on |

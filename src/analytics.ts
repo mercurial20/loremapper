@@ -60,7 +60,8 @@ const SCHEMA = {
     by: ['land', 'user'],
   },
   // (the way to a settlement, step by step: sites offered, one of them or a point of the user's own chosen, another plan or place asked for, built, given up)
-  settlement_plan: { action: ['offered', 'site_offered', 'site_own', 'another_plan', 'another_place', 'build', 'cancel'] },
+  // (`ground`: with a plan asked for ground drawn by hand, what was drawn: where it is built, where its fields lie, or both)
+  settlement_plan: { action: ['offered', 'site_offered', 'site_own', 'site_drawn', 'another_plan', 'another_place', 'build', 'cancel'], ground: ['built', 'fields', 'both'] },
   settlement_changed: { action: ['remove', 'rebuild'] },
   // (a road drawn: which of its ends were put on another road, and whether it took the kind of the road it was begun on)
   road_drawn: { snap: ['none', 'start', 'end', 'both'], kind: ['own', 'as_joined'] },

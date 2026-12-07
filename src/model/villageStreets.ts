@@ -5,6 +5,7 @@ import { sampleSpline } from './curves';
 import type { Economy } from './economy';
 import type { Plot } from './plots';
 import type { Surroundings } from './site';
+import type { Part } from './territory';
 
 /*
  * The streets of a village, laid out by its form. Villages are not all one street with lanes:
@@ -35,6 +36,12 @@ import type { Surroundings } from './site';
  *
  * (A village of another people on a hillside needs no form of its own: any street here keeps to
  * the level, running along the slope and not up it.)
+ *
+ * A village whose ground was drawn by hand (see model/territory.ts) takes the shape drawn, and
+ * none of these forms is chosen for it: the main street of each part of its ground goes by the
+ * part's middle line, from end to end, a street runs into each lobe the line passes by, lanes
+ * run off them to the outline's edges where the part is broad, and a street joins each further
+ * part to the chief one (see drawnStreets).
  */
 export type VillageForm = 'street' | 'cluster' | 'green' | 'row' | 'waterside' | 'banks' | 'hamlets' | 'terraces';
 
@@ -83,6 +90,16 @@ export interface VillageEnv {
   form?: VillageForm | TownForm;
   /** Whose settlement it is: the people that builds it and the faith it keeps (see model/styles.ts). Not given: the common pack, as the planners lay it out. */
   style?: Style;
+  /**
+   * Its ground as drawn by hand (see model/territory.ts). Not given: it is laid out where the lie
+   * of the land suits it, a round of fields about it. `parts`: the parts of its built ground,
+   * the chief first (none: no built ground was drawn); `inPlace` already holds what is built to
+   * them, and the main street of each goes by its middle line. `fields`: the outlines of its
+   * fields (none: a round about it, as ever); the fields fill them, however far from the houses,
+   * and lie nowhere else. `fieldsAt`: whether a point may be a field's: within the place and,
+   * where outlines of fields were drawn, within one of them.
+   */
+  drawn?: { parts: Part[]; fields: [number, number][][]; fieldsAt(x: number, y: number): boolean };
 }
 
 /** A street of the plan: the points its line is drawn through (the world's cells), and how broad it is, metres. */
@@ -234,6 +251,62 @@ function lanesOff(env: VillageEnv, main: RoadLine, from: number, to: number, cou
   return out;
 }
 
+/** A lane of a drawn village leaves its street every so many metres; a part narrower than this from its middle line to its edge, metres, has no lanes: a row of houses each side fills it. */
+const DRAWN_LANE_EVERY_M = 85;
+const DRAWN_LANES_FROM_M = 58;
+/** A further part of a drawn village is joined to the chief one by a street where they lie no farther apart than this, metres. */
+const DRAWN_JOIN_M = 450;
+
+/**
+ * The streets of a village whose ground was drawn (see the file's head): for each part its
+ * street along the middle line (a part too small to have such a line: a street through its
+ * heart, as long as it has room for), lanes off it to the edges of a broad part, and a street
+ * from each further part to the nearest street of the chief one, over water by a bridge.
+ * `main`: the chief part's street. Null: the chief part has no room for a street.
+ */
+function drawnStreets(env: VillageEnv, parts: Part[], half: number, rnd: () => number): { streets: PlannedStreet[]; main: RoadLine } | null {
+  const s = env.scale;
+  const streets: PlannedStreet[] = [];
+  let main: RoadLine | null = null;
+  /** The points of the chief part's streets: a further part is joined to the nearest of them. */
+  const chief: [number, number][] = [];
+  for (const [k, part] of parts.entries()) {
+    const any = rnd() * Math.PI;
+    const street: PlannedStreet | null = part.spine.length > 2 && part.lengthM >= 60 ? { id: env.newId(), points: part.spine, widthM: k ? LANE_WIDTH_M + 1 : MAIN_M, main: true } : through(env, part.heart, [Math.cos(any), Math.sin(any)], half, rnd, true);
+    if (!street) {
+      if (!k) return null;
+      continue;
+    }
+    const line = lineOf(street, s);
+    const own = [street];
+    // (a street into each lobe of the outline the first passes by: along the lobe's own middle line)
+    const lobes = part.spine.length > 2 ? part.branches.map((points): PlannedStreet => ({ id: env.newId(), points, widthM: LANE_WIDTH_M + 1, main: false })) : [];
+    own.push(...lobes);
+    // (lanes to the edges, off each of them: each as long as the part is broad, and it ends where the outline does)
+    if (part.halfM >= DRAWN_LANES_FROM_M)
+      for (const st of [street, ...lobes]) {
+        const of = st === street ? line : lineOf(st, s);
+        const span = roadLength(of, s);
+        own.push(...lanesOff(env, of, 0, span, Math.max(1, Math.min(40, Math.round(span / DRAWN_LANE_EVERY_M))), () => part.halfM * 2.2, rnd));
+      }
+    if (!k) {
+      main = line;
+      for (const st of own) chief.push(...lineOf(st, s).pts);
+    } else {
+      // ---- joined to the chief part: by the shortest way from its street to a street there
+      let join: { from: [number, number]; to: [number, number]; d: number } | null = null;
+      for (const p of line.pts)
+        for (const q of chief) {
+          const d = Math.hypot((p[0] - q[0]) * s.mx, (p[1] - q[1]) * s.my);
+          if (d <= DRAWN_JOIN_M && (!join || d < join.d)) join = { from: q, to: p, d };
+        }
+      if (join && join.d > 8) own.push({ id: env.newId(), points: [join.from, [(join.from[0] + join.to[0]) / 2, (join.from[1] + join.to[1]) / 2], join.to], widthM: LANE_WIDTH_M + 1, main: true });
+    }
+    streets.push(...own);
+  }
+  return main && { streets, main };
+}
+
 /** The form a village's ground and its living ask for (see the file's head). */
 function formFor(env: VillageEnv, eco: Economy, rnd: () => number, water: { a: number; d: number; broad: number } | null, byRoad: boolean): VillageForm {
   const chance = rnd();
@@ -278,6 +351,12 @@ export function layStreets(env: VillageEnv, eco: Economy, rnd: () => number): La
   if ((form === 'waterside' || form === 'banks') && !water) form = 'street';
   const lane = () => LANE_M + rnd() * LANE_MORE_M;
   const done = (streets: PlannedStreet[], main: RoadLine, from: number, to: number, green?: Plot): Laid | null => (to - from < 80 ? null : { form, streets, main, from, to, loose: LOOSE_M[form], green });
+  // ---- its ground was drawn: the streets go by the drawn outlines, whatever form the land would ask for
+  if (env.drawn?.parts.length) {
+    form = 'street';
+    const drawn = drawnStreets(env, env.drawn.parts, half, rnd);
+    return drawn && done(drawn.streets, drawn.main, 0, roadLength(drawn.main, s));
+  }
   if (nearest && form === 'street') {
     const main = nearest.road;
     const from = Math.max(0, nearest.along - half);

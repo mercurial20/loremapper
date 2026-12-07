@@ -3317,3 +3317,6 @@ input[type='range']::-moz-range-thumb {
 .place-bar.enter-offer span { color: var(--text); opacity: 0.85; }
 .place-bar.site-pick { flex-wrap: wrap; max-width: min(92%, 980px); row-gap: 6px; border-radius: 14px; padding: 8px 12px; }
 .place-bar .site-pick-own { font-size: 12px; opacity: 0.8; }
+/* (the two kinds of drawn ground bear the colours their outlines have on the map) */
+.place-bar .btn.ground-built { box-shadow: inset 0 -3px 0 #e0562b; }
+.place-bar .btn.ground-fields { box-shadow: inset 0 -3px 0 #f2cf45; }

@@ -1,5 +1,6 @@
 import { Container } from 'pixi.js';
 import type { Scale } from '../model/buildings';
+import { roundOf } from '../model/territory';
 import type { VillagePlan } from '../model/village';
 import { Part } from './BuildingLayer';
 import { massMeshes, type ColourMesh } from './buildingGeometry';
@@ -46,8 +47,9 @@ export class PlanPreviewLayer implements WorldLayer {
       for (let i = 1; i + 1 < pts.length; i++) mesh.idx.push(base, base + i, base + i + 1);
     };
     // ---- the veil: paper under all the plan, a round a little wider than it
+    // (about what is built, not about its round of ground: a settlement whose fields were drawn has that round about them)
     let reach = 60;
-    const { x: cx, y: cy } = plan.fields;
+    const { x: cx, y: cy } = plan.buildings.length ? roundOf(plan.buildings.map((b): [number, number] => [b.x, b.y]), s) : plan.fields;
     for (const b of plan.buildings) reach = Math.max(reach, Math.hypot((b.x - cx) * s.mx, (b.y - cy) * s.my));
     for (const st of plan.streets) for (const p of st.points) reach = Math.max(reach, Math.min(reach * 1.5, Math.hypot((p[0] - cx) * s.mx, (p[1] - cy) * s.my)));
     const veil: ColourMesh = { pos: [], col: [], idx: [] };

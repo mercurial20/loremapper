@@ -448,7 +448,11 @@ class Editor {
       this.applyProjection(a, !b || !a || a.id !== b.id || a.extent !== b.extent);
     }
     if (s.peaks !== prev.peaks) this.peaks.push();
-    if (s.sitePick !== prev.sitePick) this.layers?.sitePick.set(s.sitePick?.sites ?? []);
+    // (the offered sites while one is chosen; the ground drawn while it is drawn, and under the plan made of it)
+    if (s.sitePick !== prev.sitePick || s.planPreview !== prev.planPreview) {
+      this.layers?.sitePick.set(s.sitePick && !s.sitePick.draw ? s.sitePick.sites : []);
+      this.layers?.sitePick.ground(s.sitePick?.draw ?? s.planPreview?.drawn ?? null);
+    }
     if (s.planPreview !== prev.planPreview) {
       const shown = s.planPreview ? previewedPlan() : null;
       this.layers?.planPreview.set(shown?.plan ?? null, shown?.s ?? null);
