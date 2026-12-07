@@ -10,6 +10,6 @@ export const ANNOUNCEMENT_KEY = 'announcementSeen';
  * the dialog, and the dialog is not opened for it; a dot on the top bar's button says there is
  * something new, until the dialog is opened. Bump it, and write the dialog's LATEST, for the next.
  */
-export const NEWS_SINCE = '1.5.1';
+export const NEWS_SINCE = '1.5.2';
 /** Settings key: the quiet news last seen in this browser. */
 export const NEWS_KEY = 'newsSeen';

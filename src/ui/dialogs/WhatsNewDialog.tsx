@@ -4,6 +4,7 @@ import { ANNOUNCEMENT, ANNOUNCEMENT_KEY, NEWS_KEY, NEWS_SINCE } from '../../anno
 import { track } from '../../analytics';
 import { COMMUNITY_LINKS } from '../../community';
 import { N_ } from '../../i18n';
+import { kindOf } from '../../model/buildings';
 import { setSetting } from '../../persistence/db';
 import { useEditor } from '../../store/editorStore';
 import { APP_VERSION } from '../../version';
@@ -19,7 +20,7 @@ import { Modal } from './Modal';
 
 interface News {
   /** What the card is about; "Try it" takes its user there (see `tryIt`). */
-  id: 'ground' | 'snap' | 'secrets' | 'settle' | 'towns' | 'peoples' | 'steads' | 'land' | 'workspace' | 'realms' | 'areas' | 'roads';
+  id: 'walls' | 'group' | 'ground' | 'snap' | 'secrets' | 'settle' | 'towns' | 'peoples' | 'steads' | 'land' | 'workspace' | 'realms' | 'areas' | 'roads';
   title: string;
   text: string;
   image: string;
@@ -30,6 +31,27 @@ interface News {
 
 /** What a smaller release since has brought (NEWS_SINCE): told at the head of the dialog, with no announcement. */
 const LATEST: News[] = [
+  {
+    id: 'walls',
+    title: N_('Lay a wall from corner to corner'),
+    text: N_(
+      'Take the town wall in the Building tool and click from corner to corner: the wall is laid between, with a tower at each corner, and is done when it comes round to where it began. A tower or a gatehouse put on a wall is set into it, and a gatehouse stands astride a road.',
+    ),
+    image: 'whats-new/walls.jpg',
+  },
+  {
+    id: 'group',
+    title: N_('A block of houses as one'),
+    text: N_(
+      'Shift + click, or Ctrl or Cmd + drag a frame, picks several buildings: drag them together, turn them, copy them beside, change them all at once. A house takes its garden with it, houses set by hand stand wall to wall, and a building just placed is no longer changed by what you choose next.',
+    ),
+    image: 'whats-new/group.jpg',
+  },
+];
+
+/** The smaller release before that one: its cards stay, under their own heading. */
+const BEFORE_IN = '1.5.1';
+const BEFORE: News[] = [
   {
     id: 'ground',
     title: N_('Draw where a settlement stands'),
@@ -165,6 +187,15 @@ export function WhatsNewDialog() {
       st.set({ areaMode: 'place' });
     }
     else if (n.id === 'roads' || n.id === 'snap') st.setTool('road');
+    else if (n.id === 'walls') {
+      const wall = kindOf('wall');
+      st.setTool('building');
+      if (wall) st.set({ buildingMode: 'buildings', buildingPick: [], buildingShape: { ...st.buildingShape, ...wall.shape, kind: 'wall' } });
+      st.notify(t('Bring a detail place close and click from corner to corner: Enter ends the wall'));
+    } else if (n.id === 'group') {
+      st.setTool('building');
+      st.notify(t('Hold Ctrl or Cmd and drag a frame over buildings; then drag them, turn them with R, or copy them with Ctrl or Cmd + D'));
+    }
     else if (n.id === 'ground') {
       st.setTool('area');
       st.set({ areaMode: 'place' });
@@ -239,6 +270,8 @@ export function WhatsNewDialog() {
       <div className="whats-new">
         <h4 className="whats-new-earlier first">{t('New in {v}', { v: NEWS_SINCE })}</h4>
         {LATEST.map(card)}
+        <h4 className="whats-new-earlier">{t('In {v}', { v: BEFORE_IN })}</h4>
+        {BEFORE.map(card)}
         <h4 className="whats-new-earlier">{t('In {v}', { v: ANNOUNCEMENT })}</h4>
         {NEWS.map((n) => (
           <Fragment key={n.id}>

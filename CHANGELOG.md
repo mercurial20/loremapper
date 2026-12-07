@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.2-alpha.1] — 2026-12-07
+
+### Added
+
+- **A wall laid from corner to corner.** With a wall in hand in the Building tool, the first click sets where the wall begins and each click after lays it on to there, in lengths of wall with a tower at each corner, a square one and a round one in turn (a new setting, «A tower at each corner», on by default). A click on a tower or a gatehouse, or by the end of a wall, joins the wall to it; a drag lays one run. The wall is done with a click where it last came to, with <kbd>Enter</kbd> or <kbd>Esc</kbd>, and of itself when it comes round to where it began. What the next click would lay is shown as it will stand, red where it may not. Before, a wall was one length drawn at a time and could not be brought up to a tower.
+- **A tower or a gatehouse set into a wall.** A tower or a gatehouse in hand is drawn onto the wall under the pointer and turned along it; placed there, it is set into the wall, which is parted about it. A gatehouse is drawn astride a road and may stand on it. A wall across a road is refused, with the advice to set a gatehouse there first.
+- **Houses wall to wall.** Set down by hand, two buildings need no gap between them. A building brought within 2.5 m of a neighbour is turned as the neighbour is, set against it and into line with its front, so a row of town houses is set without measuring. <kbd>Alt</kbd> puts it where the pointer is, as it is turned. A planned settlement keeps its metre between houses.
+- **A row along part of a road.** <kbd>Shift</kbd> + drag along a road builds a row on the pointer’s side of the stretch dragged over, shown as it is drawn out. <kbd>Shift</kbd> + click builds along the whole road, as before.
+- **Several buildings as one.** <kbd>Shift</kbd> + click adds a building to those picked or takes it out; <kbd>Ctrl</kbd> or <kbd>Cmd</kbd> + drag draws a frame and picks what lies in it. Several picked are dragged together, each keeping its place among the rest; moved by the arrow keys a metre at a time (<kbd>Shift</kbd>: ten); turned as one about their middle; given the same kind, roof or state in the tool’s options; made again beside themselves (<kbd>Ctrl</kbd> or <kbd>Cmd</kbd> + <kbd>D</kbd>, or «Copy beside»); and removed with <kbd>Delete</kbd>. All of it is undone a step at a time.
+- **Turning from the keyboard and the wheel.** What is in hand, the building picked or the one about to be placed, is turned with <kbd>,</kbd> and <kbd>.</kbd> by 15° (<kbd>Shift</kbd>: 5°), with <kbd>R</kbd> by a quarter (<kbd>Shift</kbd>: back), and with <kbd>Shift</kbd> + the wheel by 5°. The keys are told by their place on the keyboard, so they are the same on a Russian one.
+
+### Changed
+
+- **A building placed is not picked.** A building just placed was left picked, and what is chosen in the tool’s options changes the picked one: choosing the kind of the next building rewrote the one that stood, a house into a church. Now nothing is picked after a building is placed, and what is chosen is the next one’s alone.
+- **A picked building gives the next one its whole look.** A click on a building, then on open ground, places another like it: its kind, figure, tone and state, not only its size and roof.
+- **A house takes its plots with it.** A house moved or turned takes its garden and yard with it; a house removed, its plots are removed too. Before, they stayed where they lay.
+- **The Turn slider goes the full round.** It went to 180°; now to 359°, so a church can be turned end for end.
+- **<kbd>R</kbd> turns in the Building tool.** There it no longer takes up Raise terrain; the other tools’ letters are as they were.
+
+### Fixed
+
+- **A wall leaves a round tower at any angle.** The length of wall on from a round tower was shown red and refused unless it left the tower nearly along or square to the length before it. A round tower was asked for room as the square about it.
+
 ## [1.5.1-alpha.2] — 2026-12-07
 
 ### Added
@@ -512,7 +535,8 @@ First public beta.
 - Export to PNG (current view or whole planet, complete map or revealed areas only), 16/8-bit heightmap PNG, and `.loremap` project archives with re-import.
 - Docker image (nginx) and `compose.yaml` for one-command self-hosting.
 
-[Unreleased]: https://github.com/mercurial20/loremapper/compare/v1.5.1-alpha.2...HEAD
+[Unreleased]: https://github.com/mercurial20/loremapper/compare/v1.5.2-alpha.1...HEAD
+[1.5.2-alpha.1]: https://github.com/mercurial20/loremapper/compare/v1.5.1-alpha.2...v1.5.2-alpha.1
 [1.5.1-alpha.2]: https://github.com/mercurial20/loremapper/compare/v1.5.1-alpha.1...v1.5.1-alpha.2
 [1.5.1-alpha.1]: https://github.com/mercurial20/loremapper/compare/v1.5.0-alpha.5...v1.5.1-alpha.1
 [1.5.0-alpha.5]: https://github.com/mercurial20/loremapper/compare/v1.5.0-alpha.4...v1.5.0-alpha.5
