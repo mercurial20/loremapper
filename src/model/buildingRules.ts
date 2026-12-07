@@ -1,4 +1,4 @@
-import { BUILDING_MAX_M, BUILDING_MIN_M, groundUnder, isWall, toPlan, toWorld, type Building, type BuildingShape, type Scale } from './buildings';
+import { BUILDING_MAX_M, BUILDING_MIN_M, groundUnder, isWall, isWallJoint, toPlan, toWorld, type Building, type BuildingShape, type Scale } from './buildings';
 
 /*
  * Where a building may stand, and how it takes its place by a road. A building is drawn to a road
@@ -314,12 +314,31 @@ export function snapBeside(b: Building, others: Iterable<Building>, s: Scale, tu
   return best ? best.b : null;
 }
 
+/** Whether a round building, as the round it is (as broad as its plan is long), comes nearer than `gap` metres to another's plan. */
+function roundMeets(round: Building, other: Building, s: Scale, gap: number): boolean {
+  const [u, v] = toPlan(other, s, round.x, round.y);
+  return Math.hypot(Math.max(0, Math.abs(u) - other.w / 2), Math.max(0, Math.abs(v) - other.d / 2)) < Math.max(round.w, round.d) / 2 + gap;
+}
+
+/**
+ * Whether two buildings are in each other's way: their plans come nearer than `gap` metres (see
+ * overlaps). Two lengths of wall are not: a wall's corner is one length run into another. A wall
+ * and a round tower are asked of the tower as the round it is, not of the square about it: a
+ * wall stands against a round tower from any side, and the square's corners would refuse it
+ * from all but four.
+ */
+function inWay(a: Building, b: Building, s: Scale, gap: number): boolean {
+  if (isWall(a) && isWall(b)) return false;
+  if (isWall(a) && isWallJoint(b) && b.figure === 'round') return roundMeets(b, a, s, gap);
+  if (isWall(b) && isWallJoint(a) && a.figure === 'round') return roundMeets(a, b, s, gap);
+  return overlaps(a, b, s, gap);
+}
+
 /**
  * Why a building may not stand as it is (null: it may): into another building (`others`: those
- * there, itself left out), on a road, in water (`wetAt`: whether a point of the world is water:
- * a river, a lake, the sea), or on ground too steep for it. Two lengths of wall may meet: a
- * wall's corner is one length run into another. A gatehouse stands on a road: the road goes
- * through its gate.
+ * there, itself left out; see inWay), on a road, in water (`wetAt`: whether a point of the world
+ * is water: a river, a lake, the sea), or on ground too steep for it. A gatehouse stands on a
+ * road: the road goes through its gate.
  */
 export function refusal(
   b: Building,
@@ -330,7 +349,7 @@ export function refusal(
   wetAt: (x: number, y: number) => boolean = () => false,
   gap = GAP_M,
 ): Refusal | null {
-  for (const o of others) if (o.id !== b.id && !(isWall(b) && isWall(o)) && overlaps(b, o, s, gap)) return 'overlap';
+  for (const o of others) if (o.id !== b.id && inWay(b, o, s, gap)) return 'overlap';
   if (b.kind !== 'gatehouse' && onRoad(b, roads, s)) return 'road';
   if (inWater(b, s, wetAt)) return 'water';
   if (groundUnder(b, s, heightAt).steep) return 'steep';

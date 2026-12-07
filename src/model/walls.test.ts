@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { kindOf, type Building, type BuildingShape } from './buildings';
-import { overlaps, HAND_GAP_M, type RoadLine } from './buildingRules';
+import { overlaps, refusal, HAND_GAP_M, type RoadLine } from './buildingRules';
 import { WALL_PIECE_M, anchorAt, astrideRoad, cutWall, ontoWall, stopOf, wallBetween, wallEnds, wallStep, type WallAnchor } from './walls';
 
 /*
@@ -68,6 +68,43 @@ describe('a wall laid from corner to corner', () => {
     expect(third.made.map((b) => b.kind)).toEqual(['wall']);
     expect(overlaps(third.made[0], t0, s, HAND_GAP_M)).toBe(false);
     expect(third.next.joint).toBe(t0);
+  });
+
+  it('may stand whatever way it leaves a corner: against a round tower from any side, and a square one turned any way', () => {
+    // (as the owner found: a wall leaving a round tower askew of the way the last length came to it was refused,
+    // the tower being asked of as the square about it)
+    const flat = () => 100;
+    for (let deg = 0; deg < 360; deg += 15) {
+      const newId = ids();
+      const first = wallStep(open(0, 0), open(60, 0), s, shape, true, 0, newId)!;
+      const turn = (deg * Math.PI) / 180;
+      // (from the round tower at the first corner, 50 m on, turned so many degrees from the way the wall came)
+      const to = open(60 + 50 * Math.cos(turn), 50 * Math.sin(turn));
+      // (straight back along the wall it came by: into that wall's tower)
+      if (deg === 180) continue;
+      const second = wallStep(first.next, to, s, shape, true, 1, newId)!;
+      expect(second.made.map((b) => b.kind)).toEqual(['wall', 'tower']);
+      for (const b of second.made) {
+        const why = refusal(
+          b,
+          s,
+          [...first.made, ...second.made.filter((o) => o !== b)],
+          [],
+          flat,
+          undefined,
+          HAND_GAP_M,
+        );
+        expect(why, `${b.kind} at ${deg} degrees`).toBeNull();
+      }
+      // (and from the square tower at the next corner on again, askew of it)
+      const third = wallStep(second.next, open(60 + 50 * Math.cos(turn) + 40 * Math.cos(turn + 1), 50 * Math.sin(turn) + 40 * Math.sin(turn + 1)), s, shape, true, 2, newId)!;
+      const [wall] = third.made;
+      expect(refusal(wall, s, second.made, [], flat, undefined, HAND_GAP_M), `on from the square tower at ${deg} degrees`).toBeNull();
+    }
+    // (a wall run through a round tower is still refused, and a house by one is asked of as before)
+    const round: Building = { ...tower(0, 0), ...kindOf('roundtower')!.shape, kind: 'roundtower' };
+    const [through] = wallBetween(open(-20, 1), open(20, 1), s, shape, ids());
+    expect(refusal(through, s, [round], [], flat, undefined, HAND_GAP_M)).toBe('overlap');
   });
 
   it('without towers runs corner into corner: each length half the wall’s breadth past the end of the last', () => {
