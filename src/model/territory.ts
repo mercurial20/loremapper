@@ -41,6 +41,13 @@ export interface Part {
   areaM2: number;
   /** Whether a point lies on this part's ground: within its outline and, where water cuts the outline in pieces, on this piece of it. */
   holds(x: number, y: number): boolean;
+  /**
+   * The edge of its ground drawn in by so many metres: the points of that line in order round it, the world's cells (of
+   * what is left of the ground so far in from its edge, the piece that holds its deepest point). A wall goes by it: by
+   * the ground as it was drawn, round its bends, and along the water where water cuts it. Fewer than three points: the
+   * ground is too narrow to have one.
+   */
+  edge(insetM: number): [number, number][];
 }
 
 /** Whether a point lies within any of some outlines. */
@@ -307,7 +314,43 @@ export function piecesOf(outline: [number, number][], s: Scale, dry: (x: number,
       for (const n of NEAR) if (piece[k + n] === best) return true;
       return false;
     };
-    return { outline, spine: line.length > 1 ? line : [], branches, heart, heartAt: line.length > 1 ? heartAt : 0, halfM: line.length ? depth[heartAt] : most, lengthM, reachM, areaM2: bestSize * step * step, holds };
+    const edge = (insetM: number): [number, number][] => {
+      // (the ground so far in from its edge, and of it what is of one piece with the deepest point)
+      const kept = new Uint8Array(nx * ny);
+      if (!(far[deep] >= insetM)) return [];
+      const todo = [deep];
+      kept[deep] = 1;
+      while (todo.length) {
+        const c = todo.pop()!;
+        for (const n of [c - 1, c + 1, c - nx, c + nx]) {
+          if (kept[n] || !(far[n] >= insetM)) continue;
+          kept[n] = 1;
+          todo.push(n);
+        }
+      }
+      // (round its outer edge, from its first point in the lattice's order: at each point the next is looked for from the
+      // left of the way come, turning right, so the ground is kept on the right hand)
+      const start = kept.indexOf(1);
+      const ways = [1, nx + 1, nx, nx - 1, -1, -nx - 1, -nx, -nx + 1];
+      const round: number[] = [start];
+      let c = start;
+      let way = 0;
+      for (let n = 0; n < 4 * (nx + ny) + kept.length; n++) {
+        let next = -1;
+        for (let turn = 0; turn < 8 && next < 0; turn++) {
+          const w = (way + 6 + turn) % 8;
+          if (kept[c + ways[w]]) {
+            next = c + ways[w];
+            way = w;
+          }
+        }
+        if (next < 0 || (next === start && round.length > 2)) break;
+        round.push(next);
+        c = next;
+      }
+      return round.map(at);
+    };
+    return { outline, spine: line.length > 1 ? line : [], branches, heart, heartAt: line.length > 1 ? heartAt : 0, halfM: line.length ? depth[heartAt] : most, lengthM, reachM, areaM2: bestSize * step * step, holds, edge };
   }
 }
 

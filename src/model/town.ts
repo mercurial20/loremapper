@@ -6,6 +6,7 @@ import { behind, trades, varyHouses } from './settlementParts';
 import { headOf, isTemple, kindIn } from './styles';
 import { VILLAGE_HOUSE, type VillagePlan } from './village';
 import { breadth, layOut, lineOf, nearestWater, slopeAt, thin, type PlannedStreet, type TownForm, type VillageEnv } from './villageStreets';
+import type { Part } from './territory';
 
 /*
  * A town, planned: a small market town of a few hundred buildings, the kind there was every ten
@@ -94,6 +95,9 @@ const WALL_STEP_M = 54;
 const STREET_BY_M = 75;
 const WALL_RAY_M = 12;
 const WALL_WATER_M = 40;
+/** The wall of a town whose ground was drawn stands this far within the ground's edge, metres; and a further part of the town is walled if it is of so much ground or more, m². */
+const WALL_IN_M = 18;
+const WALLED_PART_M2 = 12000;
 const WALL_LEAST_M = 95;
 /** A height within the wall is the castle's where it stands so far above the square, metres. */
 const CASTLE_RISE_M = 8;
@@ -309,6 +313,15 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       shore.push(open);
     }
     if (line.some((p, k) => !shore[k] && Math.hypot(p[0] - ou, p[1] - ov) < (shape ? NEW_TOWN_LEAST_M : WALL_LEAST_M))) return null;
+    return cornersOf(line, shore);
+  };
+  /**
+   * A wall's corners set along its line: the line's points in order round, metres about the middle, and which of them
+   * stand on the shore of broad water. A corner every so far of the line's length; between two points of the shore the
+   * line is the open waterfront, and a stretch of wall ends at the water's edge. Null: water all round, no wall.
+   */
+  const cornersOf = (line: [number, number][], shore: boolean[]): [number, number][] | null => {
+    const count = line.length;
     /** A run of the line's points as corners: so many lengths of wall, each as long as the next. */
     const spaced = (run: [number, number][], lengths: number): [number, number][] => {
       const before = [0];
@@ -357,10 +370,41 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     }
     return corners.some((p) => !onShore.has(p)) ? corners : null;
   };
+  /**
+   * A wall laid out along the edge of ground drawn by hand: a part of a drawn town. It goes by the ground as it was
+   * drawn, so far within its edge, round its bends where rays about a middle would not see; where the ground ends at
+   * broad water the wall ends at the shore, as any wall. Null: the ground is too narrow for a wall, or water all round.
+   */
+  const layAlong = (part: Part): [number, number][] | null => {
+    const edge = part.edge(WALL_IN_M);
+    if (edge.length < 8) return null;
+    // (the lattice's steps smoothed out of it: each point the mean of those about it)
+    const n = edge.length;
+    const smooth = edge.map((_, i): [number, number] => {
+      let x = 0;
+      let y = 0;
+      for (let k = -2; k <= 2; k++) {
+        x += edge[(i + k + n) % n][0];
+        y += edge[(i + k + n) % n][1];
+      }
+      return [x / 5, y / 5];
+    });
+    const line: [number, number][] = [];
+    const shore: boolean[] = [];
+    for (const [x, y] of smooth) {
+      // (broad water at hand: the wall's line is the shore there, and open)
+      const to = nearestWater(env, x, y, WALL_IN_M + 30);
+      const open = !!to && [0.25, 0.5, 0.75, 1].every((f) => env.wetAt(x + (Math.cos(to.a) * (to.d + 2 + WALL_WATER_M * f)) / s.mx, y + (Math.sin(to.a) * (to.d + 2 + WALL_WATER_M * f)) / s.my));
+      line.push(open ? mOf(x + (Math.cos(to!.a) * Math.max(0, to!.d - 2)) / s.mx, y + (Math.sin(to!.a) * Math.max(0, to!.d - 2)) / s.my) : mOf(x, y));
+      shore.push(open);
+    }
+    return cornersOf(line, shore);
+  };
   // (a great city has two: the old town's wall within, the city's without; the land between them was built up when the town outgrew its first wall)
   const walled: [number, number][][] = [];
   if (env.walls ?? rnd() < 0.6) {
-    const outer = layRing(WALL_M);
+    // (a town whose ground was drawn is walled by the ground drawn: round its chief part)
+    const outer = (chief && layAlong(chief)) ?? layRing(WALL_M);
     const inner = outer && size.walls > 1 ? layRing(CORE_M + 64) : null;
     if (inner) walled.push(inner);
     if (outer) walled.push(outer);
@@ -589,6 +633,18 @@ export function planTown(env: VillageEnv): VillagePlan | null {
           }
         }
       }
+    }
+  }
+  // ---- the further parts of a walled town whose ground was drawn: each large enough has a wall of its own, by its own
+  // ground (the town's part on the far bank of its river, walled as the town is; the two walls end at the water, facing
+  // one another over it). A part whose ground runs into the chief part's wall has none of its own
+  if (mainRing >= 0 && chief) {
+    for (const part of env.drawn!.parts.slice(1)) {
+      if (part.areaM2 < WALLED_PART_M2) continue;
+      const ring = layAlong(part);
+      if (!ring || ring.filter((p) => insideM(rings[mainRing], ...p)).length > ring.length * 0.15) continue;
+      rings.push(ring);
+      allGates.push(gatesOf(ring));
     }
   }
   /** Lanes off a street: one every so often, to this side and that by turns. */

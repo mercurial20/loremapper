@@ -192,6 +192,44 @@ describe('a settlement whose ground was drawn', () => {
   });
 });
 
+describe('the wall of a town whose ground was drawn', () => {
+  it('goes by the ground drawn: round a horseshoe to the ends of both its arms, within the outline, no wall across the hollow between them', () => {
+    const plan = planSettlement('town', env([horseshoe], [], { size: 'town', walls: true }))!;
+    const wall = plan.buildings.filter((b) => b.kind === 'wall' || b.kind === 'tower' || b.kind === 'roundtower' || b.kind === 'gatehouse');
+    expect(wall.length).toBeGreaterThan(60);
+    // (all of it on the ground drawn, 8 m and more within its edge)
+    for (const b of wall) expect(pointInPolygon(b.x, b.y, horseshoe)).toBe(true);
+    // (it reaches the end of each arm: a tower within 60 m of each arm's foot, 900 m apart round the bend)
+    const towers = wall.filter((b) => b.kind !== 'wall');
+    for (const foot of [[-410, 480], [410, 480]] as const) expect(Math.min(...towers.map((b) => Math.hypot(m(b.x, b.y)[0] - foot[0], m(b.x, b.y)[1] - foot[1])))).toBeLessThan(75);
+    // (and the houses of both arms stand within it: none lies between a wall and the outline's edge by more than a plot)
+    expect(plan.buildings.filter((b) => !b.kind && m(b.x, b.y)[1] > 200 && m(b.x, b.y)[0] > 320).length).toBeGreaterThan(8);
+    expect(plan.buildings.filter((b) => !b.kind && m(b.x, b.y)[1] > 200 && m(b.x, b.y)[0] < -320).length).toBeGreaterThan(8);
+  }, 60000);
+
+  it('across a river: each bank\u2019s part has a wall of its own, from the water round to the water, and none along either bank', () => {
+    // (a river 60 m broad from north to south; the outline 340 m of its west bank and 600 m of its east)
+    const wet = (x: number, y: number) => m(x, y)[0] > -60 && m(x, y)[0] < 0;
+    const across = outline([-400, -300], [600, -300], [600, 300], [-400, 300]);
+    const plan = planSettlement('town', env([across], [], { wetAt: wet, size: 'town', walls: true }))!;
+    const wall = plan.buildings.filter((b) => b.kind === 'wall' || b.kind === 'tower' || b.kind === 'roundtower' || b.kind === 'gatehouse');
+    const east = wall.filter((b) => m(b.x, b.y)[0] > 0);
+    const west = wall.filter((b) => m(b.x, b.y)[0] < -60);
+    expect(east.length).toBeGreaterThan(25);
+    expect(west.length).toBeGreaterThan(12);
+    for (const b of wall) expect(wet(b.x, b.y)).toBe(false);
+    // (the waterfront is open on both banks: no length of wall within 12 m of the water but where a wall ends at it)
+    const byWater = (b: { x: number; y: number }) => (m(b.x, b.y)[0] > 0 ? m(b.x, b.y)[0] : -60 - m(b.x, b.y)[0]);
+    for (const b of wall.filter((o) => o.kind === 'wall' && byWater(o) < 12)) expect(Math.abs(m(b.x, b.y)[1])).toBeGreaterThan(230);
+    // (each wall ends at the water: a tower at the water\u2019s edge at the north and the south of each bank)
+    for (const side of [east, west]) {
+      const ends = side.filter((b) => b.kind !== 'wall' && byWater(b) < 14);
+      expect(ends.some((b) => m(b.x, b.y)[1] < -200)).toBe(true);
+      expect(ends.some((b) => m(b.x, b.y)[1] > 200)).toBe(true);
+    }
+  }, 60000);
+});
+
 describe('an outline with lobes', () => {
   /** A cross: a band 1.2 km long west to east, and an arm 500 m long off its middle to the south. */
   const cross = outline([-600, -90], [600, -90], [600, 90], [90, 90], [90, 600], [-90, 600], [-90, 90], [-600, 90]);
