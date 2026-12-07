@@ -1,5 +1,6 @@
 import { track } from '../analytics';
-import { removeBuilding, removePlot, turnInHand } from '../editor/buildings';
+import { removePlot } from '../editor/buildings';
+import { duplicatePicked, nudgePicked, removePicked, turnInHand } from '../editor/buildingPick';
 import { clamp } from '../core/math';
 import { BIOMES } from '../core/planet';
 import { clampRadius } from '../editor/brushSize';
@@ -78,7 +79,11 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
       void editor.saveNow();
     } else if (lk === 'd') {
       e.preventDefault();
-      duplicateRefs(st.selection, 12 / editor.zoom);
+      // (the Building tool: the buildings picked are made again beside themselves)
+      if (st.tool === 'building' && st.buildingMode === 'buildings' && st.buildingPick.length) {
+        if (duplicatePicked()) track('building_edit', { action: 'duplicate' });
+        else st.notify(t('No room beside them for a copy: move them, or clear the ground on one side.'), 'error');
+      } else duplicateRefs(st.selection, 12 / editor.zoom);
     } else if (lk === 'a' && st.tool === 'select') {
       e.preventDefault();
       const doc = useDoc.getState().doc;
@@ -121,8 +126,8 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
       st.set({ plot: null });
       return;
     }
-    if (st.tool === 'building' && st.building) {
-      st.set({ building: null });
+    if (st.tool === 'building' && st.buildingPick.length) {
+      st.set({ buildingPick: [] });
       return;
     }
     if (draw.draft) draw.cancelDraft();
@@ -150,7 +155,10 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
     } else if (st.selection.length) deleteRefs(st.selection);
     // the Building tool: the building picked goes
     else if (st.tool === 'building' && st.buildingMode === 'plots' && st.plot) removePlot(st.plot.area, st.plot.id);
-    else if (st.tool === 'building' && st.building) removeBuilding(st.building.area, st.building.id);
+    else if (st.tool === 'building' && st.buildingPick.length) {
+      if (st.buildingPick.length > 1) track('building_edit', { action: 'group_remove' });
+      removePicked();
+    }
     // placing sources: the source being edited goes, with its rivers and lakes
     else if (st.tool === 'river' && st.riverMode === 'source' && st.activeSource) deleteSource(st.activeSource);
     e.preventDefault();
@@ -227,6 +235,13 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
     if (k === 'Enter') return enter();
     if (k === 'Delete' || k === 'Backspace') return remove(e, st);
     if (k.startsWith('Arrow') && st.selection.length) return nudge(e, st, k);
+    // (the Building tool: the arrows move what is picked by a metre, with Shift by ten)
+    if (k.startsWith('Arrow') && st.tool === 'building' && st.buildingMode === 'buildings' && st.buildingPick.length) {
+      const m = e.shiftKey ? 10 : 1;
+      nudgePicked(k === 'ArrowLeft' ? -m : k === 'ArrowRight' ? m : 0, k === 'ArrowUp' ? -m : k === 'ArrowDown' ? m : 0);
+      e.preventDefault();
+      return;
+    }
     if (k === '[' || k === ']' || k === '{' || k === '}') return resize(e, st, k);
     if (st.tool === 'paint' && /^[1-8]$/.test(k)) return pickBiome(st, k);
     if (st.tool === 'building' && turnKey(e)) return;

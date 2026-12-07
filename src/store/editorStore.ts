@@ -107,8 +107,8 @@ interface EditorState {
   enterOffer: string | null;
   /** The place being grown (the Expand dialog is open for it). */
   areaExpand: string | null;
-  /** Building tool: the building picked (the place it stands in, and its id); and the shape the next one is placed with. */
-  building: { area: string; id: string } | null;
+  /** Building tool: the buildings picked (each by the place it stands in and its id; the first is the one whose shape the options show); and the shape the next one is placed with. */
+  buildingPick: { area: string; id: string }[];
   buildingShape: BuildingShape;
   /** Building tool, a wall laid from corner to corner: whether a tower is set at each corner. */
   wallTowers: boolean;
@@ -321,7 +321,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   areaPending: null,
   enterOffer: null,
   areaExpand: null,
-  building: null,
+  buildingPick: [],
   buildingShape: { w: 10, d: 7, rot: 0, storeys: 1, roof: 'gable', cover: 'tile' },
   wallTowers: true,
   buildingMode: 'buildings',

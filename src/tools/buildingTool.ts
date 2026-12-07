@@ -1,16 +1,18 @@
 import { nextAreaName, rectAround } from '../model/areas';
 import { uid } from '../core/math';
-import { isWall, isWallJoint, shapeOf, type Building } from '../model/buildings';
+import { isWall, isWallJoint, type Building } from '../model/buildings';
 import { nearestOnRoad, overlaps, settleBeside, snapBeside, snapToRoad, type RoadLine } from '../model/buildingRules';
 import { astrideRoad, cutWall, ontoWall } from '../model/walls';
 import { track } from '../analytics';
 import { createArea } from '../editor/areas';
-import { addBuilding, addPlot, allBuildings, buildAlongRoad, buildingAt, changeBuildings, pickedBuilding, pickedPlot, placeAt, placeBuildings, plotAt, refusalText, roadLines, rowBeside, scaleAt, turnInHand, updateBuilding, updatePlot, whyNot } from '../editor/buildings';
+import { addBuilding, addPlot, allBuildings, buildAlongRoad, buildingAt, changeBuildings, placeAt, placeBuildings, plotAt, refusalText, roadLines, rowBeside, scaleAt, updatePlot, whyNot } from '../editor/buildings';
+import { pickedBuildings, pickedPlot, turnInHand } from '../editor/buildingPick';
 import { planOf } from '../model/plots';
 import { editor } from '../editor/Editor';
 import { t } from '../i18n';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
+import { buildingPicking } from './buildingPicking';
 import { wallChain } from './buildingWall';
 import type { Session } from './session';
 
@@ -38,8 +40,10 @@ const WHEEL_PER_TURN = 40;
  * hand for the next one, and what is set in the options is the next one's. A click on a building
  * picks it (its shape shows in the options, where it is changed, and is the next one's too: one
  * like it is placed by the next click on open ground), a drag on one moves it, Delete removes
- * it, Escape lets go of it. Shift + the wheel turns what is in hand: the building picked, or with
- * none the one about to be placed. A building stands in a detail place: placed where there is
+ * it, Escape lets go of it. Several are picked with Shift + click or a frame (Ctrl or Cmd +
+ * drag) and are moved, changed and removed as one (see buildingPicking.ts); with several picked
+ * a click on open ground lets go of them and places nothing. Shift + the wheel turns what is in
+ * hand: what is picked, or with none the one about to be placed. A building stands in a detail place: placed where there is
  * none, a place is made about it.
  */
 export function buildingTool(s: Session) {
@@ -102,6 +106,8 @@ export function buildingTool(s: Session) {
   }
 
   const wall = wallChain(s, showGhosts, placeFor);
+  // (one carried takes its place as one placed does, but is not set into a wall it is carried over)
+  const picking = buildingPicking(s, (b, x, y) => settled(b, x, y, false).b);
   /** With a wall in hand the pointer lays wall, but over a length of wall with none being laid: that is picked, as any building is. A tower or a gatehouse under it is what the wall is joined to. */
   const laysWall = (x: number, y: number): boolean => {
     if (!wall.active()) return false;
@@ -123,7 +129,9 @@ export function buildingTool(s: Session) {
   function hover(x: number, y: number) {
     if (s.tool !== 'building') return;
     if (laysWall(x, y)) return wall.hover(x, y);
-    const ghost = useEditor.getState().buildingMode === 'plots' || pickAt(x, y) ? null : ghostAt(x, y);
+    // (no ghost at work on plots, over a building, or with several picked: a click then places nothing)
+    const st = useEditor.getState();
+    const ghost = st.buildingMode === 'plots' || st.buildingPick.length > 1 || pickAt(x, y) ? null : ghostAt(x, y);
     showGhost(ghost?.b ?? null, ghost?.into);
     editor.requestRender();
   }
@@ -164,29 +172,25 @@ export function buildingTool(s: Session) {
   function down(e: PointerEvent, x: number, y: number) {
     const st = useEditor.getState();
     if (st.buildingMode === 'plots') return plotDown(e, x, y);
+    // (Ctrl or Cmd: a frame is drawn about the buildings to pick)
+    if (e.ctrlKey || e.metaKey) {
+      showGhost(null);
+      s.drag = picking.frame(e, x, y);
+      return;
+    }
     if (laysWall(x, y)) {
       s.drag = wall.down(e, x, y);
       return;
     }
     const hit = pickAt(x, y);
     if (hit) {
-      // (picked; held and moved, it is carried: all of one drag is one step of the history)
-      st.set({ building: { area: hit.area, id: hit.b.id }, buildingShape: shapeOf(hit.b) });
       showGhost(null);
-      const off: [number, number] = [x - hit.b.x, y - hit.b.y];
-      const key = `move-${hit.b.id}-${Date.now()}`;
-      let moved = false;
-      s.drag = {
-        kind: 'building',
-        move: (ev, mx, my) => {
-          if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < CLICK_PX) return;
-          moved = true;
-          // (carried, it takes its place as a new one does, and stays where it last could stand)
-          const to = settled({ ...hit.b, x: mx - off[0], y: my - off[1] }, mx, my, false).b;
-          if (whyNot(to)) return;
-          updateBuilding(hit.area, hit.b.id, { x: to.x, y: to.y, rot: to.rot }, key);
-        },
-      };
+      s.drag = picking.press(e, x, y, hit);
+      return;
+    }
+    // (several picked: a click on open ground lets go of them, and places nothing)
+    if (st.buildingPick.length > 1) {
+      st.set({ buildingPick: [] });
       return;
     }
     // (Shift, by a road: a click builds along the whole road, with buildings of about the options' shape; a drag along it,
@@ -258,7 +262,7 @@ export function buildingTool(s: Session) {
         } else addBuilding(area, { x: bx, y: by }, shape);
         // (none is picked: the next click places the next one, and what is chosen in the options is the next one's.
         // A drawn one's length and turn are the next one's too)
-        useEditor.getState().set({ building: null, ...(drawn ? { buildingShape: { ...st.buildingShape, w: shape.w, rot: shape.rot } } : {}) });
+        useEditor.getState().set({ buildingPick: [], ...(drawn ? { buildingShape: { ...st.buildingShape, w: shape.w, rot: shape.rot } } : {}) });
       },
     };
   }
@@ -273,19 +277,18 @@ export function buildingTool(s: Session) {
     turnInHand(steps * WHEEL_TURN);
   }
 
-  /** The building picked is marked on the map; picked no more when the tool is put down or the building goes. */
+  /** What is picked is marked on the map; picked no more when the tool is put down or the building goes. */
   function mark() {
     const plot = useEditor.getState().buildingMode === 'plots' ? pickedPlot() : null;
-    const b = plot ? planOf(plot.p) : pickedBuilding()?.b;
-    layer()?.setPicked(b ? [b] : []);
+    layer()?.setPicked(plot ? [planOf(plot.p)] : pickedBuildings().map((p) => p.b));
   }
   useEditor.subscribe((st, was) => {
-    if (st.building !== was.building || st.plot !== was.plot || st.buildingMode !== was.buildingMode) mark();
+    if (st.buildingPick !== was.buildingPick || st.plot !== was.plot || st.buildingMode !== was.buildingMode) mark();
     // (at work on plots no ghost of a building follows the pointer)
     if (st.buildingMode !== was.buildingMode) showGhost(null);
     if (st.tool !== was.tool && was.tool === 'building') {
       showGhost(null);
-      if (st.building) st.set({ building: null });
+      if (st.buildingPick.length) st.set({ buildingPick: [] });
     }
     // (a wall being laid is done when the wall is put down: another kind taken up, the plots, another tool)
     if (wall.laying() && (st.tool !== 'building' || !wall.active())) wall.done();

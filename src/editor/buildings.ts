@@ -1,7 +1,7 @@
 import { uid } from '../core/math';
 import { t } from '../i18n';
 import { withName } from '../model/settlements';
-import { buildingsOf, fitShape, groundUnder, holds, isWall, roundTurn, withBuildings, type Building, type BuildingShape, type Scale } from '../model/buildings';
+import { BUILDING_MAX_M, buildingsOf, fitShape, groundUnder, holds, isWall, withBuildings, type Building, type BuildingShape, type Scale } from '../model/buildings';
 import { GAP_M, HAND_GAP_M, refusal, rowAlong, runOf, type Refusal, type RoadLine } from '../model/buildingRules';
 import { sampleSpline } from '../model/curves';
 import { planOf, plotsOf, withPlots, type Plot } from '../model/plots';
@@ -108,10 +108,12 @@ export function wetAt(x: number, y: number): boolean {
  * go as it is placed, by id (the wall a tower is set into), and are not in its way.
  */
 export function whyNot(b: Building, more: Building[] = [], gap = HAND_GAP_M, but?: ReadonlySet<string>): Refusal | null {
-  let others: Building[] = allBuildings();
-  if (but?.size) others = others.filter((o) => !but.has(o.id));
-  if (more.length) others = [...others, ...more];
-  return refusal(b, scaleAt(b.y), others, roadLines(), groundAt, wetAt, gap);
+  const s = scaleAt(b.y);
+  // (a map has ten thousand buildings and a building is asked of at every move of the pointer: only those near enough
+  // to meet it are asked, the longest building's reach away at the most)
+  const reach = (Math.hypot(b.w, b.d) + BUILDING_MAX_M * Math.SQRT2) / 2 + Math.max(gap, 0) + 1;
+  const others = allBuildings().filter((o) => Math.abs(o.x - b.x) * s.mx < reach && Math.abs(o.y - b.y) * s.my < reach && !but?.has(o.id));
+  return refusal(b, s, more.length ? [...others, ...more] : others, roadLines(), groundAt, wetAt, gap);
 }
 
 /** Why a building may not stand, in words (`b`: the building, where what it is changes the advice). */
@@ -209,13 +211,6 @@ function intoPlaces<T extends { id: string; x: number; y: number }>(
   return out;
 }
 
-/** The building picked with the Building tool, if it is still there. */
-export function pickedBuilding(): { area: string; b: Building } | null {
-  const p = useEditor.getState().building;
-  const b = p ? buildingsOf(useDoc.getState().doc.areas[p.area])[p.id] : undefined;
-  return p && b ? { area: p.area, b } : null;
-}
-
 /**
  * The ground under a building: its lowest and highest points and the drop between them (see
  * groundUnder), read from the place's own fine land where the place is open, from the world's
@@ -252,48 +247,87 @@ export function addBuilding(area: string, at: { x: number; y: number }, shape: B
   return id;
 }
 
-/** A building changed: moved, turned, or given another shape (`merge`: changes with the same key in a row are one step of the history, as a drag is). */
-export function updateBuilding(area: string, id: string, patch: Partial<Omit<Building, 'id'>>, merge?: string) {
-  setBuildings(
-    t('Change a building'),
-    area,
-    (all) => {
-      const b = all[id];
-      if (!b) return all;
-      const next = { ...b, ...patch };
-      return { ...all, [id]: { ...next, ...fitShape(next) } };
+/** A building of a place, told by the two. */
+export interface BuildingRef {
+  area: string;
+  id: string;
+}
+
+/**
+ * Buildings changed at one stroke, each as it is told: moved, turned, or given another shape
+ * (`merge`: changes with the same key in a row are one step of the history, as a drag is). A
+ * building that is moved or turned takes its own ground with it: the plots that are its house's
+ * (its garden, its yard; see Plot.house) go where it goes and turn about it as it turns.
+ */
+export function patchBuildings(label: string, patches: (BuildingRef & { patch: Partial<Omit<Building, 'id'>> })[], merge?: string) {
+  if (!patches.length) return;
+  useDoc.getState().commit(
+    label,
+    (doc) => {
+      const areas = { ...doc.areas };
+      const byArea = new Map<string, typeof patches>();
+      for (const p of patches) byArea.set(p.area, [...(byArea.get(p.area) ?? []), p]);
+      for (const [area, list] of byArea) {
+        const a = areas[area];
+        if (!a) continue;
+        const all = { ...buildingsOf(a) };
+        let plots: Record<string, Plot> | null = null;
+        let ofHouse: Map<string, Plot[]> | null = null;
+        for (const { id, patch } of list) {
+          const b = all[id];
+          if (!b) continue;
+          const next = { ...b, ...patch };
+          all[id] = { ...next, ...fitShape(next) };
+          if (next.x === b.x && next.y === b.y && next.rot === b.rot) continue;
+          // (its plots: found once for the place, however many of its houses are moved)
+          if (!ofHouse) {
+            ofHouse = new Map();
+            for (const q of Object.values(plotsOf(a))) if (q.house) ofHouse.set(q.house, [...(ofHouse.get(q.house) ?? []), q]);
+          }
+          const mine = ofHouse.get(id);
+          if (!mine) continue;
+          const s = scaleAt(b.y);
+          const turn = next.rot - b.rot;
+          const c = Math.cos(turn);
+          const n = Math.sin(turn);
+          plots ??= { ...plotsOf(a) };
+          for (const q of mine) {
+            const mx = (q.x - b.x) * s.mx;
+            const my = (q.y - b.y) * s.my;
+            plots[q.id] = { ...q, x: next.x + (mx * c - my * n) / s.mx, y: next.y + (mx * n + my * c) / s.my, rot: q.rot + turn };
+          }
+        }
+        areas[area] = plots ? withPlots(withBuildings(a, all), plots) : withBuildings(a, all);
+      }
+      return { areas };
     },
     merge,
   );
 }
 
-export function removeBuilding(area: string, id: string) {
-  setBuildings(t('Remove a building'), area, (all) => {
-    const { [id]: _gone, ...rest } = all;
-    return rest;
-  });
-  const p = useEditor.getState().building;
-  if (p?.area === area && p.id === id) useEditor.getState().set({ building: null });
+/** A building changed: moved, turned, or given another shape (see patchBuildings). */
+export function updateBuilding(area: string, id: string, patch: Partial<Omit<Building, 'id'>>, merge?: string) {
+  patchBuildings(t('Change a building'), [{ area, id, patch }], merge);
 }
 
-/**
- * What the Building tool has in hand turned by an angle (radians, towards the south as the map's
- * y grows): the building picked, or the plot; with none picked, the shape the next one is placed
- * with. All the turns of one picked thing in a row are one step of the history.
- */
-export function turnInHand(by: number) {
+/** Buildings taken away at one stroke, each with the plots that are its own (a house's garden goes with the house). */
+export function removeBuildings(refs: BuildingRef[]) {
+  if (!refs.length) return;
+  const gone = new Set(refs.map((r) => r.id));
+  useDoc.getState().commit(refs.length > 1 ? t('Remove buildings') : t('Remove a building'), (doc) => {
+    const areas = { ...doc.areas };
+    for (const area of new Set(refs.map((r) => r.area))) {
+      const a = areas[area];
+      if (!a) continue;
+      const left = withBuildings(a, Object.fromEntries(Object.entries(buildingsOf(a)).filter(([id]) => !gone.has(id))));
+      const plots = plotsOf(a);
+      const own = Object.values(plots).some((q) => q.house && gone.has(q.house));
+      areas[area] = own ? withPlots(left, Object.fromEntries(Object.entries(plots).filter(([, q]) => !q.house || !gone.has(q.house)))) : left;
+    }
+    return { areas };
+  });
   const st = useEditor.getState();
-  if (st.buildingMode === 'plots') {
-    const mine = pickedPlot();
-    const rot = roundTurn((mine ? mine.p.rot : st.plotShape.rot) + by);
-    st.set({ plotShape: { ...st.plotShape, rot } });
-    if (mine) updatePlot(mine.area, mine.p.id, { rot }, `plot-${mine.p.id}-rot`);
-    return;
-  }
-  const mine = pickedBuilding();
-  const rot = roundTurn((mine ? mine.b.rot : st.buildingShape.rot) + by);
-  st.set({ buildingShape: { ...st.buildingShape, rot } });
-  if (mine) updateBuilding(mine.area, mine.b.id, { rot }, `shape-${mine.b.id}-rot`);
+  if (st.buildingPick.some((r) => gone.has(r.id))) st.set({ buildingPick: st.buildingPick.filter((r) => !gone.has(r.id)) });
 }
 
 /** What a place is (see AreaKind), set as a step of the history. */
@@ -315,13 +349,6 @@ export function plotAt(x: number, y: number): { area: string; p: Plot } | null {
   if (!place) return null;
   for (const p of Object.values(plotsOf(place))) if (holds(planOf(p), scaleAt(p.y), x, y) && (!found || p.w * p.d < found.p.w * found.p.d)) found = { area: place.id, p };
   return found;
-}
-
-/** The plot picked with the Building tool, if it is still there. */
-export function pickedPlot(): { area: string; p: Plot } | null {
-  const pick = useEditor.getState().plot;
-  const p = pick ? plotsOf(useDoc.getState().doc.areas[pick.area])[pick.id] : undefined;
-  return pick && p ? { area: pick.area, p } : null;
 }
 
 /** A plot laid on a place by hand. Returns its id. */

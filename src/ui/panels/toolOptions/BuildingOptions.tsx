@@ -1,8 +1,9 @@
 import { track } from '../../../analytics';
-import { RefreshCw, Trash2 } from 'lucide-react';
+import { Copy, RefreshCw, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatNumber } from '../../../i18n';
-import { groundOf, nameSettlement, pickedBuilding, removeBuilding, updateBuilding } from '../../../editor/buildings';
+import { groundOf, nameSettlement } from '../../../editor/buildings';
+import { duplicatePicked, patchPicked, pickedBuildings, removePicked } from '../../../editor/buildingPick';
 import { namesOf } from '../../../model/settlements';
 import { rebuildSettlement, removeSettlement, wholeOf } from '../../../editor/settlements';
 import { BUILDING_MAX_M, BUILDING_MIN_M, COVER_TONES, STOREYS_MAX, kindOf, ridgeM, type BuildingFigure, type BuildingShape, type BuildingState, type RoofCover, type RoofKind } from '../../../model/buildings';
@@ -17,28 +18,32 @@ import { Hint, Segmented, Select, Slider, Toggle } from '../../controls/controls
  * The Building tool's settings: the shape of a building (its length along the ridge, its depth,
  * its turn, its storeys, its roof and what covers it). With a building picked they are that
  * building's, changed as they are set, and the ground under it is told: how far it drops across
- * the plan, and whether that is too steep for a house without a terrace. With none picked they
- * are the shape the next one is placed with. A building just placed is not picked (see
+ * the plan, and whether that is too steep for a house without a terrace. With several picked
+ * they show the first one's, and what is set is set for them all: a block of houses is roofed
+ * anew, or made another kind, at a stroke. With none picked they are the shape the next one is
+ * placed with. A building just placed is not picked (see
  * buildingTool.ts): choosing the next one's kind here changes nothing that stands.
  */
 export function BuildingOptions() {
   const { t } = useTranslation();
   const shape = useEditor((s) => s.buildingShape);
-  const picked = useEditor((s) => s.building);
+  const picked = useEditor((s) => s.buildingPick);
   const mode = useEditor((s) => s.buildingMode);
   const wallTowers = useEditor((s) => s.wallTowers);
   const set = useEditor((s) => s.set);
   // (the building's own values, and the ground under it, follow the document)
   useDoc((s) => s.doc.areas);
-  const mine = picked ? pickedBuilding() : null;
+  const all = picked.length ? pickedBuildings() : [];
+  const mine = all[0] ?? null;
+  const many = all.length > 1;
   const cur: BuildingShape = mine ? mine.b : shape;
-  const whole = mine ? wholeOf(mine.area, mine.b.id) : null;
+  const whole = mine && !many ? wholeOf(mine.area, mine.b.id) : null;
   const ownName = mine ? namesOf(useDoc.getState().doc.areas[mine.area])[mine.b.id] : undefined;
   const change = (patch: Partial<BuildingShape>, key: string) => {
     set({ buildingShape: { ...shape, ...patch } });
-    if (mine) updateBuilding(mine.area, mine.b.id, patch, `shape-${mine.b.id}-${key}`);
+    if (mine) patchPicked(patch, key);
   };
-  const ground = mine ? groundOf(mine.area, mine.b) : null;
+  const ground = mine && !many ? groundOf(mine.area, mine.b) : null;
   const m = (v: number) => `${formatNumber(v, v < 10 ? 1 : 0)} ${t('m')}`;
   // (a full round: a church's tower is at one end of it, and it is turned end for end too)
   const deg = (((cur.rot * 180) / Math.PI) % 360 + 360) % 360;
@@ -50,7 +55,7 @@ export function BuildingOptions() {
         { value: 'buildings', label: t('Buildings') },
         { value: 'plots', label: t('Plots'), title: t('The ground about the buildings: gardens, yards, pens, fields, squares') },
       ]}
-      onChange={(v) => set({ buildingMode: v, building: null, plot: null })}
+      onChange={(v) => set({ buildingMode: v, buildingPick: [], plot: null })}
     />
   );
   if (mode === 'plots')
@@ -63,7 +68,24 @@ export function BuildingOptions() {
   return (
     <>
       {modes}
-      <Hint>{mine ? t('The picked building: what you set here changes it, and the next one placed is like it. Esc lets go of it.') : t('The next building: what you set here is what the next click places. Nothing that stands is changed.')}</Hint>
+      <Hint>
+        {many
+          ? t('{n} buildings picked: what you set here changes them all. Drag one to move them, the arrow keys move them by a metre; Esc lets go of them.', { n: all.length })
+          : mine
+            ? t('The picked building: what you set here changes it, and the next one placed is like it. Esc lets go of it.')
+            : t('The next building: what you set here is what the next click places. Nothing that stands is changed.')}
+      </Hint>
+      {mine && (
+        <div className="btn-row">
+          <button type="button" className="btn small" title={t('A copy beside what is picked, picked in its stead: drag it to where it is wanted (Ctrl/Cmd + D)')} onClick={() => !duplicatePicked() && useEditor.getState().notify(t('No room beside them for a copy: move them, or clear the ground on one side.'), 'error')}>
+            <Copy size={13} /> {t('Copy beside')}
+          </button>
+          <button type="button" className="btn small danger" onClick={() => removePicked()}>
+            <Trash2 size={13} /> {many ? t('Remove {n} buildings', { n: all.length }) : t('Remove the building')}
+          </button>
+        </div>
+      )}
+      {!mine && <Hint>{t('To pick several: Shift + click each, or Ctrl/Cmd + drag a frame about them.')}</Hint>}
       {/* (a wall in hand: it is laid from corner to corner, see buildingWall.ts) */}
       {!mine && cur.kind === 'wall' ? (
         <>
@@ -88,7 +110,7 @@ export function BuildingOptions() {
         </div>
       )}
       {/* (a settlement named by this building, its chief one: the name its mark on the map bears) */}
-      {mine && ownName !== undefined && (
+      {mine && !many && ownName !== undefined && (
         <label className="field">
           <span>{t('Settlement name')}</span>
           <input type="text" value={ownName} onChange={(e) => nameSettlement(mine.area, mine.b.id, e.target.value)} />
@@ -190,13 +212,6 @@ export function BuildingOptions() {
         )}
       </div>
       {ground?.steep && <p className="error-text">{t('This ground is steep for a building: it drops more than a quarter of the building’s length. Level a terrace under it with the Flatten brush, or turn it along the slope.')}</p>}
-      {mine && (
-        <div className="btn-row">
-          <button className="btn danger" onClick={() => removeBuilding(mine.area, mine.b.id)}>
-            <Trash2 size={13} /> {t('Remove the building')}
-          </button>
-        </div>
-      )}
     </>
   );
 }

@@ -81,7 +81,7 @@ export async function removeSettlement(w: Whole): Promise<void> {
     for (const id of Object.keys(namesOf(next))) if (gone.has(id)) next = withName(next, id, '');
     return { areas: { ...doc.areas, [w.area]: next }, paths: Object.fromEntries(Object.entries(doc.paths).filter(([id]) => !roads.has(id))) };
   });
-  useEditor.getState().set({ building: null });
+  useEditor.getState().set({ buildingPick: [] });
   // (with the ground it kept open beside: the field between two camps)
   await clearGround(w.area, w.settlement, buildings, [...plots, ...openGroundOf(buildings, scaleAt(w.settlement.y))], streets, label);
   // (the two are one act: undone and done again together)
