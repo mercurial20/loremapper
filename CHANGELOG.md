@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.0-alpha.5] — 2026-12-07
+
+### Fixed
+
+- **A large settled map takes a third of the memory.** Open, a map of hundreds of built places held 3 GB of the browser tab's memory, near where a browser closes a tab. Two thirds of it was one list: the one by which trees are kept off roofs, garden beds and ploughed fields. It was sorted into squares sized for houses, and every plot was put into each square it reaches; a strip of the fields reaches a hundred. A plot is now sorted into squares of its own size, four at the most. Measured on a map of 701 places with 164 thousand plots: 3.0 GB before, 1.06 GB now. Trees stand where they stood.
+
 ## [1.5.0-alpha.4] — 2026-12-07
 
 ### Fixed
@@ -466,7 +472,8 @@ First public beta.
 - Export to PNG (current view or whole planet, complete map or revealed areas only), 16/8-bit heightmap PNG, and `.loremap` project archives with re-import.
 - Docker image (nginx) and `compose.yaml` for one-command self-hosting.
 
-[Unreleased]: https://github.com/mercurial20/loremapper/compare/v1.5.0-alpha.4...HEAD
+[Unreleased]: https://github.com/mercurial20/loremapper/compare/v1.5.0-alpha.5...HEAD
+[1.5.0-alpha.5]: https://github.com/mercurial20/loremapper/compare/v1.5.0-alpha.4...v1.5.0-alpha.5
 [1.5.0-alpha.4]: https://github.com/mercurial20/loremapper/compare/v1.5.0-alpha.3...v1.5.0-alpha.4
 [1.5.0-alpha.3]: https://github.com/mercurial20/loremapper/compare/v1.5.0-alpha.2...v1.5.0-alpha.3
 [1.5.0-alpha.2]: https://github.com/mercurial20/loremapper/compare/v1.5.0-alpha.1...v1.5.0-alpha.2
