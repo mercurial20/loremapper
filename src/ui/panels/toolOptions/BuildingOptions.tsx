@@ -1,5 +1,6 @@
 import { track } from '../../../analytics';
-import { Copy, RefreshCw, Trash2 } from 'lucide-react';
+import { Copy, RefreshCw, Search, Trash2, X } from 'lucide-react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatNumber } from '../../../i18n';
 import { groundOf, nameSettlement } from '../../../editor/buildings';
@@ -7,12 +8,58 @@ import { duplicatePicked, patchPicked, pickedBuildings, removePicked } from '../
 import { namesOf } from '../../../model/settlements';
 import { rebuildSettlement, removeSettlement, wholeOf } from '../../../editor/settlements';
 import { BUILDING_MAX_M, BUILDING_MIN_M, COVER_TONES, STOREYS_MAX, kindOf, ridgeM, type BuildingFigure, type BuildingShape, type BuildingState, type RoofCover, type RoofKind } from '../../../model/buildings';
-import { BUILDING_GROUPS } from '../../buildingGroups';
+import { BUILDING_GROUPS, findKinds, groupOf, withRecent } from '../../buildingGroups';
 import { buildingThumb } from '../../buildingThumb';
 import { PlotOptions } from './PlotOptions';
 import { useDoc } from '../../../store/docStore';
 import { useEditor } from '../../../store/editorStore';
-import { Hint, Segmented, Select, Slider, Toggle } from '../../controls/controls';
+import { Fold, Hint, Segmented, Select, Slider, Toggle } from '../../controls/controls';
+import { N_ } from '../../../i18n/mark';
+import { toolDef } from '../../toolDefs';
+
+/** What a building's plan, state, roof and roofing may be, as the settings name them. */
+const FIGURES: { value: 'straight' | BuildingFigure; label: string; title?: string }[] = [
+  { value: 'straight', label: N_('Straight') },
+  { value: 'skew', label: N_('Crooked'), title: N_('Its corners a little out of true, as in an old house') },
+  { value: 'round', label: N_('Round'), title: N_('A round, or an oval where its length and its depth differ') },
+];
+const STATES: { value: 'whole' | BuildingState; label: string; title?: string }[] = [
+  { value: 'whole', label: N_('Whole') },
+  { value: 'site', label: N_('Being built'), title: N_('Its walls up, the timbers of its roof bare, a scaffold by it') },
+  { value: 'ruin', label: N_('A ruin'), title: N_('What is left of its walls, open to the sky') },
+];
+const ROOFS: { value: RoofKind; label: string; title?: string }[] = [
+  { value: 'gable', label: N_('Gable'), title: N_('Two slopes down from a ridge') },
+  { value: 'hip', label: N_('Hipped'), title: N_('Slopes down on all four sides') },
+  { value: 'flat', label: N_('Flat') },
+  { value: 'dome', label: N_('Dome'), title: N_('A dome over a round building; a rectangle is roofed hipped') },
+];
+const COVERS: { value: RoofCover; label: string }[] = [
+  { value: 'tile', label: N_('Tile') },
+  { value: 'thatch', label: N_('Thatch') },
+  { value: 'slate', label: N_('Slate') },
+  { value: 'shingle', label: N_('Shingle') },
+  { value: 'turf', label: N_('Turf') },
+  { value: 'canvas', label: N_('Canvas') },
+  { value: 'clay', label: N_('Clay') },
+  { value: 'plaster', label: N_('Whitewash') },
+  { value: 'glaze', label: N_('Glazed tile') },
+  { value: 'felt', label: N_('Felt') },
+];
+
+/** The kinds lately chosen, kept in this browser: at hand above the pack when the tool is next taken up. */
+const RECENT_KEY = 'loremapper.buildingRecent';
+function recentKinds(): string[] {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
+    return Array.isArray(kept) ? kept.filter((k): k is string => typeof k === 'string' && !!kindOf(k)) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The group of the pack the user turned to, and the kind that was in hand then: it stays open until another kind is in hand, whose group is then shown. */
+let turnedTo: { kind: string; group: number } | null = null;
 
 /**
  * The Building tool's settings: the shape of a building (its length along the ridge, its depth,
@@ -23,6 +70,11 @@ import { Hint, Segmented, Select, Slider, Toggle } from '../../controls/controls
  * anew, or made another kind, at a stroke. With none picked they are the shape the next one is
  * placed with. A building just placed is not picked (see
  * buildingTool.ts): choosing the next one's kind here changes nothing that stands.
+ *
+ * The panel has one scroll, its own, and the settings fit a screen: of the pack's seventy-odd
+ * kinds one group is shown at a time (the group of the kind in hand, or the one turned to), with
+ * a search by name and the kinds lately chosen above it; the shape's settings are folded into
+ * three lines that tell what they are set to; the tool's help is folded at the foot.
  */
 export function BuildingOptions() {
   const { t } = useTranslation();
@@ -47,6 +99,44 @@ export function BuildingOptions() {
   const m = (v: number) => `${formatNumber(v, v < 10 ? 1 : 0)} ${t('m')}`;
   // (a full round: a church's tower is at one end of it, and it is turned end for end too)
   const deg = (((cur.rot * 180) / Math.PI) % 360 + 360) % 360;
+  const [query, setQuery] = useState('');
+  const [recent, setRecent] = useState(recentKinds);
+  const [turned, setTurned] = useState(turnedTo);
+  const kind = cur.kind ?? 'house';
+  const group = turned && turned.kind === kind ? turned.group : groupOf(kind);
+  const found = findKinds(query, (id) => t(kindOf(id)?.name ?? id));
+  const choose = (id: string, from?: 'kind_search' | 'kind_recent') => {
+    const k = kindOf(id);
+    if (!k) return;
+    // (a kind is placed with its own shape: its size, storeys, roof and figure; the turn stays)
+    change({ ...k.shape, figure: k.shape.figure, rot: cur.rot, tone: cur.tone, kind: id === 'house' ? undefined : id }, 'kind');
+    const next = withRecent(recent, id);
+    setRecent(next);
+    try {
+      localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+    } catch {
+      // (no storage: the kinds lately chosen are kept while the panel is open)
+    }
+    if (from) track('building_edit', { action: from });
+  };
+  const tile = (id: string, from?: 'kind_search' | 'kind_recent') => {
+    const k = kindOf(id);
+    if (!k) return null;
+    const on = kind === id;
+    return (
+      <button key={id} type="button" role="option" aria-selected={on} className={on ? 'building-tile active' : 'building-tile'} title={t(k.name)} onClick={() => choose(id, from)}>
+        <img src={buildingThumb(id, 44)} alt="" width={44} height={44} draggable={false} />
+        <span>{t(k.name)}</span>
+      </button>
+    );
+  };
+  const label = <T extends string>(list: { value: T; label: string }[], value: T) => t(list.find((o) => o.value === value)?.label ?? '');
+  const help = (
+    <Fold id="building-help" title={t('How to use')}>
+      <Hint>{t(toolDef('building').help)}</Hint>
+      <Hint>{t('To turn it: Shift + mouse wheel, the , and . keys (with Shift: finer), R for a quarter turn.')}</Hint>
+    </Fold>
+  );
   const modes = (
     <Segmented<'buildings' | 'plots'>
       label={t('Work on')}
@@ -63,6 +153,7 @@ export function BuildingOptions() {
       <>
         {modes}
         <PlotOptions />
+        {help}
       </>
     );
   return (
@@ -86,13 +177,11 @@ export function BuildingOptions() {
         </div>
       )}
       {/* (a wall in hand: it is laid from corner to corner, see buildingWall.ts) */}
-      {!mine && cur.kind === 'wall' ? (
+      {!mine && cur.kind === 'wall' && (
         <>
           <Hint>{t('A wall is laid from corner to corner: click where it begins, then each corner in turn. Click a tower, a gatehouse or the end of a wall to join the wall to it. Click the last corner again, or press Enter or Esc, to end it.')}</Hint>
           <Toggle label={t('A tower at each corner')} checked={wallTowers} onChange={(v) => set({ wallTowers: v })} />
         </>
-      ) : (
-        <Hint>{t('To turn it: Shift + mouse wheel, the , and . keys (with Shift: finer), R for a quarter turn.')}</Hint>
       )}
       {/* (the settlement the building is of, as a whole: taken away or made anew at a stroke) */}
       {whole && whole.buildings.length >= 3 && (
@@ -115,102 +204,102 @@ export function BuildingOptions() {
           <input type="text" value={ownName} onChange={(e) => nameSettlement(mine.area, mine.b.id, e.target.value)} />
         </label>
       )}
-      {/* (the pack, each kind a picture of itself: what is looked for is found by its look) */}
-      <div className="building-pack" role="listbox" aria-label={t('Kind')}>
-        {BUILDING_GROUPS.map((g) => (
-          <div key={g.title} className="building-group">
-            <div className="building-group-title">{t(g.title)}</div>
-            <div className="building-tiles">
-              {g.kinds.map((id) => {
-                const k = kindOf(id);
-                if (!k) return null;
-                const on = (cur.kind ?? 'house') === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    role="option"
-                    aria-selected={on}
-                    className={on ? 'building-tile active' : 'building-tile'}
-                    title={t(k.name)}
-                    // (a kind is placed with its own shape: its size, storeys, roof and figure; the turn stays)
-                    onClick={() => change({ ...k.shape, figure: k.shape.figure, rot: cur.rot, tone: cur.tone, kind: id === 'house' ? undefined : id }, 'kind')}
-                  >
-                    <img src={buildingThumb(id, 44)} alt="" width={44} height={44} draggable={false} />
-                    <span>{t(k.name)}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </div>
-      <Slider label={t('Length')} value={cur.w} min={BUILDING_MIN_M} max={BUILDING_MAX_M} step={0.5} log format={m} onChange={(w) => change({ w }, 'w')} />
-      <Slider label={t('Depth')} value={cur.d} min={BUILDING_MIN_M} max={BUILDING_MAX_M} step={0.5} log format={m} onChange={(d) => change({ d }, 'd')} />
-      <Slider label={t('Turn')} value={deg} min={0} max={359} step={1} format={(v) => `${Math.round(v)}°`} onChange={(v) => change({ rot: (v * Math.PI) / 180 }, 'rot')} />
-      <Slider label={t('Storeys')} value={cur.storeys} min={1} max={STOREYS_MAX} step={1} format={(v) => String(Math.round(v))} onChange={(v) => change({ storeys: Math.round(v) }, 'storeys')} />
-      <Segmented<'straight' | BuildingFigure>
-        label={t('Figure')}
-        value={cur.figure ?? 'straight'}
-        options={[
-          { value: 'straight', label: t('Straight') },
-          { value: 'skew', label: t('Crooked'), title: t('Its corners a little out of true, as in an old house') },
-          { value: 'round', label: t('Round'), title: t('A round, or an oval where its length and its depth differ') },
-        ]}
-        onChange={(figure) => change({ figure: figure === 'straight' ? undefined : figure }, 'figure')}
-      />
-      <Segmented<'whole' | BuildingState>
-        label={t('It stands')}
-        value={cur.state ?? 'whole'}
-        options={[
-          { value: 'whole', label: t('Whole') },
-          { value: 'site', label: t('Being built'), title: t('Its walls up, the timbers of its roof bare, a scaffold by it') },
-          { value: 'ruin', label: t('A ruin'), title: t('What is left of its walls, open to the sky') },
-        ]}
-        onChange={(state) => change({ state: state === 'whole' ? undefined : state }, 'state')}
-      />
-      <Segmented<RoofKind>
-        label={t('Roof')}
-        value={cur.roof}
-        options={[
-          { value: 'gable', label: t('Gable'), title: t('Two slopes down from a ridge') },
-          { value: 'hip', label: t('Hipped'), title: t('Slopes down on all four sides') },
-          { value: 'flat', label: t('Flat') },
-          { value: 'dome', label: t('Dome'), title: t('A dome over a round building; a rectangle is roofed hipped') },
-        ]}
-        onChange={(roof) => change({ roof }, 'roof')}
-      />
-      <Select<RoofCover>
-        label={t('Roofing')}
-        value={cur.cover}
-        options={[
-          { value: 'tile', label: t('Tile') },
-          { value: 'thatch', label: t('Thatch') },
-          { value: 'slate', label: t('Slate') },
-          { value: 'shingle', label: t('Shingle') },
-          { value: 'turf', label: t('Turf') },
-          { value: 'canvas', label: t('Canvas') },
-          { value: 'clay', label: t('Clay') },
-          { value: 'plaster', label: t('Whitewash') },
-          { value: 'glaze', label: t('Glazed tile') },
-          { value: 'felt', label: t('Felt') },
-        ]}
-        onChange={(cover) => change({ cover }, 'cover')}
-      />
-      <Slider label={t('Roofing tone')} value={(cur.tone ?? 0) + 1} min={1} max={COVER_TONES} step={1} format={(v) => String(Math.round(v))} onChange={(v) => change({ tone: Math.round(v) - 1 }, 'tone')} />
-      <div className="planet-stats">
-        <div>
-          <span>{t('Height to the ridge')}</span>
-          <b>{m(ridgeM(cur))}</b>
-        </div>
-        {ground && (
-          <div>
-            <span>{t('Ground under it')}</span>
-            <b>{t('drops {drop} across the plan', { drop: m(ground.drop) })}</b>
-          </div>
+      {/* (the pack, each kind a picture of itself: found by its name, among those lately chosen, or in its group) */}
+      <div className="search-field">
+        <Search size={14} />
+        <input
+          value={query}
+          onChange={(e) => {
+            if (!query && e.target.value) track('building_edit', { action: 'kind_search' });
+            setQuery(e.target.value);
+          }}
+          placeholder={t('Find a building')}
+          aria-label={t('Find a building')}
+        />
+        {query && (
+          <button type="button" className="icon-btn small" onClick={() => setQuery('')} aria-label={t('Clear')}>
+            <X size={13} />
+          </button>
         )}
       </div>
+      {query.trim() ? (
+        found.length ? (
+          <div className="building-tiles" role="listbox" aria-label={t('Kind')}>
+            {found.map((id) => tile(id))}
+          </div>
+        ) : (
+          <Hint>{t('No building by that name.')}</Hint>
+        )
+      ) : (
+        <div className="building-pack">
+          {recent.length > 0 && (
+            <>
+              <div className="building-group-title">{t('Lately chosen')}</div>
+              <div className="building-tiles" role="listbox" aria-label={t('Lately chosen')}>
+                {recent.map((id) => tile(id, 'kind_recent'))}
+              </div>
+            </>
+          )}
+          <div className="chip-row" role="tablist" aria-label={t('Kind')}>
+            {BUILDING_GROUPS.map((g, i) => (
+              <button
+                key={g.title}
+                type="button"
+                role="tab"
+                aria-selected={i === group}
+                className={'chip' + (i === group ? ' on' : '')}
+                onClick={() => {
+                  turnedTo = { kind, group: i };
+                  setTurned(turnedTo);
+                }}
+              >
+                {t(g.title)}
+              </button>
+            ))}
+          </div>
+          <div className="building-tiles" role="listbox" aria-label={t(BUILDING_GROUPS[group].title)}>
+            {BUILDING_GROUPS[group].kinds.map((id) => tile(id))}
+          </div>
+        </div>
+      )}
+      <Fold id="building-size" title={t('Size and turn')} summary={`${m(cur.w)} × ${m(cur.d)} · ${Math.round(deg)}°`}>
+        <Slider label={t('Length')} value={cur.w} min={BUILDING_MIN_M} max={BUILDING_MAX_M} step={0.5} log format={m} onChange={(w) => change({ w }, 'w')} />
+        <Slider label={t('Depth')} value={cur.d} min={BUILDING_MIN_M} max={BUILDING_MAX_M} step={0.5} log format={m} onChange={(d) => change({ d }, 'd')} />
+        <Slider label={t('Turn')} value={deg} min={0} max={359} step={1} format={(v) => `${Math.round(v)}°`} onChange={(v) => change({ rot: (v * Math.PI) / 180 }, 'rot')} />
+        <Slider label={t('Storeys')} value={cur.storeys} min={1} max={STOREYS_MAX} step={1} format={(v) => String(Math.round(v))} onChange={(v) => change({ storeys: Math.round(v) }, 'storeys')} />
+        <Segmented<'straight' | BuildingFigure>
+          label={t('Figure')}
+          value={cur.figure ?? 'straight'}
+          options={FIGURES.map((o) => ({ value: o.value, label: t(o.label), title: o.title && t(o.title) }))}
+          onChange={(figure) => change({ figure: figure === 'straight' ? undefined : figure }, 'figure')}
+        />
+        <div className="planet-stats">
+          <div>
+            <span>{t('Height to the ridge')}</span>
+            <b>{m(ridgeM(cur))}</b>
+          </div>
+          {ground && (
+            <div>
+              <span>{t('Ground under it')}</span>
+              <b>{t('drops {drop} across the plan', { drop: m(ground.drop) })}</b>
+            </div>
+          )}
+        </div>
+      </Fold>
+      <Fold id="building-roof" title={t('Roof')} summary={`${label(ROOFS, cur.roof)} · ${label(COVERS, cur.cover)}`}>
+        <Segmented<RoofKind> label={t('Roof')} value={cur.roof} options={ROOFS.map((o) => ({ value: o.value, label: t(o.label), title: o.title && t(o.title) }))} onChange={(roof) => change({ roof }, 'roof')} />
+        <Select<RoofCover> label={t('Roofing')} value={cur.cover} options={COVERS.map((o) => ({ value: o.value, label: t(o.label) }))} onChange={(cover) => change({ cover }, 'cover')} />
+        <Slider label={t('Roofing tone')} value={(cur.tone ?? 0) + 1} min={1} max={COVER_TONES} step={1} format={(v) => String(Math.round(v))} onChange={(v) => change({ tone: Math.round(v) - 1 }, 'tone')} />
+      </Fold>
+      <Fold id="building-state" title={t('It stands')} summary={label(STATES, cur.state ?? 'whole')}>
+        <Segmented<'whole' | BuildingState>
+          value={cur.state ?? 'whole'}
+          options={STATES.map((o) => ({ value: o.value, label: t(o.label), title: o.title && t(o.title) }))}
+          onChange={(state) => change({ state: state === 'whole' ? undefined : state }, 'state')}
+        />
+      </Fold>
       {ground?.steep && <p className="error-text">{t('This ground is steep for a building: it drops more than a quarter of the building’s length. Level a terrace under it with the Flatten brush, or turn it along the slope.')}</p>}
+      {help}
     </>
   );
 }

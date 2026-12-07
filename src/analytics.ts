@@ -64,7 +64,7 @@ const SCHEMA = {
   settlement_plan: { action: ['offered', 'site_offered', 'site_own', 'site_drawn', 'another_plan', 'another_place', 'build', 'cancel'], ground: ['built', 'fields', 'both'] },
   settlement_changed: { action: ['remove', 'rebuild'] },
   // (a town drawn by hand with the Building tool: a wall laid from corner to corner (once a wall), a tower or a gatehouse set into a wall, a row drawn out along a stretch of a road, several buildings picked with a frame, moved, taken away, or made again beside themselves)
-  building_edit: { action: ['wall', 'joint', 'row', 'frame', 'group_move', 'group_remove', 'duplicate'] },
+  building_edit: { action: ['wall', 'joint', 'row', 'frame', 'group_move', 'group_remove', 'duplicate', 'kind_search', 'kind_recent'] },
   // (a road drawn: which of its ends were put on another road, and whether it took the kind of the road it was begun on)
   road_drawn: { snap: ['none', 'start', 'end', 'both'], kind: ['own', 'as_joined'] },
   // (a place entered, and by which way: the offer shown when it is made, a double click on it with Select, its button in the list of places)

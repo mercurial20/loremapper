@@ -245,6 +245,31 @@ export function Section(props: { title: string; children: ReactNode; open?: bool
   );
 }
 
+/** Which folds are open, by their `id`: kept while the app is open, so a fold stays as it was left when its panel comes back. */
+const FOLDS = new Map<string, boolean>();
+
+/**
+ * Settings folded into one line until asked for: the line tells what they are and, folded, what
+ * they are set to (`summary`), so they are read without being opened.
+ */
+export function Fold(props: { id: string; title: string; summary?: ReactNode; children: ReactNode }) {
+  const [open, setOpen] = useState(FOLDS.get(props.id) ?? false);
+  const toggle = () => {
+    FOLDS.set(props.id, !open);
+    setOpen(!open);
+  };
+  return (
+    <div className={'fold' + (open ? ' open' : '')}>
+      <button type="button" className="fold-head" onClick={toggle} aria-expanded={open}>
+        {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        <span>{props.title}</span>
+        {!open && props.summary && <small>{props.summary}</small>}
+      </button>
+      {open && <div className="fold-body">{props.children}</div>}
+    </div>
+  );
+}
+
 export function Hint({ children }: { children: ReactNode }) {
   return <p className="hint">{children}</p>;
 }

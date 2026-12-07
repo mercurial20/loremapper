@@ -2405,7 +2405,7 @@ input[type='range']::-moz-range-thumb {
 .place-card-actions .icon-btn:first-of-type {
   margin-left: auto;
 }
-.place-search {
+.search-field {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2415,7 +2415,7 @@ input[type='range']::-moz-range-thumb {
   padding: 0 4px 0 9px;
   color: var(--muted);
 }
-.place-search input {
+.search-field input {
   flex: 1;
   min-width: 0;
   background: none;
@@ -2424,12 +2424,12 @@ input[type='range']::-moz-range-thumb {
   height: 30px;
   color: var(--text);
 }
-.place-chips {
+.chip-row {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
 }
-.place-chips .chip {
+.chip-row .chip {
   height: 24px;
   padding: 0 8px;
   cursor: pointer;
@@ -3467,8 +3467,16 @@ input[type='range']::-moz-range-thumb {
 }
 
 /* The pack of buildings in the Building tool: groups of tiles, each a picture of a kind. */
-.building-pack { display: flex; flex-direction: column; gap: 8px; max-height: 340px; overflow-y: auto; padding-right: 2px; }
-.building-group-title { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-dim, #9a9488); margin-bottom: 4px; }
+/* (the pack has no scroll of its own: one group of it is shown at a time, see BuildingOptions.tsx) */
+.building-pack { display: flex; flex-direction: column; gap: 8px; }
+.building-group-title { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-dim, #9a9488); }
+.fold { display: flex; flex-direction: column; gap: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
+.fold-head { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font-size: 12.5px; text-align: left; cursor: pointer; }
+.fold-head > svg { flex: none; color: var(--muted); }
+.fold-head > span { flex: none; }
+.fold-head > small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--muted); font-size: 11.5px; }
+.fold-head:hover > span { color: var(--accent-2); }
+.fold-body { display: flex; flex-direction: column; gap: 10px; }
 .building-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 4px; }
 .building-tile { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 2px 3px; border-radius: 6px; border: 1px solid transparent; background: rgba(214, 205, 178, 0.92); color: #2b2016; cursor: pointer; min-width: 0; }
 .building-tile:hover { border-color: rgba(240, 190, 90, 0.6); }

@@ -20,7 +20,8 @@ import { RiverOptions } from './RiverOptions';
 import { TerritoryOptions } from './TerritoryOptions';
 
 /*
- * The options of the tool in hand: its line of help, and below it the tool's own settings. Each
+ * The options of the tool in hand: its line of help, and below it the tool's own settings (a
+ * tool with much to tell folds its help under its settings itself: see OWN_HELP). Each
  * tool's settings are a component of their own in this folder; a tool with nothing to set has none.
  */
 const OPTIONS: Partial<Record<ToolId, ComponentType>> = {
@@ -45,6 +46,9 @@ const OPTIONS: Partial<Record<ToolId, ComponentType>> = {
   building: BuildingOptions,
 };
 
+/** The tools whose settings tell the help themselves (folded, under the settings: it is long, and read once). */
+const OWN_HELP: ReadonlySet<ToolId> = new Set(['building']);
+
 export function ToolOptions() {
   const { t } = useTranslation();
   const tool = useEditor((s) => s.tool);
@@ -52,7 +56,7 @@ export function ToolOptions() {
   const Options = OPTIONS[tool];
   return (
     <div className="tool-options">
-      {def && <Hint>{t(def.help)}</Hint>}
+      {def && !OWN_HELP.has(tool) && <Hint>{t(def.help)}</Hint>}
       {Options && <Options />}
     </div>
   );

@@ -105,7 +105,7 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** A part of the panel that is folded until asked for: what a task needs now and then, not at every step. */
-function Fold({ title, children }: { title: string; children: ReactNode }) {
+function FoldedPart({ title, children }: { title: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <section className="task-part">
@@ -218,7 +218,7 @@ export function TaskPanel() {
           </Part>
         )}
         {task === 'show' && <DisplayPart />}
-        {task === 'places' ? <Fold title={t('Layers')}>{layersPanel}</Fold> : <Part title={layers ? t('Layers') : t('All layers')}>{layersPanel}</Part>}
+        {task === 'places' ? <FoldedPart title={t('Layers')}>{layersPanel}</FoldedPart> : <Part title={layers ? t('Layers') : t('All layers')}>{layersPanel}</Part>}
       </div>
     </aside>
   );

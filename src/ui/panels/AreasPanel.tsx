@@ -192,7 +192,7 @@ export function PlacesBrowser() {
       {card ? <PlaceCard key={card.id} a={card} /> : <p className="hint">{t('Click a place to see it on the map; double-click to work inside it.')}</p>}
       {/* (a handful of places are all in sight: nothing to search) */}
       {total > 8 && (
-        <div className="place-search">
+        <div className="search-field">
           <Search size={14} />
           <input value={query} onChange={(e) => narrow({ query: e.target.value })} placeholder={t('Search {n} places', { n: total })} aria-label={t('Search places')} />
           {query && (
@@ -203,7 +203,7 @@ export function PlacesBrowser() {
         </div>
       )}
       {kinds.size > 1 && (
-        <div className="place-chips">
+        <div className="chip-row">
           <button className={'chip' + (ofKind ? '' : ' on')} onClick={() => narrow({ kind: null })}>
             {t('All')} {total}
           </button>
