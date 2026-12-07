@@ -6,8 +6,11 @@ import type { StripMesh } from './vectorGeometry';
  * own from the surfaces' drawing (trodden earth, gravel, setts: a surface to a channel, see
  * public/cover/<set>/road.png). Its edge is no ruled line: it wanders a little, and beside the
  * road lies a verge of worn ground, so a field's rows and a meadow's grass do not run up to it.
- * A road is drawn in two passes, the verge and the paving, so that every road's verge lies under
- * every road's paving and junctions come out clean without working out their shapes. Where the
+ * A road is drawn in three passes, the verge, the paving and the paving's middle once more, each
+ * pass for all roads before the next: every road's verge lies under every road's paving, and
+ * where roads meet, the middle of each lies over the other's edge (its darker course, its ragged
+ * rim, a pen's line along it), so a junction is one open paved place with the edges meeting at
+ * its corners, not one road lying across another. No junction's shape is worked out. Where the
  * road crosses a river it goes over a bridge: a deck of planks with a beam and posts along each
  * side, or the road's own paving between stone parapets, on piers where the bridge is long; under
  * it, on the water, lies its shade.
@@ -41,7 +44,7 @@ uniform float uHalf;
 uniform float uVerge;
 uniform float uLen;
 uniform float uAlpha;
-// 0: the verge, 1: the paving
+// 0: the verge, 1: the paving, 2: the paving's middle (see above)
 uniform float uPass;
 // 0 an earth road, 1 gravel, 2 setts, 3 a trail
 uniform float uSurface;
@@ -159,6 +162,14 @@ void main() {
     float worn = smoothstep(0.3, 0.55, along(s * 0.22, 11.0) + 0.4 * (patches(vRoad, 1.4, 17.0) - 0.5) + 0.22);
     cover = (1.0 - smoothstep(0.3 * uHalf, edge, ad + (patches(vRoad, 2.2, 19.0) - 0.5) * 0.5 * uHalf)) * (0.3 + 0.7 * worn) * 0.95;
   }
+  if (uPass > 1.5) {
+    // ---- the paving's middle, as it was drawn in the pass before (what marks an edge begins
+    // further out than this, so a road alone is not changed by it); none on a bridge
+    float band = uSurface < 0.5 ? 0.7 : uSurface < 1.5 ? 0.6 : 0.45;
+    float inner = 1.0 - smoothstep(uHalf - band - 0.25, uHalf - band, ad);
+    fragColor = vec4(c, 1.0) * inner * uAlpha * ends * (br.x >= 0.0 ? 0.0 : 1.0);
+    return;
+  }
   if (br.x >= 0.0) {
     if (uBridgeStone < 0.5) {
       // ---- a bridge of wood: planks across, a beam along each side with posts on it
@@ -220,10 +231,11 @@ export interface StripLook {
 
 const rgb = (c: number) => new Float32Array([((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255]);
 
-/** One road's strip: its verge and its paving, two meshes over the same points. */
+/** One road's strip: its verge, its paving and its paving's middle, three meshes over the same points. */
 export class RoadStrip {
   readonly verge: Mesh<Geometry, Shader>;
   readonly paving: Mesh<Geometry, Shader>;
+  readonly core: Mesh<Geometry, Shader>;
   private geometry: Geometry;
   private uniforms: UniformGroup[];
 
@@ -249,10 +261,11 @@ export class RoadStrip {
         uBridgeStone: { value: 0, type: 'f32' },
         uWood: { value: new Float32Array(3), type: 'vec3<f32>' },
       });
-    this.uniforms = [group(0), group(1)];
+    this.uniforms = [group(0), group(1), group(2)];
     const mesh = (u: UniformGroup) => new Mesh({ geometry: this.geometry, shader: new Shader({ glProgram: program!, resources: { uSheet: sheet, road: u } }) });
     this.verge = mesh(this.uniforms[0]);
     this.paving = mesh(this.uniforms[1]);
+    this.core = mesh(this.uniforms[2]);
   }
 
   private makeGeometry(positions: Float32Array, road: Float32Array, indices: Uint32Array) {
@@ -268,6 +281,7 @@ export class RoadStrip {
     this.geometry = this.makeGeometry(mesh.positions, mesh.road, mesh.indices);
     this.verge.geometry = this.geometry;
     this.paving.geometry = this.geometry;
+    this.core.geometry = this.geometry;
     old.destroy(true);
     for (const g of this.uniforms) {
       const u = g.uniforms as Record<string, unknown>;
@@ -291,16 +305,20 @@ export class RoadStrip {
     // (a trail has no verge of its own: it is itself a worn band)
     this.verge.visible = look.surface !== 3 && mesh.indices.length > 0;
     this.paving.visible = mesh.indices.length > 0;
+    // (a trail is a worn band with soft sides, which lies over what it crosses as it is)
+    this.core.visible = look.surface !== 3 && mesh.indices.length > 0;
   }
 
   hide() {
     this.verge.visible = false;
     this.paving.visible = false;
+    this.core.visible = false;
   }
 
   destroy() {
     this.verge.destroy();
     this.paving.destroy();
+    this.core.destroy();
     this.geometry.destroy(true);
   }
 }

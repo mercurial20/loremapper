@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ROAD_MAX_M, ROAD_MAX_PX, roadClass, roadLook, roadSurface, roadWidthM } from './roads';
+import { ROAD_MAX_M, ROAD_MAX_PX, roadClass, roadLook, roadRank, roadSurface, roadWidthM } from './roads';
 import type { PathFeature } from './types';
 
 const road = (o: Partial<PathFeature> = {}): PathFeature => ({ id: 'r', kind: 'road', points: [], width: 1.4, color: '#000', style: 'dashed', taper: false, name: '', hidden: false, locked: false, ...o });
@@ -33,5 +33,14 @@ describe('roads at their true size', () => {
     expect(roadLook(road({ roadClass: 'trail' }), 0.5, km).alpha).toBe(0);
     expect(roadLook(road({ roadClass: 'trail' }), 20, km).alpha).toBe(1);
     expect(roadLook(road(), 0.5, km).alpha).toBe(1);
+  });
+  it('ranks roads for where one is drawn over another: by class, then by true width', () => {
+    const rank = (roadClass: 'trail' | 'road' | 'highway' | undefined, widthM?: number) => roadRank({ roadClass, widthM });
+    expect(rank('highway')).toBeGreaterThan(rank('road'));
+    expect(rank('road')).toBeGreaterThan(rank('trail'));
+    // (the widest lane is still a lane; a road with no class kept is a road)
+    expect(rank('road', 3)).toBeGreaterThan(rank('trail', 40));
+    expect(rank(undefined)).toBe(rank('road'));
+    expect(rank('road', 9)).toBeGreaterThan(rank('road', 6));
   });
 });

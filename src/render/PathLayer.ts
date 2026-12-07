@@ -1,5 +1,5 @@
 import { Assets, Container, Graphics, type Texture } from 'pixi.js';
-import { roadClass, roadLook, roadSurface, roadWidthM } from '../model/roads';
+import { roadClass, roadLook, roadRank, roadSurface, roadWidthM } from '../model/roads';
 import type { MapDocument, PathFeature, RoadSurface, Vec2 } from '../model/types';
 import type { WorldLayer } from './MapRenderer';
 import { hexToNumber, type StylePreset } from './styles';
@@ -101,13 +101,16 @@ function offsetLine(pts: Vec2[], d: number): Vec2[] {
  *
  * A road from afar is a line no thicker on screen than its class allows; close up, once its true
  * width is a few pixels, the line gives way to the road itself (see model/roads), paved as it is.
- * All roads' edges are drawn first, then all paving, so junctions come out clean without working
- * out their shapes.
+ * All roads' edges are drawn first, then all paving, then the middle of each road's paving once
+ * more (see roadStrip), so junctions come out clean without working out their shapes. Within each
+ * of these the greater road lies over the lesser (see roadRank): a lane that meets a highway
+ * ends at the highway's side and does not lie on it.
  */
 export class PathLayer implements WorldLayer {
   readonly container = new Container();
   private readonly edges = new Container();
   private readonly fills = new Container();
+  private readonly cores = new Container();
   private readonly lines = new Container();
   private readonly kind: 'road' | 'border';
 
@@ -117,7 +120,8 @@ export class PathLayer implements WorldLayer {
   constructor(kind: 'road' | 'border' = 'road', redraw: () => void = () => {}) {
     this.kind = kind;
     this.redraw = redraw;
-    this.container.addChild(this.edges, this.fills, this.lines);
+    this.container.addChild(this.edges, this.fills, this.cores, this.lines);
+    for (const c of [this.fills, this.cores, this.lines]) c.sortableChildren = true;
   }
 
   private entries = new Map<string, Entry>();
@@ -211,10 +215,12 @@ export class PathLayer implements WorldLayer {
         e.g.visible = false;
         this.entries.set(p.id, e);
         this.lines.addChild(e.g);
+        this.order(e);
       } else if (e.path !== p) {
         e.path = p;
         e.box = boxOfPath(p);
         e.bucket = NaN;
+        this.order(e);
       }
     }
     for (const [id, e] of this.entries)
@@ -260,6 +266,12 @@ export class PathLayer implements WorldLayer {
     for (let i = 0; i < again.length; i++) make(again[(from + i) % again.length]);
     this.turn = left ? from + made : 0;
     if (left) this.redraw();
+  }
+
+  /** A road's place among the roads drawn over one another: the greater over the lesser (among equals, the later made over the earlier). */
+  private order(e: Entry) {
+    const z = this.kind === 'road' ? roadRank(e.path) : 0;
+    for (const o of [e.g, e.fill, e.strip?.paving, e.strip?.core]) if (o && o.zIndex !== z) o.zIndex = z;
   }
 
   /** A line that has left the screen: drawn no more, and made again when it comes back. */
@@ -349,6 +361,8 @@ export class PathLayer implements WorldLayer {
       e.strip = new RoadStrip(this.sheet!.source);
       this.edges.addChild(e.strip.verge);
       this.fills.addChild(e.strip.paving);
+      this.cores.addChild(e.strip.core);
+      this.order(e);
     }
     // (a long road is laid only near the view, as its dashes are)
     let stretches = [{ pts, at: 0 }];
@@ -399,6 +413,7 @@ export class PathLayer implements WorldLayer {
       e.fill = new Graphics();
       this.edges.addChild(e.edge);
       this.fills.addChild(e.fill);
+      this.order(e);
     }
     const edge = e.edge;
     const fill = e.fill;

@@ -30,6 +30,12 @@ export const roadClass = (p: Pick<PathFeature, 'roadClass'>): RoadClass => p.roa
 export const roadSurface = (p: Pick<PathFeature, 'surface'>): RoadSurface => p.surface ?? 'stone';
 export const roadWidthM = (p: Pick<PathFeature, 'roadClass' | 'widthM'>): number => Math.min(ROAD_MAX_M, Math.max(ROAD_MIN_M, p.widthM ?? ROAD_CLASS_M[roadClass(p)]));
 
+/**
+ * Which of two roads is the greater, where one is drawn over the other: by class, and within a
+ * class by true width. A lane that meets a highway ends at the highway's side.
+ */
+export const roadRank = (p: Pick<PathFeature, 'roadClass' | 'widthM'>): number => ({ trail: 0, road: 1, highway: 2 })[roadClass(p)] * 1000 + roadWidthM(p);
+
 const smooth = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
