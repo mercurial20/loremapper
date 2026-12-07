@@ -69,6 +69,8 @@ const SCHEMA = {
   road_drawn: { snap: ['none', 'start', 'end', 'both'], kind: ['own', 'as_joined'] },
   // (a place entered, and by which way: the offer shown when it is made, a double click on it with Select, its button in the list of places)
   place_entered: { via: ['offer', 'double_click', 'panel'] },
+  // (the list of places: a search begun, a kind chosen, more shown, the list brought back from a tool)
+  places_list: { action: ['search', 'filter', 'more', 'back'] },
   // (a land settled whole: how many places were made, how closely, whose they are; whether the work was stopped)
   land_settled: {
     places: ['1-9', '10-29', '30+'],

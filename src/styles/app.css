@@ -2364,20 +2364,166 @@ input[type='range']::-moz-range-thumb {
   color: var(--muted);
   font-size: 11px;
 }
-.area-row {
+/* The Places task: the place picked told in full, and the list to pick from (one scroll: the panel's) */
+.place-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+}
+.place-card-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.place-card-name:hover {
+  color: var(--accent-2);
+}
+.place-card small {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.place-card-actions {
   display: flex;
   align-items: center;
-  gap: 2px;
+  flex-wrap: wrap;
+  gap: 6px;
 }
-.area-row > button:first-child,
-.area-row > .area-rename {
+.place-card-actions .icon-btn {
+  width: auto;
+  padding: 6px;
+}
+.place-card-actions .icon-btn:first-of-type {
+  margin-left: auto;
+}
+.place-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--panel-2);
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-sm);
+  padding: 0 4px 0 9px;
+  color: var(--muted);
+}
+.place-search input {
   flex: 1;
   min-width: 0;
+  background: none;
+  border: 0;
+  outline: none;
+  height: 30px;
+  color: var(--text);
 }
-.region-list .area-row .icon-btn {
-  width: auto;
+.place-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.place-chips .chip {
+  height: 24px;
+  padding: 0 8px;
+  cursor: pointer;
+}
+.place-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.place-list button {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: none;
+  color: var(--text);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.place-list button span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.place-list button small {
   flex: none;
-  padding: 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.place-list button:hover {
+  background: var(--panel-3);
+}
+.place-list button.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.places-back {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 6px 2px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.places-back:hover {
+  color: var(--text);
+}
+.places-back span {
+  flex: none;
+}
+.places-back small {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  color: var(--accent-2);
+  font-size: 11.5px;
+}
+.task-fold {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dim);
+  cursor: pointer;
+}
+.task-fold h3 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: inherit;
+}
+.task-fold:hover {
+  color: var(--text);
 }
 .area-rename input {
   width: 100%;

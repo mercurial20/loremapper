@@ -1,12 +1,12 @@
-import { Download, Settings2, WandSparkles } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { ChevronDown, ChevronRight, Download, Settings2, WandSparkles } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SystemLayerId } from '../model/types';
 import { TASK_TOOLS, UNIVERSAL_TOOLS, type TaskId, type ToolId } from '../store/tools';
 import { useEditor } from '../store/editorStore';
 import { useDrawProbes } from '../store/viewInfo';
 import { Segmented, Toggle } from './controls/controls';
-import { AreasList } from './panels/AreasPanel';
+import { PlacesBack, PlacesBrowser } from './panels/AreasPanel';
 import { LandsList } from './panels/geography/LandsList';
 import { LayersPanel } from './panels/layers/LayersPanel';
 import { NameGroupsPanel } from './panels/NameStyles';
@@ -104,6 +104,20 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+/** A part of the panel that is folded until asked for: what a task needs now and then, not at every step. */
+function Fold({ title, children }: { title: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="task-part">
+      <button className="task-fold" onClick={() => setOpen(!open)} aria-expanded={open}>
+        {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        <h3>{title}</h3>
+      </button>
+      {open && children}
+    </section>
+  );
+}
+
 /** What is done to the world as a whole: the head of the World task, above all else in it. */
 function WorldActions() {
   const { t } = useTranslation();
@@ -163,6 +177,10 @@ export function TaskPanel() {
   // the settings of the tool in hand: one of this task's, or one at hand everywhere
   const own = tools.includes(tool) || UNIVERSAL_TOOLS.includes(tool);
   const layers = TASK_LAYERS[task];
+  // Places shows one thing under its tools: with one of them in hand, that tool's settings (the
+  // list folded into a line that brings it back); else the list of places
+  const placeTool = task === 'places' && tools.includes(tool);
+  const layersPanel = <LayersPanel only={layers ?? undefined} reference={task === 'world' || task === 'show'} />;
   return (
     <aside className="task-panel" aria-label={t(def.name)}>
       <header className="task-head">
@@ -177,6 +195,7 @@ export function TaskPanel() {
             ))}
           </div>
         )}
+        {placeTool && <PlacesBack />}
         {/* (Select and Pan have nothing to set) */}
         {own && tool !== 'select' && tool !== 'pan' && (
           <Part title={t(toolDef(tool).name)}>
@@ -188,9 +207,9 @@ export function TaskPanel() {
             <LandsList />
           </Part>
         )}
-        {task === 'places' && (
+        {task === 'places' && !placeTool && (
           <Part title={t('Places')}>
-            <AreasList />
+            <PlacesBrowser />
           </Part>
         )}
         {task === 'names' && (
@@ -199,9 +218,7 @@ export function TaskPanel() {
           </Part>
         )}
         {task === 'show' && <DisplayPart />}
-        <Part title={layers ? t('Layers') : t('All layers')}>
-          <LayersPanel only={layers ?? undefined} reference={task === 'world' || task === 'show'} />
-        </Part>
+        {task === 'places' ? <Fold title={t('Layers')}>{layersPanel}</Fold> : <Part title={layers ? t('Layers') : t('All layers')}>{layersPanel}</Part>}
       </div>
     </aside>
   );
