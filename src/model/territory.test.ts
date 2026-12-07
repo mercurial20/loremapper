@@ -148,7 +148,9 @@ describe('a settlement whose ground was drawn', () => {
     const e = env([band], [], { size: 'town', walls: false });
     const plan = planSettlement('town', e)!;
     expect(plan).not.toBeNull();
-    for (const b of plan.buildings) expect(pointInPolygon(b.x, b.y, band)).toBe(true);
+    // (all of the town is within the outline; the farmsteads among its fields are not the town)
+    const farm = (b: { x: number; y: number }) => (plan.steads ?? []).some((p) => Math.hypot((p[0] - b.x) * s.mx, (p[1] - b.y) * s.my) < 90);
+    for (const b of plan.buildings) expect(pointInPolygon(b.x, b.y, band) || farm(b)).toBe(true);
     const at = plan.buildings.map((b) => m(b.x, b.y));
     expect(at.filter(([u]) => u < -500).length).toBeGreaterThan(20);
     expect(at.filter(([u]) => u > 500).length).toBeGreaterThan(20);

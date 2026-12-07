@@ -32,6 +32,8 @@ export interface VillagePlan {
   fields: { x: number; y: number; rM: number; turn: number; innerM?: number };
   /** Where its roads to its neighbours begin (the world's cells): outside its gates. Not given: at the ends of its main streets. */
   gates?: [number, number][];
+  /** Where farmsteads stand among its fields (the world's cells): a town's, see planSettlement.ts. */
+  steads?: [number, number][];
 }
 
 /** A village house, and the larger house by the middle of the street. */

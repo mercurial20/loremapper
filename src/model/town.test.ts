@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Building } from './buildings';
 import { onRoad, overlaps, type RoadLine } from './buildingRules';
 import { planOf } from './plots';
+import { planSettlement } from './planSettlement';
 import { planTown } from './town';
 import { lineOf, planFields, type VillageEnv } from './village';
 
@@ -200,6 +201,36 @@ describe('a town planned', () => {
       expect(own.length).toBeGreaterThan(2);
       for (const b of own) expect(m(b.x, b.y)[1]).toBeLessThan(150);
       for (const b of bs) expect(river(b.x, b.y)).toBe(false);
+    }
+  });
+
+  it('has farmsteads among its fields: a few to a town, more to a city, each a house with its barn by a track to the town, the fields laid about them', () => {
+    const big = (x: number, y: number) => far({ x, y }) < 2400;
+    for (const [size, least] of [['town', 3], ['city', 5]] as const) {
+      const e = env({ size, inPlace: big });
+      const plan = planSettlement('town', e)!;
+      const steads = plan.steads ?? [];
+      expect(steads.length).toBeGreaterThanOrEqual(least);
+      const town = plan.buildings.filter((b) => !steads.some((p) => Math.hypot((p[0] - b.x) * s.mx, (p[1] - b.y) * s.my) < 90));
+      const reach = Math.max(...town.map(far));
+      for (const [x, y] of steads) {
+        // (out among the fields: past the town's last house, within the fields' round, apart from the next)
+        expect(far({ x, y })).toBeGreaterThan(reach + 100);
+        expect(far({ x, y })).toBeLessThan(plan.fields.rM);
+        const own = plan.buildings.filter((b) => Math.hypot((b.x - x) * s.mx, (b.y - y) * s.my) < 90);
+        expect(own.some((b) => b.kind === 'farmhouse' || b.kind === 'longhouse')).toBe(true);
+        expect(own.length).toBeGreaterThanOrEqual(3);
+        for (const [ox, oy] of steads) if (ox !== x || oy !== y) expect(Math.hypot((ox - x) * s.mx, (oy - y) * s.my)).toBeGreaterThan(200);
+        // (a way leads to it: a track ends within its yard's reach)
+        expect(plan.streets.some((st) => st.points.some((p) => Math.hypot((p[0] - x) * s.mx, (p[1] - y) * s.my) < 60))).toBe(true);
+      }
+      // (the fields are laid about them: no strip under a farm's building)
+      const strips = planFields(e, plan, plan.streets.map((st) => lineOf(st, s))).strips;
+      expect(strips.length).toBeGreaterThan(40);
+      for (const [x, y] of steads) {
+        const own = plan.buildings.filter((b) => Math.hypot((b.x - x) * s.mx, (b.y - y) * s.my) < 90);
+        for (const b of own) for (const q of strips) if (Math.hypot((q.x - b.x) * s.mx, (q.y - b.y) * s.my) < 200) expect(overlaps(b, planOf(q), s, 0)).toBe(false);
+      }
     }
   });
 

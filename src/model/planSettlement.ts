@@ -1,4 +1,4 @@
-import { onRoad, overlaps, runOf } from './buildingRules';
+import { nearestOnRoad, onRoad, overlaps, runOf } from './buildingRules';
 import { groundUnder, kindOf, type Building } from './buildings';
 import { planNomads } from './nomads';
 import { isStead, planStead, type SettlementKind } from './steads';
@@ -23,9 +23,97 @@ export function planSettlement(what: SettlementKind, env: VillageEnv): VillagePl
     const light = lighthouse(env, plan);
     if (light) plan.buildings.push(light);
   }
-  dress(plan.buildings, env.style, runOf(env.seed + '-dress'));
   if (env.drawn) plan.fields = drawnRound(env, plan);
+  if (what === 'town' && !camp) farmsteads(env, plan);
+  dress(plan.buildings, env.style, runOf(env.seed + '-dress'));
   return plan;
+}
+
+/** How many farmsteads stand among a town's fields, by its size. */
+const FARMSTEADS = { town: 4, city: 7, metropolis: 10 };
+/** A farmstead stands no nearer the town's last house than the first, metres, no nearer the fields' edge than the second, no nearer another than the third; and a track is made from it to a street of the town no farther than the last. */
+const FARM_FROM_TOWN_M = 170;
+const FARM_FROM_EDGE_M = 90;
+const FARM_APART_M = 240;
+const FARM_TRACK_MOST_M = 700;
+
+/**
+ * The farmsteads among a town's fields. A town's own people plough the fields under its wall,
+ * walking out to them; the fields farther off are worked from farms that stand among them, a
+ * house with its barn, byre and yard, each by a track to the town (the dispersed farms and
+ * granges of a town's country, a few to a town). Each is a farm as one planned alone is (see
+ * steads.ts), set in its own part of the round of fields, clear of the others; where the town's
+ * fields were drawn by hand, on the ground drawn for them. They are added to the town's plan:
+ * the fields are then laid about them.
+ */
+function farmsteads(env: VillageEnv, plan: VillagePlan): void {
+  const f = plan.fields;
+  const s = env.scale;
+  const farM = (x: number, y: number) => Math.hypot((x - f.x) * s.mx, (y - f.y) * s.my);
+  let reach = 0;
+  for (const b of plan.buildings) reach = Math.max(reach, farM(b.x, b.y));
+  // (where the fields are: outside the town and within their round; drawn ones, wherever their outlines lie within it)
+  const drawnFields = env.drawn?.fields ?? [];
+  if ((f.innerM ?? 0) >= f.rM && !drawnFields.length) return;
+  const from = Math.max(f.innerM ?? 0, reach) + FARM_FROM_TOWN_M;
+  const to = f.rM - FARM_FROM_EDGE_M;
+  if (to <= from && !drawnFields.length) return;
+  const rnd = runOf(env.seed + '-farmsteads');
+  const mayBe = env.drawn ? env.drawn.fieldsAt : env.inPlace;
+  const built = env.drawn?.parts.length ? env.inPlace : null;
+  const lines = plan.streets.map((st) => lineOf(st, s));
+  const mains = plan.streets.filter((st) => st.main).map((st) => lineOf(st, s));
+  const count = FARMSTEADS[env.size ?? 'town'];
+  const turn = rnd() * 2 * Math.PI;
+  /** Where the farmstead of a turn may be tried: in its own part of the round of fields; where fields were drawn, in one of their outlines, the largest first (its middle before any other point of it). */
+  const boxes = drawnFields
+    .map((o) => {
+      const box = [Math.min(...o.map((p) => p[0])), Math.min(...o.map((p) => p[1])), Math.max(...o.map((p) => p[0])), Math.max(...o.map((p) => p[1]))];
+      return { box, area: (box[2] - box[0]) * (box[3] - box[1]) };
+    })
+    .sort((a, b) => b.area - a.area)
+    .map((o) => o.box);
+  const tryAt = (k: number, tries: number): [number, number] => {
+    if (boxes.length) {
+      const [x0, y0, x1, y1] = boxes[k % boxes.length];
+      return tries ? [x0 + rnd() * (x1 - x0), y0 + rnd() * (y1 - y0)] : [(x0 + x1) / 2, (y0 + y1) / 2];
+    }
+    const a = turn + ((k + 0.15 + 0.7 * rnd()) / count) * 2 * Math.PI;
+    const r = from + rnd() * (to - from);
+    return [f.x + (Math.cos(a) * r) / s.mx, f.y + (Math.sin(a) * r) / s.my];
+  };
+  const sites: [number, number][] = [];
+  for (let k = 0; k < (boxes.length ? Math.min(count, boxes.length) : count); k++)
+    for (let tries = 0; tries < 10; tries++) {
+      const [x, y] = tryAt(k, tries);
+      if (!mayBe(x, y) || env.wetAt(x, y) || built?.(x, y)) continue;
+      if (sites.some((p) => Math.hypot((p[0] - x) * s.mx, (p[1] - y) * s.my) < FARM_APART_M)) continue;
+      if (plan.buildings.some((b) => Math.hypot((b.x - x) * s.mx, (b.y - y) * s.my) < FARM_FROM_TOWN_M - 40)) continue;
+      const farm = planStead('farm', { ...env, centre: [x, y], seed: `${env.seed}-farmstead-${k}`, inPlace: (px, py) => mayBe(px, py) && !built?.(px, py), roads: [...env.roads, ...lines], buildings: [...env.buildings, ...plan.buildings], drawn: undefined, form: undefined, size: undefined });
+      if (!farm || farm.buildings.some((b) => onRoad(b, lines, s))) continue;
+      // (its track to the town: from its yard's gate to the nearest street out of the town, over dry ground; its own
+      // track has reached a road if one passes at hand)
+      const gate = farm.gates?.[0] ?? [x, y];
+      let best: { d: number; x: number; y: number } | null = null;
+      for (const line of mains) {
+        const n = nearestOnRoad(line, s, gate[0], gate[1], best?.d ?? FARM_TRACK_MOST_M);
+        if (n && n.d < (best?.d ?? FARM_TRACK_MOST_M)) best = n;
+      }
+      const tracks = farm.streets.slice();
+      if (best && best.d > 24) {
+        const steps = Math.ceil(best.d / 12);
+        let dry = true;
+        for (let i = 1; i < steps && dry; i++) dry = !env.wetAt(gate[0] + ((best.x - gate[0]) * i) / steps, gate[1] + ((best.y - gate[1]) * i) / steps);
+        if (dry) tracks.push({ id: env.newId(), points: [gate, [(gate[0] + best.x) / 2, (gate[1] + best.y) / 2], [best.x, best.y]], widthM: 3, main: false });
+      }
+      plan.buildings.push(...farm.buildings);
+      plan.plots.push(...farm.plots);
+      plan.streets.push(...tracks);
+      lines.push(...tracks.map((st) => lineOf(st, s)));
+      sites.push([x, y]);
+      break;
+    }
+  if (sites.length) plan.steads = sites;
 }
 
 /** A settlement drawn larger than its planner's round of ground has that round so much beyond its last house, metres; one that keeps its fields outside it, a town: so much, for they begin at its edge. */
