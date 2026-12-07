@@ -7,23 +7,48 @@ import { sampleSpline } from '../model/curves';
 import { RoadStrip } from './roadStrip';
 import { riverDistance } from '../terrain/riverField';
 import type { TileGrid } from '../terrain/TileGrid';
-import { cutNearView, dashes, dots, lineLength, stretchesIn, stripMesh, strokePolyline, viewInside, waterSpans, windowAround, type ViewRect } from './vectorGeometry';
+import { boxInView, boxOf, cutNearView, dashes, dots, lineLength, stretchesIn, stripMesh, strokePolyline, viewInside, waterSpans, windowAround, type Box, type ViewRect } from './vectorGeometry';
 
 interface Entry {
   path: PathFeature;
   /** The line it is drawn as from afar. */
   g: Graphics;
-  /** Close up, a road itself: its edges (drawn under every road's paving) and its paving. */
+  /** Close up, a road itself drawn flat: its edges (drawn under every road's paving) and its paving (null until it is first drawn so). */
   edge: Graphics | null;
   fill: Graphics | null;
   /** Close up with the surfaces' drawing at hand, the road as a strip of the ground (see roadStrip). */
   strip: RoadStrip | null;
+  /** The rectangle its line lies in, cells of the world. */
+  box: Box;
+  /** Whether it is on the screen or near it: only then is it made and drawn. */
+  near: boolean;
+  /** The zoom it was made for, to a third of a doubling (NaN: it is to be made again). */
   bucket: number;
   /** Where a long dashed or dotted line, or a road's paving, was cut, when it was cut only near the view (null: whole). */
   window: ViewRect | null;
 }
 
 const zoomBucket = (z: number) => Math.round(Math.log2(z) * 3);
+
+/**
+ * How long a frame may spend making lines again, ms, and how many it makes whatever the time.
+ * A line's breadth is a few pixels at every zoom, so each is made again as the zoom goes on; on
+ * a map of thousands of roads that is a quarter of a second at once, a jolt at every third of a
+ * doubling. So they are made a few to a frame, and a line not yet made again is drawn as it was
+ * made, a little broader or thinner than it is to be, for the frames it waits.
+ */
+const MAKE_MS = 5;
+const MAKE_LEAST = 24;
+/** A line is made and drawn when it lies no farther off the screen than this share of the screen's breadth, and this many pixels (its own breadth). */
+const NEAR_VIEW = 0.08;
+const NEAR_PX = 16;
+
+/** The rectangle a path's line lies in: its points', a little wider (the curve through them swings past them by a part of the longest step between two). */
+function boxOfPath(p: PathFeature): Box {
+  let step = 0;
+  for (let i = 1; i < p.points.length; i++) step = Math.max(step, Math.hypot(p.points[i][0] - p.points[i - 1][0], p.points[i][1] - p.points[i - 1][1]));
+  return boxOf(p.points.flat(), step * 0.25 + p.width) ?? { x0: 0, y0: 0, x1: 0, y1: 0 };
+}
 
 /** The colours of each surface: its paving, its edges, the marks on it. */
 const SURFACE_COLORS: Record<RoadSurface, { fill: string; edge: string; mark: string }> = {
@@ -86,12 +111,18 @@ export class PathLayer implements WorldLayer {
   private readonly lines = new Container();
   private readonly kind: 'road' | 'border';
 
-  constructor(kind: 'road' | 'border' = 'road') {
+  private readonly redraw: () => void;
+
+  /** `redraw`: asks for another frame (lines are made a few to a frame: see MAKE_MS). */
+  constructor(kind: 'road' | 'border' = 'road', redraw: () => void = () => {}) {
     this.kind = kind;
+    this.redraw = redraw;
     this.container.addChild(this.edges, this.fills, this.lines);
   }
 
   private entries = new Map<string, Entry>();
+  /** Where the making of lines stopped at the last frame: the next goes on from there, so that none waits for ever behind the first. */
+  private turn = 0;
   /** The surfaces' drawing (see roadStrip), and whether it is the ink set's; none: roads are drawn flat, as they were. */
   private sheet: Texture | null = null;
   private ink = false;
@@ -107,7 +138,12 @@ export class PathLayer implements WorldLayer {
   setStyle(style: StylePreset) {
     if (style === this.style) return;
     this.style = style;
-    for (const e of this.entries.values()) this.draw(e);
+    this.stale();
+  }
+
+  /** Every line is to be made again: those on the screen at the next frame, the rest when they come to it. */
+  private stale() {
+    for (const e of this.entries.values()) e.bucket = NaN;
   }
 
   /**
@@ -141,7 +177,7 @@ export class PathLayer implements WorldLayer {
     }
     this.sheet = sheet;
     this.ink = ink;
-    for (const e of this.entries.values()) this.draw(e);
+    this.stale();
     changed();
   }
 
@@ -160,7 +196,7 @@ export class PathLayer implements WorldLayer {
   setScale(kmPerCell: number) {
     if (kmPerCell === this.kmPerCell) return;
     this.kmPerCell = kmPerCell;
-    for (const e of this.entries.values()) this.draw(e);
+    this.stale();
   }
 
   sync(doc: MapDocument) {
@@ -170,19 +206,15 @@ export class PathLayer implements WorldLayer {
       seen.add(p.id);
       let e = this.entries.get(p.id);
       if (!e) {
-        e = { path: p, g: new Graphics(), edge: null, fill: null, strip: null, bucket: NaN, window: null };
+        // (made at the next frame, if it is on the screen then: a map opened makes none of its roads beforehand)
+        e = { path: p, g: new Graphics(), edge: null, fill: null, strip: null, box: boxOfPath(p), near: false, bucket: NaN, window: null };
+        e.g.visible = false;
         this.entries.set(p.id, e);
         this.lines.addChild(e.g);
-        if (this.kind === 'road') {
-          e.edge = new Graphics();
-          e.fill = new Graphics();
-          this.edges.addChild(e.edge);
-          this.fills.addChild(e.fill);
-        }
-        this.draw(e);
       } else if (e.path !== p) {
         e.path = p;
-        this.draw(e);
+        e.box = boxOfPath(p);
+        e.bucket = NaN;
       }
     }
     for (const [id, e] of this.entries)
@@ -199,7 +231,45 @@ export class PathLayer implements WorldLayer {
     this.zoom = zoom;
     this.view = view;
     const b = zoomBucket(zoom);
-    for (const e of this.entries.values()) if (e.bucket !== b || (e.window && !viewInside(e.window, view))) this.draw(e);
+    const pad = NEAR_VIEW * (view.x1 - view.x0) + NEAR_PX / zoom;
+    // ---- what has left the screen is drawn no more; what is on it and is to be made (again) is found
+    const fresh: Entry[] = [];
+    const again: Entry[] = [];
+    for (const e of this.entries.values()) {
+      if (!boxInView(e.box, view, pad)) {
+        if (e.near) this.leave(e);
+      } else if (!e.near) fresh.push(e);
+      else if (e.bucket !== b || (e.window && !viewInside(e.window, view))) again.push(e);
+    }
+    // ---- they are made: all at once for a picture that is to be whole; else for a few milliseconds
+    // a frame, first those that are not drawn at all, then those drawn as they were, by turns
+    const until = view.whole ? Infinity : performance.now() + MAKE_MS;
+    let made = 0;
+    let left = 0;
+    const make = (e: Entry) => {
+      if (made >= MAKE_LEAST && performance.now() > until) {
+        left++;
+        return;
+      }
+      e.near = true;
+      this.draw(e);
+      made++;
+    };
+    for (const e of fresh) make(e);
+    const from = again.length ? this.turn % again.length : 0;
+    for (let i = 0; i < again.length; i++) make(again[(from + i) % again.length]);
+    this.turn = left ? from + made : 0;
+    if (left) this.redraw();
+  }
+
+  /** A line that has left the screen: drawn no more, and made again when it comes back. */
+  private leave(e: Entry) {
+    e.near = false;
+    e.bucket = NaN;
+    e.g.visible = false;
+    if (e.edge) e.edge.visible = false;
+    if (e.fill) e.fill.visible = false;
+    e.strip?.hide();
   }
 
   private draw(e: Entry) {
@@ -212,28 +282,32 @@ export class PathLayer implements WorldLayer {
     e.edge?.clear();
     e.fill?.clear();
     const hidden = p.hidden;
-    g.visible = !hidden;
-    if (e.edge) e.edge.visible = !hidden;
-    if (e.fill) e.fill.visible = !hidden;
+    // (each of the three is drawn only when something is put into it below)
+    g.visible = false;
+    if (e.edge) e.edge.visible = false;
+    if (e.fill) e.fill.visible = false;
     e.strip?.hide();
-    if (p.points.length < 2) return;
-    const pts = sampleSpline(p.points, zoom);
+    if (hidden || p.points.length < 2) return;
     const px = 1 / zoom;
     const color = hexToNumber(p.color);
     let w = Math.max(p.width, 1.2 * px);
     let alpha = 1;
-    if (this.kind === 'road') {
-      const look = roadLook(p, zoom, this.kmPerCell);
+    const look = this.kind === 'road' ? roadLook(p, zoom, this.kmPerCell) : null;
+    if (look) {
       w = look.line;
       alpha = look.alpha * (1 - look.surface);
-      if (look.surface > 0 && !hidden) {
-        // (asphalt is a made thing, ruled as it is: it stays flat)
-        if (this.sheet && roadSurface(p) !== 'asphalt') this.drawStrip(e, pts, look.surface);
-        else this.drawRoad(e, pts, look.real, look.surface);
-      }
+      // (a lane seen from so far that it does not show is not laid out at all)
+      if (alpha <= 0.01 && look.surface <= 0) return;
+    }
+    const pts = sampleSpline(p.points, zoom);
+    if (look && look.surface > 0) {
+      // (asphalt is a made thing, ruled as it is: it stays flat)
+      if (this.sheet && roadSurface(p) !== 'asphalt') this.drawStrip(e, pts, look.surface);
+      else this.drawRoad(e, pts, look.real, look.surface);
     }
     g.alpha = alpha;
     if (alpha <= 0.01) return;
+    g.visible = true;
     switch (p.style) {
       case 'solid':
         strokePolyline(g, pts);
@@ -319,8 +393,15 @@ export class PathLayer implements WorldLayer {
 
   /** The road itself, `real` world cells wide: its edges, its paving and the marks of its surface. */
   private drawRoad(e: Entry, pts: Vec2[], real: number, k: number) {
-    const edge = e.edge!;
-    const fill = e.fill!;
+    // (made when a road is first drawn so: most never are, being drawn from the surfaces' drawing, and a thing that draws nothing is still gone over at every frame)
+    if (!e.edge || !e.fill) {
+      e.edge = new Graphics();
+      e.fill = new Graphics();
+      this.edges.addChild(e.edge);
+      this.fills.addChild(e.fill);
+    }
+    const edge = e.edge;
+    const fill = e.fill;
     const px = 1 / this.zoom;
     const surface = roadSurface(e.path);
     const pal = SURFACE_COLORS[surface];
@@ -331,6 +412,7 @@ export class PathLayer implements WorldLayer {
     const markC = paper ? mix(style.coastInk, style.paper, 0.35) : hexToNumber(pal.mark);
     const rim = Math.max(0.8 * px, real * 0.07);
     edge.alpha = fill.alpha = k;
+    edge.visible = fill.visible = true;
     strokePolyline(edge, pts);
     edge.stroke({ width: real + 2 * rim, color: edgeC, cap: 'round', join: 'round' });
     strokePolyline(fill, pts);

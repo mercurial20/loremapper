@@ -63,6 +63,25 @@ export function hitLabel(ctx: HitContext, x: number, y: number): string | null {
   return null;
 }
 
+/** The rectangle a line's points lie in and how far its curve may swing past them (a part of the longest step between two): kept by the points, which are others once the line is changed. */
+const reaches = new WeakMap<Vec2[], { x0: number; y0: number; x1: number; y1: number; swing: number }>();
+function reachOf(points: Vec2[]) {
+  let r = reaches.get(points);
+  if (!r) {
+    r = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, swing: 0 };
+    for (let i = 0; i < points.length; i++) {
+      const [x, y] = points[i];
+      r.x0 = Math.min(r.x0, x);
+      r.x1 = Math.max(r.x1, x);
+      r.y0 = Math.min(r.y0, y);
+      r.y1 = Math.max(r.y1, y);
+      if (i) r.swing = Math.max(r.swing, 0.25 * Math.hypot(x - points[i - 1][0], y - points[i - 1][1]));
+    }
+    reaches.set(points, r);
+  }
+  return r;
+}
+
 export function hitPath(ctx: HitContext, x: number, y: number): string | null {
   let best: string | null = null;
   let bestD = Infinity;
@@ -70,7 +89,6 @@ export function hitPath(ctx: HitContext, x: number, y: number): string | null {
     // (a line on a hidden or locked layer can't be picked: the rivers' layer, the roads', the territories' for a border)
     if (p.points.length < 2 || !pathShown(ctx.doc, p) || ctx.doc.systemLayers[pathLayerOf(p.kind)].locked) continue;
     const px = nearX(ctx.geo, p.points[0][0], x);
-    const pts = sampleSpline(p.points, ctx.zoom, false, 8);
     // (a road is as wide as it is drawn: its line, no thicker than its class allows, or itself close up)
     let w = p.width;
     if (p.kind === 'road') {
@@ -78,6 +96,12 @@ export function hitPath(ctx: HitContext, x: number, y: number): string | null {
       w = look.surface > 0.5 ? look.real : look.line;
     }
     const tol = Math.max(w / 2, 6 / ctx.zoom);
+    // (asked at every move of the pointer, of every line of the map: one the pointer is nowhere
+    // near is passed over before its curve is laid out, and of thousands of roads a few are near)
+    const r = reachOf(p.points);
+    const off = tol + r.swing;
+    if (px < r.x0 - off || px > r.x1 + off || y < r.y0 - off || y > r.y1 + off) continue;
+    const pts = sampleSpline(p.points, ctx.zoom, false, 8);
     // (a river is hit on its water as it is drawn there, and a few pixels beside it: it narrows
     // upstream, and a click on the land by a narrow reach is a click on the land)
     if (p.kind === 'river' && ctx.riverBank && ctx.riverBank(px, y) > 6 / ctx.zoom) continue;

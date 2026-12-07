@@ -602,7 +602,8 @@ export class MapRenderer {
     const x1 = cx + vw / 2 / zoom;
     const y0 = cy - vh / 2 / zoom;
     const y1 = cy + vh / 2 / zoom;
-    const view: ViewRect = { x0, y0, x1, y1, wrapW: this.camera.wrap ? W : 0 };
+    // (a picture drawn elsewhere than on the screen is made whole at once: no frame follows it)
+    const view: ViewRect = { x0, y0, x1, y1, wrapW: this.camera.wrap ? W : 0, whole: !!target };
     for (const l of this.layers) l.prepare?.(zoom, zoomChanged, view);
     // one copy when the map doesn't repeat (flat maps, or planets with repeat off)
     const k0 = this.camera.wrap ? Math.floor(x0 / W) : 0;

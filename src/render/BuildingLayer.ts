@@ -5,7 +5,7 @@ import { plotsOf, type Plot } from '../model/plots';
 import { buildingMeshes, massMeshes, outlineMesh, plotMeshes, type ColourMesh } from './buildingGeometry';
 import { buildingsOfPieces, changedPieces, PIECE_M, type PieceGrid } from './buildingPieces';
 import type { WorldLayer } from './MapRenderer';
-import type { ViewRect } from './vectorGeometry';
+import { boxInView, boxOf, type Box, type ViewRect } from './vectorGeometry';
 
 const VERTEX = /* glsl */ `#version 300 es
 in vec2 aPosition;
@@ -272,10 +272,17 @@ const PLOTS_FROM_PX_PER_M = 0.035;
 /** From afar, where the roofs are gone, the buildings are drawn as their mass (see massMeshes): from where a metre is this wide on the screen, px (a town of half a kilometre is then some six pixels across). */
 const MASS_FROM_PX_PER_M = 0.012;
 
-/** One of the layer's meshes: triangles with a colour to a corner, made again whole when what it shows changes. */
+/**
+ * One of the layer's meshes: triangles with a colour to a corner, made again whole when what it
+ * shows changes. It is drawn only while it has triangles and is not held back (see `show`): a
+ * mesh is a call to the graphics card of its own, on the screen or not, and a map has thousands.
+ */
 export class Part {
   readonly mesh: Mesh<Geometry, Shader>;
   private readonly uniforms = new UniformGroup({ uAlpha: { value: 1, type: 'f32' } });
+  /** Where its triangles lie, cells of the world (null: it has none). */
+  box: Box | null = null;
+  private shown = true;
 
   constructor() {
     program ??= GlProgram.from({ vertex: VERTEX, fragment: FRAGMENT, name: 'buildings' });
@@ -305,7 +312,16 @@ export class Part {
     // (with its buffers: a geometry destroyed without them leaves them held for a minute more,
     // and a city's roofs are megabytes each time they are made again)
     old.destroy(true);
-    this.mesh.visible = !!m && m.idx.length > 0;
+    this.box = m && m.idx.length > 0 ? boxOf(m.pos) : null;
+    this.mesh.visible = !!this.box && this.shown;
+  }
+
+  /** Whether it is drawn where it has anything to draw: not while it is off the screen. */
+  show(on: boolean) {
+    this.shown = on;
+    const visible = on && !!this.box;
+    // (set only when it changes: every change has the renderer go over the layer's meshes anew)
+    if (this.mesh.visible !== visible) this.mesh.visible = visible;
   }
 
   alpha(a: number) {
@@ -320,9 +336,27 @@ interface Group {
   buildings: Record<string, Building>;
   plotsOf: Record<string, Plot>;
   grid: PieceGrid;
+  /** Where all that is drawn of it lies, cells of the world (null: nothing is), and whether any of it was on the screen at the last frame. */
+  box: Box | null;
+  near: boolean;
   plots: Part;
   mass: Part;
   pieces: Map<number, { roofs: Part; shadows: Part }>;
+}
+
+/** Where all that is drawn of a place lies: the rectangle that holds its plots, its buildings' mass and every piece of them. */
+function bounds(group: Group): Box | null {
+  let out: Box | null = null;
+  const add = (b: Box | null) => {
+    if (b) out = out ? { x0: Math.min(out.x0, b.x0), y0: Math.min(out.y0, b.y0), x1: Math.max(out.x1, b.x1), y1: Math.max(out.y1, b.y1) } : b;
+  };
+  add(group.plots.box);
+  add(group.mass.box);
+  for (const piece of group.pieces.values()) {
+    add(piece.roofs.box);
+    add(piece.shadows.box);
+  }
+  return out;
 }
 
 /** Whether a record holds nothing. */
@@ -380,7 +414,7 @@ export class BuildingLayer implements WorldLayer {
       }
       let group = had;
       if (!group) {
-        group = { content: null, buildings: {}, plotsOf: {}, grid: { ox: a.x, oy: a.y, cells: PIECE_M / this.scale(a.y + a.h / 2).my }, plots: new Part(), mass: new Part(), pieces: new Map() };
+        group = { content: null, buildings: {}, plotsOf: {}, grid: { ox: a.x, oy: a.y, cells: PIECE_M / this.scale(a.y + a.h / 2).my }, box: null, near: true, plots: new Part(), mass: new Part(), pieces: new Map() };
         this.groups.set(id, group);
         this.under.plots.addChild(group.plots.mesh);
         this.under.mass.addChild(group.mass.mesh);
@@ -417,6 +451,9 @@ export class BuildingLayer implements WorldLayer {
       }
       if (touched.size) group.mass.set(massMeshes(Object.values(buildings), (b) => this.scale(b.y)));
       group.buildings = buildings;
+      group.box = bounds(group);
+      // (what was made now is held back or shown at the next frame, with the rest of the place)
+      group.near = true;
       changed = true;
     }
     if (changed) this.redraw();
@@ -475,6 +512,25 @@ export class BuildingLayer implements WorldLayer {
         }
       }
     }
+    // ---- only what shows is drawn. Of the four sheets (plots, mass, shadows, roofs), those that have
+    // faded out at this zoom; of the places, those on the screen; of such a place's pieces, those on it
+    // (a place may be 10 km across, and close up a few of its pieces are in view).
+    this.under.plots.visible = alphas.plots > 0;
+    this.under.mass.visible = alphas.mass > 0;
+    this.under.shadows.visible = alphas.shadows > 0;
+    this.under.roofs.visible = alphas.roofs > 0;
+    if (this.container.visible)
+      for (const g of this.groups.values()) {
+        const near = !!g.box && boxInView(g.box, view);
+        if (!near && !g.near) continue;
+        g.near = near;
+        g.plots.show(near);
+        g.mass.show(near);
+        for (const piece of g.pieces.values()) {
+          piece.shadows.show(near && boxInView(piece.shadows.box ?? g.box!, view));
+          piece.roofs.show(near && boxInView(piece.roofs.box ?? g.box!, view));
+        }
+      }
     this.ghost.alpha(0.75 * k);
     this.ghostShadow.alpha(0.6 * k);
     this.mark.alpha(1);

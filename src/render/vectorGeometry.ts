@@ -79,6 +79,8 @@ export interface ViewRect {
   x1: number;
   y1: number;
   wrapW: number;
+  /** The picture is to be whole at this very frame (one drawn to be kept: an exported image), not made up over the frames that follow. */
+  whole?: boolean;
 }
 
 /**
@@ -101,6 +103,45 @@ export function windowAround(v: ViewRect): ViewRect {
 /** `x` moved by whole turns of the map to lie nearest `c`. */
 function nearX(x: number, c: number, wrapW: number): number {
   return wrapW ? x + Math.round((c - x) / wrapW) * wrapW : x;
+}
+
+/** A rectangle of the world, cells. */
+export interface Box {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/** The rectangle that holds these points (x, y, x, y, …), `pad` cells wider on every side; null: there are none. */
+export function boxOf(flat: ArrayLike<number>, pad = 0): Box | null {
+  if (flat.length < 2) return null;
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (let i = 0; i + 1 < flat.length; i += 2) {
+    const x = flat[i];
+    const y = flat[i + 1];
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  return { x0: x0 - pad, y0: y0 - pad, x1: x1 + pad, y1: y1 + pad };
+}
+
+/**
+ * Whether any of a rectangle shows in the view, the view taken `pad` cells wider on every side
+ * (on a repeating map, in any of its copies). What does not is neither made nor drawn: a map of
+ * thousands of roads and of hundreds of places has a few of them on the screen close up.
+ */
+export function boxInView(b: Box, v: ViewRect, pad = 0): boolean {
+  if (b.y1 < v.y0 - pad || b.y0 > v.y1 + pad) return false;
+  // (the copy of it nearest the view's middle; a view as wide as the map shows every copy)
+  const shift = v.wrapW ? nearX((b.x0 + b.x1) / 2, (v.x0 + v.x1) / 2, v.wrapW) - (b.x0 + b.x1) / 2 : 0;
+  if (v.wrapW && v.x1 - v.x0 + 2 * pad >= v.wrapW) return true;
+  return b.x1 + shift >= v.x0 - pad && b.x0 + shift <= v.x1 + pad;
 }
 
 /** Whether the view lies wholly in the window (on a repeating map, in any of its copies). */

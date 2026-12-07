@@ -48,10 +48,10 @@ export interface OpenMap {
 /** The layers of a map just opened, made and handed to its renderer in the order they lie. */
 export function buildLayers(renderer: MapRenderer, model: TerrainModel): Layers {
   const objects = new ObjectLayer(() => renderer.requestRender());
-  const paths = new PathLayer();
+  const paths = new PathLayer('road', () => renderer.requestRender());
   // (roads' true widths are in metres)
   paths.setScale(model.geo.kmPerCellY);
-  const borders = new PathLayer('border');
+  const borders = new PathLayer('border', () => renderer.requestRender());
   const territories = new TerritoryLayer();
   const longSide = () => mapLong(model.W, model.H);
   // a label naming a landmass or body of water shows while that is still there

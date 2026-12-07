@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Vec2 } from '../model/types';
-import { MOST_MARKS, cutNearView, dashes, dots, stretchesIn, stripMesh, viewInside, waterSpans, windowAround, type ViewRect } from './vectorGeometry';
+import { MOST_MARKS, boxInView, boxOf, cutNearView, dashes, dots, stretchesIn, stripMesh, viewInside, waterSpans, windowAround, type ViewRect } from './vectorGeometry';
 
 /** A wavy line from x = 0 to x = 1000. */
 const line: Vec2[] = Array.from({ length: 401 }, (_, i) => [i * 2.5, 50 + 20 * Math.sin(i / 7)]);
@@ -136,5 +136,38 @@ describe('where a line crosses water', () => {
     expect(ends.length).toBe(1);
     expect(ends[0].from).toBeCloseTo(2, 6);
     expect(ends[0].to).toBeCloseTo(3, 6);
+  });
+});
+
+describe('what shows in the view', () => {
+  const v: ViewRect = { x0: 100, y0: 100, x1: 200, y1: 160, wrapW: 0 };
+
+  it('finds the rectangle of points', () => {
+    expect(boxOf([3, 9, -2, 4, 7, 5])).toEqual({ x0: -2, y0: 4, x1: 7, y1: 9 });
+    expect(boxOf([3, 9, -2, 4], 1)).toEqual({ x0: -3, y0: 3, x1: 4, y1: 10 });
+    expect(boxOf([])).toBeNull();
+  });
+
+  it('tells a rectangle any of which is in the view from one that is off it', () => {
+    expect(boxInView({ x0: 150, y0: 120, x1: 151, y1: 121 }, v)).toBe(true);
+    expect(boxInView({ x0: 50, y0: 50, x1: 100, y1: 100 }, v)).toBe(true);
+    expect(boxInView({ x0: 0, y0: 0, x1: 1000, y1: 1000 }, v)).toBe(true);
+    expect(boxInView({ x0: 201, y0: 120, x1: 260, y1: 130 }, v)).toBe(false);
+    expect(boxInView({ x0: 150, y0: 161, x1: 160, y1: 170 }, v)).toBe(false);
+  });
+
+  it('counts in what lies a little off the view when asked', () => {
+    const near = { x0: 205, y0: 120, x1: 260, y1: 130 };
+    expect(boxInView(near, v)).toBe(false);
+    expect(boxInView(near, v, 10)).toBe(true);
+  });
+
+  it('finds it in another copy of a map that repeats', () => {
+    // (the view runs past the map's eastern edge: what lies by its western edge shows there)
+    const east: ViewRect = { x0: 950, y0: 100, x1: 1050, y1: 160, wrapW: 1000 };
+    expect(boxInView({ x0: 10, y0: 120, x1: 20, y1: 130 }, east)).toBe(true);
+    expect(boxInView({ x0: 400, y0: 120, x1: 420, y1: 130 }, east)).toBe(false);
+    // (a view as wide as the map shows all of it)
+    expect(boxInView({ x0: 400, y0: 120, x1: 420, y1: 130 }, { x0: -200, y0: 100, x1: 900, y1: 160, wrapW: 1000 })).toBe(true);
   });
 });

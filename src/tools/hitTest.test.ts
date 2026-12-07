@@ -67,3 +67,20 @@ describe('picking a river that narrows upstream', () => {
     expect(hitPath(ctx(), 150, 115)).toBe('r');
   });
 });
+
+describe('picking a line among thousands', () => {
+  // (a line the pointer is nowhere near is passed over by the rectangle of its points: the curve through them swings past that rectangle at a turn)
+  const turn: PathFeature = { id: 't', kind: 'road', points: [[100, 100], [200, 100], [200, 200], [100, 200]], width: 1, color: '#4f86ad', style: 'solid', taper: false, name: '', hidden: false, locked: false };
+  const ctx: HitContext = { geo: new Geo(flatMap(6000, 6000)), zoom: 4, doc: { ...emptyDocument(), paths: { t: turn } }, peaks: [], labelBounds: () => null, peakMin: 0, layersVisible: { objects: true, territories: true, labels: true, peaks: true } };
+
+  it('is picked on its curve where the curve lies outside its points', () => {
+    expect(hitPath(ctx, 212.5, 150)).toBe('t');
+    expect(hitPath(ctx, 200, 100)).toBe('t');
+  });
+
+  it('is not picked away from it', () => {
+    expect(hitPath(ctx, 230, 150)).toBeNull();
+    expect(hitPath(ctx, 150, 150)).toBeNull();
+    expect(hitPath(ctx, 1500, 1500)).toBeNull();
+  });
+});

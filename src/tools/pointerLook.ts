@@ -23,6 +23,9 @@ const BRUSH_COLORS: Partial<Record<ToolId, number>> = {
   river: 0x7fd3ff,
 };
 
+/** What lies under the pointer is told no oftener than this, ms. */
+const CURSOR_EVERY_MS = 80;
+
 /** The level of the lake at a point, where the map shows its water (inside a detail area that is shown: as the area's own grid has it). */
 function lakeLevelAt(m: TerrainModel, x: number, y: number): number | null {
   if (y < 0 || y >= m.H) return null;
@@ -39,6 +42,8 @@ function lakeLevelAt(m: TerrainModel, x: number, y: number): number | null {
 /** How the pointer looks over the map: its cursor, the brush's ring, a symbol about to be placed, and what the status bar says is under it. */
 export function pointerLook(s: Session, area: AreaTool) {
   let cursorRaf = 0;
+  let cursorWait = 0;
+  let cursorAt = 0;
 
   function updateCursorStyle() {
     if (!s.canvas) return;
@@ -83,10 +88,25 @@ export function pointerLook(s: Session, area: AreaTool) {
     s.overlay().set({ stampPreview: { x: s.pointer.x, y: s.pointer.y, w, h: w * (info?.aspect ?? 1), rotation: 0 } });
   }
 
+  /**
+   * What lies under the pointer, for the status bar: told a dozen times a second while the
+   * pointer moves, and once more where it comes to rest. (The height is asked of the picture
+   * itself, which holds the graphics card up each time, and the bars are laid out anew: at
+   * every move of the mouse that was a part of every frame.)
+   */
   function updateCursorInfo() {
-    if (cursorRaf) return;
+    if (cursorRaf || cursorWait) return;
+    const wait = CURSOR_EVERY_MS - (performance.now() - cursorAt);
+    if (wait > 0) {
+      cursorWait = window.setTimeout(() => {
+        cursorWait = 0;
+        updateCursorInfo();
+      }, wait);
+      return;
+    }
     cursorRaf = requestAnimationFrame(() => {
       cursorRaf = 0;
+      cursorAt = performance.now();
       const m = editor.model;
       if (!m || !s.pointer.inside) {
         useEditor.getState().set({ cursor: null });
