@@ -6,7 +6,7 @@ import { GAP_M, HAND_GAP_M, refusal, rowAlong, runOf, type Refusal, type RoadLin
 import { sampleSpline } from '../model/curves';
 import { planOf, plotsOf, withPlots, type Plot } from '../model/plots';
 import { roadWidthM } from '../model/roads';
-import type { AreaKind, DetailArea, MapDocument } from '../model/types';
+import type { AreaKind, DetailArea, MapDocument, PathFeature } from '../model/types';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import { isOpenWater } from '../terrain/lakes';
@@ -50,15 +50,18 @@ let roadsOf: { paths: MapDocument['paths']; lines: RoadLine[] } | null = null;
 export function roadLines(): RoadLine[] {
   const paths = useDoc.getState().doc.paths;
   if (roadsOf?.paths === paths) return roadsOf.lines;
-  // (the line as it is drawn, in steps of a couple of metres where the road's points allow)
-  const zoom = 2.5 * editor.model!.geo.kmPerCellY * 1000;
   const lines: RoadLine[] = [];
   for (const p of Object.values(paths)) {
     if (p.kind !== 'road' || p.hidden || p.points.length < 2) continue;
-    lines.push({ id: p.id, pts: sampleSpline(p.points, zoom) as [number, number][], halfM: roadWidthM(p) / 2 });
+    lines.push(roadLineOf(p));
   }
   roadsOf = { paths, lines };
   return lines;
+}
+
+/** A road as buildings see it: the line as it is drawn, in steps of a couple of metres where the road's points allow, and half its true breadth. */
+export function roadLineOf(p: PathFeature): RoadLine {
+  return { id: p.id, pts: sampleSpline(p.points, 2.5 * editor.model!.geo.kmPerCellY * 1000) as [number, number][], halfM: roadWidthM(p) / 2 };
 }
 
 let allOf: { areas: MapDocument['areas']; all: Building[] } | null = null;

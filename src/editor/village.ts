@@ -8,6 +8,7 @@ import { runOf, type RoadLine } from '../model/buildingRules';
 import { makeName } from './generation/placeNames';
 import { history } from '../model/history';
 import { mapSpan } from '../model/names';
+import { stripIndex } from '../model/fieldRoads';
 import { partsOf, ranked, RoadIndex, type RoadRank } from '../model/roadLinks';
 import { routeRoad, wornWay, type RouteLand } from '../model/roadRoute';
 import { roadClass } from '../model/roads';
@@ -29,6 +30,7 @@ import { planSettlement } from '../model/planSettlement';
 import { styleOf, type Culture, type Style } from '../model/styles';
 import { drawnGround, outlineOf, roundOf, type Territory } from '../model/territory';
 import { allBuildings, groundAt, roadLines, scaleAt, wetAt, withAll, withAllPlots } from './buildings';
+import { fieldStrips, partFields } from './fieldRoads';
 import { editor } from './Editor';
 import { flyTo, flyToSettlement } from './areas';
 import { surveyPlace } from './site';
@@ -111,6 +113,8 @@ const LINK_ROADS: Record<RoadRank, { roadClass: RoadClass; widthM: number; surfa
 };
 /** A road's rank, by its class. */
 const rankOf = (p: PathFeature): RoadRank => (roadClass(p) === 'highway' ? 3 : roadClass(p) === 'road' ? 2 : 1);
+/** A settlement's fields give way to the fields that lie within this of its middle, metres: farther than any settlement's fields reach. */
+const FIELDS_NEAR_M = 2500;
 /** A way is found on a lattice of so many steps from end to end, a step no shorter and no longer than this, metres. */
 const LINK_STEPS = 160;
 const LINK_STEP_LEAST_M = 25;
@@ -178,6 +182,9 @@ function linkRoads(plan: VillagePlan, centre: [number, number], s: Scale, roads:
     const bank = editor.rivers ? riverDistance(editor.rivers.grid, world.geo.wrapX(x), y) * world.geo.kmPerCellY * 1000 : 1;
     return bank < -BRIDGE_HALF_M ? ('open' as const) : bank < 0 ? ('river' as const) : ('dry' as const);
   };
+  // (the fields that are there, other settlements': a road goes round them where the way round is not much longer)
+  const fields = stripIndex(fieldStrips(), s);
+  const fieldAt = (x: number, y: number) => fields.at(x, y);
   const mains = plan.streets.filter((st) => st.main);
   // (from its gates, where it has them: a road does not begin within a wall)
   const ends: [number, number][] = plan.gates?.length ? plan.gates : mains.length ? mains.flatMap((st) => [st.points[0], st.points[st.points.length - 1]]) : [centre];
@@ -192,7 +199,7 @@ function linkRoads(plan: VillagePlan, centre: [number, number], s: Scale, roads:
     for (const r of roads) for (const p of r.pts) if (m(p, there) < 500 && m(p, from) < m(to, from)) to = p;
     const stepM = Math.min(LINK_STEP_MOST_M, Math.max(LINK_STEP_LEAST_M, m(from, to) / LINK_STEPS));
     const reachM = 0.7 * stepM;
-    const land: RouteLand = { heightAt: (x, y) => world.heightAt(x, y), waterAt, roadAt: (x, y) => known.near(x, y, reachM) !== null, builtAt, mx: s.mx, my: s.my };
+    const land: RouteLand = { heightAt: (x, y) => world.heightAt(x, y), waterAt, roadAt: (x, y) => known.near(x, y, reachM) !== null, builtAt, fieldAt, mx: s.mx, my: s.my };
     const way = routeRoad(land, from, to, stepM / s.mx);
     if (!way) continue;
     out.joined++;
@@ -529,6 +536,8 @@ async function prepareSettlement(areaId: string, what: SettlementKind, at?: [num
     inPlace,
     roads,
     buildings: allBuildings(),
+    // (the fields within a couple of kilometres: a new field is not laid on a neighbour's)
+    fields: fieldStrips().filter((p) => Math.abs(p.x - centre[0]) * s.mx < FIELDS_NEAR_M && Math.abs(p.y - centre[1]) * s.my < FIELDS_NEAR_M),
     newId: () => uid('v-'),
     about,
     biomeAt: (x, y) => biomeIdAt(sv, x, y),
@@ -577,12 +586,14 @@ async function buildSettlement(p: Prepared, how: { quiet?: boolean; fly?: boolea
   t0 = performance.now();
   // (the common fields, once every road is known: a field gives way to a road)
   const own = plan.streets.map((p) => lineOf(p, s));
-  const fields = planFields(env, plan, [...roads, ...own, ...links.map((p) => lineOf(p, s))]);
+  const led = links.map((p) => lineOf(p, s));
+  const fields = planFields(env, plan, [...roads, ...own, ...led]);
   lap('fields');
   if (!how.quiet) await shown(t('Building…'));
   t0 = performance.now();
   useDoc.getState().commit(label, (doc) => {
-    let areas = withAllPlots(withAll(doc.areas, plan.buildings), [...plan.plots, ...fields.strips.map((q) => ({ ...q, set }))]);
+    // (the fields that were there give way to the new roads: a neighbour's strips are parted where a road is led over them)
+    let areas = withAllPlots(withAll(partFields(doc.areas, [...own, ...led]), plan.buildings), [...plan.plots, ...fields.strips.map((q) => ({ ...q, set }))]);
     // (the first settlement of a place bears the place's name; one made beside it, a town's village, is given a name of its own)
     // (an army's camp bears no name of its own: it is there for a week)
     const chief = named && p.what !== 'camp' ? chiefOf(plan.buildings.filter((b) => b.kind !== 'castle')) : undefined;

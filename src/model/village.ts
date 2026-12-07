@@ -1,5 +1,6 @@
 import { COVER_TONES, kindOf, type Building, type BuildingShape, type RoofCover } from './buildings';
 import { inWater, Near, nearestOnRoad, onRoad, overlaps, pointAlong, refusal, rowAlong, runOf, settleBeside, type RoadLine } from './buildingRules';
+import { layFurlongs } from './furlongs';
 import { cropChances, economyOf, fieldsReach, MIXED, pick, plotChances, tilledShare, type Economy } from './economy';
 import { planOf, type Plot, type PlotUse } from './plots';
 import { behind, trades, varyHouses } from './settlementParts';
@@ -194,15 +195,14 @@ const SHORE_FREE_M = 18;
 const MILL_WATER_MOST_M = 120;
 const FIELDS_LEAST_M = 620;
 const FIELDS_MOST_M = 900;
-/** A furlong's side and a strip's breadth, metres; a strip is cut where it meets what it may not lie on, and a piece shorter than this is left out. */
-const FURLONG_M = 200;
-const STRIP_M = 20;
+/** A strip is cut where it meets what it may not lie on, and a piece shorter than this is left out, metres; between two strips lies a balk this broad. */
 const STRIP_LEAST_M = 40;
+const STRIP_BALK_M = 1.5;
 /** The fields' ground is asked about on lattices of this many metres: where it is joined to the village by dry land, and what stands on it. */
 const REACH_STEP_M = 8;
 const TAKEN_STEP_M = 2;
 /** A strip keeps this far from a road's edge, a house and a house's own plot, metres; and off ground steeper than this along it. */
-const STRIP_OFF_ROAD_M = 2.5;
+export const STRIP_OFF_ROAD_M = 2.5;
 const STRIP_OFF_HOUSE_M = 6;
 const STRIP_OFF_PLOT_M = 2;
 const STRIP_STEEP = 0.2;
@@ -228,7 +228,8 @@ export interface VillageFields {
 
 /**
  * The common fields of a planned village: furlongs of long strips about it, each furlong's
- * strips side by side and bearing one crop, furlong by furlong turned the other way. Planned
+ * strips side by side and bearing one crop, the furlongs of differing length and breadth and
+ * their strips of differing breadth (see layFurlongs: how the ploughland is parted). Planned
  * after the village's roads to its neighbours are known (`roads`: every road there will be),
  * for a field gives way to a road. A strip lies only on the village's own ground: dry land
  * joined to its middle without crossing water (a road over the water joins the banks). Where a
@@ -295,6 +296,8 @@ export function planFields(env: VillageEnv, plan: VillagePlan, roads: RoadLine[]
   };
   for (const b of [...env.buildings, ...plan.buildings]) cover(b, STRIP_OFF_HOUSE_M);
   for (const p of plan.plots) cover(planOf(p), STRIP_OFF_PLOT_M);
+  // (and what others till already: a neighbour's field is not ploughed twice)
+  for (const p of env.fields ?? []) cover(planOf(p), STRIP_OFF_PLOT_M);
   const at = (of: Uint8Array, u: number, v: number): number => {
     const i = Math.round((u + th) / TAKEN_STEP_M);
     const j = Math.round((v + th) / TAKEN_STEP_M);
@@ -343,7 +346,7 @@ export function planFields(env: VillageEnv, plan: VillagePlan, roads: RoadLine[]
   };
   const reach = (x: number, y: number) => reachM(...mOf(x, y)) && !env.wetAt(x, y);
 
-  // ---- the furlongs, on a lattice laid along the main street; each strip walked along and cut where it may not lie
+  // ---- the furlongs; each strip walked along and cut where it may not lie
   const strips: Plot[] = [];
   // (a settlement that keeps its fields out of its midst, a town, whose built ground was drawn: they lie outside the
   // outlines drawn for building and not outside a round, for the ground drawn may be of any shape)
@@ -354,67 +357,65 @@ export function planFields(env: VillageEnv, plan: VillagePlan, roads: RoadLine[]
     const at = o.map((p) => mOf(...p));
     return [Math.min(...at.map((p) => p[0])), Math.min(...at.map((p) => p[1])), Math.max(...at.map((p) => p[0])), Math.max(...at.map((p) => p[1]))];
   });
-  const span = FURLONG_M * Math.SQRT1_2 + STRIP_M;
   // (a forest row's ploughland is its farms' own strips: it has little in common)
   const share = tilledShare(plan.economy) * (plan.form === 'row' ? 0.3 : 1);
   const crops = cropChances(plan.economy);
   const STEP = 2;
-  const half = (STRIP_M - 1.5) / 2;
-  const cells = Math.ceil(rM / FURLONG_M) + 1;
-  for (let j = -cells; j <= cells; j++)
-    for (let i = -cells; i <= cells; i++) {
-      const fu = i * (FURLONG_M + 6);
-      const fv = j * (FURLONG_M + 6);
-      if (Math.hypot(fu, fv) > rM + FURLONG_M / 2) continue;
-      const mu = fu * Math.cos(turn) - fv * Math.sin(turn);
-      const mv = fu * Math.sin(turn) + fv * Math.cos(turn);
-      if (filled && !held.some(([u0, v0, u1, v1]) => mu + span >= u0 && mu - span <= u1 && mv + span >= v0 && mv - span <= v1)) continue;
-      const rot = turn + ((i + j) & 1 ? Math.PI / 2 : 0);
-      const cs = Math.cos(rot);
-      const sn = Math.sin(rot);
-      // (a furlong left as it grew, where the village does not live by its fields; else what it bears this year)
-      const tilled = rnd() < share || filled;
-      const crop = pick(crops.map((v, c): [number, number] => [c, v]), rnd());
-      if (!tilled) continue;
-      for (let k = 0; k < FURLONG_M / STRIP_M; k++) {
-        const across = (k + 0.5) * STRIP_M - FURLONG_M / 2;
-        // (the strip's middle line: from its one end to the other)
-        const lineAt = (along: number, side: number): [number, number] => [mu + along * cs - (across + side) * sn, mv + along * sn + (across + side) * cs];
-        const free = (along: number): boolean => {
-          for (const side of [-half, -half / 2, 0, half / 2, half]) {
-            const [u, v] = lineAt(along, side);
-            if ((!filled && Math.hypot(u, v) > fieldsReachM(plan.fields, Math.atan2(v, u)) - 12) || Math.hypot(u, v) < inner || at(taken, u, v) || !reachM(u, v)) return false;
-            // (the water and the place's edge: asked at the strip's sides and its middle)
-            if (side !== -half && side !== 0 && side !== half) continue;
+  // (ground drawn for the fields, and one farm's holding, is one great field; a village's is two or three, each laid its own way)
+  const laid = layFurlongs(rM, turn, runOf(env.seed + '-furlongs'), filled);
+  for (const f of laid.furlongs) {
+    const { u: mu, v: mv, rot } = f;
+    const stripM = f.acrossM / f.strips;
+    const half = (stripM - STRIP_BALK_M) / 2;
+    const end = f.alongM / 2;
+    const span = Math.hypot(f.alongM, f.acrossM) / 2 + stripM;
+    if (filled && !held.some(([u0, v0, u1, v1]) => mu + span >= u0 && mu - span <= u1 && mv + span >= v0 && mv - span <= v1)) continue;
+    const cs = Math.cos(rot);
+    const sn = Math.sin(rot);
+    // (a furlong left as it grew, where the village does not live by its fields; else what it bears this year)
+    const tilled = rnd() < share || filled;
+    const crop = pick(crops.map((v, c): [number, number] => [c, v]), rnd());
+    if (!tilled) continue;
+    for (let k = 0; k < f.strips; k++) {
+      const across = (k + 0.5) * stripM - f.acrossM / 2;
+      // (the strip's middle line: from its one end to the other)
+      const lineAt = (along: number, side: number): [number, number] => [mu + along * cs - (across + side) * sn, mv + along * sn + (across + side) * cs];
+      const free = (along: number): boolean => {
+        for (const side of [-half, -half / 2, 0, half / 2, half]) {
+          const [u, v] = lineAt(along, side);
+          if ((!filled && Math.hypot(u, v) > fieldsReachM(plan.fields, Math.atan2(v, u)) - 12) || Math.hypot(u, v) < inner || at(taken, u, v) || !reachM(u, v)) return false;
+          // (the water, the place's edge and the great field's: asked at the strip's sides and its middle)
+          if (side !== -half && side !== 0 && side !== half) continue;
+          if (laid.fieldAt(u, v) !== f.field) return false;
+          const [x, y] = wOf(u, v);
+          if (!mayBe(x, y) || env.wetAt(x, y) || (built.length && inOutlines(built, x, y)) || (plan.fields.keepOut && inOutlines(plan.fields.keepOut, x, y))) return false;
+        }
+        return true;
+      };
+      let from: number | null = null;
+      let ground = 0;
+      let groundAlong = -Infinity;
+      for (let along = -end; along <= end + STEP; along += STEP) {
+        let ok = along <= end && free(along);
+        // (the lie of the ground: every other step)
+        if (ok && Math.round((along + end) / STEP) % 2 === 0) {
+          const h = env.groundAt(...wOf(...lineAt(along, 0)));
+          if (from !== null && along - groundAlong <= 2 * STEP && Math.abs(h - ground) / (2 * STEP) > STRIP_STEEP) ok = false;
+          ground = h;
+          groundAlong = along;
+        }
+        if (ok && from === null) from = along;
+        else if (!ok && from !== null) {
+          const to = along - STEP;
+          if (to - from >= STRIP_LEAST_M) {
+            const [u, v] = lineAt((from + to) / 2, 0);
             const [x, y] = wOf(u, v);
-            if (!mayBe(x, y) || env.wetAt(x, y) || (built.length && inOutlines(built, x, y)) || (plan.fields.keepOut && inOutlines(plan.fields.keepOut, x, y))) return false;
+            strips.push({ id: env.newId(), x, y, w: to - from, d: stripM - STRIP_BALK_M, rot, use: 'strip', crop });
           }
-          return true;
-        };
-        let from: number | null = null;
-        let ground = 0;
-        let groundAlong = -Infinity;
-        for (let along = -FURLONG_M / 2; along <= FURLONG_M / 2 + STEP; along += STEP) {
-          let ok = along <= FURLONG_M / 2 && free(along);
-          // (the lie of the ground: every other step)
-          if (ok && Math.round(along / STEP) % 2 === 0) {
-            const h = env.groundAt(...wOf(...lineAt(along, 0)));
-            if (from !== null && along - groundAlong <= 2 * STEP && Math.abs(h - ground) / (2 * STEP) > STRIP_STEEP) ok = false;
-            ground = h;
-            groundAlong = along;
-          }
-          if (ok && from === null) from = along;
-          else if (!ok && from !== null) {
-            const to = along - STEP;
-            if (to - from >= STRIP_LEAST_M) {
-              const [u, v] = lineAt((from + to) / 2, 0);
-              const [x, y] = wOf(u, v);
-              strips.push({ id: env.newId(), x, y, w: to - from, d: STRIP_M - 1.5, rot, use: 'strip', crop });
-            }
-            from = null;
-          }
+          from = null;
         }
       }
     }
+  }
   return { strips, reach };
 }

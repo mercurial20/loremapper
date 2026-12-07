@@ -1,6 +1,7 @@
 import { track } from '../analytics';
 import { simplifyPath, uid } from '../core/math';
 import { addFeature, addFeatures } from '../editor/commands';
+import { addRoad } from '../editor/fieldRoads';
 import { editor } from '../editor/Editor';
 import { addCrestLine, snapToCrest } from '../editor/ranges';
 import { fillAt } from '../editor/regions';
@@ -316,7 +317,9 @@ export function drawTool(s: Session, source: SourceTool) {
       if (!all.length) return;
       if (tool === 'river' && st.riverCarve) for (const p of all) addRiverWithValley(p);
       else if (all.length > 1) addFeatures('path', all, t('Draw river'));
-      else addFeature('path', all[0], tool === 'river' ? t('Draw river') : t('Draw road'));
+      else if (tool === 'river') addFeature('path', all[0], t('Draw river'));
+      // (a road drawn over fields parts them: it runs between two fields, not over one)
+      else addRoad(all[0], t('Draw road'));
       if (tool === 'road') track('road_drawn', { snap: startOn ? (endOn ? 'both' : 'start') : endOn ? 'end' : 'none', kind: like ? 'as_joined' : 'own' });
       st.select(all.map((p) => ({ kind: 'path' as const, id: p.id })));
     } else if (tool === 'territory' && pts.length >= 3) addTerritory(pts);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { routeRoad, type RouteLand } from './roadRoute';
+import { routeRoad, wornWay, type RouteLand } from './roadRoute';
 
 /* A road is led over the land the cheap way: straight over level ground, round a hill, to dry land. */
 
@@ -34,6 +34,24 @@ describe('a road’s way', () => {
     // (shut in by open water on every side: no way)
     expect(routeRoad(land({ waterAt: (x) => (Math.abs(x - 20) < 1 ? 'open' : 'dry') }), [0, 0], [40, 0], 1)).toBeNull();
   });
+  it('goes round a field where the way round is not much longer, and along a road through it where there is one; over a field as broad as the land, straight', () => {
+    // (a field 600 m by 600 m on the straight way: the way round its end is a few hundred metres longer)
+    const field = (x: number, y: number) => x >= 17 && x <= 23 && Math.abs(y) <= 3;
+    const round = routeRoad(land({ fieldAt: field }), [0, 0], [40, 0], 1)!;
+    expect(round.some(([x, y]) => field(x, y))).toBe(false);
+    expect(length(round)).toBeLessThan(4400);
+    // (a road through it already: the new one takes it)
+    const along = routeRoad(land({ fieldAt: field, roadAt: (_x, y) => Math.abs(y) < 0.5 }), [0, 0], [40, 0], 1)!;
+    expect(along.every(([, y]) => y === 0)).toBe(true);
+    // (fields right across the land: there is no way round, and it is crossed the short way)
+    const band = (x: number) => x >= 17 && x <= 23;
+    const over = routeRoad(land({ fieldAt: (x) => band(x) }), [0, 0], [40, 0], 1)!;
+    expect(over.filter(([x]) => band(x)).length).toBe(7);
+    // (pulled taut, the road still goes round the field: it does not cut the corner it went round)
+    const worn = wornWay(land({ fieldAt: field }), round, 1, () => 0.5);
+    for (let i = 1; i < worn.length; i++) for (let f = 0; f <= 1; f += 0.05) expect(field(worn[i - 1][0] + (worn[i][0] - worn[i - 1][0]) * f, worn[i - 1][1] + (worn[i][1] - worn[i - 1][1]) * f)).toBe(false);
+  });
+
   it('sees a river narrower than a step: goes round its end where that is near, and pays for the bridge where it is not', () => {
     // (a river a third of a step broad, lying between the lattice's points, from the north edge down to y = 3: the way round its end is short)
     const brook = (x: number, y: number) => (x > 20.3 && x < 20.7 && y < 3 ? 'river' : 'dry');

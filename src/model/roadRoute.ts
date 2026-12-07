@@ -16,6 +16,8 @@ export interface RouteLand {
   roadAt?(x: number, y: number): boolean;
   /** Whether a point is built on: a road goes round a house. Without it nothing is. */
   builtAt?(x: number, y: number): boolean;
+  /** Whether a point is ploughed: a field that is there. A road goes round a field if the way round is not much longer. Without it none is. */
+  fieldAt?(x: number, y: number): boolean;
   /** Metres to one unit of x and of y. */
   mx: number;
   my: number;
@@ -33,6 +35,12 @@ const BRIDGE_M = 600;
 export const ROAD_EASE = 0.55;
 /** What a step onto built ground adds, metres of level road: a road goes round a house if there is any way round. */
 const BUILT_M = 3000;
+/**
+ * A step over a field costs so many times its length more than the same step over open ground:
+ * a road is led round a field where the way round is not more than thrice as long as the way
+ * over it, and along a road that is there through the fields before it makes a way of its own.
+ */
+export const FIELD_COST = 2;
 
 /**
  * The way from one point to another over a lattice of `step` units a side, within `margin` steps
@@ -57,12 +65,12 @@ export function routeRoad(land: RouteLand, from: [number, number], to: [number, 
   // (the way still to go is counted as no dearer than it can be: all of it along roads, where roads are known)
   const ease = land.roadAt ? ROAD_EASE : 1;
   const far = (k: number) => ease * Math.hypot((px(k) - px(goal)) * land.mx, (py(k) - py(goal)) * land.my);
-  // (what a point is, asked once: 1 dry, 2 river, 3 open water; and +4 a road runs by it, +8 it is built on)
+  // (what a point is, asked once: 1 dry, 2 river, 3 open water; and +4 a road runs by it, +8 it is built on, +16 it is a field)
   const what = new Uint8Array(W * H);
   const at = (k: number): number => {
     if (what[k]) return what[k];
     const water = land.waterAt(px(k), py(k));
-    return (what[k] = (water === 'open' ? 3 : water === 'river' ? 2 : 1) + (land.roadAt?.(px(k), py(k)) ? 4 : 0) + (land.builtAt?.(px(k), py(k)) ? 8 : 0));
+    return (what[k] = (water === 'open' ? 3 : water === 'river' ? 2 : 1) + (land.roadAt?.(px(k), py(k)) ? 4 : 0) + (land.builtAt?.(px(k), py(k)) ? 8 : 0) + (land.fieldAt?.(px(k), py(k)) ? 16 : 0));
   };
   // (the open points, the nearest first: a heap of [the cost so far and the way still to go, the point])
   const heap: [number, number][] = [[far(start), start]];
@@ -132,7 +140,7 @@ export function routeRoad(land: RouteLand, from: [number, number], to: [number, 
         const slope = (h(n) - h(k)) / len;
         // (along a road that is there: a share of the cost, and its bridge is built)
         const road = (at(k) & 4) !== 0 && (at(n) & 4) !== 0;
-        const c = cost[k] + (road ? ROAD_EASE * len * (1 + SLOPE_COST * slope * slope) : len * (1 + SLOPE_COST * slope * slope) + (water === 'river' ? BRIDGE_M : 0) + (at(n) & 8 && n !== goal ? BUILT_M : 0));
+        const c = cost[k] + (road ? ROAD_EASE * len * (1 + SLOPE_COST * slope * slope) : len * (1 + SLOPE_COST * slope * slope + (at(n) & 16 ? FIELD_COST : 0)) + (water === 'river' ? BRIDGE_M : 0) + (at(n) & 8 && n !== goal ? BUILT_M : 0));
         if (c >= cost[n]) continue;
         cost[n] = c;
         prev[n] = k;
@@ -178,7 +186,8 @@ export function wornWay(land: RouteLand, way: [number, number][], step: number, 
       if (clear && k < n && !open(x, y)) return Infinity;
       const h1 = land.heightAt(x, y);
       const slope = (h1 - h0) / (L / n);
-      cost += (L / n) * (1 + SLOPE_COST * slope * slope);
+      // (a field costs the straight line what it cost the lattice's way: pulled taut, the road does not cut the corner of a field it went round)
+      cost += (L / n) * (1 + SLOPE_COST * slope * slope + (land.fieldAt?.(x, y) ? FIELD_COST : 0));
       h0 = h1;
     }
     return cost;
@@ -214,7 +223,8 @@ export function wornWay(land: RouteLand, way: [number, number][], step: number, 
         const off = amp * (side[at] * (1 - w) + side[at + 1] * w);
         const x = a[0] + ((b[0] - a[0]) * k) / n;
         const y = a[1] + ((b[1] - a[1]) * k) / n;
-        out.push(open(x + nx * off, y + ny * off) ? [x + nx * off, y + ny * off] : [x, y]);
+        // (it sways over open ground: not into water or a house, nor off its line into a field)
+        out.push(open(x + nx * off, y + ny * off) && (!land.fieldAt?.(x + nx * off, y + ny * off) || land.fieldAt(x, y)) ? [x + nx * off, y + ny * off] : [x, y]);
       }
     }
     out.push(b);

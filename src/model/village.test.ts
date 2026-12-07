@@ -73,7 +73,11 @@ describe('a village planned', () => {
     expect(into).toBe(0);
     expect(new Set(own.map((p) => p.use)).size).toBeGreaterThan(1);
     expect(strips.length).toBeGreaterThan(40);
-    expect(strips.every((p) => p.use === 'strip' && p.w >= 40 && p.w <= 200 && p.d < 20)).toBe(true);
+    expect(strips.every((p) => p.use === 'strip' && p.w >= 40 && p.w <= 320 && p.d > 10 && p.d < 30)).toBe(true);
+    // (the furlongs are not of one size: strips broad in one and narrow in the next, long in one and short in the next)
+    expect(new Set(strips.map((p) => Math.round(p.d))).size).toBeGreaterThan(4);
+    const whole = strips.map((p) => p.w).filter((w) => w > 60);
+    expect(Math.max(...whole) - Math.min(...whole)).toBeGreaterThan(100);
     expect(new Set(strips.map((p) => p.crop)).size).toBeGreaterThan(1);
     // (no strip lies on a street)
     expect(strips.some((p) => onRoad(planOf(p), lines, s))).toBe(false);

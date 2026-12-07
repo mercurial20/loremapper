@@ -77,6 +77,8 @@ export interface VillageEnv {
   /** The roads and the buildings that are there already. */
   roads: RoadLine[];
   buildings: Building[];
+  /** The field strips that lie there already, other settlements': a new field does not lie on them. Without it none are known. */
+  fields?: Plot[];
   newId(): string;
   /** What lies about the village's site (see model/site.ts): what it lives by follows from it. Not given: a village of mixed farming. */
   about?: Surroundings;
