@@ -1582,7 +1582,6 @@
   "Three to six landmasses separated by oceans.": "От трёх до шести массивов суши, разделённых океанами.",
   "Tile": "Черепица",
   "Tip: drag slowly along the spine of the range; repeat strokes to push summits towards 10,000 m.": "Совет: ведите медленно вдоль оси хребта; повторные мазки поднимают вершины к 10 000 м.",
-  "To pick several: Shift + click each, or Ctrl/Cmd + drag a frame about them.": "Выбрать несколько: Shift + щелчок по каждому или Ctrl/Cmd + протяжка рамкой вокруг них.",
   "To turn it: Shift + mouse wheel, the , and . keys (with Shift: finer), R for a quarter turn.": "Поворот: Shift + колесо мыши, клавиши , и . (с Shift мельче), R на четверть оборота.",
   "Too big for an area inside “{name}”": "Слишком большая для области внутри «{name}»",
   "Too big: here an area is at most {km} across": "Слишком большая: здесь область не больше {km} в поперечнике",

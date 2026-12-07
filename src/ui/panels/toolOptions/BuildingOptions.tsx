@@ -85,7 +85,6 @@ export function BuildingOptions() {
           </button>
         </div>
       )}
-      {!mine && <Hint>{t('To pick several: Shift + click each, or Ctrl/Cmd + drag a frame about them.')}</Hint>}
       {/* (a wall in hand: it is laid from corner to corner, see buildingWall.ts) */}
       {!mine && cur.kind === 'wall' ? (
         <>
