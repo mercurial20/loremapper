@@ -381,6 +381,8 @@ describe('a town planned', () => {
       for (const [x, y] of steads) {
         const own = plan.buildings.filter((b) => Math.hypot((b.x - x) * s.mx, (b.y - y) * s.my) < 90);
         for (const b of own) for (const q of strips) if (Math.hypot((q.x - b.x) * s.mx, (q.y - b.y) * s.my) < 200) expect(overlaps(b, planOf(q), s, 0)).toBe(false);
+        // (and it has fields of its own about it: a farmstead stood among a town's fields to work them)
+        expect(strips.filter((q) => Math.hypot((q.x - x) * s.mx, (q.y - y) * s.my) < 160).length).toBeGreaterThanOrEqual(4);
       }
     }
   });

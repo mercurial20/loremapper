@@ -213,6 +213,8 @@ const STRIP_OFF_PLOT_M = 2;
 const STRIP_STEEP = 0.2;
 /** A town tills at least this share of its round of fields, and its round reaches at least this share as far as a ploughing village's would (see economy.ts tilledShare, fieldsReach): a town in a forest cleared its ground all the same. */
 export const TOWN_TILLED = 0.8;
+/** The furlongs whose middles lie within this of a farmstead among a town's fields are tilled, metres: it works them. */
+const STEAD_FIELDS_M = 260;
 /** How many kinds of crop a strip may bear (see Plot.crop). */
 export const CROPS = 6;
 
@@ -374,7 +376,10 @@ export function planFields(env: VillageEnv, plan: VillagePlan, roads: RoadLine[]
   const laid = layFurlongs(rM, turn, runOf(env.seed + '-furlongs'), filled);
   // (which furlongs are tilled: the nearest the middle first, for a village cleared its ground outward from itself and
   // left as it grew what lay farthest; so its woods stand about its fields and not among them, a little by chance at the edge)
-  const order = laid.furlongs.map((f, k) => ({ k, key: Math.hypot(f.u, f.v) * (0.85 + 0.3 * rnd()), area: f.alongM * f.acrossM })).sort((a, b) => a.key - b.key);
+  // (and first of all those about a farmstead among a town's fields: it stands there to work them)
+  const steads = (plan.steads ?? []).map(([x, y]) => mOf(x, y));
+  const worked = (f: { u: number; v: number }) => steads.some(([u, v]) => Math.hypot(f.u - u, f.v - v) < STEAD_FIELDS_M);
+  const order = laid.furlongs.map((f, k) => ({ k, key: worked(f) ? -1 : Math.hypot(f.u, f.v) * (0.85 + 0.3 * rnd()), area: f.alongM * f.acrossM })).sort((a, b) => a.key - b.key);
   const tilledOnes = new Set<number>();
   const all = order.reduce((a, o) => a + o.area, 0);
   let ploughed = 0;

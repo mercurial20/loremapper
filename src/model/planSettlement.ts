@@ -4,7 +4,7 @@ import { planNomads } from './nomads';
 import { isStead, planStead, type SettlementKind } from './steads';
 import { dress } from './styles';
 import { planTown } from './town';
-import { planVillage, type VillagePlan } from './village';
+import { fieldsReachM, planVillage, type VillagePlan } from './village';
 import { roundOf } from './territory';
 import { lineOf, type VillageEnv } from './villageStreets';
 
@@ -76,6 +76,8 @@ const FARM_FROM_TOWN_M = 170;
 const FARM_FROM_EDGE_M = 90;
 const FARM_APART_M = 240;
 const FARM_TRACK_MOST_M = 700;
+/** Where no street out of the town is so near, the track goes to the nearest road, street or track within this, metres. */
+const FARM_TRACK_FAR_M = 2000;
 
 /**
  * The farmsteads among a town's fields. A town's own people plough the fields under its wall,
@@ -118,9 +120,19 @@ function farmsteads(env: VillageEnv, plan: VillagePlan): void {
       const [x0, y0, x1, y1] = boxes[k % boxes.length];
       return tries ? [x0 + rnd() * (x1 - x0), y0 + rnd() * (y1 - y0)] : [(x0 + x1) / 2, (y0 + y1) / 2];
     }
+    // (within the round's edge that way: the round is not a circle, see fieldsReachM)
     const a = turn + ((k + 0.15 + 0.7 * rnd()) / count) * 2 * Math.PI;
-    const r = from + rnd() * (to - from);
+    const r = from + rnd() * Math.max(0, Math.min(to, fieldsReachM(f, a) - FARM_FROM_EDGE_M) - from);
     return [f.x + (Math.cos(a) * r) / s.mx, f.y + (Math.sin(a) * r) / s.my];
+  };
+  /** The nearest point of some roads to a point, within `most` metres. */
+  const nearestOf = (of: typeof lines, x: number, y: number, most: number): { d: number; x: number; y: number } | null => {
+    let best: { d: number; x: number; y: number } | null = null;
+    for (const line of of) {
+      const n = nearestOnRoad(line, s, x, y, best?.d ?? most);
+      if (n && n.d < (best?.d ?? most)) best = n;
+    }
+    return best;
   };
   const sites: [number, number][] = [];
   for (let k = 0; k < (boxes.length ? Math.min(count, boxes.length) : count); k++)
@@ -129,16 +141,15 @@ function farmsteads(env: VillageEnv, plan: VillagePlan): void {
       if (!mayBe(x, y) || env.wetAt(x, y) || built?.(x, y)) continue;
       if (sites.some((p) => Math.hypot((p[0] - x) * s.mx, (p[1] - y) * s.my) < FARM_APART_M)) continue;
       if (plan.buildings.some((b) => Math.hypot((b.x - x) * s.mx, (b.y - y) * s.my) < FARM_FROM_TOWN_M - 40)) continue;
-      const farm = planStead('farm', { ...env, centre: [x, y], seed: `${env.seed}-farmstead-${k}`, inPlace: (px, py) => mayBe(px, py) && !built?.(px, py), roads: [...env.roads, ...lines], buildings: [...env.buildings, ...plan.buildings], drawn: undefined, form: undefined, size: undefined });
+      // (its way out looks to where its track will go: the nearest street out of the town, or the nearest of any)
+      const aim = nearestOf(mains, x, y, FARM_TRACK_MOST_M) ?? nearestOf([...lines, ...env.roads], x, y, FARM_TRACK_FAR_M);
+      const farm = planStead('farm', { ...env, toward: aim ? [aim.x, aim.y] : [f.x, f.y], centre: [x, y], seed: `${env.seed}-farmstead-${k}`, inPlace: (px, py) => mayBe(px, py) && !built?.(px, py), roads: [...env.roads, ...lines], buildings: [...env.buildings, ...plan.buildings], drawn: undefined, form: undefined, size: undefined });
       if (!farm || farm.buildings.some((b) => onRoad(b, lines, s))) continue;
       // (its track to the town: from its yard's gate to the nearest street out of the town, over dry ground; its own
       // track has reached a road if one passes at hand)
       const gate = farm.gates?.[0] ?? [x, y];
-      let best: { d: number; x: number; y: number } | null = null;
-      for (const line of mains) {
-        const n = nearestOnRoad(line, s, gate[0], gate[1], best?.d ?? FARM_TRACK_MOST_M);
-        if (n && n.d < (best?.d ?? FARM_TRACK_MOST_M)) best = n;
-      }
+      // (none: to the nearest of any, the town's lanes, the tracks of the farms before it, the roads there already)
+      const best = nearestOf(mains, gate[0], gate[1], FARM_TRACK_MOST_M) ?? nearestOf([...lines, ...env.roads], gate[0], gate[1], FARM_TRACK_FAR_M);
       const tracks = farm.streets.slice();
       if (best && best.d > 24) {
         const steps = Math.ceil(best.d / 12);

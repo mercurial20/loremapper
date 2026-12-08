@@ -287,7 +287,7 @@ function planFarm(env: VillageEnv): VillagePlan | null {
   const eco = env.about ? economyOf(env.about) : MIXED;
   // (the yard opens to the road, if one passes; else down the slope; on level ground, any way)
   const road = roadBy(w, cx, cy, 350);
-  const f = w.frame(env.centre, road?.a ?? fall(env, cx, cy) ?? rnd() * 2 * Math.PI);
+  const f = w.frame(env.centre, road?.a ?? (env.toward ? Math.atan2((env.toward[1] - cy) * w.s.my, (env.toward[0] - cx) * w.s.mx) : null) ?? fall(env, cx, cy) ?? rnd() * 2 * Math.PI);
   const look = { cover: pick(FARM_COVERS, rnd()), tone: Math.floor(rnd() * COVER_TONES) };
   const form = eco.herds > 0.55 ? 'long' : rnd() < 0.55 ? 'court' : 'ell';
   // (its track: from the yard to the road, or some way out, where a road to its neighbours begins)
