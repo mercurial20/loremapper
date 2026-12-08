@@ -645,6 +645,7 @@ describe('a town planned', () => {
     expect(plan.buildings.some((b) => b.kind === 'wall')).toBe(true);
     const loose = plan.plots.filter((p) => ['garden', 'orchard', 'vineyard'].includes(p.use) && !p.house);
     for (const p of loose) expect(plan.buildings.some((b) => Math.hypot(...M(b.x, b.y).map((v, i) => v - M(p.x, p.y)[i])) < 45)).toBe(true);
-    expect(loose.length).toBeLessThan(30);
+    // (the flood was 94; a city drawn so has some 15 to 30 by its chances)
+    expect(loose.length).toBeLessThan(45);
   }, 60000);
 });

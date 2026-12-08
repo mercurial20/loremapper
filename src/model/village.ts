@@ -6,6 +6,7 @@ import { planOf, type Plot, type PlotUse } from './plots';
 import { behind, trades, varyHouses } from './settlementParts';
 import { hallOf, headOf, isTemple } from './styles';
 import { inOutlines } from './territory';
+import type { TownHistory } from './townHistory';
 import { breadth, layStreets, lineOf, type PlannedStreet, type TownForm, type VillageEnv, type VillageForm } from './villageStreets';
 
 export { lineOf, type PlannedStreet, type TownForm, type VillageEnv, type VillageForm } from './villageStreets';
@@ -35,6 +36,8 @@ export interface VillagePlan {
   gates?: [number, number][];
   /** Where farmsteads stand among its fields (the world's cells): a town's, see planSettlement.ts. */
   steads?: [number, number][];
+  /** How a town grew to its size (see townHistory.ts). */
+  history?: TownHistory;
 }
 
 /** A village house, and the larger house by the middle of the street. */
