@@ -318,8 +318,8 @@ function onOne(b: Building, road: RoadLine, s: Scale, reach: number): boolean {
  * square of its size (a town drawn some kilometres long took minutes). So a list of roads that long
  * keeps a lattice of the runs of their points, and a question is asked of the roads with a run near
  * it alone, in the list's order: the very same answers, for a road with no run near could not have
- * been the answer. A list is only added to (a road in it keeps its points: a street given new points
- * is a new road to the list, see roadGrid).
+ * been the answer. A list is only added to; a road of it given new points (a street led on) is put in
+ * again where they lie (see roadGrid).
  */
 
 /** A list of roads at least this long is asked through its lattice. */
@@ -350,12 +350,22 @@ class RoadGrid {
   add(road: RoadLine) {
     const i = this.n++;
     this.pts.push(road.pts);
-    this.halfMost = Math.max(this.halfMost, road.halfM);
     if (this.seen.length < this.n) {
       const more = new Uint32Array(this.seen.length * 2);
       more.set(this.seen);
       this.seen = more;
     }
+    this.put(road, i);
+  }
+
+  /** A road of the list given new points: put in where they lie (where the old ones lay it is still found, and passed over by the asker as any road not near). */
+  moved(road: RoadLine, i: number) {
+    this.pts[i] = road.pts;
+    this.put(road, i);
+  }
+
+  private put(road: RoadLine, i: number) {
+    this.halfMost = Math.max(this.halfMost, road.halfM);
     const boxes = roadBoxes(road.pts);
     let wide = false;
     for (let r = 0; r * 4 < boxes.runs.length; r++) {
@@ -365,7 +375,7 @@ class RoadGrid {
       const y1 = Math.floor((boxes.runs[r * 4 + 3] * this.my) / GRID_M);
       if (!(x1 >= x0 && y1 >= y0)) continue;
       if ((x1 - x0 + 1) * (y1 - y0 + 1) > GRID_MOST) {
-        if (!wide) this.wide.push(i);
+        if (!wide && !this.wide.includes(i)) this.wide.push(i);
         wide = true;
         continue;
       }
@@ -408,15 +418,14 @@ class RoadGrid {
 
 const gridsOf = new WeakMap<RoadLine[], RoadGrid>();
 
-/** A list's lattice, the roads added to the list since put in; made anew if the list is not as it was (a road taken out of it, or one given new points). */
+/** A list's lattice, the roads added to the list since put in, and those given new points put in again; made anew if a road was taken out of the list. */
 function roadGrid(roads: RoadLine[], s: Scale): RoadGrid {
   let grid = gridsOf.get(roads);
-  let fresh = !grid || grid.mx !== s.mx || grid.my !== s.my || grid.n > roads.length;
-  for (let i = 0; !fresh && i < grid!.n; i++) if (roads[i].pts !== grid!.pts[i]) fresh = true;
-  if (fresh) {
+  if (!grid || grid.mx !== s.mx || grid.my !== s.my || grid.n > roads.length) {
     grid = new RoadGrid(s);
     gridsOf.set(roads, grid);
   }
+  for (let i = 0; i < grid.n; i++) if (roads[i].pts !== grid.pts[i]) grid.moved(roads[i], i);
   while (grid!.n < roads.length) grid!.add(roads[grid!.n]);
   return grid!;
 }
