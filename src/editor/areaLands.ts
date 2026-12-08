@@ -216,6 +216,7 @@ class AreaLands {
             const a = s.doc.areas[land.id];
             if (a && (a.x !== land.rect.x || a.y !== land.rect.y || a.w !== land.rect.w || a.h !== land.rect.h)) this.reframe(land, a);
           }
+        if (s.doc.areas !== prev.doc.areas) this.markKernels();
         if (s.doc.areas !== prev.doc.areas) this.schedule(0);
         if (s.doc.areas !== prev.doc.areas || s.doc.view.style !== prev.doc.view.style) this.drawLakes();
       }),
@@ -594,6 +595,28 @@ class AreaLands {
    */
   private own(a: DetailArea): boolean {
     return !!a.baked || builtOn(a);
+  }
+
+  /**
+   * A place something was first built in, no relief of its own kept: it is told the kernel its
+   * ground was laid by (see DetailArea.kernel), so that what stands in it stays on that ground
+   * when the map is opened again, whatever kernel new places are laid by then. Its land is open:
+   * it is what the building was planned on.
+   */
+  private markKernels() {
+    const areas = useDoc.getState().doc.areas;
+    const mark: Record<string, number> = {};
+    for (const land of this.lands.values()) {
+      const a = areas[land.id];
+      if (a && !a.baked && a.kernel === undefined && builtOn(a)) mark[a.id] = land.kernelVersion;
+    }
+    if (!Object.keys(mark).length) return;
+    // (after the step that built it is in the history, and as a part of it: told while a change is
+    // being told, the step is not there yet)
+    queueMicrotask(() => {
+      useDoc.getState().amend((doc) => ({ areas: Object.fromEntries(Object.entries(doc.areas).map(([id, a]) => [id, id in mark && !a.baked && a.kernel === undefined ? { ...a, kernel: mark[id] } : a])) }));
+      history.refreshTop();
+    });
   }
 
   /** Load the areas in view, show those that exist, let go of those not wanted. */

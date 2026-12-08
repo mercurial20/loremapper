@@ -1,4 +1,5 @@
 import { gridOf } from '../model/areas';
+import { builtOn } from '../model/plots';
 import { riverNet, riverShape } from '../model/rivers';
 import type { DetailArea, PathFeature, Vec2 } from '../model/types';
 import { RiverField } from './riverField';
@@ -42,6 +43,15 @@ export const KERNEL_VERSION = KERNEL_V3;
 function enlargeOf(kernel: number, land: AreaLand) {
   return (world: (ix: number, iy: number) => number, frame: AreaFrame, W: number, H: number, i0 = 0, j0 = 0): Float32Array =>
     kernel === KERNEL_V1 ? enlarge(world, frame, W, H, i0, j0) : kernel === KERNEL_V2 ? enlargeDrawn(world, frame, W, H, i0, j0) : enlargeFretted(world, frame, W, H, i0, j0, { W: land.world.W, sea: land.world.seaLevel, seed: land.patternSeed });
+}
+
+/**
+ * The version of the kernel an area's relief is made by: the one its relief kept was made by; or
+ * the one its ground was laid by when something was first built in it (a place built in before
+ * that was told stood on version 2's ground); or, nothing made or built in it, today's.
+ */
+export function kernelOf(area: DetailArea): number {
+  return area.baked?.kernel ?? area.kernel ?? (builtOn(area) ? KERNEL_V2 : KERNEL_VERSION);
 }
 
 /** An area grid's tiles, cells (as the world's). */
@@ -191,7 +201,7 @@ export class AreaLand {
     this.world = world;
     this.id = area.id;
     this.patternSeed = owner ? owner.patternSeed : patternSeed;
-    this.kernelVersion = owner ? owner.kernelVersion : (area.baked?.kernel ?? KERNEL_VERSION);
+    this.kernelVersion = owner ? owner.kernelVersion : kernelOf(area);
     this.sparse = !!area.lattice;
     this.owner = owner;
     this.lay(area);

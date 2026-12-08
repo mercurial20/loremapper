@@ -450,6 +450,12 @@ export interface DetailArea {
    * whole heights, as kept before 13 Nov 2026).
    */
   baked?: { seed: number; kernel: number; detail?: boolean };
+  /**
+   * The version of the detail kernel its ground was laid by when something was first built in it,
+   * no relief of its own kept yet: what stands in it stands on that ground. Absent in a place built
+   * in before it was told (then version 2) and in one with nothing built in it.
+   */
+  kernel?: number;
   /** The lakes made in the area itself (see AreaLake), if any. */
   lakes?: AreaLake[];
   /** The symbol on the world map this area belongs to (a city's), if any. */

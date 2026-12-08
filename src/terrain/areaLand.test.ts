@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { flatMap } from '../core/planet';
 import type { DetailArea, PathFeature } from '../model/types';
 import { TerrainModel } from './TerrainModel';
-import { AreaLand } from './areaLand';
+import { AreaLand, kernelOf, KERNEL_VERSION } from './areaLand';
+import { KERNEL_V2 } from './detail/v2';
+import { PLACE_FORMAT } from '../model/buildings';
 import { AUTO_PLACE_CELLS, AUTO_PLACE_KM } from '../model/areas';
 import { Stroke, brushLeast, brushRange } from './brushes';
 import { KERNEL_V3, levelOfFrame } from './detail/v3';
@@ -161,6 +163,15 @@ describe('the kernel a detail area’s relief is made by', () => {
     // (its first and last cells and some in its middle are what the map's pyramid holds at those places)
     for (const [i, j] of [[0, 0], [land.nx - 1, 0], [0, 100], [128, 128], [land.nx - 1, land.ny - 1], [77, 3]])
       expect(at(land, i, j)).toBeCloseTo(fineAt(fine, level, area.x + (i + 0.5) / land.sx, area.y + (j + 0.5) / land.sy), 2);
+  });
+
+  it('a place built in keeps the ground it was built on, whatever kernel new places are laid by', () => {
+    const built = { ...area, content: { format: PLACE_FORMAT, data: { buildings: { b: {} } } } } as DetailArea;
+    // (built in before the kernel was told: version 2, the one there was)
+    expect(kernelOf(built)).toBe(KERNEL_V2);
+    expect(kernelOf({ ...built, kernel: KERNEL_V3 })).toBe(KERNEL_V3);
+    expect(kernelOf({ ...built, kernel: KERNEL_V3, baked: { seed: 1, kernel: 1, detail: true } })).toBe(1);
+    expect(kernelOf(area)).toBe(KERNEL_VERSION);
   });
 
   it('an area worked in before stays on the relief it was made by, as its hand detail stands over that', () => {
