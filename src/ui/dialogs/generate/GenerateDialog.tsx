@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { generateWorld } from '../../../editor/generation/generateWorld';
+import { generateWorld, isWhole } from '../../../editor/generation/generateWorld';
 import { useDoc } from '../../../store/docStore';
 import { useEditor } from '../../../store/editorStore';
 import { Modal } from '../Modal';
@@ -49,7 +49,10 @@ export function GenerateDialog() {
 
   const level = REALISM.find((x) => x.value === settings.realism)!;
   const time = says.timeAt(settings.realism);
-  const footHint = says.byRealism.applies ? t('{level}: {time} · you can undo it', { level: t(level.label), time }) : t('{time} · you can undo it', { time });
+  // (a new world takes away what is drawn on the old land: said before it is asked for, where there is any)
+  const drawn = useDoc((s) => Object.keys(s.doc.paths).length + Object.keys(s.doc.objects).length + Object.keys(s.doc.areas).length + Object.keys(s.doc.territories).length + Object.keys(s.doc.labels).length > 0);
+  const clears = drawn && isWhole(choices.options(settings.seed));
+  const footHint = (says.byRealism.applies ? t('{level}: {time} · you can undo it', { level: t(level.label), time }) : t('{time} · you can undo it', { time })) + (clears ? ` · ${t('what is drawn on the old land goes with it')}` : '');
   const aspect = map.flat && planet ? `${planet.gridWidth} / ${planet.gridHeight}` : '2 / 1';
 
   return (

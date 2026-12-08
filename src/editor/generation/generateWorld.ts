@@ -22,9 +22,12 @@ import { scatterSettlements, settlementCount } from './settlements';
  *   placeNames.ts       names for places and rivers
  */
 
-/** The document's paths, objects, ranges and sources set to `d`'s (the rest of it stays). */
+/** The document's paths, objects, ranges and sources set to `d`'s, and what is drawn on the land (the rest of it stays: its names' styles, layers, view and tracing picture). */
 const setContent = (d: MapDocument) =>
-  useDoc.setState((s) => ({ doc: { ...s.doc, paths: d.paths, objects: d.objects, ranges: d.ranges, sources: d.sources }, revision: s.revision + 1 }));
+  useDoc.setState((s) => ({ doc: { ...s.doc, paths: d.paths, objects: d.objects, ranges: d.ranges, sources: d.sources, territories: d.territories, labels: d.labels, peaks: d.peaks, regionNames: d.regionNames, areas: d.areas }, revision: s.revision + 1 }));
+
+/** Whether a world asked for is a new one, all of the map: not a part of it made again. */
+export const isWhole = (o: GenerateOptions): boolean => o.type === 'continents' || o.type === 'pangaea' || o.region === 'world';
 
 const byId = <T extends { id: string }>(items: T[]): Record<string, T> => Object.fromEntries(items.map((item) => [item.id, item]));
 
@@ -33,20 +36,20 @@ export async function generateWorld(o: GenerateOptions, opts: { sample?: boolean
   const st = useEditor.getState();
   // the viewer doesn't edit maps (it may only build its own sample world)
   if (st.readOnly && !opts.sample) return;
-  const whole = o.type === 'continents' || o.type === 'pangaea' || o.region === 'world';
+  const whole = isWhole(o);
   st.set({ busy: t('Generating terrain…') });
   try {
     const res = await generateInWorker(o.generator ?? DEFAULT_GENERATOR, worldRequest(o));
     const changes = rastersOnMap(model, res, whole);
 
-    // vector additions; a new planet drops the old rivers, which no longer match the terrain
+    // vector additions. A new world is new land: all that was drawn on the old goes with it, its rivers, roads, objects,
+    // countries, names and places, for none of it lies where it did on the new (they were left there, on another
+    // land: a reported bug). A part of the map made again keeps them. Undo brings them back.
     const before = useDoc.getState().doc;
-    const paths = whole ? Object.fromEntries(Object.entries(before.paths).filter(([, f]) => f.kind !== 'river')) : { ...before.paths };
-    const objects = { ...before.objects };
-    // a new world's ranges and sources are its own (the old ones belonged to other land)
     const ranges = whole ? rangesOf(res, o.seed) : before.ranges;
     const sources = whole ? {} : before.sources;
-    setContent({ ...useDoc.getState().doc, paths, objects, ranges, sources });
+    setContent(whole ? { ...before, paths: {}, objects: {}, ranges, sources, territories: {}, labels: {}, peaks: {}, regionNames: {}, areas: {} } : { ...before, ranges, sources });
+    if (whole) st.set({ activeArea: null, insideArea: null, enterOffer: null, selection: [] });
     // a flat map remembers the climate it was made with (sources of water evaporate by it)
     const meta = useDoc.getState().meta;
     if (whole && model.geo.flat && meta && o.climateLat !== undefined && meta.planet.climateLatDeg !== o.climateLat) useDoc.getState().setMeta({ planet: { ...meta.planet, climateLatDeg: o.climateLat } });
