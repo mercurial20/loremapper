@@ -83,6 +83,19 @@ const SUBURB_CHAPEL_FROM = 22;
 const SUBURB_INN_M = 90;
 const BRIDGE_MOST_M = 110;
 const QUAY_KEEP_M = 22;
+/** A town whose ground was drawn is by the water where its ground comes within this of broad water, metres, wherever its middle is. */
+const DRAWN_SHORE_M = 60;
+/**
+ * A harbour as large as its town: how much more of its quays is harbour than a market town's (its wharf, piers and warehouses),
+ * how many shipwrights' yards it has, and how many moles: a long pier of stone out into the water, sheltering the harbour from
+ * the sea (Genoa's Molo Vecchio, the moles of Marseille and of Constantinople's harbours). A market town by the sea had a quay and
+ * a few piers; a great port a waterfront of a kilometre and more, its ships moored along it by the score.
+ */
+const PORT: Record<TownSize, { stretch: number; yards: number; moles: number }> = { town: { stretch: 1, yards: 1, moles: 0 }, city: { stretch: 1.7, yards: 2, moles: 1 }, metropolis: { stretch: 2.8, yards: 2, moles: 2 } };
+/** A mole is so long, metres, the least and the most, and so broad; it is built only where the water is broader than the last. */
+const MOLE_M: [number, number] = [90, 160];
+const MOLE_BROAD_M = 9;
+const MOLE_WATER_M = 300;
 /** A harbour town's square stands this far back from the shore, metres (times the square's size): a block of houses between it and the quay. */
 const HARBOUR_BACK_M = 80;
 const TOWN_FORMS: readonly string[] = ['market', 'street', 'grid', 'bridge', 'harbour'];
@@ -175,6 +188,29 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   const [gx, gy] = slopeAt(env, cx, cy);
   const found = nearestWater(env, cx, cy, WATER_NEAR_M);
   let water = found ? { ...found, broad: breadth(env, cx, cy, found.a, found.d, 240) } : null;
+  // (a town whose ground was drawn is by the water where its ground is, not only where its middle is: by the shore of its
+  // ground nearest its middle where broad water is, a harbour town, its harbour there; a river is left to its middle)
+  let shore: { at: [number, number]; d: number; broad: number } | null = null;
+  if (chief) {
+    // (looked for along rays from its middle, over its ground: the first water each comes to, the nearest of them where the water is broad)
+    for (let k = 0; k < 72; k++) {
+      const a = (k / 72) * 2 * Math.PI;
+      let last: [number, number] | null = null;
+      for (let d = 10; d < (shore ? shore.d : chief.reachM + DRAWN_SHORE_M); d += 10) {
+        const p: [number, number] = [cx + (Math.cos(a) * d) / s.mx, cy + (Math.sin(a) * d) / s.my];
+        if (env.wetAt(...p)) {
+          if (last && breadth(env, last[0], last[1], a, 10, 240) > BRIDGE_MOST_M) shore = { at: last, d, broad: breadth(env, last[0], last[1], a, 10, 240) };
+          break;
+        }
+        if (chief.holds(...p)) last = p;
+        else if (last && d - farM(...last) > DRAWN_SHORE_M) break;
+      }
+    }
+    if (shore && (!water || water.broad <= BRIDGE_MOST_M)) {
+      const [u, v] = mOf(...shore.at);
+      water = { a: Math.atan2(v, u), d: shore.d, broad: shore.broad };
+    }
+  }
   // ---- its form: by the water that is near, the road that is there, and by chance (see TownForm)
   const chance = rnd();
   let form: TownForm =
@@ -289,13 +325,13 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     for (const p of line.pts) toLaid(mOf(...p));
     return line;
   };
-  /** A street laid from a point the way of an angle. `ruled`: by a line, and across the streets it meets (a planned town's); `keep`: along the water, so far from it. */
-  const lay = (from: [number, number], a: number, length: number, main: boolean, ruled: 'no' | 'straight' | 'across' = 'no', keep = 0): RoadLine | null => {
+  /** A street laid from a point the way of an angle. `ruled`: by a line, and across the streets it meets (a planned town's); `keep`: along the water, so far from it; `through`: on past the streets it meets (a quay along the waterfront: the lanes come down to it), to the town's outer wall. */
+  const lay = (from: [number, number], a: number, length: number, main: boolean, ruled: 'no' | 'straight' | 'across' = 'no', keep = 0, through = false): RoadLine | null => {
     // (a lane does not go through the wall: it ends at it; a street out of the square does, by a gate)
     const within = withinWall(...from);
     const atWall = (x: number, y: number) => withinWall(x, y) !== within || byWall(x, y, 9);
     // (it stops where it meets a street, but not one it would see over the wall: near the wall it goes on to the wall)
-    const pts = layOut(env, from, [Math.cos(a), Math.sin(a)], length, rnd, keep, (x, y, gone) => (ruled !== 'across' && gone > 40 && met(x, y, 12) && !byWall(x, y, 14)) || (!main && atWall(x, y)), ruled !== 'no');
+    const pts = layOut(env, from, [Math.cos(a), Math.sin(a)], length, rnd, keep, (x, y, gone) => (through ? within > 0 && withinWall(x, y) === 0 : ruled !== 'across' && gone > 40 && met(x, y, 12) && !byWall(x, y, 14)) || (!main && atWall(x, y)), ruled !== 'no');
     // (a suburb's lane that runs back to the wall is not laid: it would end blind under the wall, where the town kept its ditch)
     if (!main && !within && rings.length && atWall(...pts[pts.length - 1])) return null;
     while (!main && pts.length > 1 && atWall(...pts[pts.length - 1])) pts.pop();
@@ -527,7 +563,8 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   const turned = () => (rnd() - 0.5) * 0.7 * loose;
   // (by the water the street that goes down to it is as long as the way there)
   const down = water && Math.cos(rot + Math.PI / 2 - water.a) > 0 ? 2 : 3;
-  const reachDown = water && (form === 'bridge' || form === 'harbour') ? water.d + 30 : 0;
+  // (a town whose ground was drawn has its street down to the harbour laid to the shore of its ground, see the quays)
+  const reachDown = water && !shore && (form === 'bridge' || form === 'harbour') ? water.d + 30 : 0;
   /** The high street of a town whose ground was drawn, one way from the square: the ground's middle line from the square's end to the line's; null: the ground was not drawn, the town is a planned one, or the line ends by the square. */
   const byLine = (from: [number, number], rest: [number, number][]): RoadLine | null => {
     if (spineAt < 0 || form === 'grid') return null;
@@ -1070,7 +1107,13 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   const quays: RoadLine[] = [];
   if (water && (form === 'bridge' || form === 'harbour')) {
     const street = arms[down];
-    const end = street?.pts[street.pts.length - 1];
+    let end = street?.pts[street.pts.length - 1];
+    // (a town whose ground was drawn: a street from the nearest of its streets down to the shore of its ground, where its harbour is)
+    if (shore && form === 'harbour') {
+      const near = streetNear(shore.at, 1e6, () => true);
+      end = near ? shore.at : undefined;
+      if (near && near.d > 12) lines.push(push({ id: env.newId(), points: [near.at, [(near.at[0] + shore.at[0]) / 2, (near.at[1] + shore.at[1]) / 2], shore.at], widthM: STREET_M, main: true }));
+    }
     const here = end ? nearestWater(env, end[0], end[1], 130) : null;
     if (!end || !here) form = 'market';
     else if (form === 'bridge') {
@@ -1096,7 +1139,9 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       const back = Math.max(0, QUAY_KEEP_M - here.d);
       const start: [number, number] = [end[0] - (Math.cos(here.a) * back) / s.mx, end[1] - (Math.sin(here.a) * back) / s.my];
       for (const turn of [Math.PI / 2, -Math.PI / 2]) {
-        const quay = lay(start, here.a + turn, seaside ? TOWN_M * (0.8 + rnd() * 0.25) : (150 + rnd() * 60) * grown, true, 'no', QUAY_KEEP_M);
+        // (the quay goes on past the lanes that come down to the water, to the wall; a town whose ground was drawn has it along all its shore)
+        const length = seaside ? TOWN_M * (0.8 + rnd() * 0.25) : (150 + rnd() * 60) * grown;
+        const quay = lay(start, here.a + turn, shore ? TOWN_M * 2 : length, true, 'no', QUAY_KEEP_M, true);
         if (quay) quays.push(quay);
       }
       lines.push(...quays);
@@ -1362,6 +1407,7 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   // quay's far end, past the last warehouse, is the shipwright's yard: a shed by the water, a slip down into it, timber
   // stacked beside. A river town's landing is the same in little: a wharf, a pier or two, a few warehouses.
   const harbour = form === 'harbour';
+  const port = PORT[env.size ?? 'town'];
   /** How far the water is from a point the way of an angle, metres; null: not within `most`. */
   const shoreAt = (x: number, y: number, a: number, most: number): number | null => {
     for (let d = 1; d <= most; d++) if (env.wetAt(x + (Math.cos(a) * d) / s.mx, y + (Math.sin(a) * d) / s.my)) return d;
@@ -1382,7 +1428,8 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   const harbours: { quay: RoadLine; stretch: number }[] = [];
   for (const [qi, quay] of quays.entries()) {
     const len = roadLength(quay, s);
-    const stretch = Math.min(len - 6, harbour ? 60 + 55 * grown : 50 + 25 * grown);
+    // (a great port's is the longer, and a town whose ground was drawn far larger than it builds is not so much the greater a port)
+    const stretch = Math.min(len - 6, harbour ? (60 + 55 * Math.min(grown, 3)) * port.stretch : 50 + 25 * grown);
     const first = pointAlong(quay, s, Math.min(len / 2, 24));
     const to0 = first && waterside(first);
     if (!first || !to0 || stretch < 30) continue;
@@ -1435,10 +1482,24 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       const b = settleBeside({ id: env.newId(), x: 0, y: 0, ...kind('warehouse') }, quay, land, d, s, (o) => free(o), 5);
       if (b) made.push(b);
     }
+    // (a great port's mole, at the harbour's far end, out into broad water: the first spot about the last pier where it has water all its length)
+    if (harbour && qi < port.moles)
+      for (let d = Math.max(20, stretch - 60); d + 6 < len && d < stretch + 120; d += 10) {
+        const p = pointAlong(quay, s, d);
+        const to = p && waterside(p);
+        if (!p || !to || to.d > 40) continue;
+        const long = MOLE_M[0] + rnd() * (MOLE_M[1] - MOLE_M[0]);
+        if ([0.1, 0.4, 0.7, 1].some((f) => !env.wetAt(...off(p, to.a, to.d + long * f))) || breadth(env, p.x, p.y, to.a, to.d, MOLE_WATER_M + 20) <= MOLE_WATER_M) continue;
+        const [mx, my] = off(p, to.a, to.d + long / 2 - 3);
+        const mole: Plot = { id: env.newId(), x: mx, y: my, w: long, d: MOLE_BROAD_M, rot: to.a, use: 'jetty' };
+        if (piers.some((o) => !apart(mole, o, 6) && overlaps(planOf(mole), planOf(o), s, 6))) continue;
+        piers.push(mole);
+        break;
+      }
   }
   // (the shipwright's yard, past the end of the longer quay, on the shore)
-  if (harbour && quays.length) {
-    const quay = quays.reduce((a, b) => (roadLength(b, s) > roadLength(a, s) ? b : a));
+  // (a great port's at the far ends of both its quays, the longer first)
+  for (const quay of harbour ? quays.slice().sort((a, b) => roadLength(b, s) - roadLength(a, s)).slice(0, port.yards) : []) {
     const len = roadLength(quay, s);
     for (const back of [10, 34, 58]) {
       const p = pointAlong(quay, s, len - back);

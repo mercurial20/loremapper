@@ -609,6 +609,33 @@ describe('a town planned', () => {
     for (const b of plan.buildings) if (b.kind) expect(kindOf(b.kind), b.kind).toBeTruthy();
   }, 60000);
 
+  it('whose ground was drawn down to the sea, its middle far from the shore, has its harbour on the shore of its ground, as large as the town: a quay along the shore, piers, warehouses, a customs house, and a great port\u2019s moles', () => {
+    const S = { mx: 10, my: 10 };
+    // (the sea to the south of a wavy line; ground drawn 1.4 km by 1.2 km down into it: its middle some 600 m from the shore)
+    const sea = (x: number, y: number) => y > 560 + 8 * Math.sin(x / 9);
+    const plan = (size: 'town' | 'city' | 'metropolis', w: number, h: number) => {
+      const outline: [number, number][] = [[500 - w / 2, 590 - h], [500 + w / 2, 590 - h], [500 + w / 2, 590], [500 - w / 2, 590]];
+      const parts = partsOf([outline], S, (x, y) => !sea(x, y));
+      return planTown(env({ scale: S, size, walls: true, form: undefined, seed: 'port', centre: parts[0].heart, wetAt: sea, inPlace: (x, y) => !sea(x, y) && parts.some((p) => p.holds(x, y)), drawn: { parts, fields: [], fieldsAt: () => false } }))!;
+    };
+    const count = (p: ReturnType<typeof planTown>) => {
+      const jetties = p!.plots.filter((q) => q.use === 'jetty');
+      return { form: p!.form, piers: jetties.filter((q) => q.d < 8).length, moles: jetties.filter((q) => q.d >= 8 && q.w > 60).length, warehouses: p!.buildings.filter((b) => b.kind === 'warehouse').length, customs: p!.buildings.filter((b) => b.kind === 'customs').length };
+    };
+    const town = count(plan('town', 50, 50));
+    const city = count(plan('city', 140, 120));
+    expect(town.form).toBe('harbour');
+    expect(city.form).toBe('harbour');
+    expect(town.customs).toBe(1);
+    expect(city.customs).toBe(1);
+    expect(town.piers).toBeGreaterThanOrEqual(4);
+    expect(city.piers).toBeGreaterThanOrEqual(10);
+    expect(city.piers).toBeGreaterThan(town.piers);
+    expect(city.warehouses).toBeGreaterThan(20);
+    expect(town.moles).toBe(0);
+    expect(city.moles).toBe(1);
+  }, 120000);
+
   it('whose ground was drawn far larger than it builds lays no gardens over the empty ground within its wall: gardens are the gaps among its houses', () => {
     // (a band of ground 2 km by 0.8 km, walled round by its edge as a town whose ground was drawn is: a city's, for a market town is drawn no more than 1.2 km across)
     const S = { mx: 10, my: 10 };
