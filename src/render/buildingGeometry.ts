@@ -331,6 +331,7 @@ const PLOT: Record<PlotUse, { rgb: [number, number, number]; pattern: number }> 
   pleasance: { rgb: [0.5, 0.58, 0.32], pattern: 26 },
   vineyard: { rgb: [0.42, 0.45, 0.27], pattern: 27 },
   fair: { rgb: [0.56, 0.52, 0.36], pattern: 28 },
+  court: { rgb: [0.55, 0.52, 0.46], pattern: 29 },
 };
 /** The plots with a bound about them, and what it is: a fence of wattle about a house's own ground and where beasts or bees are kept; a low wall of stone about a churchyard and a cloister's garden; a clipped hedge about a great house's garden. */
 const BOUNDS: Partial<Record<PlotUse, { m: number; rgba: [number, number, number, number] }>> = {

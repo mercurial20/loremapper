@@ -15,9 +15,9 @@ import type { DetailArea } from './types';
  * market square, paved, and the yard behind a town house; the churchyard about a church, where
  * the parish is buried; a cloister's garden of herbs; a great house's garden, of walks, lawns and
  * flowers (a castle's, a nobleman's town house's); a vineyard; the fairground before a gate,
- * where the beasts are sold.
+ * where the beasts are sold; the paved court behind a merchant's great house or an inn.
  */
-export type PlotUse = 'garden' | 'orchard' | 'pen' | 'strip' | 'green' | 'woodyard' | 'apiary' | 'racks' | 'paddock' | 'jetty' | 'square' | 'yard' | 'churchyard' | 'cloister' | 'pleasance' | 'vineyard' | 'fair';
+export type PlotUse = 'garden' | 'orchard' | 'pen' | 'strip' | 'green' | 'woodyard' | 'apiary' | 'racks' | 'paddock' | 'jetty' | 'square' | 'yard' | 'churchyard' | 'cloister' | 'pleasance' | 'vineyard' | 'fair' | 'court';
 
 export interface Plot {
   id: string;

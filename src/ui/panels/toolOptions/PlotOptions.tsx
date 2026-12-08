@@ -15,6 +15,7 @@ const USES: { value: PlotUse; label: string }[] = [
   { value: 'orchard', label: N_('Orchard') },
   { value: 'pen', label: N_('Pen') },
   { value: 'yard', label: N_('Yard') },
+  { value: 'court', label: N_('Paved court') },
   { value: 'paddock', label: N_('Paddock') },
   { value: 'strip', label: N_('Field strip') },
   { value: 'green', label: N_('Green') },

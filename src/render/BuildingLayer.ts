@@ -36,7 +36,7 @@ in vec4 vColor;
 // from its corner along it and across, and what it is (6 a kitchen garden, 7 an orchard, 8 a pen,
 // 10 the green, 11 to 16 a strip of the common fields by its crop, 17 a woodyard, 18 an apiary,
 // 19 drying racks, 20 a paddock, 21 a jetty, 22 a market square, 23 a town house's yard, 24 a churchyard,
-// 25 a cloister's garden, 26 a great house's garden, 27 a vineyard, 28 a fairground)
+// 25 a cloister's garden, 26 a great house's garden, 27 a vineyard, 28 a fairground, 29 a paved court)
 in vec3 vPat;
 // a plot's sides, metres, and a number of its own (its chances)
 in vec3 vExt;
@@ -218,11 +218,43 @@ vec4 plotGround(vec2 p, vec2 size, float kind, vec3 base, float seed, float mpp)
     col = mix(col, grass * 0.9, smoothstep(0.6, 0.85, soft(q / 1.7 + 40.0)) * (1.0 - smoothstep(0.5, 3.5, edge)) * 0.7);
     cover = smoothstep(0.0, 1.0, edge + wander * 0.5);
   } else if (kind > 22.5 && kind < 23.5) {
-    // the yard behind a town house: trodden earth, a woodpile, a midden, weeds along the walls
+    // the yard behind a town house: trodden earth, weeds along the walls, a midden; and, yard by yard, a woodpile stacked
+    // along one side, a well, a hen run of trodden straw, or nothing more
     col = mix(SOIL * 1.45, vec3(0.58, 0.52, 0.4), 0.4 + 0.3 * stand) * (0.92 + 0.16 * crumb);
     col = mix(col, grass * 0.92, smoothstep(0.55, 0.8, soft(q / 1.9 + 30.0)) * 0.55);
     col = mix(col, SOIL * 0.8, smoothstep(0.8, 0.9, soft(q / 2.3 + 60.0)) * 0.6);
+    float which = fract(seed * 0.618);
+    float close = clamp(1.0 - mpp / 0.5, 0.0, 1.0);
+    if (which < 0.35) {
+      // (a woodpile along a side: logs end on, in a row a metre deep)
+      float pile = step(p.x, 1.2) * step(1.0, p.y) * step(p.y, size.y * 0.6);
+      vec3 logs = mix(vec3(0.45, 0.33, 0.22), vec3(0.64, 0.52, 0.36), hash(floor(p / 0.3) + seed)) * (0.9 + 0.15 * soft(q / 0.2));
+      col = mix(col, logs, pile * (0.5 + 0.5 * close));
+      col *= 1.0 - 0.25 * step(1.2, p.x) * step(p.x, 1.9) * step(1.0, p.y) * step(p.y, size.y * 0.6);
+    } else if (which < 0.6) {
+      // (a well, its stone ring and the dark water)
+      vec2 wc = vec2(size.x * 0.7, size.y * 0.35);
+      float r = length(p - wc);
+      col = mix(col, vec3(0.6, 0.58, 0.54), 1.0 - smoothstep(0.75, 0.85, r));
+      col = mix(col, vec3(0.12, 0.15, 0.16), (1.0 - smoothstep(0.42, 0.5, r)) * (0.4 + 0.6 * close));
+    } else if (which < 0.78) {
+      // (a hen run: straw strewn over the earth in the far half)
+      col = mix(col, vec3(0.74, 0.67, 0.42) * (0.9 + 0.2 * soft(q / 0.4)), smoothstep(0.45, 0.7, soft(q / 0.9 + 11.0)) * step(size.y * 0.55, p.y) * 0.6);
+    }
     cover = smoothstep(0.0, 0.8, edge);
+  } else if (kind > 28.5) {
+    // a paved court: setts laid in rows, worn in a way from the gate to the door, a gutter down the middle to the street, a well
+    vec2 cb = floor(p / vec2(0.32, 0.22) + vec2(0.5 * mod(floor(p.y / 0.22), 2.0), 0.0));
+    float sett = 0.88 + 0.22 * hash(cb + seed);
+    col = vec3(0.56, 0.53, 0.47) * mix(1.0, sett, clamp(1.0 - mpp / 0.25, 0.0, 1.0)) * (0.95 + 0.1 * stand);
+    col = mix(col, vec3(0.64, 0.6, 0.53), (1.0 - smoothstep(0.8, 1.6, abs(p.x - size.x * 0.5))) * 0.4);
+    col = mix(col, vec3(0.4, 0.38, 0.35), (1.0 - smoothstep(0.1, 0.18, abs(p.x - size.x * 0.5))) * clamp(1.0 - mpp / 0.3, 0.0, 1.0));
+    col = mix(col, grass * 0.85, smoothstep(0.65, 0.85, soft(q / 1.3 + 9.0)) * (1.0 - smoothstep(0.3, 1.2, edge)) * 0.6);
+    vec2 wc = vec2(size.x * 0.25, size.y * 0.55);
+    float r = length(p - wc);
+    col = mix(col, vec3(0.62, 0.6, 0.56), 1.0 - smoothstep(0.75, 0.85, r));
+    col = mix(col, vec3(0.12, 0.15, 0.16), 1.0 - smoothstep(0.42, 0.5, r));
+    cover = smoothstep(0.0, 0.6, edge);
   } else if (kind > 23.5 && kind < 24.5) {
     // a churchyard: grass kept short, the graves in rows (a mound and a stone at its head), a path through, a yew or two
     col = grass * 1.02 * (0.95 + 0.08 * stand);

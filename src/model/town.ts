@@ -124,6 +124,8 @@ const STREET_KEEP_M = 5;
 const WALL_STREET_STEEP = 0.14;
 /** A merchant's great house is this deep, metres: a front range and wings behind it about a court. */
 const GREAT_HOUSE_M = 15;
+/** How many of the townhouses of a city's merchant quarter have a family's tower over them: none in a market town, which has no quarters. */
+const TOWER_HOUSES: Record<TownSize, number> = { town: 0, city: 0.03, metropolis: 0.06 };
 /** What a town roofs its houses with, and how likely each is. */
 const TOWN_COVERS: [RoofCover, number][] = [['tile', 0.55], ['slate', 0.2], ['shingle', 0.25]];
 
@@ -142,6 +144,8 @@ const DRAWN_JOIN_M = 450;
 /** A town planned about a point (see the file's head). Null: there is no room for one there. */
 export function planTown(env: VillageEnv): VillagePlan | null {
   const rnd = runOf(env.seed + '-town');
+  /** The chances of what varies a town and does not change its plan: which house is of which kind, what is on its plot (drawn apart from `rnd`, so a town's streets and houses stand where they stood). */
+  const vary = runOf(env.seed + '-town-vary');
   const s = env.scale;
   let [cx, cy] = env.centre;
   if (env.wetAt(cx, cy) || !env.inPlace(cx, cy)) return null;
@@ -1580,6 +1584,8 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   const fronts = [...edges, ...roads];
   /** Houses taken into a great house beside them (see `great`): no longer buildings of their own. */
   const gone = new Set<Building>();
+  /** Which quarter of a city a house stands in. */
+  const quarterOf = new Map<Building, (typeof QUARTERS)[number]>();
   if (size.parishes > 0) {
     const sectors = Math.max(4, size.arms);
     const turn = rnd() * QUARTERS.length;
@@ -1624,22 +1630,30 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       const sector = Math.floor(((((Math.atan2(v, u) - rot) / (2 * Math.PI)) % 1) + 1) * sectors) % sectors;
       // (a quarter is not all of one kind: one house in four is as the next quarter's are)
       const quarter = QUARTERS[Math.floor(sector + turn + (rnd() < 0.25 ? 1 : 0)) % QUARTERS.length];
+      quarterOf.set(b, quarter);
       if (quarter === 'merchant') {
-        // (merchants: tall houses under slate, here and there a great one about its court)
+        // (merchants: tall houses under slate, here and there a great one about its court; and a family's tower over its house
+        // here and there, the towers of the patricians of an Italian city, built for pride and for the feuds of the families)
         if (b.kind?.startsWith('townhouse') || b.kind === 'tenement') {
           if (rnd() < 0.3 && !gone.has(b)) great(b);
+          else if (b.kind !== 'merchant' && vary() < TOWER_HOUSES[env.size ?? 'town']) b.kind = 'towerhouse';
         } else if (!b.kind) b.storeys = Math.max(2, b.storeys);
         if (rnd() < 0.45) b.cover = 'slate';
       } else if (quarter === 'craft') {
-        // (crafts: workshops among the houses, under shingle)
+        // (crafts: workshops among the houses, under shingle; and the hall of a craft's guild, where its masters met)
         if (!b.kind && rnd() < 0.16) b.kind = pick([['smithy', 3], ['bakery', 2], ['brewery', 1], ['warehouse', 2]], rnd());
+        else if (!b.kind && b.w >= 7.5 && vary() < 0.025) {
+          b.kind = 'hall';
+          b.storeys = 2;
+        }
         if (rnd() < 0.5) b.cover = 'shingle';
       } else {
-        // (the poor: low houses under thatch, many out of true)
+        // (the poor: low houses under thatch, many out of true; many no more than a cottage of one room and a loft)
         if (b.kind?.startsWith('townhouse') || b.kind === 'tenement') b.kind = 'townhouse';
         b.storeys = Math.min(b.storeys, b.kind ? 2 : 1);
         b.cover = rnd() < 0.7 ? 'thatch' : 'shingle';
         if (!b.kind && rnd() < 0.25) b.figure = 'skew';
+        else if (!b.kind && vary() < 0.35) b.kind = 'cottage';
       }
     }
   }
@@ -1701,24 +1715,61 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   const lots = new Near(s);
   const taken: Building[] = [];
   const chances = plotChances(eco);
+  /** A plot laid behind a building, so deep, if it has room there: its back's line from the street (see behind), then the plot's middle and plan. */
+  const behindOf = (b: Building, back: NonNullable<ReturnType<typeof behind>>, depth: number, w: number, use: PlotUse): Plot | null => {
+    const off = back.back + 0.6 + depth / 2;
+    const plot: Plot = { id: '', x: b.x + ((back.ox / back.len) * off) / s.mx, y: b.y + ((back.oy / back.len) * off) / s.my, w, d: depth, rot: back.rot, use, house: b.id };
+    const plan = planOf(plot);
+    if (!env.inPlace(plot.x, plot.y) || inWater(plan, s, env.wetAt) || onRoad(plan, roads, s) || (!apart(plan, lot, 0.5) && overlaps(plan, lot, s, 0.5))) return null;
+    if (meets(plan, parishes, 0.5) || meets(plan, grounds, 0.5)) return null;
+    if (near.about(plot, made).some((o) => o.id !== b.id && overlaps(plan, o, s, 0)) || lots.about(plot, taken).some((o) => overlaps(plan, o, s, 0))) return null;
+    plot.id = env.newId();
+    plots.push(plot);
+    taken.push(plan);
+    return plot;
+  };
+  /** A small building at the far end of a plot behind a house, to one side: a shed, a byre, a barn. */
+  const outhouse = (b: Building, back: NonNullable<ReturnType<typeof behind>>, plot: Plot, id: string): void => {
+    const shape = kindOf(id)!.shape;
+    const bw = Math.min(plot.w - 1, shape.w);
+    const bd = Math.min(plot.d * 0.4, shape.d);
+    if (bw < 3 || bd < 2.5) return;
+    const far = back.back + 0.6 + plot.d - bd / 2 - 0.6;
+    const side = (vary() < 0.5 ? -1 : 1) * Math.max(0, (plot.w - bw) / 2 - 0.5);
+    const o: Building = { id: env.newId(), ...shape, kind: id, w: bw, d: bd, rot: back.rot, x: b.x + ((back.ox / back.len) * far + Math.cos(back.rot) * side) / s.mx, y: b.y + ((back.oy / back.len) * far + Math.sin(back.rot) * side) / s.my };
+    if (free(o, [], 0.3)) made.push(o);
+  };
   for (const b of made.slice()) {
-    if (gone.has(b) || (b.kind && !b.kind.startsWith('townhouse') && b.kind !== 'tenement' && !b.kind.startsWith('house-'))) continue;
+    // (a merchant's great house and an inn: a paved court behind, the inn's with its stable; a merchant's on the square has none)
+    if (!gone.has(b) && (b.kind === 'merchant' || b.kind === 'inn')) {
+      const back = behind(b, fronts, s);
+      if (!back) continue;
+      const depths = b.kind === 'inn' ? [20, 15, 10] : [13, 9, 6];
+      for (const depth of depths) if (behindOf(b, back, depth, Math.max(6, back.front - 2), 'court')) break;
+      continue;
+    }
+    if (gone.has(b) || (b.kind && !b.kind.startsWith('townhouse') && b.kind !== 'tenement' && !b.kind.startsWith('house-') && b.kind !== 'cottage' && b.kind !== 'towerhouse')) continue;
     const back = behind(b, fronts, s);
     if (!back) continue;
     const z = zoneAt(b.x, b.y);
     // (the larger the town and the nearer its middle, the dearer the ground: what was a house's garden is a paved yard with a
     // workshop or a back house on it, built over little by little as the town filled up; gardens are left at its edge)
     const filled = rnd() < (medina && z < 2 ? 0.94 : size.filled[z]);
-    const use: PlotUse = z === 0 ? 'yard' : z === 1 ? (rnd() < (medina ? 0 : size.gardens) ? 'garden' : 'yard') : pick(chances, rnd());
+    let use: PlotUse = z === 0 ? 'yard' : z === 1 ? (rnd() < (medina ? 0 : size.gardens) ? 'garden' : 'yard') : pick(chances, rnd());
+    // (in a craft quarter a yard is a workshop's: the tenter frames a cloth is stretched to dry on, a joiner's or a cooper's timber)
+    if (use === 'yard' && !filled && quarterOf.get(b) === 'craft') {
+      const r = vary();
+      use = r < 0.14 ? 'racks' : r < 0.24 ? 'woodyard' : use;
+    }
     for (const depth of filled ? FILLED_DEPTHS[z] : ZONES[z].depths) {
-      const off = back.back + 0.6 + depth / 2;
-      const plot: Plot = { id: env.newId(), x: b.x + ((back.ox / back.len) * off) / s.mx, y: b.y + ((back.oy / back.len) * off) / s.my, w: z === 2 ? back.front : back.front - 4, d: depth, rot: back.rot, use, house: b.id };
-      const plan = planOf(plot);
-      if (!env.inPlace(plot.x, plot.y) || inWater(plan, s, env.wetAt) || onRoad(plan, roads, s) || (!apart(plan, lot, 0.5) && overlaps(plan, lot, s, 0.5))) continue;
-      if (meets(plan, parishes, 0.5) || meets(plan, grounds, 0.5)) continue;
-      if (near.about(plot, made).some((o) => o.id !== b.id && overlaps(plan, o, s, 0)) || lots.about(plot, taken).some((o) => overlaps(plan, o, s, 0))) continue;
-      plots.push(plot);
-      taken.push(plan);
+      const plot = behindOf(b, back, depth, z === 2 ? back.front : back.front - 4, use);
+      if (!plot) continue;
+      // (at the town's edge a house's plot is a smallholding's: a shed at the end of the garden, a byre or a barn by the beasts' pen)
+      if (z === 2 && !filled && depth >= 20) {
+        const r = vary();
+        if ((use === 'garden' || use === 'orchard') && r < 0.3) outhouse(b, back, plot, 'shed');
+        else if (use === 'pen' && r < 0.55) outhouse(b, back, plot, r < 0.3 ? 'byre' : 'barn');
+      }
       if (filled && depth >= 9) {
         // (the back of the plot built on: a workshop, a store or a back house at its far end, the yard between it and the house)
         // (in a great town's middle it takes the plot's whole breadth and most of its depth: a yard is a few paces of paving)

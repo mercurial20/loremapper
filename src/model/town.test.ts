@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Building } from './buildings';
+import { kindOf, type Building } from './buildings';
 import { nearestOnRoad, onRoad, overlaps, type RoadLine } from './buildingRules';
 import { planOf } from './plots';
 import { planSettlement } from './planSettlement';
@@ -588,5 +588,23 @@ describe('a town planned', () => {
       const under = plan.buildings.filter((b) => !own(g, b) && overlaps(b, planOf(g), s, -0.2));
       expect(under.map((b) => b.kind ?? 'house'), `${g.use} under buildings`).toEqual([]);
     }
+  }, 60000);
+
+  it('is of houses and plots of many kinds: cottages among the poor, families\' towers among the merchants, a craft\'s hall, a court behind a great house and an inn, a workshop\'s yard, and a smallholding\'s shed, byre or barn at its edge', () => {
+    const plan = planTown(env({ size: 'metropolis', walls: true, seed: 'kinds-city', groundAt: (x) => 100 + 0.02 * (x - 500) * s.mx }))!;
+    const kinds = (k: string) => plan.buildings.filter((b) => b.kind === k);
+    const uses = (u: string) => plan.plots.filter((p) => p.use === u);
+    expect(kinds('cottage').length).toBeGreaterThan(10);
+    expect(kinds('towerhouse').length).toBeGreaterThan(0);
+    expect(kinds('shed').length + kinds('byre').length + kinds('barn').length).toBeGreaterThan(10);
+    expect(uses('court').length).toBeGreaterThan(2);
+    expect(uses('racks').length + uses('woodyard').length).toBeGreaterThan(3);
+    // (a court lies behind a merchant's house or an inn, touching it)
+    const owners = new Map(plan.buildings.map((b) => [b.id, b]));
+    for (const c of uses('court')) expect(['merchant', 'inn']).toContain(owners.get(c.house!)?.kind);
+    // (a smallholding's outhouse stands on a plot, at its far end)
+    for (const b of [...kinds('shed'), ...kinds('byre'), ...kinds('barn')]) expect(plan.plots.some((p) => p.house && overlaps(b, planOf(p), s, -0.1))).toBe(true);
+    // (and every kind a town now builds is a kind of the pack)
+    for (const b of plan.buildings) if (b.kind) expect(kindOf(b.kind), b.kind).toBeTruthy();
   }, 60000);
 });
