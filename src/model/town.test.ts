@@ -484,4 +484,62 @@ describe('a town planned', () => {
     const low = flat.buildings.find((b) => b.kind === 'castle');
     if (low) expect(far(low)).toBeGreaterThan(150);
   }, 60000);
+
+  it('has its streets in one net: no lane stops a few metres short of a street, none ends blind against the wall, no piece of them stands apart', () => {
+    /** How far a point (metres about the middle) is from a line of points. */
+    const off = (p: [number, number], pts: [number, number][]) => {
+      let least = Infinity;
+      for (let k = 1; k < pts.length; k++) {
+        const [a, b] = [pts[k - 1], pts[k]];
+        const du = b[0] - a[0];
+        const dv = b[1] - a[1];
+        const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * du + (p[1] - a[1]) * dv) / (du * du + dv * dv || 1)));
+        least = Math.min(least, Math.hypot(p[0] - a[0] - du * t, p[1] - a[1] - dv * t));
+      }
+      return least;
+    };
+    // (a town of each size, a planned one, walled and not; on ground that falls gently, as most ground does)
+    const cases = [
+      { size: 'town', form: 'market', walls: true },
+      { size: 'town', form: 'grid', walls: true },
+      { size: 'city', form: 'market', walls: true },
+      { size: 'city', form: 'street', walls: false },
+      { size: 'metropolis', form: 'grid', walls: true },
+    ] as const;
+    for (const c of cases) {
+      const plan = planTown(env({ ...c, seed: `net-${c.size}-${c.form}`, groundAt: (x) => 100 + 0.02 * (x - 500) * s.mx }))!;
+      const lines = plan.streets.map((st) => lineOf(st, s).pts.map((p) => m(...p)));
+      // (the square's sides are where the streets out of it begin)
+      const square = plan.plots.find((q) => q.use === 'square')!;
+      const [qx, qy] = m(square.x, square.y);
+      const sides = [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(([u, v]): [number, number] => [qx + ((u * square.w) / 2) * Math.cos(square.rot) - ((v * square.d) / 2) * Math.sin(square.rot), qy + ((u * square.w) / 2) * Math.sin(square.rot) + ((v * square.d) / 2) * Math.cos(square.rot)]);
+      const walls = plan.buildings.filter((b) => b.kind === 'wall').map((b): [number, number][] => {
+        const [x, y] = m(b.x, b.y);
+        return [[x - (Math.cos(b.rot) * b.w) / 2, y - (Math.sin(b.rot) * b.w) / 2], [x + (Math.cos(b.rot) * b.w) / 2, y + (Math.sin(b.rot) * b.w) / 2]];
+      });
+      let short = 0;
+      let againstWall = 0;
+      lines.forEach((pts, i) => {
+        for (const end of [pts[0], pts[pts.length - 1]]) {
+          // (a street that goes all round, as one within a wall may, ends where it began)
+          const round = Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 3;
+          const onSquare = overlaps({ id: '', x: 500 + end[0] / s.mx, y: 500 + end[1] / s.my, w: 0.1, d: 0.1, rot: 0, storeys: 1, roof: 'flat', cover: 'tile' }, planOf(square), s, 0);
+          const d = round || onSquare ? 0 : Math.min(off(end, sides), ...lines.filter((_, j) => j !== i).map((o) => off(end, o)));
+          if (d > 3 && d < 14) short++;
+          if (d > 3 && walls.some((w) => off(end, w) < 25)) againstWall++;
+        }
+      });
+      expect(short, `${c.size} ${c.form}: lanes short of a street`).toBe(0);
+      expect(againstWall, `${c.size} ${c.form}: lanes blind against the wall`).toBe(0);
+      // (one net: every street meets the rest, by its points a few metres apart)
+      const piece = lines.map((_, i) => i);
+      const root = (i: number): number => (piece[i] === i ? i : (piece[i] = root(piece[i])));
+      lines.forEach((a, i) => lines.forEach((b, j) => {
+        if (j > i && root(i) !== root(j) && a.some((p) => off(p, b) < 3.5)) piece[root(j)] = root(i);
+      }));
+      expect(new Set(lines.map((_, i) => root(i))).size, `${c.size} ${c.form}: pieces of the streets`).toBe(1);
+      // (a walled town has a street within its wall)
+      if (c.walls) expect(lines.some((pts) => pts.filter((p) => walls.some((w) => off(p, w) < 14)).length > 40)).toBe(true);
+    }
+  }, 120000);
 });

@@ -231,8 +231,21 @@ export function layOut(env: VillageEnv, from: [number, number], dir: [number, nu
   return pts;
 }
 
-/** A street's line as buildings see it: the smooth curve through its points, half its breadth. */
+/** A straight street's line has a point every so far along it, metres. */
+const STRAIGHT_STEP_M = 4;
+
+/**
+ * A street's line as buildings see it: the smooth curve through its points, half its breadth. A street of two points,
+ * laid by a line, has its points all along it as a curved one has (the curve of two points is its two ends): what asks
+ * which street runs by a point, or where a street goes through a wall, asks of its points.
+ */
 export function lineOf(st: PlannedStreet, s: Scale): RoadLine {
+  if (st.points.length === 2) {
+    const [a, b] = st.points;
+    const steps = Math.max(1, Math.ceil(Math.hypot((b[0] - a[0]) * s.mx, (b[1] - a[1]) * s.my) / STRAIGHT_STEP_M));
+    const pts = Array.from({ length: steps + 1 }, (_, i): [number, number] => [a[0] + ((b[0] - a[0]) * i) / steps, a[1] + ((b[1] - a[1]) * i) / steps]);
+    return { id: st.id, pts, halfM: st.widthM / 2 };
+  }
   return { id: st.id, pts: sampleSpline(st.points, 2.5 * s.my) as [number, number][], halfM: st.widthM / 2 };
 }
 

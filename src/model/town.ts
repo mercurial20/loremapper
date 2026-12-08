@@ -102,8 +102,23 @@ const WALLED_PART_M2 = 12000;
 const WALL_LEAST_M = 95;
 /** A height within the wall is the castle's where it stands so far above the square, metres. */
 const CASTLE_RISE_M = 8;
+/** On level ground the castle stands by a corner of the wall, so far within it, metres: the nearest of these where it has room. */
+const CASTLE_BACK_M = [34, 46, 58, 72];
 /** A lane that ends blind is led on to a street that lies before it no farther off than this, metres. */
 const LANE_JOIN_M = 85;
+/** A lane's end this near another street, metres between their middle lines, meets it; one a little farther off, no farther than the second, is led on to it whichever way it was going. */
+const LANE_TOUCH_M = 2;
+const LANE_GAP_M = 16;
+/** Two streets meet where a point of one lies this near a point of the other, metres; and a piece of the streets that meets none of the rest is joined to them by a lane no longer than this. */
+const PIECE_TOUCH_M = 3.5;
+const PIECE_JOIN_M = 120;
+/** A walled town's street within its wall runs this far from the wall's line, metres: a house's depth and less, so the houses stand on its inner side; and a stretch of it shorter than this is not laid. */
+const WALL_STREET_M = 10;
+const WALL_STREET_LEAST_M = 60;
+/** A street led by the town's own hand (one within the wall, a lane led on to a street) keeps this far from the wall's line, metres: its half breadth and the wall's, and a step. */
+const STREET_KEEP_M = 5;
+/** The street within the wall goes no steeper than this, metres up to the metre along it: where the ground behind the wall is steeper it ends. */
+const WALL_STREET_STEEP = 0.14;
 /** A merchant's great house is this deep, metres: a front range and wings behind it about a court. */
 const GREAT_HOUSE_M = 15;
 /** What a town roofs its houses with, and how likely each is. */
@@ -257,7 +272,10 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     // (a lane does not go through the wall: it ends at it; a street out of the square does, by a gate)
     const within = withinWall(...from);
     const atWall = (x: number, y: number) => withinWall(x, y) !== within || byWall(x, y, 9);
-    const pts = layOut(env, from, [Math.cos(a), Math.sin(a)], length, rnd, keep, (x, y, gone) => (ruled !== 'across' && gone > 40 && met(x, y, 12)) || (!main && atWall(x, y)), ruled !== 'no');
+    // (it stops where it meets a street, but not one it would see over the wall: near the wall it goes on to the wall)
+    const pts = layOut(env, from, [Math.cos(a), Math.sin(a)], length, rnd, keep, (x, y, gone) => (ruled !== 'across' && gone > 40 && met(x, y, 12) && !byWall(x, y, 14)) || (!main && atWall(x, y)), ruled !== 'no');
+    // (a suburb's lane that runs back to the wall is not laid: it would end blind under the wall, where the town kept its ditch)
+    if (!main && !within && rings.length && atWall(...pts[pts.length - 1])) return null;
     while (!main && pts.length > 1 && atWall(...pts[pts.length - 1])) pts.pop();
     if (pts.length < 3) return null;
     return push({ id: env.newId(), points: ruled === 'no' ? thin(pts) : [pts[0], pts[pts.length - 1]], widthM: main ? STREET_M : LANE_M, main });
@@ -664,6 +682,231 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     return out;
   };
   const lines: RoadLine[] = arms.filter((l): l is RoadLine => !!l);
+  /** Whether a street may be led straight from one point of the world to another: over dry ground of the place, on one side of every wall and clear of it, and not over the square. */
+  const clearWay = (from: [number, number], to: [number, number], toSquare = false): boolean => {
+    const zone = withinWall(...from);
+    const steps = Math.max(1, Math.ceil(Math.hypot(...mOf(...to).map((v, i) => v - mOf(...from)[i])) / 6));
+    for (let i = 1; i <= steps; i++) {
+      const x = from[0] + ((to[0] - from[0]) * i) / steps;
+      const y = from[1] + ((to[1] - from[1]) * i) / steps;
+      if (!env.inPlace(x, y) || env.wetAt(x, y) || withinWall(x, y) !== zone || byWall(x, y, STREET_KEEP_M) || (!toSquare && overlaps({ id: '', x, y, w: 4, d: 4, rot: 0, storeys: 1, roof: 'flat', cover: 'tile' }, lot, s, 2))) return false;
+    }
+    return true;
+  };
+  /** The point of the square's edge nearest a point of the world, and how far off it is, metres (0 within the square). */
+  const squareNear = (p: [number, number]): { at: [number, number]; d: number } => {
+    const [X, Y] = mOf(...p);
+    const u = X * c + Y * n;
+    const v = -X * n + Y * c;
+    const eu = Math.max(-hw, Math.min(hw, u));
+    const ev = Math.max(-hd, Math.min(hd, v));
+    return { at: at(eu, ev), d: Math.hypot(u - eu, v - ev) };
+  };
+  /** A street's points, metres about the middle: kept by its points, which are others once the street is changed. */
+  const metres = new WeakMap<[number, number][], [number, number][]>();
+  const metresOf = (line: RoadLine): [number, number][] => {
+    let got = metres.get(line.pts);
+    if (!got) metres.set(line.pts, (got = line.pts.map((p) => mOf(...p))));
+    return got;
+  };
+  /** The point of a street nearest a point of the world, and how far off it is, metres; null: none nearer than `within`. */
+  const nearOn = (p: [number, number], within: number, line: RoadLine): { at: [number, number]; d: number } | null => {
+    const [u, v] = mOf(...p);
+    const pts = metresOf(line);
+    let best: { at: [number, number]; d: number } | null = null;
+    let [au, av] = pts[0];
+    for (let k = 1; k < pts.length; k++) {
+      const [bu, bv] = pts[k];
+      const reach = best ? best.d : within;
+      if (!(Math.min(au, bu) - reach > u || Math.max(au, bu) + reach < u || Math.min(av, bv) - reach > v || Math.max(av, bv) + reach < v)) {
+        const du = bu - au;
+        const dv = bv - av;
+        const t = Math.max(0, Math.min(1, ((u - au) * du + (v - av) * dv) / (du * du + dv * dv || 1)));
+        const d = Math.hypot(u - au - du * t, v - av - dv * t);
+        if (d < reach) {
+          const [a, b] = [line.pts[k - 1], line.pts[k]];
+          best = { at: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], d };
+        }
+      }
+      au = bu;
+      av = bv;
+    }
+    return best;
+  };
+  /** The point of the town's streets nearest a point of the world, of those `of` tells (by their place among the streets), and how far off; null: none nearer than `within`. */
+  const streetNear = (p: [number, number], within: number, of: (i: number) => boolean): { at: [number, number]; d: number } | null => {
+    let best: { at: [number, number]; d: number } | null = null;
+    lines.forEach((line, i) => {
+      if (!of(i)) return;
+      best = nearOn(p, best ? best.d : within, line) ?? best;
+    });
+    return best;
+  };
+  /**
+   * A lane's ends led on to the streets before them. A lane laid off a street stops where it comes near another street, a
+   * few metres short of it, or at the wall, or blind in the open: where a street is that near it is led on to it, whichever
+   * way it was going (a lane that stopped short of a street, as if the townsfolk had not trodden the last steps); where one
+   * lies a little farther before it, it is led on to that (a lane went through where a street was at hand: the blind ones are
+   * those with nothing before them).
+   */
+  const leadOn = (line: RoadLine): void => {
+    const st = streets.find((o) => o.id === line.id);
+    if (!st || st.points.length < 2) return;
+    // (a street that goes all round, as one within a wall may, ends where it began)
+    const [first, end] = [st.points[0], st.points[st.points.length - 1]];
+    if (Math.hypot((first[0] - end[0]) * s.mx, (first[1] - end[1]) * s.my) <= LANE_TOUCH_M) return;
+    for (const last of [true, false]) {
+      // (a street out of the square begins at the square, and its far end is where the roads out of the town begin: only
+      // where that end has stopped a few metres short of a street is it led on to it)
+      if (st.main && !last) continue;
+      const end = last ? st.points[st.points.length - 1] : st.points[0];
+      const before = last ? st.points[st.points.length - 2] : st.points[1];
+      // (the square is a street's as much as any street: a lane that ends at it meets it, and one that ends short of it is led on to its edge)
+      const bySquare = squareNear(end);
+      const near = streetNear(end, Math.min(LANE_GAP_M, bySquare.d), (i) => lines[i] !== line) ?? (bySquare.d < LANE_GAP_M ? bySquare : null);
+      if (near && near.d <= LANE_TOUCH_M) continue;
+      let to = near?.at ?? null;
+      let least = near?.d ?? LANE_JOIN_M;
+      if (!to && !st.main) {
+        const [eu, ev] = mOf(...end);
+        const heading = Math.atan2((end[1] - before[1]) * s.my, (end[0] - before[0]) * s.mx);
+        for (const other of lines) {
+          if (other === line) continue;
+          metresOf(other).forEach(([u, v], k) => {
+            const d = Math.hypot(u - eu, v - ev);
+            if (d >= least || Math.cos(Math.atan2(v - ev, u - eu) - heading) < 0.45) return;
+            least = d;
+            to = other.pts[k];
+          });
+        }
+      }
+      if (!to || !clearWay(end, to, near === bySquare)) continue;
+      st.points = last ? [...st.points, to] : [to, ...st.points];
+      line.pts = lineOf(st, s).pts;
+      for (const q of line.pts) laid.push(mOf(...q));
+    }
+  };
+  /**
+   * The streets made one net: a piece of them that meets none of the rest (a lane laid where the streets about it had
+   * stopped short, a row of a planned town's streets cut off by a wall) is joined to the nearest street of the rest by a
+   * lane, where one may be led there straight. Pieces are told by the streets' points: two streets meet where a point of
+   * one lies within a few metres of a point of the other (their points are a few metres apart along them).
+   */
+  const joinPieces = (): void => {
+    const CELL = 8;
+    const owner = new Map<number, number[]>();
+    const key = (u: number, v: number) => Math.floor(u / CELL) * 65536 + Math.floor(v / CELL);
+    const up = lines.map((_, i) => i);
+    const root = (i: number): number => (up[i] === i ? i : (up[i] = root(up[i])));
+    const at = lines.map(metresOf);
+    at.forEach((pts, i) =>
+      pts.forEach(([u, v]) => {
+        const list = owner.get(key(u, v));
+        if (list) list.push(i);
+        else owner.set(key(u, v), [i]);
+      }),
+    );
+    at.forEach((pts, i) => {
+      for (const [u, v] of pts)
+        for (let du = -1; du <= 1; du++)
+          for (let dv = -1; dv <= 1; dv++)
+            for (const j of owner.get(key(u + du * CELL, v + dv * CELL)) ?? []) {
+              if (root(j) === root(i)) continue;
+              if (at[j].some(([qu, qv]) => Math.abs(qu - u) < PIECE_TOUCH_M && Math.abs(qv - v) < PIECE_TOUCH_M && Math.hypot(qu - u, qv - v) < PIECE_TOUCH_M)) up[root(j)] = root(i);
+            }
+    });
+    // (the rest is the piece the high street is of; each other piece, nearest first, joined to it where it may be)
+    for (;;) {
+      const chiefPiece = root(0);
+      let best: { i: number; from: [number, number]; to: [number, number]; d: number } | null = null;
+      for (let i = 0; i < lines.length; i++) {
+        if (root(i) === chiefPiece) continue;
+        for (const p of lines[i].pts) {
+          const near = streetNear(p, best ? best.d : PIECE_JOIN_M, (j) => root(j) === chiefPiece);
+          if (near && clearWay(p, near.at)) best = { i, from: p, to: near.at, d: near.d };
+        }
+      }
+      if (!best) return;
+      const line = push({ id: env.newId(), points: [best.from, best.to], widthM: LANE_M, main: false });
+      lines.push(line);
+      up.push(chiefPiece);
+      up[root(best.i)] = chiefPiece;
+    }
+  };
+  // ---- a street within each wall, along it: the lanes that come to the wall end at it, and not blind against the wall (the
+  // Wallgasse, the pomerium street: a town kept the ground behind its wall open, for the watch to go round and to come to any
+  // stretch of it). It runs a house's depth within the wall, and the houses stand on its inner side; it is not laid where the
+  // wall is the waterfront, and it ends where the ground behind the wall is wet, steep or outside the place. A new town's runs
+  // round it, along the old wall too, on the new town's side of it (the old town's runs on the old side). Laid now, before the streets round the town and the lanes,
+  // so that they come to it; lanes are laid off it inward as off any street.
+  const inside: RoadLine[] = [];
+  for (const ring of rings) {
+    const n = ring.length;
+    if (n < 3) continue;
+    // (which way round the ring runs: its inner side is to the left of a run that goes round anticlockwise)
+    let area = 0;
+    for (let i = 0, j = n - 1; i < n; j = i++) area += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+    const turn = area > 0 ? 1 : -1;
+    const inward = (a: [number, number], b: [number, number]): [number, number] => {
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      return [(-(b[1] - a[1]) / l) * turn, ((b[0] - a[0]) / l) * turn];
+    };
+    /** Whether a length of the wall, from a corner to the next, is no wall at all here: the waterfront. */
+    const open = (j: number) => onShore.has(ring[j]) && onShore.has(ring[(j + 1) % n]);
+    // (the line within the wall: each corner moved inward along the mean of its two lengths' inward ways, as far as keeps it so far from both)
+    const within = ring.map((p, j): [number, number] => {
+      const a = inward(ring[(j + n - 1) % n], p);
+      const b = inward(p, ring[(j + 1) % n]);
+      const mu = a[0] + b[0];
+      const mv = a[1] + b[1];
+      const l = Math.hypot(mu, mv) || 1;
+      const far = WALL_STREET_M / Math.max(0.5, (mu * b[0] + mv * b[1]) / l);
+      return [p[0] + (mu / l) * far, p[1] + (mv / l) * far];
+    });
+    /** A point of the line may be a street's: on dry and level ground of the place, within this wall and its own side of any other, clear of the walls and of the square. */
+    const zone = (u: number, v: number) => withinWall(cx + u / s.mx, cy + v / s.my);
+    const fits = (u: number, v: number, was: [number, number] | null): boolean => {
+      const x = cx + u / s.mx;
+      const y = cy + v / s.my;
+      if (!env.inPlace(x, y) || env.wetAt(x, y) || !insideM(ring, u, v) || byWall(x, y, STREET_KEEP_M)) return false;
+      if (overlaps({ id: '', x, y, w: 4, d: 4, rot: 0, storeys: 1, roof: 'flat', cover: 'tile' }, lot, s, 2)) return false;
+      if (was && (zone(u, v) !== zone(...was) || Math.abs(env.groundAt(x, y) - env.groundAt(cx + was[0] / s.mx, cy + was[1] / s.my)) / Math.max(1, Math.hypot(u - was[0], v - was[1])) > WALL_STREET_STEEP)) return false;
+      return true;
+    };
+    // (the line walked round, a point every few metres, from a corner where it is broken if there is one; the runs of points
+    // that may be a street's are its stretches)
+    const startAt = Math.max(0, Array.from({ length: n }, (_, j) => j).findIndex((j) => open(j)));
+    const runs: [number, number][][] = [];
+    let run: [number, number][] = [];
+    let last: [number, number] | null = null;
+    const close = () => {
+      if (run.length > 1 && run.reduce((sum, p, i) => sum + (i ? Math.hypot(p[0] - run[i - 1][0], p[1] - run[i - 1][1]) : 0), 0) >= WALL_STREET_LEAST_M) runs.push(run);
+      run = [];
+      last = null;
+    };
+    for (let k = 0; k < n; k++) {
+      const j = (startAt + k) % n;
+      if (open(j)) {
+        close();
+        continue;
+      }
+      const a = within[j];
+      const b = within[(j + 1) % n];
+      const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 6));
+      for (let i = k === 0 || run.length === 0 ? 0 : 1; i <= steps; i++) {
+        const p: [number, number] = [a[0] + ((b[0] - a[0]) * i) / steps, a[1] + ((b[1] - a[1]) * i) / steps];
+        if (fits(...p, last)) {
+          run.push(p);
+          last = p;
+        } else close();
+      }
+    }
+    // (a line not broken anywhere goes all round: its end is its beginning)
+    if (runs.length === 0 && run.length === 0) continue;
+    if (!ring.some((_, j) => open(j)) && runs.length && run.length && Math.hypot(run[run.length - 1][0] - runs[0][0][0], run[run.length - 1][1] - runs[0][0][1]) < 7) runs[0] = [...run, ...runs[0]];
+    else close();
+    for (const r of runs) inside.push(push({ id: env.newId(), points: thin(r.map(([u, v]): [number, number] => [cx + u / s.mx, cy + v / s.my])), widthM: LANE_M + 1, main: false }));
+  }
   // ---- streets round the town, from one street out of the square to the next: with them the town is of blocks, each built
   // round its edge, and a lane ends at a street and not blind (a planned town has its own, by a line). No town is an
   // onion, ring within ring: its cross streets were made one at a time, each between two streets and where it was wanted.
@@ -717,8 +960,8 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       }
     }
   }
-  // (the streets of a drawn town's further parts: built along and lanes laid off them, as with any street)
-  lines.push(...further);
+  // (the streets of a drawn town's further parts, and those within its walls: built along and lanes laid off them, as with any street)
+  lines.push(...further, ...inside);
   if (form === 'grid') {
     // (a planned town: streets off the high street every 72 m, both ways, by a line; then the cross streets, through them all)
     for (const [k, how] of [[0, 'straight'], [1, 'straight'], [2, 'across'], [3, 'across']] as const) {
@@ -726,7 +969,8 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       if (!arm) continue;
       for (let d = 72 - (k < 2 ? hw : hd) + 29; d < roadLength(arm, s) - 20; d += 72) {
         const p = pointAlong(arm, s, d);
-        if (!p) continue;
+        // (the town was planned within its wall: past the gate its street is a suburb's, built along and no more)
+        if (!p || (walled.length && !withinWall(p.x, p.y))) continue;
         for (const side of [1, -1]) {
           const lane = lay([p.x, p.y], Math.atan2(p.tx * side, -p.ty * side), (k < 2 ? 190 : 215) * grown, false, how);
           if (lane) lines.push(lane);
@@ -739,44 +983,6 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     const alleys = lanes.flatMap((lane) => (roadLength(lane, s) < 125 ? [] : lanesOff(lane, roadLength(lane, s) * (grown > 1 ? 0.3 : 0.45 + 0.2 * rnd()), () => (grown > 1 ? 80 + rnd() * 40 : 1e6), () => (60 + rnd() * 50) * Math.sqrt(grown))));
     const courts = grown > 1 ? alleys.flatMap((alley) => (roadLength(alley, s) < 110 ? [] : lanesOff(alley, roadLength(alley, s) * (0.4 + 0.2 * rnd()), () => 1e6, () => 55 + rnd() * 45))) : [];
     lines.push(...lanes, ...alleys, ...courts);
-    // (a lane that ends blind a little short of another street is led on to it: where a street was at hand a lane went
-    // through to it, and the blind ones are those with nothing before them)
-    for (const line of lines) {
-      const st = streets.find((o) => o.id === line.id);
-      if (!st || st.main || st.points.length < 2) continue;
-      const end = st.points[st.points.length - 1];
-      const before = st.points[st.points.length - 2];
-      const [eu, ev] = mOf(...end);
-      const heading = Math.atan2((end[1] - before[1]) * s.my, (end[0] - before[0]) * s.mx);
-      let to: [number, number] | null = null;
-      let least = LANE_JOIN_M;
-      let blind = true;
-      for (const other of lines) {
-        if (other === line) continue;
-        for (const q of other.pts) {
-          const [u, v] = mOf(...q);
-          const d = Math.hypot(u - eu, v - ev);
-          if (d < 14) blind = false;
-          if (d >= least || Math.cos(Math.atan2(v - ev, u - eu) - heading) < 0.45) continue;
-          least = d;
-          to = q;
-        }
-        if (!blind) break;
-      }
-      if (!blind || !to) continue;
-      const zone = withinWall(...end);
-      const steps = Math.ceil(least / 6);
-      let clear = true;
-      for (let i = 1; i <= steps && clear; i++) {
-        const x = end[0] + ((to[0] - end[0]) * i) / steps;
-        const y = end[1] + ((to[1] - end[1]) * i) / steps;
-        clear = env.inPlace(x, y) && !env.wetAt(x, y) && withinWall(x, y) === zone && !byWall(x, y, 8) && !overlaps({ id: '', x, y, w: 4, d: 4, rot: 0, storeys: 1, roof: 'flat', cover: 'tile' }, lot, s, 2);
-      }
-      if (!clear) continue;
-      st.points = [...st.points, to];
-      line.pts = lineOf(st, s).pts;
-      for (const q of line.pts) laid.push(mOf(...q));
-    }
   }
   // ---- by the water: the street that goes down to it ends at the bank; a bridge and a suburb beyond, or a street along the shore
   const quays: RoadLine[] = [];
@@ -814,6 +1020,9 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       lines.push(...quays);
     }
   }
+  // ---- the streets made one net: every lane ends at a street, and no streets stand apart from the rest
+  for (const line of lines) leadOn(line);
+  joinPieces();
   // (the square's four sides: houses stand along them as along streets, facing the square)
   const corners = [at(-hw, -hd), at(hw, -hd), at(hw, hd), at(-hw, hd)];
   const edges: RoadLine[] = corners.map((from, k) => {
@@ -915,6 +1124,7 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       // (straight down to the town: left to itself a lane turns along the slope, and would run round the hill)
       const lane = lay(gate, down, 260, false, 'straight');
       if (lane) {
+        leadOn(lane);
         lines.push(lane);
         roads.push(lane);
       }
@@ -925,14 +1135,16 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     const gateAt = gates.flatMap((g, j) => (g === undefined ? [] : [j]));
     const fromGate = (j: number) => Math.min(...[...gateAt, -1e6].map((g) => Math.min(Math.abs(g - j), ring.length - Math.abs(g - j))));
     const order = ring.map((_, j) => j).filter((j) => gates[j] === undefined).sort((p, q) => Math.round(env.groundAt(...world(ring[q])) - env.groundAt(...world(ring[p]))) || fromGate(q) - fromGate(p));
-    for (const j of order.slice(0, 12)) {
-      const [hu, hv] = ring[j];
-      const inward = Math.max(0, Math.hypot(hu, hv) - 34) / (Math.hypot(hu, hv) || 1);
-      const castle: Building = { id: env.newId(), ...kindOf('castle')!.shape, kind: 'castle', x: cx + (hu * inward) / s.mx, y: cy + (hv * inward) / s.my, rot: Math.atan2(hv, hu), ...stone };
-      if (!free(castle)) continue;
-      made.push(castle);
-      break;
-    }
+    // (just within the wall, or a little farther in, past the street within the wall and the lanes off it)
+    place: for (const j of order.slice(0, 12))
+      for (const back of CASTLE_BACK_M) {
+        const [hu, hv] = ring[j];
+        const inward = Math.max(0, Math.hypot(hu, hv) - back) / (Math.hypot(hu, hv) || 1);
+        const castle: Building = { id: env.newId(), ...kindOf('castle')!.shape, kind: 'castle', x: cx + (hu * inward) / s.mx, y: cy + (hv * inward) / s.my, rot: Math.atan2(hv, hu), ...stone };
+        if (!free(castle)) continue;
+        made.push(castle);
+        break place;
+      }
   }
 
   // ---- on the square: the market hall and the well
