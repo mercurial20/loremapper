@@ -1780,5 +1780,9 @@
   "Your work is already saved automatically in this browser — use this for backups and moving between computers.": "Ваша работа и так автоматически сохраняется в этом браузере — этот файл нужен для резервных копий и переноса между компьютерами.",
   "Your work is saved automatically to this browser": "Ваша работа автоматически сохраняется в этом браузере",
   "Yurt": "Юрта",
-  "Zoom at cursor": "Масштаб у курсора"
+  "Zoom at cursor": "Масштаб у курсора",
+  "Built ground for this size is at most {most} km across, and this would be {across} km: draw it smaller, or choose a larger town.": "Застройка такого размера — не больше {most} км поперёк, а здесь вышло бы {across} км: нарисуйте меньше или выберите город крупнее.",
+  "Built ground for this is at most {most} km across, and this would be {across} km: draw it smaller.": "Застройка такого поселения — не больше {most} км поперёк, а здесь вышло бы {across} км: нарисуйте меньше.",
+  "built ground up to {km} km across": "застройка до {km} км поперёк",
+  "Ground drawn larger is no larger a place, only more to fill: a village drawn kilometres wide would be thousands of houses. A larger town may be chosen before drawing.": "Нарисованная шире территория не делает место крупнее, только добавляет, что заполнять: деревня в несколько километров вышла бы тысячами домов. Город крупнее можно выбрать до рисования."
 }

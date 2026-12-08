@@ -359,6 +359,25 @@ export function partOf(outline: [number, number][], s: Scale, dry?: (x: number, 
   return piecesOf(outline, s, dry)[0] ?? null;
 }
 
+/**
+ * How far across a settlement's built ground may be drawn at the most, metres, by what it is: a street village runs half a
+ * kilometre to a kilometre along its street (the forest villages of the east, laid along a stream, ran two and three, but
+ * that is a row of farms), a market town is a kilometre across with its suburbs, a city two or three, a great city as
+ * Constantinople or Rome within its walls five and six. Ground drawn larger is no larger a place: it is only more ground
+ * to fill, and a village drawn kilometres wide was laid out as thousands of houses, and took minutes.
+ */
+export const DRAWN_ACROSS_M = { stead: 600, village: 800, town: 1200, city: 3000, metropolis: 6000 } as const;
+export type DrawnSize = keyof typeof DRAWN_ACROSS_M;
+
+/** How far across some outlines are together, metres: the two points of them farthest apart. */
+export function acrossM(outlines: [number, number][][], s: Scale): number {
+  const pts = outlines.flat();
+  let most = 0;
+  for (let i = 0; i < pts.length; i++)
+    for (let j = i + 1; j < pts.length; j++) most = Math.max(most, Math.hypot((pts[i][0] - pts[j][0]) * s.mx, (pts[i][1] - pts[j][1]) * s.my));
+  return most;
+}
+
 /** The parts of a settlement's built ground, of its drawn outlines: the largest the first (it is the chief: the settlement's middle is in it). */
 export function partsOf(built: [number, number][][], s: Scale, dry?: (x: number, y: number) => boolean): Part[] {
   return built.flatMap((o) => piecesOf(o, s, dry)).sort((a, b) => b.areaM2 - a.areaM2);

@@ -1,7 +1,7 @@
 import { track, type EventProps } from '../analytics';
 import { smoothstep, uid } from '../core/math';
 import { BIOMES } from '../core/planet';
-import { t } from '../i18n';
+import { formatNumber, t } from '../i18n';
 import { N_ } from '../i18n/mark';
 import { buildingsOf, type Building, type Scale } from '../model/buildings';
 import { runOf, type RoadLine } from '../model/buildingRules';
@@ -28,7 +28,7 @@ import { biomeIdAt, chooseSite, chooseSites, CITY_NEED, METROPOLIS_NEED, surroun
 import { isStead, openGroundOf, type SettlementKind } from '../model/steads';
 import { planSettlement } from '../model/planSettlement';
 import { styleOf, type Culture, type Style } from '../model/styles';
-import { drawnGround, outlineOf, roundOf, type Territory } from '../model/territory';
+import { acrossM, DRAWN_ACROSS_M, drawnGround, outlineOf, roundOf, type DrawnSize, type Territory } from '../model/territory';
 import { allBuildings, groundAt, roadLines, scaleAt, wetAt, withAll, withAllPlots } from './buildings';
 import { fieldStrips, partFields } from './fieldRoads';
 import { editor } from './Editor';
@@ -800,7 +800,23 @@ export function addOutline(stroke: [number, number][]): void {
     return;
   }
   const { draw } = pick;
+  if (draw.kind === 'built' && tooLarge(pick.what, [...draw.built, outline], s)) return;
   st.set({ sitePick: { ...pick, draw: { ...draw, [draw.kind]: [...draw[draw.kind], outline] } } });
+}
+
+/** How large a settlement of a kind may be drawn, by the size chosen for a town (see DRAWN_ACROSS_M). */
+export function drawnSizeOf(what: SettlementKind): DrawnSize {
+  return what === 'town' ? useEditor.getState().townSize : what === 'village' ? 'village' : 'stead';
+}
+
+/** Whether built ground drawn is too large for the settlement it is drawn for: if it is, the user is told how large it may be. */
+function tooLarge(what: SettlementKind, built: [number, number][][], s: Scale): boolean {
+  const most = DRAWN_ACROSS_M[drawnSizeOf(what)];
+  const across = acrossM(built, s);
+  if (across <= most) return false;
+  const km = (m: number) => formatNumber(m / 1000, 1);
+  useEditor.getState().notify(what === 'town' && drawnSizeOf(what) !== 'metropolis' ? t('Built ground for this size is at most {most} km across, and this would be {across} km: draw it smaller, or choose a larger town.', { most: km(most), across: km(across) }) : t('Built ground for this is at most {most} km across, and this would be {across} km: draw it smaller.', { most: km(most), across: km(across) }), 'error');
+  return true;
 }
 
 /** The outline drawn last, of the kind being drawn, taken away. */
@@ -828,6 +844,8 @@ export async function previewDrawn(): Promise<void> {
   }
   const area = useDoc.getState().doc.areas[pick.area];
   const s = scaleAt(area ? area.y + area.h / 2 : pick.sites[0].y);
+  // (the size may have been changed since the ground was drawn)
+  if (tooLarge(pick.what, built, s)) return;
   const by = fields.length ? roundOf(fields.flat(), s) : pick.sites[0];
   const site = pick.sites.reduce((a, b) => (Math.hypot((b.x - by.x) * s.mx, (b.y - by.y) * s.my) < Math.hypot((a.x - by.x) * s.mx, (a.y - by.y) * s.my) ? b : a));
   track('settlement_plan', { action: 'site_drawn', ground: built.length && fields.length ? 'both' : built.length ? 'built' : 'fields' });

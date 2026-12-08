@@ -1780,5 +1780,9 @@
   "Your work is already saved automatically in this browser — use this for backups and moving between computers.": "Your work is already saved automatically in this browser — use this for backups and moving between computers.",
   "Your work is saved automatically to this browser": "Your work is saved automatically to this browser",
   "Yurt": "Yurt",
-  "Zoom at cursor": "Zoom at cursor"
+  "Zoom at cursor": "Zoom at cursor",
+  "Built ground for this size is at most {most} km across, and this would be {across} km: draw it smaller, or choose a larger town.": "Built ground for this size is at most {most} km across, and this would be {across} km: draw it smaller, or choose a larger town.",
+  "Built ground for this is at most {most} km across, and this would be {across} km: draw it smaller.": "Built ground for this is at most {most} km across, and this would be {across} km: draw it smaller.",
+  "built ground up to {km} km across": "built ground up to {km} km across",
+  "Ground drawn larger is no larger a place, only more to fill: a village drawn kilometres wide would be thousands of houses. A larger town may be chosen before drawing.": "Ground drawn larger is no larger a place, only more to fill: a village drawn kilometres wide would be thousands of houses. A larger town may be chosen before drawing."
 }

@@ -7,7 +7,7 @@ import { behind, trades, varyHouses } from './settlementParts';
 import { headOf, isTemple, kindIn } from './styles';
 import { VILLAGE_HOUSE, type VillagePlan } from './village';
 import { breadth, layOut, lineOf, nearestWater, slopeAt, thin, type PlannedStreet, type TownForm, type VillageEnv } from './villageStreets';
-import type { Part } from './territory';
+import { DRAWN_ACROSS_M, type Part } from './territory';
 
 /*
  * A town, planned: a small market town of a few hundred buildings, the kind there was every ten
@@ -140,7 +140,8 @@ const ZONES: { shape: BuildingShape; loose: number; least: number; gap: number; 
 
 /** A town whose ground was drawn reaches no less and no more than this from its middle, metres, as its streets, wall and quarters are reckoned; and a further part of it is joined to the chief one by a street where they lie no farther apart than this. */
 const DRAWN_LEAST_M = 140;
-const DRAWN_MOST_M = 1600;
+/** (by its size: half as far as its ground may be drawn across, see model/territory.ts DRAWN_ACROSS_M) */
+const DRAWN_MOST_M = { town: DRAWN_ACROSS_M.town / 2, city: DRAWN_ACROSS_M.city / 2, metropolis: DRAWN_ACROSS_M.metropolis / 2 };
 const DRAWN_JOIN_M = 450;
 
 /** A town planned about a point (see the file's head). Null: there is no room for one there. */
@@ -156,7 +157,7 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   // (a town whose ground was drawn, see model/territory.ts, is as large as its outline: its size then says how grand it is,
   // how many ways out, parishes and great houses it has, and the outline how far it reaches)
   const chief = env.drawn?.parts[0];
-  let TOWN_M = chief ? Math.min(DRAWN_MOST_M, Math.max(DRAWN_LEAST_M, chief.reachM)) : size.town;
+  let TOWN_M = chief ? Math.min(DRAWN_MOST_M[env.size ?? 'town'], Math.max(DRAWN_LEAST_M, chief.reachM)) : size.town;
   let CORE_M = size.core * (chief ? Math.min(2, Math.max(0.65, TOWN_M / size.town)) : 1);
   let WALL_M = TOWN_M + WALL_OUT_M;
   /** How much larger than a market town it is: its streets are as much longer. */
@@ -310,6 +311,24 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     return inside;
   };
   const withinWall = (x: number, y: number): number => rings.reduce((n, ring) => n + (insideOf(ring, x, y) ? 1 : 0), 0);
+  /** A wall's stretches (each by the corner it ends at) by the cells of a lattice of WALL_CELL_M they pass through: a wall laid along ground drawn kilometres long has thousands of corners, and every street and house asks how near it is. Made anew when a corner is added or moved (see wallMoved). */
+  const WALL_CELL_M = 32;
+  const wallCellsOf = new WeakMap<[number, number][], Map<number, number[]>>();
+  const wallMoved = (ring: [number, number][]) => wallCellsOf.delete(ring);
+  const wallCells = (ring: [number, number][]): Map<number, number[]> => {
+    let cells = wallCellsOf.get(ring);
+    if (cells) return cells;
+    cells = new Map();
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++)
+      for (let gv = Math.floor(Math.min(ring[i][1], ring[j][1]) / WALL_CELL_M); gv <= Math.floor(Math.max(ring[i][1], ring[j][1]) / WALL_CELL_M); gv++)
+        for (let gu = Math.floor(Math.min(ring[i][0], ring[j][0]) / WALL_CELL_M); gu <= Math.floor(Math.max(ring[i][0], ring[j][0]) / WALL_CELL_M); gu++) {
+          const list = cells.get(gu * 2097152 + gv);
+          if (list) list.push(i);
+          else cells.set(gu * 2097152 + gv, [i]);
+        }
+    wallCellsOf.set(ring, cells);
+    return cells;
+  };
   // ---- the wall, about the town's middle: a ring on open ground, drawn in where water or a cliff is near (laid out now,
   // built when the streets out of the square are laid: they go through it, each by a gate, and so reach past it)
   const bend = [rnd() * 6.28, rnd() * 6.28];
@@ -471,15 +490,23 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   /** Whether a point of the world lies within so many metres of the wall's line. */
   const byWall = (x: number, y: number, within: number): boolean => {
     const [u, v] = mOf(x, y);
-    for (const ring of rings)
-      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-        // (the waterfront is no wall)
-        if (onShore.has(ring[i]) && onShore.has(ring[j])) continue;
-        const du = ring[i][0] - ring[j][0];
-        const dv = ring[i][1] - ring[j][1];
-        const t = Math.max(0, Math.min(1, ((u - ring[j][0]) * du + (v - ring[j][1]) * dv) / (du * du + dv * dv || 1)));
-        if (Math.hypot(u - ring[j][0] - du * t, v - ring[j][1] - dv * t) < within) return true;
-      }
+    for (const ring of rings) {
+      const cells = wallCells(ring);
+      const seen = new Set<number>();
+      for (let gv = Math.floor((v - within) / WALL_CELL_M); gv <= Math.floor((v + within) / WALL_CELL_M); gv++)
+        for (let gu = Math.floor((u - within) / WALL_CELL_M); gu <= Math.floor((u + within) / WALL_CELL_M); gu++)
+          for (const i of cells.get(gu * 2097152 + gv) ?? []) {
+            if (seen.has(i)) continue;
+            seen.add(i);
+            const j = i ? i - 1 : ring.length - 1;
+            // (the waterfront is no wall)
+            if (onShore.has(ring[i]) && onShore.has(ring[j])) continue;
+            const du = ring[i][0] - ring[j][0];
+            const dv = ring[i][1] - ring[j][1];
+            const t = Math.max(0, Math.min(1, ((u - ring[j][0]) * du + (v - ring[j][1]) * dv) / (du * du + dv * dv || 1)));
+            if (Math.hypot(u - ring[j][0] - du * t, v - ring[j][1] - dv * t) < within) return true;
+          }
+    }
     return false;
   };
   const ruled = form === 'grid' ? 'straight' : 'no';
@@ -607,11 +634,13 @@ export function planTown(env: VillageEnv): VillagePlan | null {
         const at = atHand(seg) && (!atHand(next) || off(seg) <= off(next)) ? seg : atHand(next) ? next : -1;
         if (at < 0) {
           ring.splice(seg + 1, 0, [u, v]);
+          wallMoved(ring);
           gates.splice(seg + 1, 0, way);
         } else if (gates[at] === undefined) {
           const gate: [number, number] = [u, v];
           if (onShore.has(ring[at])) onShore.add(gate);
           ring[at] = gate;
+          wallMoved(ring);
           gates[at] = way;
         }
         if (!all) break;

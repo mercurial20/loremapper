@@ -610,11 +610,11 @@ describe('a town planned', () => {
   }, 60000);
 
   it('whose ground was drawn far larger than it builds lays no gardens over the empty ground within its wall: gardens are the gaps among its houses', () => {
-    // (a band of ground 2 km by 0.8 km, walled round by its edge as a town whose ground was drawn is)
+    // (a band of ground 2 km by 0.8 km, walled round by its edge as a town whose ground was drawn is: a city's, for a market town is drawn no more than 1.2 km across)
     const S = { mx: 10, my: 10 };
     const M = (x: number, y: number): [number, number] => [(x - 500) * S.mx, (y - 500) * S.my];
     const outline: [number, number][] = [[400, 460], [600, 460], [600, 540], [400, 540]];
-    const plan = planTown(env({ scale: S, walls: true, seed: 'drawn', groundAt: (x) => 100 + 0.02 * (x - 500) * S.mx, inPlace: (x, y) => inOutlines([outline], x, y), drawn: { parts: partsOf([outline], S), fields: [], fieldsAt: () => false } }))!;
+    const plan = planTown(env({ scale: S, size: 'city', walls: true, seed: 'drawn', groundAt: (x) => 100 + 0.02 * (x - 500) * S.mx, inPlace: (x, y) => inOutlines([outline], x, y), drawn: { parts: partsOf([outline], S), fields: [], fieldsAt: () => false } }))!;
     expect(plan.buildings.some((b) => b.kind === 'wall')).toBe(true);
     const loose = plan.plots.filter((p) => ['garden', 'orchard', 'vineyard'].includes(p.use) && !p.house);
     for (const p of loose) expect(plan.buildings.some((b) => Math.hypot(...M(b.x, b.y).map((v, i) => v - M(p.x, p.y)[i])) < 45)).toBe(true);

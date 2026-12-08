@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { pointInPolygon } from '../core/math';
 import { planSettlement } from './planSettlement';
-import { drawnGround, inOutlines, outlineOf, partOf } from './territory';
+import { acrossM, DRAWN_ACROSS_M, drawnGround, inOutlines, outlineOf, partOf } from './territory';
 import { planFields, type VillageEnv } from './village';
 import { lineOf } from './villageStreets';
 
@@ -83,6 +83,20 @@ describe('a drawn outline', () => {
     expect(made.length).toBeLessThan(90);
     expect(outlineOf(round.slice(0, 5), s, 12)).toBeNull();
     expect(outlineOf(Array.from({ length: 50 }, (_, i) => w(i * 10, 0)), s, 12)).toBeNull();
+  });
+});
+
+describe('how large ground may be drawn', () => {
+  it('a village less than a market town, a market town less than a city, a city less than a great city; told by the two points farthest apart', () => {
+    expect(DRAWN_ACROSS_M.stead).toBeLessThanOrEqual(DRAWN_ACROSS_M.village);
+    expect(DRAWN_ACROSS_M.village).toBeLessThan(DRAWN_ACROSS_M.town);
+    expect(DRAWN_ACROSS_M.town).toBeLessThan(DRAWN_ACROSS_M.city);
+    expect(DRAWN_ACROSS_M.city).toBeLessThan(DRAWN_ACROSS_M.metropolis);
+    // (a band 1.6 km long is as far across as it is long, give or take its breadth; two outlines are as far across as they reach together)
+    expect(acrossM([band], s)).toBeGreaterThan(1600);
+    expect(acrossM([band], s)).toBeLessThan(1700);
+    expect(acrossM([outline([0, 0], [100, 0], [100, 100]), outline([900, 0], [1000, 0], [1000, 100])], s)).toBeCloseTo(Math.hypot(1000, 100), 3);
+    expect(acrossM([], s)).toBe(0);
   });
 });
 
