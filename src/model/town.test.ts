@@ -3,6 +3,7 @@ import { kindOf, type Building } from './buildings';
 import { nearestOnRoad, onRoad, overlaps, type RoadLine } from './buildingRules';
 import { planOf } from './plots';
 import { planSettlement } from './planSettlement';
+import { inOutlines, partsOf } from './territory';
 import { planTown } from './town';
 import { lineOf, planFields, type VillageEnv } from './village';
 
@@ -606,5 +607,17 @@ describe('a town planned', () => {
     for (const b of [...kinds('shed'), ...kinds('byre'), ...kinds('barn')]) expect(plan.plots.some((p) => p.house && overlaps(b, planOf(p), s, -0.1))).toBe(true);
     // (and every kind a town now builds is a kind of the pack)
     for (const b of plan.buildings) if (b.kind) expect(kindOf(b.kind), b.kind).toBeTruthy();
+  }, 60000);
+
+  it('whose ground was drawn far larger than it builds lays no gardens over the empty ground within its wall: gardens are the gaps among its houses', () => {
+    // (a band of ground 2 km by 0.8 km, walled round by its edge as a town whose ground was drawn is)
+    const S = { mx: 10, my: 10 };
+    const M = (x: number, y: number): [number, number] => [(x - 500) * S.mx, (y - 500) * S.my];
+    const outline: [number, number][] = [[400, 460], [600, 460], [600, 540], [400, 540]];
+    const plan = planTown(env({ scale: S, walls: true, seed: 'drawn', groundAt: (x) => 100 + 0.02 * (x - 500) * S.mx, inPlace: (x, y) => inOutlines([outline], x, y), drawn: { parts: partsOf([outline], S), fields: [], fieldsAt: () => false } }))!;
+    expect(plan.buildings.some((b) => b.kind === 'wall')).toBe(true);
+    const loose = plan.plots.filter((p) => ['garden', 'orchard', 'vineyard'].includes(p.use) && !p.house);
+    for (const p of loose) expect(plan.buildings.some((b) => Math.hypot(...M(b.x, b.y).map((v, i) => v - M(p.x, p.y)[i])) < 45)).toBe(true);
+    expect(loose.length).toBeLessThan(30);
   }, 60000);
 });

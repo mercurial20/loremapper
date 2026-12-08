@@ -124,6 +124,8 @@ const STREET_KEEP_M = 5;
 const WALL_STREET_STEEP = 0.14;
 /** A merchant's great house is this deep, metres: a front range and wings behind it about a court. */
 const GREAT_HOUSE_M = 15;
+/** Ground within the walls left unbuilt is a garden where houses stand within so many metres of it on three sides and a street no farther: a gap among the houses (see the gardens within the walls). */
+const ENCLOSED_M = 45;
 /** How many of the townhouses of a city's merchant quarter have a family's tower over them: none in a market town, which has no quarters. */
 const TOWER_HOUSES: Record<TownSize, number> = { town: 0, city: 0.03, metropolis: 0.06 };
 /** What a town roofs its houses with, and how likely each is. */
@@ -1837,14 +1839,25 @@ export function planTown(env: VillageEnv): VillagePlan | null {
         if (!withinWall(x, y) || byWall(x, y, 7) || !env.inPlace(x, y) || env.wetAt(x, y)) continue;
         // (open ground: no building, street or plot within a few metres)
         const probe: Building = { id: '', x, y, w: 12, d: 12, rot: 0, storeys: 1, roof: 'flat', cover: 'turf' };
-        if (near.about(probe, made, 30).some((o) => !apart(probe, o, 1) && overlaps(probe, o, s, 1)) || plans.about(probe, held, 60).some((o) => !apart(probe, o, 0.5) && overlaps(probe, o, s, 0.5)) || onRoad(probe, roads, s)) continue;
+        const about = near.about(probe, made, ENCLOSED_M);
+        if (about.some((o) => !apart(probe, o, 1) && overlaps(probe, o, s, 1)) || plans.about(probe, held, 60).some((o) => !apart(probe, o, 0.5) && overlaps(probe, o, s, 0.5)) || onRoad(probe, roads, s)) continue;
+        // (a gap among the houses, not open country: houses stand about it on three sides at the least. A wall laid round
+        // ground drawn by hand may hold kilometres the town never reached: that is the town's land, not its gardens)
+        const sides = new Set<number>();
+        for (const o of about) {
+          const du = (o.x - x) * s.mx;
+          const dv = (o.y - y) * s.my;
+          if (Math.hypot(du, dv) < ENCLOSED_M) sides.add(Math.abs(du) > Math.abs(dv) ? (du > 0 ? 0 : 2) : dv > 0 ? 1 : 3);
+        }
+        if (sides.size < 3) continue;
         // (laid square to the street nearest it, as its neighbours are)
         let to: { d: number; tx: number; ty: number } | null = null;
         for (const line of roads) {
           const n = nearestOnRoad(line, s, x, y, 80);
           if (n && n.d <= 80 && (!to || n.d < to.d)) to = n;
         }
-        const turn = to ? Math.atan2(to.ty, to.tx) : rot;
+        if (!to || to.d > ENCLOSED_M) continue;
+        const turn = Math.atan2(to.ty, to.tx);
         const use = pick(uses, rnd());
         for (const [w, d] of [[46, 34], [36, 28], [28, 22], [22, 17], [16, 13]]) {
           const plot: Plot = { id: '', x, y, w, d, rot: turn, use };
