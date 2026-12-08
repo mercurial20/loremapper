@@ -505,6 +505,8 @@ describe('a town planned', () => {
       { size: 'city', form: 'market', walls: true },
       { size: 'city', form: 'street', walls: false },
       { size: 'metropolis', form: 'grid', walls: true },
+      { size: 'metropolis', form: 'grid', walls: false },
+      { size: 'metropolis', form: 'street', walls: true },
     ] as const;
     for (const c of cases) {
       const plan = planTown(env({ ...c, seed: `net-${c.size}-${c.form}`, groundAt: (x) => 100 + 0.02 * (x - 500) * s.mx }))!;
@@ -525,7 +527,7 @@ describe('a town planned', () => {
           const round = Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 3;
           const onSquare = overlaps({ id: '', x: 500 + end[0] / s.mx, y: 500 + end[1] / s.my, w: 0.1, d: 0.1, rot: 0, storeys: 1, roof: 'flat', cover: 'tile' }, planOf(square), s, 0);
           const d = round || onSquare ? 0 : Math.min(off(end, sides), ...lines.filter((_, j) => j !== i).map((o) => off(end, o)));
-          if (d > 3 && d < 14) short++;
+          if (d > 3 && d < 20) short++;
           if (d > 3 && walls.some((w) => off(end, w) < 25)) againstWall++;
         }
       });

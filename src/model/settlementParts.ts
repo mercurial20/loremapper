@@ -128,10 +128,17 @@ export function trades(ctx: TradesOf): void {
         const a = (k / 72) * 2 * Math.PI;
         const at = (m: number): [number, number] => [cx + (Math.cos(a) * m) / s.mx, cy + (Math.sin(a) * m) / s.my];
         if (env.wetAt(...at(r)) || !env.wetAt(...at(r + 9)) || !env.wetAt(...at(r + 24))) continue;
-        // (end on to the shore as it runs there, which is not always the way from the village's middle)
-        const [bx, by] = at(r - 2);
-        const shore = nearestWater(env, bx, by, 30);
-        const to = shore && shore.d <= 14 ? shore.a : a;
+        // (end on to the shore as it runs there, which is not always the way from the village's middle; its end at the water's
+        // edge, found to a metre, and all of it on the dry)
+        let edge = r;
+        while (edge < r + 9 && !env.wetAt(...at(edge + 1))) edge++;
+        const [ex, ey] = at(edge);
+        // (the way to the water told from some way back: at its very edge every way but along the shore is near the water)
+        const shore = nearestWater(env, ...at(edge - 10), 30);
+        const to = shore && shore.d <= 24 ? shore.a : a;
+        const half = kindOf('boathouse')!.shape.w / 2 + 0.5;
+        const bx = ex - (Math.cos(to) * half) / s.mx;
+        const by = ey - (Math.sin(to) * half) / s.my;
         const out = (m: number, side = 0): [number, number] => [bx + (Math.cos(to) * m - Math.sin(to) * side) / s.mx, by + (Math.sin(to) * m + Math.cos(to) * side) / s.my];
         const boat: Building = { id: env.newId(), ...kind('boathouse'), x: bx, y: by, rot: to };
         if (!clearOf(boat) || made.some((o) => o.kind === 'boathouse' && Math.hypot((o.x - boat.x) * s.mx, (o.y - boat.y) * s.my) < 28)) continue;
