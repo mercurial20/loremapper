@@ -1,6 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { MapDocument, ProjectMeta } from '../model/types';
 import type { RasterLayer } from '../terrain/TerrainModel';
+import type { ContentRecord } from './placeContents';
 import type { TileEncoding } from './tileCodec';
 
 export interface ProjectRecord {
@@ -14,6 +15,8 @@ export interface ProjectRecord {
   thumbnail?: Blob;
   thumbnailPng?: ArrayBuffer;
   updatedAt: number;
+  /** Its places' contents are kept apart, a record each (see placeContents.ts); absent: within `doc`, as kept before. */
+  contentsApart?: boolean;
 }
 
 export interface TileRecord {
@@ -57,24 +60,29 @@ interface LoremapperDB extends DBSchema {
   tiles: { key: [string, string, number]; value: TileRecord; indexes: { byProject: string } };
   assets: { key: string; value: AssetRecord };
   settings: { key: string; value: SettingRecord };
+  contents: { key: [string, string]; value: ContentRecord; indexes: { byProject: string } };
 }
 
 const DB_NAME = 'loremapper';
 /** Database name used before the project was renamed to Loremapper. */
 const LEGACY_DB_NAME = 'fantasy-cartographer';
-const STORES = ['projects', 'tiles', 'assets', 'settings'] as const;
+const STORES = ['projects', 'tiles', 'assets', 'settings', 'contents'] as const;
 
 let dbPromise: Promise<IDBPDatabase<LoremapperDB>> | null = null;
 
 export function db(): Promise<IDBPDatabase<LoremapperDB>> {
   if (!dbPromise) {
-    dbPromise = openDB<LoremapperDB>(DB_NAME, 1, {
-      upgrade(d) {
-        d.createObjectStore('projects', { keyPath: 'id' });
-        const tiles = d.createObjectStore('tiles', { keyPath: ['projectId', 'layer', 'index'] });
-        tiles.createIndex('byProject', 'projectId');
-        d.createObjectStore('assets', { keyPath: 'id' });
-        d.createObjectStore('settings', { keyPath: 'key' });
+    dbPromise = openDB<LoremapperDB>(DB_NAME, 2, {
+      upgrade(d, from) {
+        if (from < 1) {
+          d.createObjectStore('projects', { keyPath: 'id' });
+          const tiles = d.createObjectStore('tiles', { keyPath: ['projectId', 'layer', 'index'] });
+          tiles.createIndex('byProject', 'projectId');
+          d.createObjectStore('assets', { keyPath: 'id' });
+          d.createObjectStore('settings', { keyPath: 'key' });
+        }
+        // (2: the places' contents, apart from the maps' records)
+        if (from < 2) d.createObjectStore('contents', { keyPath: ['projectId', 'areaId'] }).createIndex('byProject', 'projectId');
       },
     }).then(async (d) => {
       await migrateLegacyDatabase(d).catch((e) => console.warn('Could not copy maps from the old database', e));

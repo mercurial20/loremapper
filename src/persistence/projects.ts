@@ -4,6 +4,21 @@ import { RASTER_LAYERS, TerrainModel, WATER_DETAIL, type RasterLayer } from '../
 import type { RasterArray } from '../terrain/TileGrid';
 import { db, dehydrateProject, hydrateProject, type ProjectRecord, type TileRecord } from './db';
 import { decodeTile } from './tileCodec';
+import { joinContents, keptAfter, splitRecord, type KeptContents } from './placeContents';
+
+/** Of each map opened, its places' contents as last read or kept: a save writes only those changed since (see placeContents.ts). */
+const kept = new Map<string, KeptContents>();
+
+/** Write a map's record, its places' contents apart: those changed since `was` (absent: all of them). */
+async function writeRecord(rec: ProjectRecord, was?: KeptContents) {
+  const d = await db();
+  const { record, put, drop } = splitRecord(rec, was);
+  const stored = await dehydrateProject(record);
+  const tx = d.transaction(['projects', 'contents'], 'readwrite');
+  const contents = tx.objectStore('contents');
+  await Promise.all([tx.objectStore('projects').put(stored), ...put.map((c) => contents.put(c)), ...drop.map((id) => contents.delete([rec.id, id])), tx.done]);
+  kept.set(rec.id, keptAfter(rec.doc));
+}
 
 export interface ProjectSummary {
   id: string;
@@ -29,8 +44,11 @@ export async function listProjects(): Promise<ProjectSummary[]> {
 }
 
 export async function getProjectRecord(id: string): Promise<ProjectRecord | undefined> {
-  const raw = await (await db()).get('projects', id);
-  return raw ? hydrateProject(migrateProject(raw as unknown as Record<string, unknown>)) : undefined;
+  const d = await db();
+  const raw = await d.get('projects', id);
+  if (!raw) return undefined;
+  const whole = joinContents(raw, raw.contentsApart ? await d.getAllFromIndex('contents', 'byProject', id) : []);
+  return hydrateProject(migrateProject(whole as unknown as Record<string, unknown>));
 }
 
 /** Repeat each cell of a square tile as a k × k block. */
@@ -49,6 +67,7 @@ function tileArray(layer: RasterLayer, buf: ArrayBuffer): RasterArray {
 export async function loadProject(id: string): Promise<{ record: ProjectRecord; model: TerrainModel } | null> {
   const record = await getProjectRecord(id);
   if (!record) return null;
+  kept.set(id, keptAfter(record.doc));
   const model = new TerrainModel(record.meta.planet);
   for (const l of RASTER_LAYERS) model.grid(l).defaultValue = record.rasterDefaults?.[l] ?? model.grid(l).defaultValue;
   const d = await db();
@@ -68,6 +87,8 @@ export async function loadProject(id: string): Promise<{ record: ProjectRecord; 
 export async function putProjectRecord(meta: ProjectMeta, doc: MapDocument, model: TerrainModel, thumbnail?: Blob) {
   const d = await db();
   const prev = await d.get('projects', meta.id);
+  // (a map kept whole before: its places' contents are all written apart now, once)
+  const was = prev?.contentsApart ? kept.get(meta.id) : undefined;
   const rec: ProjectRecord = {
     thumbnailPng: prev?.thumbnailPng,
     id: meta.id,
@@ -78,7 +99,7 @@ export async function putProjectRecord(meta: ProjectMeta, doc: MapDocument, mode
     thumbnail: thumbnail ?? prev?.thumbnail,
     updatedAt: Date.now(),
   };
-  await d.put('projects', await dehydrateProject(rec));
+  await writeRecord(rec, was);
 }
 
 /**
@@ -127,8 +148,11 @@ export async function saveDirtyTiles(projectId: string, model: TerrainModel): Pr
 
 export async function deleteProject(id: string) {
   const d = await db();
-  const tx = d.transaction(['projects', 'tiles'], 'readwrite');
+  const tx = d.transaction(['projects', 'tiles', 'contents'], 'readwrite');
   await tx.objectStore('projects').delete(id);
+  const contents = tx.objectStore('contents');
+  for (const key of await contents.index('byProject').getAllKeys(IDBKeyRange.only(id))) void contents.delete(key);
+  kept.delete(id);
   const tiles = tx.objectStore('tiles');
   let cursor = await tiles.index('byProject').openKeyCursor(IDBKeyRange.only(id));
   const dels: Promise<unknown>[] = [];
@@ -160,13 +184,16 @@ export async function duplicateProject(id: string, newName: string): Promise<str
   const tx = d.transaction('tiles', 'readwrite');
   await Promise.all(tiles.map((t) => tx.store.put({ ...t, projectId: nid })));
   await tx.done;
+  const contents = await d.getAllFromIndex('contents', 'byProject', id);
+  const ctx = d.transaction('contents', 'readwrite');
+  await Promise.all([...contents.map((c) => ctx.store.put({ ...c, projectId: nid })), ctx.done]);
   return nid;
 }
 
 /** Write a complete project (used by import). */
 export async function writeFullProject(record: ProjectRecord, tiles: TileRecord[]) {
   const d = await db();
-  await d.put('projects', await dehydrateProject(record));
+  await writeRecord(record);
   const tx = d.transaction('tiles', 'readwrite');
   await Promise.all(tiles.map((t) => tx.store.put(t)));
   await tx.done;
