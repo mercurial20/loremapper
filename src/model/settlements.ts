@@ -1,5 +1,6 @@
 import { N_ } from '../i18n/mark';
 import { buildingsOf, PLACE_FORMAT, type Building, type Scale } from './buildings';
+import type { TownHistory } from './townHistory';
 import type { DetailArea } from './types';
 
 /*
@@ -63,6 +64,19 @@ export function withName(area: DetailArea, chief: string, name: string): DetailA
   if (name) names[chief] = name;
   else delete names[chief];
   return { ...area, content: { format: PLACE_FORMAT, data: { ...data, names } } };
+}
+
+/** The histories of a place's towns (see model/townHistory.ts), by the id of each one's chief building when it was built: a town whose chief building is gone has lost it. */
+export function historiesOf(area: DetailArea | undefined): Record<string, TownHistory> {
+  const c = area?.content;
+  if (!c || c.format !== PLACE_FORMAT) return {};
+  return (c.data as { histories?: Record<string, TownHistory> }).histories ?? {};
+}
+
+/** A place with the history of a town of it kept, by its chief building's id. */
+export function withHistory(area: DetailArea, chief: string, history: TownHistory): DetailArea {
+  const data = area.content?.format === PLACE_FORMAT ? (area.content.data as object) : {};
+  return { ...area, content: { format: PLACE_FORMAT, data: { ...data, histories: { ...historiesOf(area), [chief]: history } } } };
 }
 
 /** The chief building of some buildings standing together: a church or a hall if there is one, else the largest (see weight). */

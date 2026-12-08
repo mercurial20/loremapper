@@ -22,7 +22,7 @@ import type { AreaLand } from '../terrain/areaLand';
 import type { TileChange } from '../terrain/TerrainModel';
 import type { RasterArray } from '../terrain/TileGrid';
 import { areaLands } from './areaLands';
-import { chiefOf, settlementsOf, withName } from '../model/settlements';
+import { chiefOf, settlementsOf, withHistory, withName } from '../model/settlements';
 import { planOf, type Plot } from '../model/plots';
 import { biomeIdAt, chooseSite, chooseSites, CITY_NEED, METROPOLIS_NEED, surroundings, TOWN_NEED, VILLAGE_NEED, withBuildings, type SiteNeed, type Survey } from '../model/site';
 import { isStead, openGroundOf, type SettlementKind } from '../model/steads';
@@ -649,6 +649,9 @@ async function buildSettlement(p: Prepared, how: { quiet?: boolean; fly?: boolea
     // (an army's camp bears no name of its own: it is there for a week)
     const chief = named && p.what !== 'camp' ? chiefOf(plan.buildings.filter((b) => b.kind !== 'castle')) : undefined;
     if (chief) areas = { ...areas, [areaId]: withName(areas[areaId], chief.id, makeName('town', runOf(env.seed + '-name'))) };
+    // (a town keeps the history it was planned by: its place's card tells it)
+    const head = plan.history && chiefOf(plan.buildings.filter((b) => b.kind !== 'castle'));
+    if (plan.history && head) areas = { ...areas, [areaId]: withHistory(areas[areaId], head.id, plan.history) };
     return { paths: { ...raiseRoads(doc.paths, linked.raised), ...streets }, areas: { ...areas, [areaId]: { ...areas[areaId], kind: areas[areaId].kind === 'relief' || (town && areas[areaId].kind === 'village') ? (stead ? stead.place : town ? 'city' : 'village') : areas[areaId].kind } } };
   });
   lap('commit');

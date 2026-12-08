@@ -6,6 +6,9 @@ import { editor } from '../../editor/Editor';
 import { areaLands } from '../../editor/areaLands';
 import { track } from '../../analytics';
 import { gridOf, rectKm } from '../../model/areas';
+import { buildingsOf } from '../../model/buildings';
+import { historiesOf } from '../../model/settlements';
+import { historyText } from '../townHistoryText';
 import { PLACE_PORTION, listPlaces, placeKinds, shownCount } from '../../model/placeList';
 import type { AreaKind, DetailArea } from '../../model/types';
 import { estimateStorage } from '../../persistence/projects';
@@ -55,6 +58,11 @@ function PlaceCard({ a }: { a: DetailArea }) {
   const { wKm, hKm } = rectKm(geo, a);
   const { cellKm } = gridOf(geo, a);
   const kind = kindLabel(a.kind);
+  // (the histories of its towns that still have their chief building)
+  const standing = buildingsOf(a);
+  const stories = Object.entries(historiesOf(a))
+    .filter(([chief]) => standing[chief])
+    .map(([, h]) => historyText(h, t));
   const finish = () => {
     renameArea(a.id, name);
     setEditing(false);
@@ -96,6 +104,11 @@ function PlaceCard({ a }: { a: DetailArea }) {
         {' · '}
         {a.baked ? (bytes === null ? '…' : formatBytes(bytes)) : t('empty')}
       </small>
+      {stories.map((lines, k) => (
+        <p key={k} className="place-history" title={t('How the town grew, as it was planned: each stage it passed through left its mark on it')}>
+          {lines.join(' ')}
+        </p>
+      ))}
       <div className="place-card-actions">
         <button
           className={'btn small' + (inside ? '' : ' primary')}
