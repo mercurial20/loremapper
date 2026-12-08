@@ -5,7 +5,7 @@ import { economyOf, fieldsReach, MIXED, pick, plotChances } from './economy';
 import { planOf, type Plot, type PlotUse } from './plots';
 import { behind, trades, varyHouses } from './settlementParts';
 import { headOf, isTemple, kindIn } from './styles';
-import { VILLAGE_HOUSE, type VillagePlan } from './village';
+import { TOWN_TILLED, VILLAGE_HOUSE, type VillagePlan } from './village';
 import { breadth, layOut, lineOf, nearestWater, slopeAt, thin, type PlannedStreet, type TownForm, type VillageEnv } from './villageStreets';
 import { DRAWN_ACROSS_M, type Part } from './territory';
 import { historyOf } from './townHistory';
@@ -2040,5 +2040,5 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   }
 
   // (the fields keep out of the town: outside a round about its middle; of a town whose ground was drawn, outside what was drawn, see planFields)
-  return { streets, buildings: gone.size ? made.filter((b) => !gone.has(b)) : made, plots, economy: eco, form, history, fields: { x: cx, y: cy, rM: Math.min(size.fieldsM, Math.max(620, reach * 1.4 + 260)) * fieldsReach(eco) + 20, turn: rot, innerM: chief ? 0 : (rings.length ? WALL_M : TOWN_M) + 20, ...(newTown ? { keepOut: [newTown.map(([u, v]): [number, number] => [cx + u / s.mx, cy + v / s.my])] } : {}) } };
+  return { streets, buildings: gone.size ? made.filter((b) => !gone.has(b)) : made, plots, economy: eco, form, history, fields: { x: cx, y: cy, rM: Math.min(size.fieldsM, Math.max(620, reach * 1.4 + 260)) * Math.max(TOWN_TILLED, fieldsReach(eco)) + 20, turn: rot, innerM: chief ? 0 : (rings.length ? WALL_M : TOWN_M) + 20, ...(newTown ? { keepOut: [newTown.map(([u, v]): [number, number] => [cx + u / s.mx, cy + v / s.my])] } : {}) } };
 }

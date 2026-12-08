@@ -211,6 +211,8 @@ export const STRIP_OFF_ROAD_M = 2.5;
 const STRIP_OFF_HOUSE_M = 6;
 const STRIP_OFF_PLOT_M = 2;
 const STRIP_STEEP = 0.2;
+/** A town tills at least this share of its round of fields, and its round reaches at least this share as far as a ploughing village's would (see economy.ts tilledShare, fieldsReach): a town in a forest cleared its ground all the same. */
+export const TOWN_TILLED = 0.8;
 /** How many kinds of crop a strip may bear (see Plot.crop). */
 export const CROPS = 6;
 
@@ -362,13 +364,26 @@ export function planFields(env: VillageEnv, plan: VillagePlan, roads: RoadLine[]
     const at = o.map((p) => mOf(...p));
     return [Math.min(...at.map((p) => p[0])), Math.min(...at.map((p) => p[1])), Math.max(...at.map((p) => p[0])), Math.max(...at.map((p) => p[1]))];
   });
-  // (a forest row's ploughland is its farms' own strips: it has little in common)
-  const share = tilledShare(plan.economy) * (plan.form === 'row' ? 0.3 : 1);
+  // (a forest row's ploughland is its farms' own strips: it has little in common; a town, whose fields begin where its
+  // houses end, cleared all its round but its edge, in a forest too: it was fed by them, and burned what grew there)
+  const town = plan.fields.innerM !== undefined;
+  const share = town ? Math.max(TOWN_TILLED, tilledShare(plan.economy)) : tilledShare(plan.economy) * (plan.form === 'row' ? 0.3 : 1);
   const crops = cropChances(plan.economy);
   const STEP = 2;
   // (ground drawn for the fields, and one farm's holding, is one great field; a village's is two or three, each laid its own way)
   const laid = layFurlongs(rM, turn, runOf(env.seed + '-furlongs'), filled);
-  for (const f of laid.furlongs) {
+  // (which furlongs are tilled: the nearest the middle first, for a village cleared its ground outward from itself and
+  // left as it grew what lay farthest; so its woods stand about its fields and not among them, a little by chance at the edge)
+  const order = laid.furlongs.map((f, k) => ({ k, key: Math.hypot(f.u, f.v) * (0.85 + 0.3 * rnd()), area: f.alongM * f.acrossM })).sort((a, b) => a.key - b.key);
+  const tilledOnes = new Set<number>();
+  const all = order.reduce((a, o) => a + o.area, 0);
+  let ploughed = 0;
+  for (const o of order) {
+    if (ploughed >= share * all) break;
+    tilledOnes.add(o.k);
+    ploughed += o.area;
+  }
+  for (const [index, f] of laid.furlongs.entries()) {
     const { u: mu, v: mv, rot } = f;
     const stripM = f.acrossM / f.strips;
     const half = (stripM - STRIP_BALK_M) / 2;
@@ -378,7 +393,7 @@ export function planFields(env: VillageEnv, plan: VillagePlan, roads: RoadLine[]
     const cs = Math.cos(rot);
     const sn = Math.sin(rot);
     // (a furlong left as it grew, where the village does not live by its fields; else what it bears this year)
-    const tilled = rnd() < share || filled;
+    const tilled = tilledOnes.has(index) || filled;
     const crop = pick(crops.map((v, c): [number, number] => [c, v]), rnd());
     if (!tilled) continue;
     for (let k = 0; k < f.strips; k++) {

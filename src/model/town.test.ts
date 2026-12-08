@@ -648,4 +648,16 @@ describe('a town planned', () => {
     // (the flood was 94; a city drawn so has some 15 to 30 by its chances)
     expect(loose.length).toBeLessThan(45);
   }, 60000);
+
+  it('in a forest has cleared its round of fields all the same, the nearest first', () => {
+    const land = { grass: 0, forest: 1, farm: 0, desert: 0, swamp: 0, snow: 0, rock: 0, steppe: 0 };
+    const e = env({ walls: true, inPlace: (x, y) => Math.abs(m(x, y)[0]) < 2500 && Math.abs(m(x, y)[1]) < 2500, about: { land, wet: 0, riverM: Infinity, stillM: Infinity, slope: 0.01, reliefM: 5 } });
+    const plan = planTown(e)!;
+    const strips = planFields(e, plan, plan.streets.map((st) => lineOf(st, s))).strips;
+    // (some 65 ha; it was 4 to 7, a third of its furlongs tilled by lot, the rest left as forest among them and up to its wall)
+    expect(strips.reduce((a, p) => a + p.w * p.d, 0) / 1e4).toBeGreaterThan(40);
+    // (the forest left is beyond them: half the strips lie in the inner half of the round's ring)
+    const d = strips.map(far).sort((a, b) => a - b);
+    expect(d[d.length >> 1]).toBeLessThan((plan.fields.innerM! + plan.fields.rM) / 2 + 30);
+  }, 60000);
 });

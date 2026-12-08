@@ -252,13 +252,14 @@ function raiseRoads(paths: Record<string, PathFeature>, raised: Linked['raised']
 /**
  * The ground of a village, painted in its place: fertile land under the strips of its fields
  * that are ploughed, and grass by its streets, about its houses and their plots, under its
- * meadows and its paddocks, for a village stands on open ground, whatever grew there; what it
- * does not use is left as it grew. Both are laid softly, their shares fading out over
+ * meadows and its paddocks, for a village stands on open ground, whatever grew there; grass of
+ * its common pasture between it and its farthest strip each way (not where its fields were
+ * drawn, `pasture` false); what lies beyond is left as it grew. All are laid softly, their shares fading out over
  * a dozen metres, so their bounds lie as a painted biome's do and not along a ruled line.
  * Returns the change of the place's biomes (already made), or null if nothing was painted.
  */
-function paintFields(land: AreaLand, plan: Ground, reach: (x: number, y: number) => boolean, streets: RoadLine[], core: Building[], strips: Plot[], yard = GRASS): TileChange | null {
-  const ground = groundOf(land, plan, reach, streets, core, strips);
+function paintFields(land: AreaLand, plan: Ground, reach: (x: number, y: number) => boolean, streets: RoadLine[], core: Building[], strips: Plot[], yard = GRASS, pasture = true): TileChange | null {
+  const ground = groundOf(land, plan, reach, streets, core, strips, 0, pasture);
   // ---- laid on the place's biomes: so much of fertile land and of grass as the lattice says, the rest as it was
   const g = land.model.biome;
   const C = g.channels;
@@ -270,14 +271,14 @@ function paintFields(land: AreaLand, plan: Ground, reach: (x: number, y: number)
     let now: RasterArray | null = null;
     for (let j = 0; j < TS; j++)
       for (let i = 0; i < TS; i++) {
-        const [ofSoil, ofYard] = ground.at(...land.toWorld((tx * TS + i + 0.5) * g.scale, (ty * TS + j + 0.5) * g.scale));
-        if (ofYard + ofSoil < GROUND_LEAST) continue;
+        const [ofSoil, ofYard, ofCommon] = ground.at(...land.toWorld((tx * TS + i + 0.5) * g.scale, (ty * TS + j + 0.5) * g.scale));
+        if (ofYard + ofSoil + ofCommon < GROUND_LEAST) continue;
         const o = (j * TS + i) * C;
-        const rest = 1 - ofYard - ofSoil;
+        const rest = 1 - ofYard - ofSoil - ofCommon;
         let changed = false;
         for (let c = 0; c < C; c++) {
           const old = was ? was[o + c] : 0;
-          const to = Math.round(old * rest + 255 * (c === FARM ? ofSoil : c === yard ? ofYard : 0));
+          const to = Math.round(old * rest + 255 * ((c === FARM ? ofSoil : 0) + (c === yard ? ofYard : 0) + (c === GRASS ? ofCommon : 0)));
           if (to === old) continue;
           if (!changed) {
             now ??= was ? was.slice() : g.newTileData();
@@ -300,13 +301,17 @@ function paintFields(land: AreaLand, plan: Ground, reach: (x: number, y: number)
 type Ground = { fields: Pick<VillagePlan['fields'], 'x' | 'y' | 'rM'> };
 /** Ground with less than this share of a settlement's fertile land and grass is left as it is. */
 const GROUND_LEAST = 0.02;
+/** How many ways out of a settlement's middle its common pasture is reckoned by: each reaches as far as the farthest strip that way. */
+const COMMON_WAYS = 72;
+/** The common pasture lies no farther than this from the settlement's fields and houses, metres. */
+const COMMON_NEAR_M = 250;
 
 /**
  * The ground of a settlement worked out (see paintFields): how much of a point is its fertile
  * land and how much its open grass (`at`: the two shares, 0 … 1), and the tiles of the place's
  * biomes it may lie in. `more`: all of it taken so many metres broader.
  */
-function groundOf(land: AreaLand, plan: Ground, reach: (x: number, y: number) => boolean, streets: RoadLine[], core: Building[], strips: Plot[], more = 0): { at(x: number, y: number): [number, number]; tiles: [number, number][] } {
+function groundOf(land: AreaLand, plan: Ground, reach: (x: number, y: number) => boolean, streets: RoadLine[], core: Building[], strips: Plot[], more = 0, pasture = true): { at(x: number, y: number): [number, number, number]; tiles: [number, number][] } {
   const s = scaleAt(plan.fields.y);
   const { x: cx, y: cy, rM } = plan.fields;
   // ---- on a lattice of points about the middle: where fertile land lies, and where the village's own open ground
@@ -314,6 +319,7 @@ function groundOf(land: AreaLand, plan: Ground, reach: (x: number, y: number) =>
   const half = ((n - 1) * FIELD_STEP_M) / 2;
   let soil: Float32Array = new Float32Array(n * n);
   let yard: Float32Array = new Float32Array(n * n);
+  let common: Float32Array = new Float32Array(n * n);
   const wx = (i: number) => cx + (i * FIELD_STEP_M - half) / s.mx;
   const wy = (j: number) => cy + (j * FIELD_STEP_M - half) / s.my;
   // (a turned rectangle laid on the lattice with so much about it, and a round)
@@ -338,13 +344,55 @@ function groundOf(land: AreaLand, plan: Ground, reach: (x: number, y: number) =>
   for (const b of core) lay(yard, b, YARD_BY_HOUSE_M + more);
   for (const r of streets)
     for (let k = 0; k < r.pts.length; k += 2) lay(yard, { x: r.pts[k][0], y: r.pts[k][1], w: 0, d: 0, rot: 0 }, r.halfM + YARD_BY_ROAD_M + more);
+  // (the common pasture: what is not ploughed between the village and its farthest strip, each way from its middle; the
+  // ground was cleared outward from the village, and its balks, headlands and fallow are grazed, not grown over with wood)
+  const far = new Float32Array(COMMON_WAYS);
+  const wayOf = (u: number, v: number) => (((Math.atan2(v, u) / (2 * Math.PI)) * COMMON_WAYS) % COMMON_WAYS + COMMON_WAYS) % COMMON_WAYS;
+  for (const p of strips) {
+    const u = (p.x - cx) * s.mx;
+    const v = (p.y - cy) * s.my;
+    const c = Math.cos(p.rot) * (p.w / 2);
+    const sn = Math.sin(p.rot) * (p.w / 2);
+    for (const [pu, pv] of [[u - c, v - sn], [u, v], [u + c, v + sn]]) {
+      const w = Math.floor(wayOf(pu, pv));
+      far[w] = Math.max(far[w], Math.hypot(pu, pv) + more);
+    }
+  }
+  // (a way between two with strips, and none of its own, is cleared as far as the nearer of them)
+  const reachOf = Float32Array.from(far, (r, w) => Math.max(r, Math.min(far[(w + 1) % COMMON_WAYS], far[(w + COMMON_WAYS - 1) % COMMON_WAYS])));
+  // (and only so far from its fields and its houses: not across to fields drawn far off)
+  const near = new Float32Array(n * n).fill(Infinity);
+  for (let k = 0; k < n * n; k++) if (soil[k] || yard[k]) near[k] = 0;
+  const D = FIELD_STEP_M * Math.SQRT2;
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const k = j * n + i;
+      if (i) near[k] = Math.min(near[k], near[k - 1] + FIELD_STEP_M);
+      if (j) near[k] = Math.min(near[k], near[k - n] + FIELD_STEP_M, i ? near[k - n - 1] + D : Infinity, i < n - 1 ? near[k - n + 1] + D : Infinity);
+    }
+  for (let j = n - 1; j >= 0; j--)
+    for (let i = n - 1; i >= 0; i--) {
+      const k = j * n + i;
+      if (i < n - 1) near[k] = Math.min(near[k], near[k + 1] + FIELD_STEP_M);
+      if (j < n - 1) near[k] = Math.min(near[k], near[k + n] + FIELD_STEP_M, i < n - 1 ? near[k + n + 1] + D : Infinity, i ? near[k + n - 1] + D : Infinity);
+    }
+  if (pasture && strips.length)
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        const u = i * FIELD_STEP_M - half;
+        const v = j * FIELD_STEP_M - half;
+        const fw = wayOf(u, v) - 0.5;
+        const w0 = (Math.floor(fw) + COMMON_WAYS) % COMMON_WAYS;
+        const f = fw - Math.floor(fw);
+        if (near[j * n + i] <= COMMON_NEAR_M + more && Math.hypot(u, v) <= reachOf[w0] * (1 - f) + reachOf[(w0 + 1) % COMMON_WAYS] * f) common[j * n + i] = 1;
+      }
   // (neither beyond the place nor over water. All of a strip's ground is painted, a bump in it
   // too: a strip was planned off ground too steep to plough, and what grew there is gone)
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
       const k = j * n + i;
-      if (!soil[k] && !yard[k]) continue;
-      if (!land.holds(wx(i), wy(j)) || !reach(wx(i), wy(j))) soil[k] = yard[k] = 0;
+      if (!soil[k] && !yard[k] && !common[k]) continue;
+      if (!land.holds(wx(i), wy(j)) || !reach(wx(i), wy(j))) soil[k] = yard[k] = common[k] = 0;
     }
   // (softened: each point takes of its neighbours, twice over)
   const soften = (of: Float32Array): Float32Array => {
@@ -364,6 +412,7 @@ function groundOf(land: AreaLand, plan: Ground, reach: (x: number, y: number) =>
   };
   soil = soften(soften(soil));
   yard = soften(soften(yard));
+  common = soften(soften(common));
   const at = (of: Float32Array, x: number, y: number): number => {
     const fi = ((x - cx) * s.mx + half) / FIELD_STEP_M;
     const fj = ((y - cy) * s.my + half) / FIELD_STEP_M;
@@ -383,7 +432,8 @@ function groundOf(land: AreaLand, plan: Ground, reach: (x: number, y: number) =>
   return {
     at: (x, y) => {
       const ofYard = smoothstep(0.25, 0.75, at(yard, x, y));
-      return [smoothstep(0.25, 0.75, at(soil, x, y)) * (1 - ofYard), ofYard];
+      const ofSoil = smoothstep(0.25, 0.75, at(soil, x, y)) * (1 - ofYard);
+      return [ofSoil, ofYard, smoothstep(0.25, 0.75, at(common, x, y)) * (1 - ofYard - ofSoil)];
     },
     tiles,
   };
@@ -420,8 +470,8 @@ export async function clearGround(areaId: string, at: { x: number; y: number }, 
       for (let i = 0; i < TS; i++) {
         const o = (j * TS + i) * each;
         if (!was[o + each - 1]) continue;
-        const [ofSoil, ofYard] = ground.at(...land.toWorld((tx * TS + i + 0.5) * g.scale, (ty * TS + j + 0.5) * g.scale));
-        if (ofYard + ofSoil < GROUND_LEAST) continue;
+        const [ofSoil, ofYard, ofCommon] = ground.at(...land.toWorld((tx * TS + i + 0.5) * g.scale, (ty * TS + j + 0.5) * g.scale));
+        if (ofYard + ofSoil + ofCommon < GROUND_LEAST) continue;
         now ??= was.slice();
         now.fill(0, o, o + each);
       }
@@ -603,7 +653,7 @@ async function buildSettlement(p: Prepared, how: { quiet?: boolean; fly?: boolea
   lap('commit');
   // ---- the village's ground: the place's own land
   // (and the ground it keeps open beside: the field between two camps)
-  const change = paintFields(land, plan, fields.reach, own, [...plan.buildings, ...[...plan.plots.filter((p) => p.use !== 'jetty'), ...openGroundOf(plan.buildings, s)].map(planOf)], fields.strips, (p.env.style && YARD_OF[p.env.style.culture]) ?? GRASS);
+  const change = paintFields(land, plan, fields.reach, own, [...plan.buildings, ...[...plan.plots.filter((p) => p.use !== 'jetty'), ...openGroundOf(plan.buildings, s)].map(planOf)], fields.strips, (p.env.style && YARD_OF[p.env.style.culture]) ?? GRASS, !p.env.drawn?.fields.length);
   if (change) areaLands.strokeEnded(land, change, label);
   lap('ground');
   // (the two are one act: undone and done again together)
