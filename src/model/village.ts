@@ -1,5 +1,5 @@
 import { COVER_TONES, kindOf, type Building, type BuildingShape, type RoofCover } from './buildings';
-import { inWater, Near, nearestOnRoad, onRoad, overlaps, pointAlong, refusal, rowAlong, runOf, settleBeside, type RoadLine } from './buildingRules';
+import { flooded, inWater, Near, nearestOnRoad, onRoad, overlaps, pointAlong, refusal, rowAlong, runOf, settleBeside, type RoadLine } from './buildingRules';
 import { layFurlongs } from './furlongs';
 import { cropChances, economyOf, fieldsReach, MIXED, pick, plotChances, tilledShare, type Economy } from './economy';
 import { planOf, type Plot, type PlotUse } from './plots';
@@ -69,7 +69,7 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
   for (const b of env.buildings) if (nearM(b.x, b.y)) near.add(b);
   // (nothing is built on a green village's green but its church)
   const green = laid.green ? planOf(laid.green) : null;
-  const free = (b: Building, row: Building[] = []) => env.inPlace(b.x, b.y) && !(green && overlaps(b, green, s, 1)) && !refusal(b, s, [...near.about(b, made), ...row], roads, env.groundAt, env.wetAt);
+  const free = (b: Building, row: Building[] = []) => env.inPlace(b.x, b.y) && !(green && overlaps(b, green, s, 1)) && !refusal(b, s, [...near.about(b, made), ...row], roads, env.groundAt, env.wetAt) && !flooded(b, s, env.floodAt);
   const mid = (from + to) / 2;
   const hallAt = pointAlong(main, s, mid);
   // (the village's house of prayer: its faith's, and lying as the faith asks where it has room to, whatever way the street runs)
@@ -82,7 +82,7 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
   if (laid.green) {
     // (the church on the green, in its middle, along it)
     const church: Building = { id: env.newId(), ...hall0, x: laid.green.x, y: laid.green.y, rot: laid.green.rot };
-    if (env.inPlace(church.x, church.y) && !refusal(church, s, near.about(church, made), roads, env.groundAt, env.wetAt)) made.push(hallowed(church));
+    if (env.inPlace(church.x, church.y) && !refusal(church, s, near.about(church, made), roads, env.groundAt, env.wetAt) && !flooded(church, s, env.floodAt)) made.push(hallowed(church));
   }
   if (hallAt && !made.length) {
     const hall = settleBeside({ id: env.newId(), x: 0, y: 0, ...hall0 }, main, rnd() < 0.5 ? 1 : -1, mid, s, (b) => free(b), 60);

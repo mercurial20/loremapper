@@ -660,4 +660,22 @@ describe('a town planned', () => {
     const d = strips.map(far).sort((a, b) => a - b);
     expect(d[d.length >> 1]).toBeLessThan((plan.fields.innerM! + plan.fields.rM) / 2 + 30);
   }, 60000);
+
+  it('by the sea on a low shore keeps its houses above high water: only the quay\u2019s warehouses, its crane and customs house, the boathouses and a well stand lower', () => {
+    const land = { grass: 1, forest: 0, farm: 0, desert: 0, swamp: 0, snow: 0, rock: 0, steppe: 0 };
+    // (all the south is water from 240 m; the shore rises a metre in 100 m, so the first 150 m of it high water covers)
+    const SHORE = 240;
+    const sea = (x: number, y: number) => m(x, y)[1] > SHORE;
+    const groundAt = (x: number, y: number) => (SHORE - m(x, y)[1]) * 0.01;
+    const floodAt = (x: number, y: number) => !sea(x, y) && groundAt(x, y) < 1.5;
+    const e = env({ form: undefined, size: 'city', wetAt: sea, groundAt, floodAt, about: { land, wet: 0, riverM: Infinity, stillM: SHORE, slope: 0.01, reliefM: 5 }, inPlace: (x, y) => Math.abs(m(x, y)[0]) < 2600 && Math.abs(m(x, y)[1]) < 2600 });
+    const plan = planTown(e)!;
+    expect(plan.form).toBe('harbour');
+    const low = new Set(['warehouse', 'crane', 'customs', 'shipyard', 'stalls', 'boathouse', 'well', 'fountain']);
+    const houses = plan.buildings.filter((b) => !low.has(b.kind ?? '') && !/wall|tower|gate/.test(b.kind ?? ''));
+    expect(houses.length).toBeGreaterThan(500);
+    for (const b of houses) expect(floodAt(b.x, b.y)).toBe(false);
+    // (the harbour is still there, on its quay)
+    expect(plan.buildings.filter((b) => b.kind === 'warehouse').length).toBeGreaterThanOrEqual(5);
+  }, 60000);
 });

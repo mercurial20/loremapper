@@ -1,5 +1,5 @@
 import { COVER_TONES, groundUnder, kindOf, type Building, type BuildingShape, type RoofCover } from './buildings';
-import { inWater, Near, nearestOnRoad, onRoad, overlaps, pointAlong, roadLength, roadsNear, rowAlong, runOf, settleBeside, type RoadLine } from './buildingRules';
+import { flooded, inWater, Near, nearestOnRoad, onRoad, overlaps, pointAlong, roadLength, roadsNear, rowAlong, runOf, settleBeside, type RoadLine } from './buildingRules';
 import { WALL_PIECE_M, WALL_SHORTEST_M } from './walls';
 import { economyOf, fieldsReach, MIXED, pick, plotChances } from './economy';
 import { planOf, type Plot, type PlotUse } from './plots';
@@ -1236,6 +1236,8 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   };
   /** Whether a building or a plot meets any of these plots. */
   const meets = (b: Building, list: Plot[], gap: number): boolean => list.some((o) => !apart(b, o, gap) && overlaps(b, planOf(o), s, gap));
+  /** What stands on a quay by the water, on ground high water covers: the quay was raised under them (see VillageEnv.floodAt). */
+  const QUAYSIDE = new Set(['crane', 'customs', 'warehouse', 'shipyard', 'stalls'].map((id) => kindIn(env.style, id)));
   const free = (b: Building, row: Building[] = [], gap = 1, onSquare = false): boolean =>
     env.inPlace(b.x, b.y) &&
     (onSquare || apart(b, lot, 0.5) || !overlaps(b, lot, s, 0.5)) &&
@@ -1246,6 +1248,7 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     !row.some((o) => overlaps(b, o, s, gap)) &&
     !onRoad(b, roads, s) &&
     !inWater(b, s, env.wetAt) &&
+    ((b.kind !== undefined && QUAYSIDE.has(b.kind)) || !flooded(b, s, env.floodAt)) &&
     !groundUnder(b, s, env.groundAt).steep;
   const cover = pick(TOWN_COVERS, rnd());
   const tones = [0, 1, 2].map(() => Math.floor(rnd() * COVER_TONES));

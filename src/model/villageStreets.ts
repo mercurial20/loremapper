@@ -72,6 +72,8 @@ export interface VillageEnv {
   groundAt(x: number, y: number): number;
   /** Whether a point of the world is water. */
   wetAt(x: number, y: number): boolean;
+  /** Whether a point of the world is ground that high water covers, too low by the sea or a lake for a house (a pier, a boathouse, a quay's warehouses stand there). Not given: none is. */
+  floodAt?(x: number, y: number): boolean;
   /** Whether a point of the world may be built on: it lies in the place the village is planned for. */
   inPlace(x: number, y: number): boolean;
   /** The roads and the buildings that are there already. */

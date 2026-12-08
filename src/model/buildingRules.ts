@@ -466,6 +466,11 @@ export function nearestRoad(roads: RoadLine[], s: Scale, x: number, y: number): 
   return scan(roads.keys());
 }
 
+/** Whether a house would stand on ground that high water covers (see VillageEnv.floodAt): at a corner of its plan, the middle of a side, or its middle. */
+export function flooded(b: Building, s: Scale, floodAt?: (x: number, y: number) => boolean): boolean {
+  return !!floodAt && inWater(b, s, floodAt);
+}
+
 /** Whether water lies under a building: at a corner of its plan, the middle of a side, or its middle (`wetAt`: whether a point of the world is water). */
 export function inWater(b: Building, s: Scale, wetAt: (x: number, y: number) => boolean): boolean {
   for (const fu of [-1, 0, 1]) for (const fv of [-1, 0, 1]) if (wetAt(...toWorld(b, s, (fu * b.w) / 2, (fv * b.d) / 2))) return true;

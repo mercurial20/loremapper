@@ -9,7 +9,7 @@ import { roadWidthM } from '../model/roads';
 import type { AreaKind, DetailArea, MapDocument, PathFeature } from '../model/types';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
-import { isOpenWater } from '../terrain/lakes';
+import { isOpenWater, lakeDepthAt } from '../terrain/lakes';
 import { riverDistance } from '../terrain/riverField';
 import { areaLands } from './areaLands';
 import { editor } from './Editor';
@@ -102,6 +102,50 @@ export function wetAt(x: number, y: number): boolean {
   if (land?.holds(x, y) ? isOpenWater(land.model, ...land.toArea(x, y)) : isOpenWater(world, x, y)) return true;
   const rivers = editor.rivers;
   return !!rivers && riverDistance(rivers.grid, world.geo.wrapX(x), y) * world.geo.kmPerCellY * 1000 < BANK_M;
+}
+
+/** A house stands this high above the open water by it at the least, metres: lower, a spring tide or a flood takes it (houses on the shore stood on banks, quays and terps above it). */
+export const HIGH_WATER_M = 1.5;
+/** Ground is asked how high it is above the water near it on a lattice of this many metres, and a lake's level looked for this far off. */
+const FLOOD_CELL_M = 6;
+const FLOOD_REACH_M = [8, 20, 40];
+
+/**
+ * A test of ground that high water covers (see HIGH_WATER_M): ground lower than that above the
+ * sea's level (but ground marked dry, held by its dykes), or above the level of a lake near it. A
+ * house does not stand there; a pier, a boathouse, a quay's warehouses do. Water itself is not
+ * asked of: it is wet. Each test keeps what it has found, on a lattice: make one for a plan, as
+ * the land may change between plans. Rivers are not asked of: their banks keep houses off them.
+ */
+export function floodTest(): (x: number, y: number) => boolean {
+  const known = new Map<number, boolean>();
+  const world = editor.model!;
+  return (x, y) => {
+    const s = scaleAt(y);
+    const i = Math.round((x * s.mx) / FLOOD_CELL_M);
+    const j = Math.round((y * s.my) / FLOOD_CELL_M);
+    const key = i * 4194304 + j;
+    const was = known.get(key);
+    if (was !== undefined) return was;
+    const cx = (i * FLOOD_CELL_M) / s.mx;
+    const cy = (j * FLOOD_CELL_M) / s.my;
+    const place = placeAt(cx, cy);
+    const land = place ? areaLands.get(place.id) : undefined;
+    const model = land?.holds(cx, cy) ? land.model : world;
+    const at = (wx: number, wy: number): [number, number] => (model === world ? [wx, wy] : land!.toArea(wx, wy));
+    const [ax, ay] = at(cx, cy);
+    const h = model.heightAt(ax, ay);
+    let low = h < model.seaLevel + HIGH_WATER_M && h >= model.seaLevel && !model.dryAt(Math.floor(ax), Math.floor(ay));
+    for (let k = 0; !low && k < FLOOD_REACH_M.length * 12; k++) {
+      const r = FLOOD_REACH_M[Math.floor(k / 12)];
+      const a = ((k % 12) / 12) * Math.PI * 2;
+      const [qx, qy] = at(cx + (Math.cos(a) * r) / s.mx, cy + (Math.sin(a) * r) / s.my);
+      const lake = lakeDepthAt(model, qx, qy);
+      if (lake.depth > 0 && h < lake.level + HIGH_WATER_M) low = true;
+    }
+    known.set(key, low);
+    return low;
+  };
 }
 
 /**

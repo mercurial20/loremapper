@@ -29,7 +29,7 @@ import { isStead, openGroundOf, type SettlementKind } from '../model/steads';
 import { planSettlement } from '../model/planSettlement';
 import { styleOf, type Culture, type Style } from '../model/styles';
 import { acrossM, DRAWN_ACROSS_M, DRAWN_AREA_M2, drawnAreaM2, drawnGround, outlineOf, roundOf, type DrawnSize, type Territory } from '../model/territory';
-import { allBuildings, groundAt, roadLines, scaleAt, wetAt, withAll, withAllPlots } from './buildings';
+import { allBuildings, floodTest, groundAt, roadLines, scaleAt, wetAt, withAll, withAllPlots } from './buildings';
 import { fieldStrips, partFields } from './fieldRoads';
 import { editor } from './Editor';
 import { flyTo, flyToSettlement } from './areas';
@@ -583,6 +583,7 @@ async function prepareSettlement(areaId: string, what: SettlementKind, at?: [num
     seed: `${areaId}-${count}-${Math.round(centre[0] * 64)}-${Math.round(centre[1] * 64)}${shuffle ? `-${shuffle}` : ''}`,
     groundAt,
     wetAt,
+    floodAt: floodTest(),
     inPlace,
     roads,
     buildings: allBuildings(),

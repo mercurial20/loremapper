@@ -1,5 +1,5 @@
 import { COVER_TONES, kindOf, type Building, type RoofCover, type Scale } from './buildings';
-import { inWater, Near, nearestOnRoad, onRoad, overlaps, pointAlong, refusal, roadLength, rowAlong, runOf, type RoadLine } from './buildingRules';
+import { flooded, inWater, Near, nearestOnRoad, onRoad, overlaps, pointAlong, refusal, roadLength, rowAlong, runOf, type RoadLine } from './buildingRules';
 import { economyOf, MIXED, pick } from './economy';
 import { planOf, type Plot, type PlotUse } from './plots';
 import { behind, varyHouses } from './settlementParts';
@@ -114,7 +114,7 @@ export function workOf(env: VillageEnv, rnd: () => number) {
   for (const b of env.buildings) if (nearM(b.x, b.y)) near.add(b);
   /** Whether a building may stand as it is: in the place, clear of the others, of the roads and the plots, on dry ground not too steep. */
   const free = (b: Building, row: Building[] = []): boolean =>
-    env.inPlace(b.x, b.y) && !refusal(b, s, [...near.about(b, made, 90), ...row], roads, env.groundAt, env.wetAt) && !plots.some((q) => overlaps(b, planOf(q), s, 0));
+    env.inPlace(b.x, b.y) && !refusal(b, s, [...near.about(b, made, 90), ...row], roads, env.groundAt, env.wetAt) && !flooded(b, s, env.floodAt) && !plots.some((q) => overlaps(b, planOf(q), s, 0));
   const street = (points: [number, number][], widthM: number, main: boolean): RoadLine => {
     const st: PlannedStreet = { id: env.newId(), points, widthM, main };
     streets.push(st);
