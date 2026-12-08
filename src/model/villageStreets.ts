@@ -182,9 +182,16 @@ export function nearestWater(env: VillageEnv, x: number, y: number, reach: numbe
   return best;
 }
 
-/** How broad the water is, metres, that begins `d` metres from a point the way of `a`: to where the ground is dry again (`most`: or broader). */
+/** Dry ground narrower than this, metres, is not the far shore of water: a rock or an islet off the shore (the shore's fretting stands such off every coast). */
+const ISLET_M = 24;
+
+/** How broad the water is, metres, that begins `d` metres from a point the way of `a`: to where the ground is dry again, for more than an islet (`most`: or broader). */
 export function breadth(env: VillageEnv, x: number, y: number, a: number, d: number, most: number): number {
-  for (let w = 8; w <= most; w += 8) if (!env.wetAt(x + (Math.cos(a) * (d + w)) / env.scale.mx, y + (Math.sin(a) * (d + w)) / env.scale.my)) return w;
+  let dry = 0;
+  for (let w = 8; w <= most + ISLET_M; w += 8) {
+    if (env.wetAt(x + (Math.cos(a) * (d + w)) / env.scale.mx, y + (Math.sin(a) * (d + w)) / env.scale.my)) dry = 0;
+    else if ((dry += 8) >= ISLET_M || w > most) return w - dry + 8;
+  }
   return Infinity;
 }
 

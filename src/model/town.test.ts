@@ -141,6 +141,22 @@ describe('a town planned', () => {
     for (const b of port.buildings) expect(m(b.x, b.y)[1]).toBeLessThan(260);
   }, 60000);
 
+  it('tells it lived by a harbour only where it has one: a market town with the sea beyond its fields lived by something else', () => {
+    const land = { grass: 1, forest: 0, farm: 0, desert: 0, swamp: 0, snow: 0, rock: 0, steppe: 0 };
+    // (the sea 380 m south: near enough to draw its history, too far for its streets to come down to it, as a market town)
+    const sea = (x: number, y: number) => m(x, y)[1] > 380;
+    let told = 0;
+    for (let k = 0; k < 12; k++) {
+      const plan = planTown(env({ seed: `town-sea-${k}`, wetAt: sea, about: { land, wet: 0, riverM: Infinity, stillM: 380, slope: 0.01, reliefM: 5 } }))!;
+      expect(plan.history?.cause).not.toBe('harbour');
+      if (plan.history) told++;
+    }
+    expect(told).toBe(12);
+    // (and a harbour town may)
+    const causes = Array.from({ length: 12 }, (_, k) => planTown(env({ seed: `town-sea-${k}`, form: undefined, wetAt: (x: number, y: number) => m(x, y)[1] > 240, about: { land, wet: 0, riverM: Infinity, stillM: 240, slope: 0.01, reliefM: 5 } }))!.history?.cause);
+    expect(causes).toContain('harbour');
+  });
+
   it('by the sea: the square a block from the shore, a quay along the waterfront with its wharf, piers, crane, customs house, warehouses, a shipwright\u2019s yard and merchants\u2019 houses', () => {
     const land = { grass: 1, forest: 0, farm: 0, desert: 0, swamp: 0, snow: 0, rock: 0, steppe: 0 };
     // (all the south is water from 240 m: the town is asked for well inland of it, and comes down to the shore)

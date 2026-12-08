@@ -8,7 +8,7 @@ import { headOf, isTemple, kindIn } from './styles';
 import { TOWN_TILLED, VILLAGE_HOUSE, type VillagePlan } from './village';
 import { breadth, layOut, lineOf, nearestWater, slopeAt, thin, type PlannedStreet, type TownForm, type VillageEnv } from './villageStreets';
 import { DRAWN_ACROSS_M, type Part } from './territory';
-import { historyOf } from './townHistory';
+import { historyOf, withoutHarbour, type Growers } from './townHistory';
 
 /*
  * A town, planned: a small market town of a few hundred buildings, the kind there was every ten
@@ -213,16 +213,13 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     }
   }
   // ---- how it grew to its size (see model/townHistory.ts): what it lives by draws its history, by chances of its own
-  const history = historyOf(
-    env.size ?? 'town',
-    {
-      road: by ? 1 - (by.d / ROAD_NEAR_M) * 0.5 : 0,
-      harbour: water ? (water.broad > BRIDGE_MOST_M ? 1 : 0.4) : 0,
-      fields: eco.arable,
-      mines: Math.min(1, (env.about?.land.rock ?? 0) * 2 + Math.max(0, ((env.about?.reliefM ?? 0) - 80) / 300)),
-    },
-    runOf(env.seed + '-town-history'),
-  );
+  const grow: Growers = {
+    road: by ? 1 - (by.d / ROAD_NEAR_M) * 0.5 : 0,
+    harbour: water ? (water.broad > BRIDGE_MOST_M ? 1 : 0.4) : 0,
+    fields: eco.arable,
+    mines: Math.min(1, (env.about?.land.rock ?? 0) * 2 + Math.max(0, ((env.about?.reliefM ?? 0) - 80) / 300)),
+  };
+  let history = historyOf(env.size ?? 'town', grow, runOf(env.seed + '-town-history'));
   // ---- its form: by the water that is near, the road that is there, and by chance (see TownForm)
   const chance = rnd();
   let form: TownForm =
@@ -1203,6 +1200,8 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       lines.push(...quays);
     }
   }
+  // (no quay laid, by the sea or at a bridge's foot: it did not live by a harbour, whatever water is beyond its fields)
+  if (!quays.length) history = withoutHarbour(history, grow);
   // ---- the streets made one net: every lane ends at a street, and no streets stand apart from the rest
   for (const line of lines) leadOn(line);
   // (a street out of the square that ended blind may have had a lane led on to near its end since: it is led on to it now)

@@ -60,6 +60,26 @@ const TEMPO_BASE: Record<Tempo, number> = { slow: 0.25, steady: 0.45, fast: 0.2,
 const WALLED_AT = 0.75;
 const RAZED = { slow: 0.25, steady: 0.35, fast: 0.6, leap: 0.7 };
 
+/** What made a town grow most, of what it lives by, a harbour aside: the strongest (a lord's will where none is strong). */
+function causeBesidesHarbour(grow: Growers): Cause {
+  const causes: [Cause, number][] = [
+    ['trade', grow.road],
+    ['mines', grow.mines * 1.2],
+    ['fields', grow.fields * 0.8],
+    ['lord', 0.3],
+  ];
+  return causes.reduce((best, c) => (c[1] > best[1] ? c : best))[0];
+}
+
+/**
+ * A town's history once its plan has shown it could have no harbour (its street came down to no shore it could
+ * lay a quay along): what made it grow is what it lives by besides. How it grew, and what was left of its walls,
+ * stay as the town was laid out by them.
+ */
+export function withoutHarbour(h: TownHistory, grow: Growers): TownHistory {
+  return h.cause === 'harbour' ? { ...h, cause: causeBesidesHarbour(grow) } : h;
+}
+
 /** A town's history, by what it lives by: its chances drawn by `rnd`, its own (so the plan's chances are not moved by it). */
 export function historyOf(size: TownSize, grow: Growers, rnd: () => number): TownHistory {
   const trade = Math.max(grow.road, grow.harbour);

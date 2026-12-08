@@ -295,3 +295,19 @@ describe('a village planned', () => {
     expect(planVillage(env({ inPlace: (x, y) => Math.hypot(...m(x, y)) < 30 }))).toBeNull();
   });
 });
+
+describe('how broad water is', () => {
+  it('is told to its far shore, past the rocks and islets off the near one', async () => {
+    const { breadth } = await import('./villageStreets');
+    const e = { scale: s } as VillageEnv;
+    // (water east of x = 0 m; an islet 16 m broad 40 m out, the far shore 300 m out)
+    const water = (islet: boolean) => ({ ...e, wetAt: (x: number) => { const m = x * s.mx; return m > 0 && !(islet && m > 40 && m < 56) && m < 300; } }) as VillageEnv;
+    expect(breadth(water(false), 0, 0, 0, 0, 400)).toBe(304);
+    expect(breadth(water(true), 0, 0, 0, 0, 400)).toBe(304);
+    // (broader than it is asked about: broad)
+    expect(breadth(water(true), 0, 0, 0, 0, 240)).toBe(Infinity);
+    // (a bar of dry ground 40 m broad is a far shore)
+    const bar = { ...e, wetAt: (x: number) => { const m = x * s.mx; return m > 0 && !(m > 40 && m < 80); } } as VillageEnv;
+    expect(breadth(bar, 0, 0, 0, 0, 400)).toBe(48);
+  });
+});
