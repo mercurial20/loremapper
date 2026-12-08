@@ -1110,7 +1110,7 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     let end = street?.pts[street.pts.length - 1];
     // (a town whose ground was drawn: a street from the nearest of its streets down to the shore of its ground, where its harbour is)
     if (shore && form === 'harbour') {
-      const near = streetNear(shore.at, 1e6, () => true);
+      const near = streetNear(shore.at, TOWN_M * 2, () => true);
       end = near ? shore.at : undefined;
       if (near && near.d > 12) lines.push(push({ id: env.newId(), points: [near.at, [(near.at[0] + shore.at[0]) / 2, (near.at[1] + shore.at[1]) / 2], shore.at], widthM: STREET_M, main: true }));
     }

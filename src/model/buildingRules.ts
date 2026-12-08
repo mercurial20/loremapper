@@ -339,6 +339,11 @@ class RoadGrid {
   halfMost = 0;
   private cells = new Map<number, number[]>();
   private wide: number[] = [];
+  /** The cells any run is in: a question reaching farther looks no farther. */
+  private gx0 = Infinity;
+  private gy0 = Infinity;
+  private gx1 = -Infinity;
+  private gy1 = -Infinity;
   private seen: Uint32Array = new Uint32Array(64);
   private stamp = 0;
 
@@ -379,6 +384,10 @@ class RoadGrid {
         wide = true;
         continue;
       }
+      this.gx0 = Math.min(this.gx0, x0);
+      this.gy0 = Math.min(this.gy0, y0);
+      this.gx1 = Math.max(this.gx1, x1);
+      this.gy1 = Math.max(this.gy1, y1);
       for (let y = y0; y <= y1; y++)
         for (let x = x0; x <= x1; x++) {
           const k = x * 2097152 + y;
@@ -392,10 +401,10 @@ class RoadGrid {
   /** The roads (their places in the list, in its order) with a run that comes within so many metres of a point of the world, at the least; a few more may be among them. */
   near(x: number, y: number, reachM: number): number[] {
     const r = reachM + 1;
-    const x0 = Math.floor((x * this.mx - r) / GRID_M);
-    const x1 = Math.floor((x * this.mx + r) / GRID_M);
-    const y0 = Math.floor((y * this.my - r) / GRID_M);
-    const y1 = Math.floor((y * this.my + r) / GRID_M);
+    const x0 = Math.max(this.gx0, Math.floor((x * this.mx - r) / GRID_M));
+    const x1 = Math.min(this.gx1, Math.floor((x * this.mx + r) / GRID_M));
+    const y0 = Math.max(this.gy0, Math.floor((y * this.my - r) / GRID_M));
+    const y1 = Math.min(this.gy1, Math.floor((y * this.my + r) / GRID_M));
     const stamp = ++this.stamp;
     const out: number[] = [];
     for (const i of this.wide) {
