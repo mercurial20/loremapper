@@ -14,6 +14,7 @@ import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import type { CellRect, TerrainModel, TileChange } from '../terrain/TerrainModel';
 import { AreaLand, joinOwnLakes, MIDDLE_RATIO, type OwnBiomes, type OwnLakes } from '../terrain/areaLand';
+import { patternSeed } from '../terrain/pyramid/shore';
 import { lakeShapes } from '../terrain/areaLakeShapes';
 
 /** An area is shown with its relief once it is this wide on screen (px); narrower, the world's cells under it show what it holds. */
@@ -638,7 +639,8 @@ class AreaLands {
       const world = this.world;
       const area = useDoc.getState().doc.areas[id];
       if (!world || !area || !this.projectId) return null;
-      const land = new AreaLand(world, area);
+      // (the shore's fretting a new place is laid with is the map's, by its seed: as the map's shader and its fine land lay it)
+      const land = new AreaLand(world, area, null, patternSeed(useDoc.getState().meta?.seed ?? 0));
       const paths = useDoc.getState().doc.paths;
       const kept = area.baked ? await loadAreaTiles(this.projectId, id) : null;
       if (this.world !== world) return null;

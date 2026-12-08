@@ -1,4 +1,5 @@
 import { ReliefGPU } from './reliefGPU';
+import { patternSeed } from '../terrain/pyramid/shore';
 import type { ReliefLibrary } from '../terrain/reliefDetail';
 import { BufferImageSource, Container, Matrix, RenderTexture, UniformGroup, autoDetectRenderer, type Renderer, type RenderSurface, type TextureSource } from 'pixi.js';
 import type { CellRect, TerrainModel } from '../terrain/TerrainModel';
@@ -339,7 +340,7 @@ export class MapRenderer {
     u.uRippleAlpha = style.rippleAlpha;
     u.uContourColor = hexToVec3(style.contourColor);
     u.uShadowTint = hexToVec3(style.shadowTint);
-    u.uSeed = (meta.seed % 1000) + 0.5;
+    u.uSeed = patternSeed(meta.seed);
     u.uPreview = (this.fogPreviewOverride ?? fogPreview) ? 1 : 0;
     u.uFogColor = hexToVec3(style.fogColor);
     u.uFogShade = hexToVec3(style.fogShade);

@@ -2,8 +2,9 @@ import { gridOf } from '../model/areas';
 import { riverNet, riverShape } from '../model/rivers';
 import type { DetailArea, PathFeature, Vec2 } from '../model/types';
 import { RiverField } from './riverField';
-import { bedDepthM, cutBeds, enlarge, KERNEL_V1, type KernelRiver } from './detail/v1';
+import { bedDepthM, cutBeds, enlarge, KERNEL_V1, type AreaFrame, type KernelRiver } from './detail/v1';
 import { enlargeDrawn, KERNEL_V2 } from './detail/v2';
+import { enlargeFretted, KERNEL_V3 } from './detail/v3';
 import { DRY_LAND, isLake, NO_WATER, TerrainModel, type CellRect, type RasterLayer, type TileChange } from './TerrainModel';
 import type { RasterArray } from './TileGrid';
 import { lakesOverArea } from './areaLakes';
@@ -31,13 +32,17 @@ export interface OwnBiomes {
 }
 
 /** The version of the detail kernel new areas are made with (see terrain/detail). */
-export const KERNEL_VERSION = KERNEL_V2;
+export const KERNEL_VERSION = KERNEL_V3;
 /**
  * The world's heights enlarged as a version of the kernel does it: version 1 through the cells'
- * own heights, later ones as the map draws the ground (a version this app does not know, of a map
- * made by a later one, is taken as the latest it has).
+ * own heights, version 2 as the map draws the ground from afar, later ones as it shows the ground
+ * close up, its shores fretted (a version this app does not know, of a map made by a later one, is
+ * taken as the latest it has).
  */
-const enlargeOf = (kernel: number) => (kernel === KERNEL_V1 ? enlarge : enlargeDrawn);
+function enlargeOf(kernel: number, land: AreaLand) {
+  return (world: (ix: number, iy: number) => number, frame: AreaFrame, W: number, H: number, i0 = 0, j0 = 0): Float32Array =>
+    kernel === KERNEL_V1 ? enlarge(world, frame, W, H, i0, j0) : kernel === KERNEL_V2 ? enlargeDrawn(world, frame, W, H, i0, j0) : enlargeFretted(world, frame, W, H, i0, j0, { W: land.world.W, sea: land.world.seaLevel, seed: land.patternSeed });
+}
 
 /** An area grid's tiles, cells (as the world's). */
 const AREA_TS = 256;
@@ -144,7 +149,7 @@ export class AreaLand {
    * undone; a stroke that changes nothing leaves the frame as it was.
    */
   grown: { x: number; y: number; w: number; h: number; cells: number } | null = null;
-  private world: TerrainModel;
+  readonly world: TerrainModel;
   /**
    * On the world's lattice (see model/areas.ts): a grid of a metre a cell over kilometres, never
    * held whole. Its model's layers hold a tile only while it is looked at or worked on: a tile
@@ -179,9 +184,13 @@ export class AreaLand {
   /** (The fine level.) Each tile's hand detail as the middle level shows it: the mean of every MIDDLE_RATIO cells a side; of the tiles told (see `settle`). */
   private coarse = new Map<number, Float32Array>();
 
-  constructor(world: TerrainModel, area: DetailArea, owner: AreaLand | null = null) {
+  /** The map's pattern seed (the shader's `uSeed`): the shore's fretting its relief is laid with (see detail/v3.ts). */
+  readonly patternSeed: number;
+
+  constructor(world: TerrainModel, area: DetailArea, owner: AreaLand | null = null, patternSeed = 0.5) {
     this.world = world;
     this.id = area.id;
+    this.patternSeed = owner ? owner.patternSeed : patternSeed;
     this.kernelVersion = owner ? owner.kernelVersion : (area.baked?.kernel ?? KERNEL_VERSION);
     this.sparse = !!area.lattice;
     this.owner = owner;
@@ -587,7 +596,7 @@ export class AreaLand {
     }
     const w = this.world;
     const TS = AREA_TS;
-    const h = enlargeOf(this.kernelVersion)((ix, iy) => w.height.get(ix, iy), { x: this.rect.x, y: this.rect.y, sx: this.sx, sy: this.sy }, TS, TS, tx * TS, ty * TS);
+    const h = enlargeOf(this.kernelVersion, this)((ix, iy) => w.height.get(ix, iy), { x: this.rect.x, y: this.rect.y, sx: this.sx, sy: this.sy }, TS, TS, tx * TS, ty * TS);
     cutBeds(h, TS, TS, this.pieces().kernel, tx * TS, ty * TS);
     // (and what the other level holds of the place's ground: see `middle`)
     const other = this.owner ? this.owner.overMiddle(tx, ty) : (this.middle?.overFine(tx, ty) ?? null);
@@ -768,7 +777,7 @@ export class AreaLand {
   private kernel(paths: Record<string, PathFeature>): Float32Array {
     const w = this.world;
     const m = this.model;
-    const h = enlargeOf(this.kernelVersion)((ix, iy) => w.height.get(ix, iy), { x: this.rect.x, y: this.rect.y, sx: this.sx, sy: this.sy }, m.W, m.H);
+    const h = enlargeOf(this.kernelVersion, this)((ix, iy) => w.height.get(ix, iy), { x: this.rect.x, y: this.rect.y, sx: this.sx, sy: this.sy }, m.W, m.H);
     cutBeds(h, m.W, m.H, this.kernelRivers(paths));
     return h;
   }

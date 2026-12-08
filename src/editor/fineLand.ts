@@ -2,7 +2,7 @@ import type { MapRenderer } from '../render/MapRenderer';
 import { useDoc } from '../store/docStore';
 import { useFineInfo } from '../store/viewInfo';
 import { Pyramid } from '../terrain/pyramid/pyramid';
-import { FINE_TS, levelFor } from '../terrain/pyramid/shore';
+import { FINE_TS, levelFor, patternSeed } from '../terrain/pyramid/shore';
 import type { TerrainModel } from '../terrain/TerrainModel';
 import { areaLands } from './areaLands';
 
@@ -71,7 +71,7 @@ class FineLand {
 
   /** The pattern's seed, as the map's shader has it (MapRenderer: `uSeed`). */
   private seed(): number {
-    return ((useDoc.getState().meta?.seed ?? 0) % 1000) + 0.5;
+    return patternSeed(useDoc.getState().meta?.seed ?? 0);
   }
 
   /** Bring the tiles up to the view on the next frame (many changes in a frame are one). */

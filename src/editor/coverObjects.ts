@@ -10,6 +10,7 @@ import { COVER_TILE_M, type CoverWorld } from '../terrain/cover/forest';
 import { Lots } from '../terrain/cover/lots';
 import { isOpenWater } from '../terrain/lakes';
 import { valueNoise } from '../terrain/pyramid/noise';
+import { patternSeed } from '../terrain/pyramid/shore';
 import { riverDistance } from '../terrain/riverField';
 import type { TerrainModel } from '../terrain/TerrainModel';
 import type { TileGrid } from '../terrain/TileGrid';
@@ -295,7 +296,7 @@ class CoverObjects {
     const world: CoverWorld = {
       W: model.W,
       cellM,
-      seed: ((useDoc.getState().meta?.seed ?? 0) % 1000) + 0.5,
+      seed: patternSeed(useDoc.getState().meta?.seed ?? 0),
       forestAt: (x, y) => biomeOf(x, y, 1),
       biomeAt: biomeOf,
       landAt: (x, y) => {

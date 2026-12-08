@@ -62,6 +62,22 @@ describe('a tile of fine land', () => {
     for (let j = 0; j < 40; j += 3) for (let i = 0; i < 40; i += 3) expect(Math.abs(sea[j * FINE_TS + i] + 40)).toBeLessThan(1e-3);
   });
 
+  it('shapes the shore alone: high on a slope it lays no bumps of its own, and the shore stands where the full pattern puts it', () => {
+    // (the island's top, 100 m and more above the sea, falls 6.7 m a cell: the pattern could lift or lower it 8 m at the most)
+    for (const [x, y] of [[30.3, 33.7], [31.1, 30.2], [28.4, 35.9]]) expect(fineAt(world, 7, x, y)).toBeCloseTo(drawnAt(world.at, x, y), 6);
+    // (about the shore, where the pattern could bring the sea, it is whole: land and sea lie as the shader drew them)
+    // (the whole pattern at a place: as it is with the sea's level at the ground there)
+    const full = (x: number, y: number) => fineAt({ ...world, sea: drawnAt(world.at, x, y) }, 7, x, y) - drawnAt(world.at, x, y);
+    let shore = 0;
+    for (let a = 0; a < 6.28; a += 0.01) {
+      const x = 30.3 + 18 * Math.cos(a), y = 33.7 + 18 * Math.sin(a);
+      const h = drawnAt(world.at, x, y);
+      if (h > 0 && h < 2) shore++;
+      if (h >= 0) expect(Math.sign(fineAt(world, 7, x, y))).toBe(Math.sign(h + full(x, y)));
+    }
+    expect(shore).toBeGreaterThan(50);
+  });
+
   it('lets a finer level keep what a coarser one showed: they differ by the one octave added, weaker than the last', () => {
     const diff = (a: number, b: number) => {
       let sum = 0;

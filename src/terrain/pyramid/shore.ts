@@ -48,6 +48,9 @@ export interface FineWorld {
   seed: number;
 }
 
+/** The pattern's seed (the shader's `uSeed`) of a map of a seed: one for its shader, its fine land, its places and its cover. */
+export const patternSeed = (mapSeed: number) => (mapSeed % 1000) + 0.5;
+
 /** The screen's pixels to a cell of the map at which a level's land is the land the shader would draw: a fine cell two pixels broad. */
 export const levelZoom = (level: number) => 2 ** (level + 1);
 
@@ -61,6 +64,24 @@ function octave(i: number, level: number, W: number, seed: number) {
   const f = FREQ * 2 ** i;
   const P = Math.max(1, Math.floor(W * f + 0.5));
   return { P, scale: f32(P / W), off: f32(i * 17.31 + seed), weight: AMP * GAIN ** i * smoothstep(2.5, 7, levelZoom(level) / f) };
+}
+
+/** The most the pattern's octaves can lift or lower a place, as a share of the slope (each octave lies within ±0.5 of its weight). */
+const REACH = (0.5 * AMP) / (1 - GAIN);
+
+/**
+ * The ground with the shore's fretting laid over it: `detail` the pattern there, `slope` the
+ * ground's slope (m a cell of the map). The pattern fades out in deeper water, so steep undersea
+ * slopes sprout no phantom coasts; and on land above where it could bring the sea, so it shapes
+ * the shore alone and lays no bumps of its own on the slopes behind it (on a mountainside they
+ * would be hundreds of metres). Where it could bring the sea it is whole: the shore it draws is
+ * the shore the shader drew.
+ */
+function fretted(h: number, detail: number, slope: number, sea: number): number {
+  const reach = REACH * slope * 1.3;
+  if (reach <= 0) return h;
+  const near = h < sea ? 1 - smoothstep(15, 150, sea - h) : 1 - smoothstep(reach, 2 * reach, h - sea);
+  return h + detail * slope * 1.3 * near;
 }
 
 /** Cubic B-spline weights of four cells in a row, and the weights of its slope. */
@@ -84,28 +105,41 @@ function weights(f: number, w: Float64Array, d: Float64Array, o: number) {
 export function fineTile(world: FineWorld, level: number, tx: number, ty: number): Float32Array {
   const TS = FINE_TS;
   const n = 2 ** level;
-  const i0 = tx * TS;
-  const j0 = ty * TS;
+  const xs = new Float64Array(TS);
+  const ys = new Float64Array(TS);
+  for (let i = 0; i < TS; i++) {
+    xs[i] = (tx * TS + i + 0.5) / n;
+    ys[i] = (ty * TS + i + 0.5) / n;
+  }
+  return fineGrid(world, level, xs, ys);
+}
+
+/**
+ * The heights (m) a level gives a grid of places of the world: its columns at `xs` and its rows at
+ * `ys` (cells of the map, rising), row by row. A level's tile is such a grid; so is a place's own
+ * finer grid (see terrain/detail/v3.ts), which is so the land the map shows about it.
+ */
+export function fineGrid(world: FineWorld, level: number, xs: Float64Array, ys: Float64Array): Float32Array {
+  const TW = xs.length;
+  const TH = ys.length;
   const { W, sea } = world;
 
-  // ---- the map's cells the tile's ground is drawn through, read once
-  const wx0 = Math.floor((i0 + 0.5) / n - 0.5) - 1;
-  const wy0 = Math.floor((j0 + 0.5) / n - 0.5) - 1;
-  const wx1 = Math.floor((i0 + TS - 0.5) / n - 0.5) + 2;
-  const wy1 = Math.floor((j0 + TS - 0.5) / n - 0.5) + 2;
+  // ---- the map's cells the grid's ground is drawn through, read once
+  const wx0 = Math.floor(xs[0] - 0.5) - 1;
+  const wy0 = Math.floor(ys[0] - 0.5) - 1;
+  const wx1 = Math.floor(xs[TW - 1] - 0.5) + 2;
+  const wy1 = Math.floor(ys[TH - 1] - 0.5) + 2;
   const ww = wx1 - wx0 + 1;
   const wh = wy1 - wy0 + 1;
   const win = new Float64Array(ww * wh);
   for (let j = 0; j < wh; j++) for (let i = 0; i < ww; i++) win[j * ww + i] = world.at(wx0 + i, wy0 + j);
 
   // ---- each column's four cells and weights
-  const colI = new Int32Array(TS);
-  const colW = new Float64Array(TS * 4);
-  const colD = new Float64Array(TS * 4);
-  const xs = new Float64Array(TS);
-  for (let i = 0; i < TS; i++) {
-    const x = (i0 + i + 0.5) / n;
-    xs[i] = x;
+  const colI = new Int32Array(TW);
+  const colW = new Float64Array(TW * 4);
+  const colD = new Float64Array(TW * 4);
+  for (let i = 0; i < TW; i++) {
+    const x = xs[i];
     const u = x - 0.5;
     const iu = Math.floor(u);
     colI[i] = iu - 1 - wx0;
@@ -119,9 +153,9 @@ export function fineTile(world: FineWorld, level: number, tx: number, ty: number
     if (weight <= 0) break;
     const place = (v: number) => f32(f32(f32(v) * scale) + off);
     const lx0 = Math.floor(place(xs[0])) - 1;
-    const lx1 = Math.floor(place(xs[TS - 1])) + 2;
-    const ly0 = Math.floor(place((j0 + 0.5) / n)) - 1;
-    const ly1 = Math.floor(place((j0 + TS - 0.5) / n)) + 2;
+    const lx1 = Math.floor(place(xs[TW - 1])) + 2;
+    const ly0 = Math.floor(place(ys[0])) - 1;
+    const ly1 = Math.floor(place(ys[TH - 1])) + 2;
     const gw = lx1 - lx0 + 1;
     const gh = ly1 - ly0 + 1;
     const grid = new Float32Array(gw * gh);
@@ -130,9 +164,9 @@ export function fineTile(world: FineWorld, level: number, tx: number, ty: number
         const lx = lx0 + a;
         grid[b * gw + a] = hash12(lx - P * Math.floor(lx / P), ly0 + b);
       }
-    const ci = new Int32Array(TS);
-    const cu = new Float64Array(TS);
-    for (let i = 0; i < TS; i++) {
+    const ci = new Int32Array(TW);
+    const cu = new Float64Array(TW);
+    for (let i = 0; i < TW; i++) {
       const p = place(xs[i]);
       const ip = Math.floor(p);
       const fp = p - ip;
@@ -143,14 +177,14 @@ export function fineTile(world: FineWorld, level: number, tx: number, ty: number
   }
 
   // ---- row by row: the ground and its slope across the map's cells, then each column of it, and the pattern over it
-  const out = new Float32Array(TS * TS);
+  const out = new Float32Array(TW * TH);
   const rowW = new Float64Array(4);
   const rowD = new Float64Array(4);
   const acrossV = new Float64Array(ww);
   const acrossD = new Float64Array(ww);
-  const detail = new Float64Array(TS);
-  for (let j = 0; j < TS; j++) {
-    const y = (j0 + j + 0.5) / n;
+  const detail = new Float64Array(TW);
+  for (let j = 0; j < TH; j++) {
+    const y = ys[j];
     const v = y - 0.5;
     const iv = Math.floor(v);
     weights(v - iv, rowW, rowD, 0);
@@ -172,7 +206,7 @@ export function fineTile(world: FineWorld, level: number, tx: number, ty: number
       const g0 = (ip - oc.ly0) * oc.gw;
       const g1 = g0 + oc.gw;
       const { grid, ci, cu, weight } = oc;
-      for (let i = 0; i < TS; i++) {
+      for (let i = 0; i < TW; i++) {
         const c = ci[i];
         const ux = cu[i];
         const top = grid[g0 + c] + (grid[g0 + c + 1] - grid[g0 + c]) * ux;
@@ -180,16 +214,14 @@ export function fineTile(world: FineWorld, level: number, tx: number, ty: number
         detail[i] += weight * (top + (bottom - top) * uy - 0.5);
       }
     }
-    const o = j * TS;
-    for (let i = 0; i < TS; i++) {
+    const o = j * TW;
+    for (let i = 0; i < TW; i++) {
       const c = colI[i];
       const k = i * 4;
       const h = colW[k] * acrossV[c] + colW[k + 1] * acrossV[c + 1] + colW[k + 2] * acrossV[c + 2] + colW[k + 3] * acrossV[c + 3];
       const gx = colD[k] * acrossV[c] + colD[k + 1] * acrossV[c + 1] + colD[k + 2] * acrossV[c + 2] + colD[k + 3] * acrossV[c + 3];
       const gy = colW[k] * acrossD[c] + colW[k + 1] * acrossD[c + 1] + colW[k + 2] * acrossD[c + 2] + colW[k + 3] * acrossD[c + 3];
-      // (the pattern fades out in deeper water, so steep undersea slopes sprout no phantom coasts)
-      const near = h < sea ? 1 - smoothstep(15, 150, sea - h) : 1;
-      out[o + i] = h + detail[i] * Math.min(Math.sqrt(gx * gx + gy * gy), 3000) * 1.3 * near;
+      out[o + i] = fretted(h, detail[i], Math.min(Math.sqrt(gx * gx + gy * gy), 3000), sea);
     }
   }
   return out;
@@ -237,6 +269,5 @@ export function fineAt(world: FineWorld, level: number, x: number, y: number): n
     const bottom = at(ix, iy + 1) + (at(ix + 1, iy + 1) - at(ix, iy + 1)) * ux;
     detail += weight * (top + (bottom - top) * uy - 0.5);
   }
-  const near = h < world.sea ? 1 - smoothstep(15, 150, world.sea - h) : 1;
-  return h + detail * Math.min(Math.sqrt(gx * gx + gy * gy), 3000) * 1.3 * near;
+  return fretted(h, detail, Math.min(Math.sqrt(gx * gx + gy * gy), 3000), world.sea);
 }

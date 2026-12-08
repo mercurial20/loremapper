@@ -5,6 +5,8 @@ import { TerrainModel } from './TerrainModel';
 import { AreaLand } from './areaLand';
 import { AUTO_PLACE_CELLS, AUTO_PLACE_KM } from '../model/areas';
 import { Stroke, brushLeast, brushRange } from './brushes';
+import { KERNEL_V3, levelOfFrame } from './detail/v3';
+import { fineAt } from './pyramid/shore';
 
 /** A flat 500 km world with gentle hills, and a 2 km area on it. */
 function setup() {
@@ -143,9 +145,22 @@ describe('the kernel a detail area’s relief is made by', () => {
     return n;
   };
 
-  it('a new area stands on the ground the map draws: no water where the map shows none', () => {
-    const land = new AreaLand(channelWorld(), area);
+  it('an area made by the second kernel stands on the ground the map draws: no water where the map shows none', () => {
+    const land = new AreaLand(channelWorld(), { ...area, baked: { seed: 1, kernel: 2, detail: true } });
+    expect(land.kernelVersion).toBe(2);
     expect(underSea(land)).toBe(0);
+  });
+
+  it('a new area stands on the land the map shows close up, its shore’s fretting with it: no step at its edge', () => {
+    const world = channelWorld();
+    const land = new AreaLand(world, area, null, 7.5);
+    expect(land.kernelVersion).toBe(KERNEL_V3);
+    land.bake({});
+    const level = levelOfFrame({ x: area.x, y: area.y, sx: land.sx, sy: land.sy });
+    const fine = { at: (i: number, j: number) => world.height.get(i, j), W: world.W, sea: world.seaLevel, seed: 7.5 };
+    // (its first and last cells and some in its middle are what the map's pyramid holds at those places)
+    for (const [i, j] of [[0, 0], [land.nx - 1, 0], [0, 100], [128, 128], [land.nx - 1, land.ny - 1], [77, 3]])
+      expect(at(land, i, j)).toBeCloseTo(fineAt(fine, level, area.x + (i + 0.5) / land.sx, area.y + (j + 0.5) / land.sy), 2);
   });
 
   it('an area worked in before stays on the relief it was made by, as its hand detail stands over that', () => {
