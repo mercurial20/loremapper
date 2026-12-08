@@ -814,8 +814,9 @@ function tooLarge(what: SettlementKind, built: [number, number][][], s: Scale): 
   const most = DRAWN_ACROSS_M[drawnSizeOf(what)];
   const across = acrossM(built, s);
   if (across <= most) return false;
-  const km = (m: number) => formatNumber(m / 1000, 1);
-  useEditor.getState().notify(what === 'town' && drawnSizeOf(what) !== 'metropolis' ? t('Built ground for this size is at most {most} km across, and this would be {across} km: draw it smaller, or choose a larger town.', { most: km(most), across: km(across) }) : t('Built ground for this is at most {most} km across, and this would be {across} km: draw it smaller.', { most: km(most), across: km(across) }), 'error');
+  // (how large it would be, told up to a tenth: never as the most it may be, when it is more)
+  const km = (m: number, up = false) => formatNumber((up ? Math.ceil(m / 100) : Math.floor(m / 100)) / 10, 1);
+  useEditor.getState().notify(what === 'town' && drawnSizeOf(what) !== 'metropolis' ? t('Built ground for this size is at most {most} km across, and this would be {across} km: draw it smaller, or choose a larger town.', { most: km(most), across: km(across, true) }) : t('Built ground for this is at most {most} km across, and this would be {across} km: draw it smaller.', { most: km(most), across: km(across, true) }), 'error');
   return true;
 }
 
