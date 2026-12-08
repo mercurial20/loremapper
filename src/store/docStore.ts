@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { history } from '../model/history';
+import { contentBytes } from '../model/plots';
 import { track } from '../analytics';
 import { useEditor } from './editorStore';
 import {
@@ -62,10 +63,14 @@ export const useDoc = create<DocState>((set, get) => ({
     set({ doc, revision: get().revision + 1 });
     let after = content(doc);
     const apply = (c: Content) => set((s) => ({ doc: { ...s.doc, ...c }, revision: s.revision + 1 }));
+    // (what the step holds that nothing else does: the places whose content it made anew; a city
+    // built again holds megabytes, and the history is bounded by what its steps hold)
+    let cost = 2048;
+    if (after.areas !== before.areas) for (const [id, a] of Object.entries(after.areas)) if (a.content !== before.areas[id]?.content) cost += contentBytes(a);
     history.push({
       label,
       mergeKey,
-      cost: 2048,
+      cost,
       undo: () => apply(before),
       redo: () => apply(after),
       refresh() {

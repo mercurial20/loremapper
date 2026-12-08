@@ -46,6 +46,17 @@ export function plotsOf(area: DetailArea | undefined): Record<string, Plot> {
   return (c.data as { plots?: Record<string, Plot> }).plots ?? {};
 }
 
+/** What a building or a plot holds in memory, about (its outline, its kind, its links): for bounding the history (see docStore). */
+const THING_BYTES = 800;
+
+/** About how many bytes what stands in a place holds in memory. */
+export function contentBytes(area: DetailArea | undefined): number {
+  const c = area?.content;
+  if (!c || c.format !== PLACE_FORMAT) return 0;
+  const d = c.data as { buildings?: object; plots?: object };
+  return (Object.keys(d.buildings ?? {}).length + Object.keys(d.plots ?? {}).length) * THING_BYTES;
+}
+
 /** Whether anything stands in a place: a building or a plot. */
 export function builtOn(area: DetailArea | undefined): boolean {
   const c = area?.content;
