@@ -23,6 +23,11 @@ const USES: { value: PlotUse; label: string }[] = [
   { value: 'apiary', label: N_('Apiary') },
   { value: 'racks', label: N_('Drying racks') },
   { value: 'jetty', label: N_('Jetty') },
+  { value: 'churchyard', label: N_('Churchyard') },
+  { value: 'cloister', label: N_('Cloister garden') },
+  { value: 'pleasance', label: N_('Pleasure garden') },
+  { value: 'vineyard', label: N_('Vineyard') },
+  { value: 'fair', label: N_('Fairground') },
 ];
 const CROPS = [N_('Ripe grain'), N_('Ploughland'), N_('Fallow'), N_('Young corn'), N_('Stubble'), N_('Hay meadow')];
 

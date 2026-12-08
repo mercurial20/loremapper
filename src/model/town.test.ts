@@ -544,4 +544,49 @@ describe('a town planned', () => {
       if (c.walls) expect(lines.some((pts) => pts.filter((p) => walls.some((w) => off(p, w) < 14)).length > 40)).toBe(true);
     }
   }, 120000);
+
+  it('has its open ground: a churchyard about its churches, a garth within its monastery, a garden by its castle and its lords\' houses, a fairground before a gate, gardens and vineyards on the ground within its wall that was not built on', () => {
+    const plan = planTown(env({ size: 'city', walls: true, seed: 'open-city', groundAt: (x) => 100 + 0.02 * (x - 500) * s.mx }))!;
+    const of = (use: string) => plan.plots.filter((p) => p.use === use);
+    const roads = plan.streets.map((st) => lineOf(st, s));
+    const walls = plan.buildings.filter((b) => b.kind === 'wall');
+    // (within the wall: nearer the middle than the wall's nearest piece the same way)
+    const within = (p: { x: number; y: number }) => {
+      const [u, v] = m(p.x, p.y);
+      const a = Math.atan2(v, u);
+      const wall = walls.map((w) => m(w.x, w.y)).filter(([wu, wv]) => Math.abs(Math.atan2(Math.sin(Math.atan2(wv, wu) - a), Math.cos(Math.atan2(wv, wu) - a))) < 0.2);
+      return wall.length > 0 && wall.every(([wu, wv]) => Math.hypot(wu, wv) > Math.hypot(u, v));
+    };
+    // ---- a churchyard about most of its churches, the church in it
+    const churches = plan.buildings.filter((b) => b.kind === 'church' || b.kind === 'chapel');
+    const yards = of('churchyard');
+    expect(yards.length).toBeGreaterThanOrEqual(Math.ceil(churches.length / 2));
+    for (const y of yards) expect(churches.some((c) => overlaps(c, planOf(y), s, 0))).toBe(true);
+    // ---- the monastery's garth within its ranges
+    const monasteries = plan.buildings.filter((b) => b.kind === 'monastery');
+    expect(monasteries.length).toBeGreaterThan(0);
+    for (const b of monasteries) expect(of('cloister').some((g) => Math.hypot(...m(g.x, g.y).map((v, i) => v - m(b.x, b.y)[i])) < 3)).toBe(true);
+    // ---- a pleasure garden behind a castle or a manor, beside it and not under it
+    const lords = plan.buildings.filter((b) => b.kind === 'castle' || b.kind === 'manor');
+    expect(of('pleasance').length).toBeGreaterThan(0);
+    for (const g of of('pleasance')) {
+      expect(lords.some((b) => overlaps(b, planOf(g), s, 1.5))).toBe(true);
+      expect(lords.some((b) => overlaps(b, planOf(g), s, -0.3))).toBe(false);
+    }
+    // ---- a fairground out of the town, before a gate by a street out of the square
+    const fair = of('fair');
+    expect(fair.length).toBe(1);
+    expect(within(fair[0])).toBe(false);
+    expect(roads.some((r) => r.halfM >= 3 && (nearestOnRoad(r, s, fair[0].x, fair[0].y)?.d ?? 99) < fair[0].d / 2 + 8)).toBe(true);
+    // ---- gardens on the ground within the wall that no house was built on
+    const loose = plan.plots.filter((p) => (p.use === 'garden' || p.use === 'orchard' || p.use === 'vineyard') && !p.house && within(p));
+    expect(loose.length).toBeGreaterThan(3);
+    // ---- none of the open ground on a street, nor under a building but its own
+    const own = (g: { use: string }, b: Building) => (g.use === 'churchyard' && (b.kind === 'church' || b.kind === 'chapel')) || (g.use === 'cloister' && b.kind === 'monastery') || b.kind === 'well' || b.kind === 'fountain';
+    for (const g of [...yards, ...of('cloister'), ...of('pleasance'), ...fair, ...loose]) {
+      if (g.use !== 'cloister') expect(onRoad(planOf(g), roads, s), `${g.use} on a street`).toBe(false);
+      const under = plan.buildings.filter((b) => !own(g, b) && overlaps(b, planOf(g), s, -0.2));
+      expect(under.map((b) => b.kind ?? 'house'), `${g.use} under buildings`).toEqual([]);
+    }
+  }, 60000);
 });

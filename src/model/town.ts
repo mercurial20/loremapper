@@ -1073,16 +1073,26 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   const made: Building[] = [];
   /** The small squares of a city's parishes: kept clear as the market square is. */
   const parishes: Plot[] = [];
+  /** The open ground that goes with a building or with the town, kept clear as the squares are: a churchyard, a cloister's garden, a great house's garden, the fairground (see groundOf). */
+  const grounds: Plot[] = [];
   const near = new Near(s);
   for (const b of env.buildings) if (farM(b.x, b.y) < 1200) near.add(b);
   /** The harbour's open ground, kept clear as the squares are: the lengths of its wharf, the shipwright's timber yard; and its piers. */
   const wharf: Plot[] = [];
   const piers: Plot[] = [];
+  /** Whether a building or a plot lies too far from a plot to meet it: farther apart, either way, than both their half diagonals and a gap (asked first, for to ask whether two meet is dear and a town asks it of thousands). */
+  const apart = (b: { x: number; y: number; w: number; d: number }, o: { x: number; y: number; w: number; d: number }, gap: number): boolean => {
+    const reach = (Math.hypot(b.w, b.d) + Math.hypot(o.w, o.d)) / 2 + gap;
+    return Math.abs(o.x - b.x) * s.mx > reach || Math.abs(o.y - b.y) * s.my > reach;
+  };
+  /** Whether a building or a plot meets any of these plots. */
+  const meets = (b: Building, list: Plot[], gap: number): boolean => list.some((o) => !apart(b, o, gap) && overlaps(b, planOf(o), s, gap));
   const free = (b: Building, row: Building[] = [], gap = 1, onSquare = false): boolean =>
     env.inPlace(b.x, b.y) &&
-    (onSquare || !overlaps(b, lot, s, 0.5)) &&
+    (onSquare || apart(b, lot, 0.5) || !overlaps(b, lot, s, 0.5)) &&
     (onSquare || !wharf.some((o) => Math.abs(o.x - b.x) * s.mx < 40 && Math.abs(o.y - b.y) * s.my < 40 && overlaps(b, planOf(o), s, 0.5))) &&
-    !parishes.some((o) => overlaps(b, planOf(o), s, 0.5)) &&
+    !meets(b, parishes, 0.5) &&
+    !meets(b, grounds, 0.5) &&
     !near.about(b, made).some((o) => overlaps(b, o, s, gap)) &&
     !row.some((o) => overlaps(b, o, s, gap)) &&
     !onRoad(b, roads, s) &&
@@ -1103,6 +1113,72 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     made.pop();
     const turned = { ...b, rot: head };
     made.push(free(turned) ? turned : b);
+  };
+  /** Whether open ground may lie there: on dry ground of the place, within as many walls as `zone` says and clear of them, off the streets and the squares, clear of every building but its own and of every other ground. */
+  const groundFree = (p: Plot, zone: number, owner: Building | null): boolean => {
+    const plan = planOf(p);
+    if (!env.inPlace(p.x, p.y) || inWater(plan, s, env.wetAt) || onRoad(plan, roads, s) || overlaps(plan, lot, s, 0.5)) return false;
+    const c = Math.cos(p.rot);
+    const n = Math.sin(p.rot);
+    for (const [fu, fv] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 0]]) {
+      const x = p.x + ((fu * p.w) / 2 * c - (fv * p.d) / 2 * n) / s.mx;
+      const y = p.y + ((fu * p.w) / 2 * n + (fv * p.d) / 2 * c) / s.my;
+      if (!env.inPlace(x, y) || withinWall(x, y) !== zone || byWall(x, y, 4)) return false;
+    }
+    if (meets(plan, parishes, 1) || meets(plan, wharf, 1) || meets(plan, piers, 1) || meets(plan, grounds, 1)) return false;
+    return !near.about(p, made, Math.hypot(p.w, p.d) / 2 + 30).some((o) => o !== owner && !apart(plan, o, 0.8) && overlaps(plan, o, s, 0.8));
+  };
+  /**
+   * The open ground that goes with a building, laid by it: behind it, away from the street it stands by, as broad as it and so
+   * much more on either side. `about`: the building is in it, at its front (a churchyard about its church); else it begins at
+   * the building's back. `ways`: so many of its sides are tried, the one away from the street
+   * first, then its flanks, then its front. The first of the sizes asked that has room (see groundFree) is kept; null: none.
+   */
+  const groundOf = (b: Building, use: PlotUse, backs: number[], sides: number[], about: boolean, ways = 1): Plot | null => {
+    let street: { x: number; y: number; d: number } | null = null;
+    for (const line of [...edges, ...roads]) {
+      const to = nearestOnRoad(line, s, b.x, b.y, 80);
+      if (to && to.d <= 80 && (!street || to.d < street.d)) street = to;
+    }
+    const away = street ? Math.atan2((b.y - street.y) * s.my, (b.x - street.x) * s.mx) : b.rot + Math.PI / 2;
+    const cr = Math.cos(b.rot);
+    const sr = Math.sin(b.rot);
+    const du = Math.cos(away) * cr + Math.sin(away) * sr;
+    const dv = -Math.cos(away) * sr + Math.sin(away) * cr;
+    // (its sides: 0 the end along its length, 1 the side across it, 2 and 3 the others; the one away from the street first)
+    const first = Math.abs(du) > Math.abs(dv) ? (du > 0 ? 0 : 2) : dv > 0 ? 1 : 3;
+    const zone = withinWall(b.x, b.y);
+    // (of the sizes that have room the largest, and none more than twice and a half as long as it is broad: a garden, not a strip)
+    let best: Plot | null = null;
+    for (const k of [0, 1, 3, 2].slice(0, ways)) {
+      const side = (first + k) % 4;
+      const alongW = side % 2 === 0;
+      const sign = side < 2 ? 1 : -1;
+      const half = alongW ? b.w / 2 : b.d / 2;
+      const other = alongW ? b.d / 2 : b.w / 2;
+      for (const back of backs)
+        for (const aside of sides) {
+          const lo = about ? -half : half + 0.6;
+          const hi = half + back;
+          const wide = 2 * (other + aside);
+          if (Math.max(hi - lo, wide) > 2.5 * Math.min(hi - lo, wide) || (best && (hi - lo) * wide <= best.w * best.d)) continue;
+          const mid = ((lo + hi) / 2) * sign;
+          const [ou, ov] = alongW ? [mid, 0] : [0, mid];
+          const plot: Plot = { id: '', x: b.x + (ou * cr - ov * sr) / s.mx, y: b.y + (ou * sr + ov * cr) / s.my, w: alongW ? hi - lo : wide, d: alongW ? wide : hi - lo, rot: b.rot, use };
+          if (groundFree(plot, zone, b)) best = plot;
+        }
+    }
+    if (!best) return null;
+    best.id = env.newId();
+    grounds.push(best);
+    return best;
+  };
+  /** A great house's garden by it: walks, lawns and beds of flowers, a fountain, trees along its hedge (the castle's, the manor's: the pleasure garden of the Middle Ages, the hortus deliciarum, before the gardens of the Renaissance laid it out larger). */
+  const pleasance = (b: Building): Plot | null => groundOf(b, 'pleasance', [44, 34, 26, 18], [8, 4, 0], false, 4);
+  /** A churchyard about a church: the parish was buried about its church, within a low wall, the church in its midst a little nearer the street. */
+  const churchyard = (b: Building | undefined): void => {
+    if (!b || !isTemple(b.kind) || (env.style?.faith ?? 'church') !== 'church') return;
+    groundOf(b, 'churchyard', b.kind === 'chapel' ? [12, 8, 5] : [26, 20, 14, 9, 5], [10, 7, 4, 2, 0], true, 3);
   };
 
   // ---- the wall's pieces: a gatehouse where a street out of the square goes through, towers at its other corners, lengths of wall between; a castle on its highest ground
@@ -1157,6 +1233,7 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       const castle: Building = { id: env.newId(), ...kindOf('castle')!.shape, kind: 'castle', x: t.x, y: t.y, rot: down + Math.PI, ...stone };
       if (!free(castle)) continue;
       made.push(castle);
+      pleasance(castle);
       const gate: [number, number] = [t.x + (Math.cos(down) * (castle.w / 2 + 5)) / s.mx, t.y + (Math.sin(down) * (castle.w / 2 + 5)) / s.my];
       // (straight down to the town: left to itself a lane turns along the slope, and would run round the hill)
       const lane = lay(gate, down, 260, false, 'straight');
@@ -1180,6 +1257,7 @@ export function planTown(env: VillageEnv): VillagePlan | null {
         const castle: Building = { id: env.newId(), ...kindOf('castle')!.shape, kind: 'castle', x: cx + (hu * inward) / s.mx, y: cy + (hv * inward) / s.my, rot: Math.atan2(hv, hu), ...stone };
         if (!free(castle)) continue;
         made.push(castle);
+        pleasance(castle);
         break place;
       }
   }
@@ -1217,7 +1295,12 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   // (a market that is a street has no room in its midst for a hall: it stands by its side)
   if (!hasHall) beside('markethall', [[1, 0.5], [3, 0.5], [0, 0.3], [2, 0.7]]);
   const hasTemple = beside('church', [[0, 0.5], [2, 0.5]], { cover: 'slate' });
-  if (hasTemple) hallow();
+  // (its churchyard is laid when the harbour is: the quay's corner is the customs house's)
+  let mainChurch: Building | undefined;
+  if (hasTemple) {
+    hallow();
+    mainChurch = made[made.length - 1];
+  }
   beside('townhall', [[1, 0.5], [2, 0.2], [0, 0.2]], { cover: 'slate' });
   beside('guildhall', [[3, 0.5], [2, 0.5], [0, 0.85]], { cover: 'slate' });
   const inns = [beside('inn', [[2, 0.3], [0, 0.8]])];
@@ -1335,6 +1418,8 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     }
   }
 
+  churchyard(mainChurch);
+
   // ---- what a town has beside houses, each where it belongs: stables by the ways out, barracks under the wall, a monastery and a hospital at the town's edge
   /**
    * Whether a street of the town is at hand: one within so many metres, the way to it dry. What the town builds for
@@ -1362,13 +1447,26 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     return null;
   };
   // (a house of prayer too great for a side of the square stands a little off it, the nearest it has room)
-  if (!hasTemple && about('church', Math.hypot(hw, hd) + 12, CORE_M * 1.6, { cover: 'slate' })) hallow();
+  if (!hasTemple && about('church', Math.hypot(hw, hd) + 12, CORE_M * 1.6, { cover: 'slate' })) {
+    hallow();
+    churchyard(made[made.length - 1]);
+  }
   // (an inn too large for a side of the square, a caravanserai, stands farther out, by a way into the town)
   for (const stands of inns) if (!stands) about('inn', CORE_M * 0.75, TOWN_M * 0.95);
   // (the house of those who have left the world: a monastery, the schools of the mosque, a second temple; those who pray to the sky have none)
   const cloister = !env.style || env.style.faith === 'church' ? 'monastery' : env.style.faith === 'mosque' ? 'guildhall' : env.style.faith === 'temple' ? 'church' : null;
   for (let k = 0; k < size.great; k++) {
-    if (cloister) about(cloister, TOWN_M * 0.6, TOWN_M * 0.93, { cover: 'slate' });
+    const house = cloister ? about(cloister, TOWN_M * 0.6, TOWN_M * 0.93, { cover: 'slate' }) : null;
+    if (house?.kind === 'monastery') {
+      // (its cloister: the garth within its four ranges, quartered by paths with a well in the midst; behind it the monks'
+      // garden, and an orchard by its side, within the precinct's wall)
+      const c = Math.cos(house.rot);
+      const n = Math.sin(house.rot);
+      const v = 0.04 * house.d;
+      grounds.push({ id: env.newId(), x: house.x - (v * n) / s.mx, y: house.y + (v * c) / s.my, w: house.w * 0.6 - 1, d: house.d * 0.52 - 1, rot: house.rot, use: 'cloister' });
+      groundOf(house, 'garden', [26, 19, 13], [0, -6], false, 3);
+      groundOf(house, 'orchard', [34, 24, 16], [2, -4], false, 3);
+    }
     about('barracks', TOWN_M * 0.77, TOWN_M, { cover: 'slate' });
     about('stable', TOWN_M * 0.7, TOWN_M * 0.98);
     about('stable', TOWN_M * 0.7, TOWN_M * 0.98);
@@ -1376,6 +1474,42 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     if (k) about('guildhall', CORE_M * 0.6, CORE_M * 1.3, { cover: 'slate' });
     if (k) about('warehouse', CORE_M * 0.8, TOWN_M * 0.8);
     if (k) about('inn', CORE_M * 0.7, TOWN_M * 0.9);
+  }
+  // ---- the town houses of the nobility: a manor within the town, a garden behind it (the hôtels of a French city, the Höfe of
+  // a German one: a lord kept a house in the town he held his court or his market in); a market town has one at most
+  const manors = env.size === 'city' ? 2 : env.size === 'metropolis' ? 4 : rnd() < 0.5 ? 1 : 0;
+  for (let k = 0; k < manors && !medina; k++) {
+    const manor = about('manor', CORE_M * 0.75, TOWN_M * 0.85, { cover: rnd() < 0.5 ? 'slate' : cover });
+    if (manor) pleasance(manor);
+  }
+  // ---- the fairground before a gate: the field the beasts were driven to and sold on, at the fairs of the year, out of the
+  // streets; a town's by the road out of one of its gates, a great city's by two. A town without a wall has it at its edge.
+  const fairs = env.size === 'metropolis' ? 2 : 1;
+  const ways = lines.filter((l) => streets.find((st) => st.id === l.id)?.main).sort(() => rnd() - 0.5);
+  for (const way of ways) {
+    if (grounds.filter((g) => g.use === 'fair').length >= fairs) break;
+    const pts = metresOf(way);
+    // (from where the street has left the town behind it: past its wall, or past where its houses are a town's)
+    const out = pts.findIndex(([u, v]) => (rings.length ? withinWall(cx + u / s.mx, cy + v / s.my) === 0 && Math.hypot(u, v) > WALL_M * 0.8 : Math.hypot(u, v) > TOWN_M * 0.85));
+    if (out < 0) continue;
+    let gone = 0;
+    fair: for (let k = out + 1; k < pts.length - 1; k++) {
+      gone += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
+      if (gone < 24 || gone % 12 > 4) continue;
+      if (gone > 170) break;
+      const a = Math.atan2(pts[k + 1][1] - pts[k - 1][1], pts[k + 1][0] - pts[k - 1][0]);
+      const w = 60 + rnd() * 30;
+      const d = 38 + rnd() * 16;
+      for (const side of [1, -1]) {
+        const off = d / 2 + STREET_M / 2 + 3;
+        const [u, v] = [pts[k][0] - Math.sin(a) * off * side, pts[k][1] + Math.cos(a) * off * side];
+        const plot: Plot = { id: '', x: cx + u / s.mx, y: cy + v / s.my, w, d, rot: a, use: 'fair' };
+        if (byWall(plot.x, plot.y, 30) || !groundFree(plot, 0, null)) continue;
+        plot.id = env.newId();
+        grounds.push(plot);
+        break fair;
+      }
+    }
   }
   // ---- a city's parishes: each a small square of its own some way out, with its church and its well
   for (let k = 0; k < size.parishes; k++) {
@@ -1400,6 +1534,7 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       if (!free(church)) continue;
       made.push(church);
       hallow();
+      churchyard(made[made.length - 1]);
       break;
     }
     const well: Building = { id: env.newId(), ...kind('well'), x: place.x, y: place.y, rot: 0 };
@@ -1561,7 +1696,7 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   }
 
   // ---- behind every house its plot: a yard in the middle of the town, a garden farther out, a village's plot at its edge
-  const plots: Plot[] = [square, ...parishes, ...wharf, ...piers];
+  const plots: Plot[] = [square, ...parishes, ...wharf, ...piers, ...grounds];
   // (plots near a plot are found as buildings near a building are: a city has thousands)
   const lots = new Near(s);
   const taken: Building[] = [];
@@ -1579,8 +1714,8 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       const off = back.back + 0.6 + depth / 2;
       const plot: Plot = { id: env.newId(), x: b.x + ((back.ox / back.len) * off) / s.mx, y: b.y + ((back.oy / back.len) * off) / s.my, w: z === 2 ? back.front : back.front - 4, d: depth, rot: back.rot, use, house: b.id };
       const plan = planOf(plot);
-      if (!env.inPlace(plot.x, plot.y) || inWater(plan, s, env.wetAt) || onRoad(plan, roads, s) || overlaps(plan, lot, s, 0.5)) continue;
-      if (parishes.some((o) => overlaps(plan, planOf(o), s, 0.5))) continue;
+      if (!env.inPlace(plot.x, plot.y) || inWater(plan, s, env.wetAt) || onRoad(plan, roads, s) || (!apart(plan, lot, 0.5) && overlaps(plan, lot, s, 0.5))) continue;
+      if (meets(plan, parishes, 0.5) || meets(plan, grounds, 0.5)) continue;
       if (near.about(plot, made).some((o) => o.id !== b.id && overlaps(plan, o, s, 0)) || lots.about(plot, taken).some((o) => overlaps(plan, o, s, 0))) continue;
       plots.push(plot);
       taken.push(plan);
@@ -1631,6 +1766,46 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       if (!byWater.length) break water;
     }
   trades({ env, eco, rnd, made, plots, free: (b) => free(b), cover, tone: tones[0], reach });
+
+  // ---- the ground within the walls that no street reached and no house was built on: gardens, orchards and vineyards. A
+  // walled town was never built up to its wall all round: it walled in more than it built on, for the town to grow into and to
+  // feed itself behind its wall in a siege, and its gardens lay within (Cologne's wall of 1180 held a third of its ground in
+  // gardens and vineyards for six hundred years). A medina has its gardens outside, by the water.
+  if (rings.length && !medina) {
+    const vines = (env.style?.culture ?? 'west') !== 'highland' && eco.arable >= 0.3 ? 0.3 : 0;
+    const uses: [PlotUse, number][] = [['orchard', 0.4], ['garden', 0.35], ['vineyard', vines]];
+    const plans = new Near(s);
+    const held = plots.map(planOf);
+    let most = 0;
+    for (const ring of rings) for (const [u, v] of ring) most = Math.max(most, Math.hypot(u, v));
+    const STEP = 9;
+    for (let v = -most; v <= most; v += STEP)
+      for (let u = -most; u <= most; u += STEP) {
+        const x = cx + u / s.mx;
+        const y = cy + v / s.my;
+        if (!withinWall(x, y) || byWall(x, y, 7) || !env.inPlace(x, y) || env.wetAt(x, y)) continue;
+        // (open ground: no building, street or plot within a few metres)
+        const probe: Building = { id: '', x, y, w: 12, d: 12, rot: 0, storeys: 1, roof: 'flat', cover: 'turf' };
+        if (near.about(probe, made, 30).some((o) => !apart(probe, o, 1) && overlaps(probe, o, s, 1)) || plans.about(probe, held, 60).some((o) => !apart(probe, o, 0.5) && overlaps(probe, o, s, 0.5)) || onRoad(probe, roads, s)) continue;
+        // (laid square to the street nearest it, as its neighbours are)
+        let to: { d: number; tx: number; ty: number } | null = null;
+        for (const line of roads) {
+          const n = nearestOnRoad(line, s, x, y, 80);
+          if (n && n.d <= 80 && (!to || n.d < to.d)) to = n;
+        }
+        const turn = to ? Math.atan2(to.ty, to.tx) : rot;
+        const use = pick(uses, rnd());
+        for (const [w, d] of [[46, 34], [36, 28], [28, 22], [22, 17], [16, 13]]) {
+          const plot: Plot = { id: '', x, y, w, d, rot: turn, use };
+          const plan = planOf(plot);
+          if (plans.about(plot, held, 60).some((o) => !apart(plan, o, 0.5) && overlaps(plan, o, s, 0.5)) || !groundFree(plot, withinWall(x, y), null)) continue;
+          plot.id = env.newId();
+          plots.push(plot);
+          held.push(plan);
+          break;
+        }
+      }
+  }
 
   // (the fields keep out of the town: outside a round about its middle; of a town whose ground was drawn, outside what was drawn, see planFields)
   return { streets, buildings: gone.size ? made.filter((b) => !gone.has(b)) : made, plots, economy: eco, form, fields: { x: cx, y: cy, rM: Math.min(size.fieldsM, Math.max(620, reach * 1.4 + 260)) * fieldsReach(eco) + 20, turn: rot, innerM: chief ? 0 : (rings.length ? WALL_M : TOWN_M) + 20, ...(newTown ? { keepOut: [newTown.map(([u, v]): [number, number] => [cx + u / s.mx, cy + v / s.my])] } : {}) } };

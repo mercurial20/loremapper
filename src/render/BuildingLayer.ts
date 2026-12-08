@@ -35,7 +35,8 @@ in vec4 vColor;
 // metres along the eaves and down the slope, and the roofing's pattern (0: none); on a plot: metres
 // from its corner along it and across, and what it is (6 a kitchen garden, 7 an orchard, 8 a pen,
 // 10 the green, 11 to 16 a strip of the common fields by its crop, 17 a woodyard, 18 an apiary,
-// 19 drying racks, 20 a paddock, 21 a jetty, 22 a market square, 23 a town house's yard)
+// 19 drying racks, 20 a paddock, 21 a jetty, 22 a market square, 23 a town house's yard, 24 a churchyard,
+// 25 a cloister's garden, 26 a great house's garden, 27 a vineyard, 28 a fairground)
 in vec3 vPat;
 // a plot's sides, metres, and a number of its own (its chances)
 in vec3 vExt;
@@ -216,12 +217,99 @@ vec4 plotGround(vec2 p, vec2 size, float kind, vec3 base, float seed, float mpp)
     col = mix(col, vec3(0.68, 0.64, 0.56), smoothstep(0.45, 0.7, cloud(q / 11.0 + 20.0)) * 0.5);
     col = mix(col, grass * 0.9, smoothstep(0.6, 0.85, soft(q / 1.7 + 40.0)) * (1.0 - smoothstep(0.5, 3.5, edge)) * 0.7);
     cover = smoothstep(0.0, 1.0, edge + wander * 0.5);
-  } else if (kind > 22.5) {
+  } else if (kind > 22.5 && kind < 23.5) {
     // the yard behind a town house: trodden earth, a woodpile, a midden, weeds along the walls
     col = mix(SOIL * 1.45, vec3(0.58, 0.52, 0.4), 0.4 + 0.3 * stand) * (0.92 + 0.16 * crumb);
     col = mix(col, grass * 0.92, smoothstep(0.55, 0.8, soft(q / 1.9 + 30.0)) * 0.55);
     col = mix(col, SOIL * 0.8, smoothstep(0.8, 0.9, soft(q / 2.3 + 60.0)) * 0.6);
     cover = smoothstep(0.0, 0.8, edge);
+  } else if (kind > 23.5 && kind < 24.5) {
+    // a churchyard: grass kept short, the graves in rows (a mound and a stone at its head), a path through, a yew or two
+    col = grass * 1.02 * (0.95 + 0.08 * stand);
+    vec2 gs = vec2(1.5, 2.9);
+    vec2 gc = floor(p / gs);
+    vec2 gp = fract(p / gs) * gs;
+    float inner = step(1.6, edge);
+    float path = 1.0 - smoothstep(0.7, 1.0, abs(p.x - size.x * 0.5));
+    float grave = step(0.38, hash(gc + seed * 11.0)) * inner * (1.0 - path);
+    float close = clamp(1.0 - mpp / 0.35, 0.0, 1.0);
+    float mound = (1.0 - smoothstep(0.32, 0.42, abs(gp.x - 0.75))) * (1.0 - smoothstep(0.85, 1.0, abs(gp.y - 1.55))) * grave;
+    col = mix(col, grass * 0.86, mound * (0.4 + 0.6 * close));
+    float stone = (1.0 - smoothstep(0.24, 0.3, abs(gp.x - 0.75))) * (1.0 - smoothstep(0.08, 0.14, abs(gp.y - 0.45))) * grave;
+    col = mix(col, vec3(0.66, 0.65, 0.62) * (0.88 + 0.2 * hash(gc + 3.0)), stone * (0.35 + 0.65 * close));
+    col = mix(col, mix(SOIL * 1.4, vec3(0.62, 0.58, 0.5), 0.5), path * 0.85);
+    // (a yew here and there, dark, with its shade)
+    vec2 ys = vec2(9.0);
+    vec2 yc = floor(p / ys);
+    vec2 yp = (fract(p / ys) - 0.5) * ys;
+    float yew = step(0.8, hash(yc + seed * 5.0)) * step(3.0, edge);
+    col *= 1.0 - 0.3 * (1.0 - smoothstep(1.4, 2.2, length(yp - vec2(0.7, 0.8)))) * yew;
+    col = mix(col, vec3(0.15, 0.27, 0.15) * (0.85 + 0.3 * soft(q / 0.5)), (1.0 - smoothstep(1.5, 1.9, length(yp))) * yew);
+  } else if (kind > 24.5 && kind < 25.5) {
+    // a cloister's garden: four quarters of beds of herbs within a path round and a cross of paths, a well in the middle
+    vec2 m = size * 0.5;
+    float paths = min(min(abs(p.x - m.x), abs(p.y - m.y)) - 0.8, edge - 1.5);
+    float onPath = 1.0 - smoothstep(-0.1, 0.1, paths);
+    float bedM = 1.6;
+    float bed = floor((p.y < m.y ? p.y : size.y - p.y) / bedM);
+    float inBed = smoothstep(0.2, 0.35, fract((p.y < m.y ? p.y : size.y - p.y) / bedM) * bedM) * (1.0 - smoothstep(bedM - 0.35, bedM - 0.2, fract((p.y < m.y ? p.y : size.y - p.y) / bedM) * bedM));
+    float quarter = (p.x < m.x ? 0.0 : 1.0) + (p.y < m.y ? 0.0 : 2.0);
+    vec3 herb = mix(vec3(0.36, 0.48, 0.27), vec3(0.5, 0.55, 0.33), hash(vec2(bed, quarter + seed)));
+    herb = mix(herb, vec3(0.58, 0.48, 0.62), step(0.85, hash(vec2(bed + 7.0, quarter))) * 0.6);
+    vec3 beds = mix(SOIL * 1.05, herb * (0.9 + 0.2 * tuft), mix(inBed, 0.7, clamp(mpp / 0.6, 0.0, 1.0)));
+    col = mix(beds, mix(vec3(0.7, 0.66, 0.57), grass, 0.15) * (0.94 + 0.1 * crumb), onPath);
+    float r = length(p - m);
+    col = mix(col, vec3(0.6, 0.59, 0.56), 1.0 - smoothstep(1.3, 1.45, r));
+    col = mix(col, vec3(0.16, 0.2, 0.22), 1.0 - smoothstep(0.7, 0.85, r));
+  } else if (kind > 25.5 && kind < 26.5) {
+    // a great house's garden: lawns about a cross of gravel walks, beds of flowers in each, trees along the walk round it, a fountain
+    vec2 m = size * 0.5;
+    vec3 lawn = GRASS * vec3(0.95, 1.08, 0.92) * (0.96 + 0.08 * tuft);
+    float walks = min(min(abs(p.x - m.x), abs(p.y - m.y)) - 1.2, edge - 3.6);
+    float onWalk = (1.0 - smoothstep(-0.1, 0.1, walks)) * step(2.2, edge);
+    vec2 qd = abs(p - m) - vec2(1.2);
+    vec2 qs = max(m - vec2(4.8), vec2(0.5));
+    vec2 bc = (qd - qs * 0.5) / max(qs * 0.5, vec2(0.01));
+    float inFlowers = step(max(abs(bc.x), abs(bc.y)), 0.55) * step(0.0, qd.x) * step(0.0, qd.y);
+    vec3 bloom = mix(vec3(0.72, 0.3, 0.3), vec3(0.85, 0.8, 0.45), step(0.5, hash(floor(p / 0.5) + seed)));
+    bloom = mix(bloom, vec3(0.85, 0.85, 0.82), step(0.75, hash(floor(p / 0.5) + seed + 9.0)));
+    vec3 flowers = mix(vec3(0.3, 0.45, 0.24), bloom, step(0.55, hash(floor(p / 0.5) + seed + 4.0)) * clamp(1.0 - mpp / 0.4, 0.25, 1.0));
+    col = mix(lawn, flowers, inFlowers);
+    col = mix(col, vec3(0.74, 0.7, 0.6) * (0.94 + 0.1 * crumb), onWalk);
+    // (the trees along the walk round it, a crown every six metres)
+    float along = abs(edge - 2.4);
+    float t = (p.x < 2.9 || size.x - p.x < 2.9) ? p.y : p.x;
+    vec2 tp = vec2(along, (fract(t / 6.0) - 0.5) * 6.0);
+    float crown = (1.0 - smoothstep(1.5, 1.9, length(tp))) * step(edge, 4.5);
+    col *= 1.0 - 0.25 * (1.0 - smoothstep(1.4, 2.2, length(tp - vec2(0.6, 0.8)))) * step(edge, 5.0);
+    col = mix(col, vec3(0.24, 0.4, 0.2) * (0.85 + 0.3 * soft(q / 0.5)), crown);
+    float r = length(p - m);
+    col = mix(col, vec3(0.66, 0.64, 0.6), 1.0 - smoothstep(2.0, 2.2, r));
+    col = mix(col, vec3(0.3, 0.42, 0.5), 1.0 - smoothstep(1.4, 1.6, r));
+  } else if (kind > 26.5 && kind < 27.5) {
+    // a vineyard: the vines in rows on bare soil, grass between, each stock and its leaves a knot along the row
+    float rowM = 1.9;
+    float rr = (fract(p.y / rowM) - 0.5) * rowM;
+    float stockAt = (fract(p.x / 1.15) - 0.5) * 1.15;
+    vec3 ground = mix(SOIL * 1.12, grass * 0.95, 0.35 + 0.4 * tuft);
+    float leaf = 1.0 - smoothstep(0.35, 0.6, length(vec2(stockAt * 0.7, rr)) + 0.25 * (soft(q / 0.4) - 0.5));
+    float far = clamp(mpp / 0.5, 0.0, 1.0);
+    leaf = mix(leaf, (1.0 - smoothstep(0.25, 0.6, abs(rr))) * 0.85, far);
+    vec3 vine = mix(vec3(0.27, 0.4, 0.2), vec3(0.4, 0.5, 0.25), hash(floor(p / vec2(1.15, rowM)) + seed));
+    col = mix(ground, vine, leaf * step(1.0, edge));
+    cover = smoothstep(0.0, 1.0, edge + wander);
+  } else if (kind > 27.5 && kind < 28.5) {
+    // a fairground: grass worn by beasts and feet, ruts of the carts across it, hurdles penning the beasts in rows at one side
+    col = mix(grass * 1.02, SOIL * 1.35 * (0.92 + 0.16 * crumb), clamp(smoothstep(0.42, 0.75, cloud(q / 8.0)) * 0.8 + 0.15, 0.0, 0.85));
+    float rut = 1.0 - smoothstep(0.15, 0.35, abs(fract((p.x + 0.35 * p.y + 8.0 * soft(q / 30.0)) / 9.0) - 0.5) * 9.0 - 0.4);
+    col = mix(col, SOIL * 0.9, rut * 0.4 * clamp(1.0 - mpp / 0.8, 0.0, 1.0));
+    vec2 pen = vec2(4.2, 4.2);
+    vec2 pp = fract(p / pen) * pen;
+    float penned = step(p.y, size.y * 0.35) * step(2.0, edge);
+    float hurdle = (1.0 - smoothstep(0.08, 0.16, min(pp.x, pp.y))) * penned * clamp(1.0 - mpp / 0.4, 0.0, 1.0);
+    col = mix(col, vec3(0.4, 0.31, 0.2), hurdle);
+    col = mix(col, vec3(0.74, 0.67, 0.42), smoothstep(0.7, 0.85, soft(q / 1.1 + 20.0)) * 0.45 * penned);
+    cover = smoothstep(0.0, 2.0, edge + wander * 1.5);
   } else {
     // a jetty: planks laid across two beams, out over the water
     float plank = floor(p.x / 0.32);

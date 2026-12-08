@@ -326,14 +326,25 @@ const PLOT: Record<PlotUse, { rgb: [number, number, number]; pattern: number }> 
   jetty: { rgb: [0.56, 0.45, 0.31], pattern: 21 },
   square: { rgb: [0.62, 0.58, 0.5], pattern: 22 },
   yard: { rgb: [0.56, 0.48, 0.36], pattern: 23 },
+  churchyard: { rgb: [0.5, 0.56, 0.32], pattern: 24 },
+  cloister: { rgb: [0.45, 0.48, 0.3], pattern: 25 },
+  pleasance: { rgb: [0.5, 0.58, 0.32], pattern: 26 },
+  vineyard: { rgb: [0.42, 0.45, 0.27], pattern: 27 },
+  fair: { rgb: [0.56, 0.52, 0.36], pattern: 28 },
 };
-/** The plots with a fence about them: a house's own ground, and where beasts or bees are kept. */
-const FENCED: ReadonlySet<PlotUse> = new Set(['garden', 'orchard', 'pen', 'apiary', 'paddock']);
+/** The plots with a bound about them, and what it is: a fence of wattle about a house's own ground and where beasts or bees are kept; a low wall of stone about a churchyard and a cloister's garden; a clipped hedge about a great house's garden. */
+const BOUNDS: Partial<Record<PlotUse, { m: number; rgba: [number, number, number, number] }>> = {
+  garden: { m: 0.45, rgba: [0.3, 0.23, 0.16, 1] },
+  orchard: { m: 0.45, rgba: [0.3, 0.23, 0.16, 1] },
+  pen: { m: 0.45, rgba: [0.3, 0.23, 0.16, 1] },
+  apiary: { m: 0.45, rgba: [0.3, 0.23, 0.16, 1] },
+  paddock: { m: 0.45, rgba: [0.3, 0.23, 0.16, 1] },
+  churchyard: { m: 0.7, rgba: [0.58, 0.56, 0.52, 1] },
+  cloister: { m: 0.7, rgba: [0.58, 0.56, 0.52, 1] },
+  pleasance: { m: 1, rgba: [0.2, 0.33, 0.16, 1] },
+};
 /** A strip of the common fields by what stands on it (see Plot.crop): ripe grain, ploughland, fallow, young corn, stubble, a hay meadow. */
 const CROP: [number, number, number][] = [[0.71, 0.63, 0.33], [0.41, 0.32, 0.235], [0.5, 0.56, 0.32], [0.44, 0.56, 0.27], [0.74, 0.68, 0.46], [0.53, 0.6, 0.33]];
-/** A fence's breadth, metres, and its colour. */
-const FENCE_M = 0.45;
-const FENCE: [number, number, number, number] = [0.3, 0.23, 0.16, 1];
 
 /** A number of a plot's own, 0 to 1, by its id: what its chances are drawn by (which bed bears what, how light its crop is). */
 function chanceOf(id: string): number {
@@ -360,14 +371,15 @@ export function plotMeshes(plots: Iterable<Plot>, scale: (y: number) => Scale): 
     const crop = (p.crop ?? 0) % CROP.length;
     const look = p.use === 'strip' ? { rgb: CROP[crop].map((c) => c * tone) as [number, number, number], pattern: 11 + crop } : PLOT[p.use];
     // (the common fields and the green have no fence: a strip is bounded by the balk of grass between it and the next)
-    const fenced = FENCED.has(p.use);
+    const bound = BOUNDS[p.use];
+    const FENCE_M = bound?.m ?? 0;
     const ring: [number, number][] = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]];
     fan(mesh, ring.map(([u, v]) => toWorld(b, s, u, v)), [...look.rgb, 1], ring.map(([u, v]): [number, number, number] => [u + hw, v + hd, look.pattern]));
     for (let i = 0; i < 4; i++) mesh.ext!.push(p.w, p.d, chance * 97);
     const inner: [number, number][] = [[-hw + FENCE_M, -hd + FENCE_M], [hw - FENCE_M, -hd + FENCE_M], [hw - FENCE_M, hd - FENCE_M], [-hw + FENCE_M, hd - FENCE_M]];
-    for (let i = 0; fenced && i < 4; i++) {
+    for (let i = 0; bound && i < 4; i++) {
       const j = (i + 1) % 4;
-      fan(mesh, [toWorld(b, s, ...ring[i]), toWorld(b, s, ...ring[j]), toWorld(b, s, ...inner[j]), toWorld(b, s, ...inner[i])], FENCE);
+      fan(mesh, [toWorld(b, s, ...ring[i]), toWorld(b, s, ...ring[j]), toWorld(b, s, ...inner[j]), toWorld(b, s, ...inner[i])], bound.rgba);
     }
     fill();
   }

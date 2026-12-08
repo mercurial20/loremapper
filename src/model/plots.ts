@@ -12,9 +12,12 @@ import type { DetailArea } from './types';
  * A house's own (a kitchen garden, an orchard, a pen; a woodyard with its stacks, an apiary with
  * its hives, racks where fish, hides or nets dry), or the village's: a strip of the common
  * fields, the green, a paddock for its herds, a jetty out over the water; and a town's: its
- * market square, paved, and the yard behind a town house.
+ * market square, paved, and the yard behind a town house; the churchyard about a church, where
+ * the parish is buried; a cloister's garden of herbs; a great house's garden, of walks, lawns and
+ * flowers (a castle's, a nobleman's town house's); a vineyard; the fairground before a gate,
+ * where the beasts are sold.
  */
-export type PlotUse = 'garden' | 'orchard' | 'pen' | 'strip' | 'green' | 'woodyard' | 'apiary' | 'racks' | 'paddock' | 'jetty' | 'square' | 'yard';
+export type PlotUse = 'garden' | 'orchard' | 'pen' | 'strip' | 'green' | 'woodyard' | 'apiary' | 'racks' | 'paddock' | 'jetty' | 'square' | 'yard' | 'churchyard' | 'cloister' | 'pleasance' | 'vineyard' | 'fair';
 
 export interface Plot {
   id: string;
