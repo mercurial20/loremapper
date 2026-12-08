@@ -130,7 +130,9 @@ export function planVillage(env: VillageEnv): VillagePlan | null {
 
   // ---- what a village has beside houses: a smithy at the street's end, an inn by its middle, a mill by the water
   const houses = made.filter((b) => !b.kind);
-  const alongMain = (b: Building) => nearestOnRoad(main!, s, b.x, b.y)?.along ?? 0;
+  // (how far along the street each house stands: told once a house, for the houses are sorted by it)
+  const alongs = new Map(houses.map((b) => [b, nearestOnRoad(main!, s, b.x, b.y)?.along ?? 0]));
+  const alongMain = (b: Building) => alongs.get(b)!;
   const byEnd = houses.slice().sort((a, b) => Math.abs(alongMain(b) - mid) - Math.abs(alongMain(a) - mid))[0];
   if (byEnd) byEnd.kind = 'smithy';
   const byMid = houses.filter((b) => b !== byEnd).sort((a, b) => Math.abs(alongMain(a) - mid) - Math.abs(alongMain(b) - mid))[0];

@@ -151,23 +151,63 @@ export function roadLength(road: RoadLine, s: Scale): number {
   return run;
 }
 
-/** The point of a road's line a distance along it (metres), and the way the road runs there. */
-export function pointAlong(road: RoadLine, s: Scale, along: number): { x: number; y: number; tx: number; ty: number } | null {
+/** How long a line is to the end of each of its pieces of some length, metres, for the scale they were told for: added up piece by piece as pointAlong added them, so the very same numbers. */
+interface Alongs {
+  n: number;
+  mx: number;
+  my: number;
+  /** The pieces of some length (their end point's place among the line's points), and how long the line is to the end of each. */
+  seg: Int32Array;
+  end: Float64Array;
+}
+
+const alongsOf = new WeakMap<[number, number][], Alongs>();
+
+function alongs(pts: [number, number][], s: Scale): Alongs {
+  let a = alongsOf.get(pts);
+  if (a && a.n === pts.length && a.mx === s.mx && a.my === s.my) return a;
+  const seg: number[] = [];
+  const end: number[] = [];
   let run = 0;
-  for (let i = 1; i < road.pts.length; i++) {
-    const [ax, ay] = road.pts[i - 1];
-    const [bx, by] = road.pts[i];
-    const dx = (bx - ax) * s.mx;
-    const dy = (by - ay) * s.my;
-    const len = Math.hypot(dx, dy);
+  for (let i = 1; i < pts.length; i++) {
+    const len = Math.hypot((pts[i][0] - pts[i - 1][0]) * s.mx, (pts[i][1] - pts[i - 1][1]) * s.my);
     if (len < 1e-9) continue;
-    if (along <= run + len || i === road.pts.length - 1) {
-      const t = Math.min(1, Math.max(0, (along - run) / len));
-      return { x: ax + (bx - ax) * t, y: ay + (by - ay) * t, tx: dx / len, ty: dy / len };
-    }
     run += len;
+    seg.push(i);
+    end.push(run);
   }
-  return null;
+  a = { n: pts.length, mx: s.mx, my: s.my, seg: Int32Array.from(seg), end: Float64Array.from(end) };
+  alongsOf.set(pts, a);
+  return a;
+}
+
+/** The point of a road's line a distance along it (metres), and the way the road runs there. (The piece it is on is found by halves: a row of houses along a street of a great city asks it at every house, and walked from the street's beginning each time it was the most of that city's plan.) */
+export function pointAlong(road: RoadLine, s: Scale, along: number): { x: number; y: number; tx: number; ty: number } | null {
+  const pts = road.pts;
+  const { seg, end } = alongs(pts, s);
+  if (!seg.length) return null;
+  // (the first piece whose end is as far along as asked, or none)
+  let lo = 0;
+  let hi = seg.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (along <= end[mid]) hi = mid;
+    else lo = mid + 1;
+  }
+  // (past the end: the last piece, if it is the line's last; a line whose last piece has no length has no point there)
+  if (lo === seg.length) {
+    if (seg[lo - 1] !== pts.length - 1) return null;
+    lo -= 1;
+  }
+  const i = seg[lo];
+  const run = lo ? end[lo - 1] : 0;
+  const [ax, ay] = pts[i - 1];
+  const [bx, by] = pts[i];
+  const dx = (bx - ax) * s.mx;
+  const dy = (by - ay) * s.my;
+  const len = Math.hypot(dx, dy);
+  const t = Math.min(1, Math.max(0, (along - run) / len));
+  return { x: ax + (bx - ax) * t, y: ay + (by - ay) * t, tx: dx / len, ty: dy / len };
 }
 
 /** A building standing by a road at a point of its line, on a side of it: its ridge along the road, its wall SETBACK_M (and `back` more) from the road's edge. */
@@ -205,6 +245,12 @@ function cornersM(b: Building, s: Scale, ox: number, oy: number, pad: number): [
 
 /** Whether two buildings' plans come nearer than `gap` metres to each other (0: whether they overlap). */
 export function overlaps(a: Building, b: Building, s: Scale, gap = GAP_M): boolean {
+  // (two farther apart than the reach of their corners cannot meet: told first, for a town asks it of its neighbours millions of times; a hair more, so that it never passes over two the sides below would tell meet)
+  const pad = Math.abs(gap) / 2;
+  const reach = Math.hypot(a.w / 2 + pad, a.d / 2 + pad) + Math.hypot(b.w / 2 + pad, b.d / 2 + pad) + 1e-6;
+  const dx = (b.x - a.x) * s.mx;
+  const dy = (b.y - a.y) * s.my;
+  if (dx > reach || dx < -reach || dy > reach || dy < -reach || dx * dx + dy * dy > reach * reach) return false;
   // (the plans are turned rectangles: they are apart if some side of either separates them)
   const pa = cornersM(a, s, a.x, a.y, gap / 2);
   const pb = cornersM(b, s, a.x, a.y, gap / 2);
@@ -230,32 +276,176 @@ export function overlaps(a: Building, b: Building, s: Scale, gap = GAP_M): boole
 /** Whether a building stands on a road: a point of the road's line lies on its plan, or within the road's half breadth of it. */
 export function onRoad(b: Building, roads: RoadLine[], s: Scale): boolean {
   const reach = Math.hypot(b.w, b.d) / 2;
-  for (const road of roads) {
-    const pts = road.pts;
-    const boxes = roadBoxes(pts);
-    // (how far from the building's middle a point of the line may matter, cells: a hair more, so
-    // that a box is never passed over for a point the points' own test below would take)
-    const rx = ((reach + road.halfM) / s.mx) * (1 + 1e-9) + 1e-12;
-    const ry = ((reach + road.halfM) / s.my) * (1 + 1e-9) + 1e-12;
-    if (b.x < boxes.all[0] - rx || b.x > boxes.all[2] + rx || b.y < boxes.all[1] - ry || b.y > boxes.all[3] + ry) continue;
-    for (let r = 0; r * RUN < pts.length; r++) {
-      if (b.x < boxes.runs[r * 4] - rx || b.x > boxes.runs[r * 4 + 2] + rx || b.y < boxes.runs[r * 4 + 1] - ry || b.y > boxes.runs[r * 4 + 3] + ry) continue;
-      for (let i = r * RUN; i < Math.min(pts.length, (r + 1) * RUN); i++) {
-        const [x, y] = pts[i];
-        // (the line's points and, between two far apart, points every couple of metres)
-        const steps = i + 1 < pts.length ? Math.max(1, Math.ceil(Math.hypot((pts[i + 1][0] - x) * s.mx, (pts[i + 1][1] - y) * s.my) / 2)) : 1;
-        for (let k = 0; k < steps; k++) {
-          const f = k / steps;
-          const px = i + 1 < pts.length ? x + (pts[i + 1][0] - x) * f : x;
-          const py = i + 1 < pts.length ? y + (pts[i + 1][1] - y) * f : y;
-          if (Math.abs(px - b.x) * s.mx > reach + road.halfM || Math.abs(py - b.y) * s.my > reach + road.halfM) continue;
-          const [u, v] = toPlan(b, s, px, py);
-          if (Math.abs(u) < b.w / 2 + road.halfM && Math.abs(v) < b.d / 2 + road.halfM) return true;
-        }
+  if (roads.length < GRID_FROM) {
+    for (const road of roads) if (onOne(b, road, s, reach)) return true;
+    return false;
+  }
+  const grid = roadGrid(roads, s);
+  for (const i of grid.near(b.x, b.y, reach + grid.halfMost)) if (onOne(b, roads[i], s, reach)) return true;
+  return false;
+}
+
+function onOne(b: Building, road: RoadLine, s: Scale, reach: number): boolean {
+  const pts = road.pts;
+  const boxes = roadBoxes(pts);
+  // (how far from the building's middle a point of the line may matter, cells: a hair more, so
+  // that a box is never passed over for a point the points' own test below would take)
+  const rx = ((reach + road.halfM) / s.mx) * (1 + 1e-9) + 1e-12;
+  const ry = ((reach + road.halfM) / s.my) * (1 + 1e-9) + 1e-12;
+  if (b.x < boxes.all[0] - rx || b.x > boxes.all[2] + rx || b.y < boxes.all[1] - ry || b.y > boxes.all[3] + ry) return false;
+  for (let r = 0; r * RUN < pts.length; r++) {
+    if (b.x < boxes.runs[r * 4] - rx || b.x > boxes.runs[r * 4 + 2] + rx || b.y < boxes.runs[r * 4 + 1] - ry || b.y > boxes.runs[r * 4 + 3] + ry) continue;
+    for (let i = r * RUN; i < Math.min(pts.length, (r + 1) * RUN); i++) {
+      const [x, y] = pts[i];
+      // (the line's points and, between two far apart, points every couple of metres)
+      const steps = i + 1 < pts.length ? Math.max(1, Math.ceil(Math.hypot((pts[i + 1][0] - x) * s.mx, (pts[i + 1][1] - y) * s.my) / 2)) : 1;
+      for (let k = 0; k < steps; k++) {
+        const f = k / steps;
+        const px = i + 1 < pts.length ? x + (pts[i + 1][0] - x) * f : x;
+        const py = i + 1 < pts.length ? y + (pts[i + 1][1] - y) * f : y;
+        if (Math.abs(px - b.x) * s.mx > reach + road.halfM || Math.abs(py - b.y) * s.my > reach + road.halfM) continue;
+        const [u, v] = toPlan(b, s, px, py);
+        if (Math.abs(u) < b.w / 2 + road.halfM && Math.abs(v) < b.d / 2 + road.halfM) return true;
       }
     }
   }
   return false;
+}
+
+/*
+ * A great city has hundreds of streets, and each of its thousands of buildings is asked whether it
+ * stands on one and which is nearest it: asked of every street in turn, the city's plan grew as the
+ * square of its size (a town drawn some kilometres long took minutes). So a list of roads that long
+ * keeps a lattice of the runs of their points, and a question is asked of the roads with a run near
+ * it alone, in the list's order: the very same answers, for a road with no run near could not have
+ * been the answer. A list is only added to (a road in it keeps its points: a street given new points
+ * is a new road to the list, see roadGrid).
+ */
+
+/** A list of roads at least this long is asked through its lattice. */
+const GRID_FROM = 24;
+/** The side of a cell of the lattice, metres. */
+const GRID_M = 64;
+/** A run whose box covers more cells than this is kept apart, and is near every place. */
+const GRID_MOST = 1024;
+
+class RoadGrid {
+  readonly mx: number;
+  readonly my: number;
+  /** How many of the list's roads are in it, and the points each had when it was put in. */
+  n = 0;
+  readonly pts: [number, number][][] = [];
+  /** The broadest of them: half its breadth, metres. */
+  halfMost = 0;
+  private cells = new Map<number, number[]>();
+  private wide: number[] = [];
+  private seen: Uint32Array = new Uint32Array(64);
+  private stamp = 0;
+
+  constructor(s: Scale) {
+    this.mx = s.mx;
+    this.my = s.my;
+  }
+
+  add(road: RoadLine) {
+    const i = this.n++;
+    this.pts.push(road.pts);
+    this.halfMost = Math.max(this.halfMost, road.halfM);
+    if (this.seen.length < this.n) {
+      const more = new Uint32Array(this.seen.length * 2);
+      more.set(this.seen);
+      this.seen = more;
+    }
+    const boxes = roadBoxes(road.pts);
+    let wide = false;
+    for (let r = 0; r * 4 < boxes.runs.length; r++) {
+      const x0 = Math.floor((boxes.runs[r * 4] * this.mx) / GRID_M);
+      const y0 = Math.floor((boxes.runs[r * 4 + 1] * this.my) / GRID_M);
+      const x1 = Math.floor((boxes.runs[r * 4 + 2] * this.mx) / GRID_M);
+      const y1 = Math.floor((boxes.runs[r * 4 + 3] * this.my) / GRID_M);
+      if (!(x1 >= x0 && y1 >= y0)) continue;
+      if ((x1 - x0 + 1) * (y1 - y0 + 1) > GRID_MOST) {
+        if (!wide) this.wide.push(i);
+        wide = true;
+        continue;
+      }
+      for (let y = y0; y <= y1; y++)
+        for (let x = x0; x <= x1; x++) {
+          const k = x * 2097152 + y;
+          const list = this.cells.get(k);
+          if (!list) this.cells.set(k, [i]);
+          else if (list[list.length - 1] !== i) list.push(i);
+        }
+    }
+  }
+
+  /** The roads (their places in the list, in its order) with a run that comes within so many metres of a point of the world, at the least; a few more may be among them. */
+  near(x: number, y: number, reachM: number): number[] {
+    const r = reachM + 1;
+    const x0 = Math.floor((x * this.mx - r) / GRID_M);
+    const x1 = Math.floor((x * this.mx + r) / GRID_M);
+    const y0 = Math.floor((y * this.my - r) / GRID_M);
+    const y1 = Math.floor((y * this.my + r) / GRID_M);
+    const stamp = ++this.stamp;
+    const out: number[] = [];
+    for (const i of this.wide) {
+      this.seen[i] = stamp;
+      out.push(i);
+    }
+    for (let cy = y0; cy <= y1; cy++)
+      for (let cx = x0; cx <= x1; cx++) {
+        const list = this.cells.get(cx * 2097152 + cy);
+        if (list)
+          for (const i of list)
+            if (this.seen[i] !== stamp) {
+              this.seen[i] = stamp;
+              out.push(i);
+            }
+      }
+    return out.sort((a, b) => a - b);
+  }
+}
+
+const gridsOf = new WeakMap<RoadLine[], RoadGrid>();
+
+/** A list's lattice, the roads added to the list since put in; made anew if the list is not as it was (a road taken out of it, or one given new points). */
+function roadGrid(roads: RoadLine[], s: Scale): RoadGrid {
+  let grid = gridsOf.get(roads);
+  let fresh = !grid || grid.mx !== s.mx || grid.my !== s.my || grid.n > roads.length;
+  for (let i = 0; !fresh && i < grid!.n; i++) if (roads[i].pts !== grid!.pts[i]) fresh = true;
+  if (fresh) {
+    grid = new RoadGrid(s);
+    gridsOf.set(roads, grid);
+  }
+  while (grid!.n < roads.length) grid!.add(roads[grid!.n]);
+  return grid!;
+}
+
+/** The places in a list of roads (in its order) of those that may come within so many metres of a point of the world: those with a run near it, if the list is long; else all. */
+export function roadsNear(roads: RoadLine[], s: Scale, x: number, y: number, reachM: number): number[] {
+  if (roads.length < GRID_FROM) return roads.map((_, i) => i);
+  return roadGrid(roads, s).near(x, y, reachM);
+}
+
+/** The road of a list nearest a point of the world, and the point of its line nearest (see nearestOnRoad); of two as near, the first in the list. Null: the list has none. */
+export function nearestRoad(roads: RoadLine[], s: Scale, x: number, y: number): { road: RoadLine; n: NonNullable<ReturnType<typeof nearestOnRoad>> } | null {
+  const scan = (at: Iterable<number>) => {
+    let near: { road: RoadLine; n: NonNullable<ReturnType<typeof nearestOnRoad>> } | null = null;
+    for (const i of at) {
+      // (only a road nearer than the nearest found is of use)
+      const n = nearestOnRoad(roads[i], s, x, y, near?.n.d);
+      if (n && (!near || n.d < near.n.d)) near = { road: roads[i], n };
+    }
+    return near;
+  };
+  if (roads.length < GRID_FROM) return scan(roads.keys());
+  // (asked of the roads near, farther and farther: the nearest found within the reach asked is the nearest of all)
+  const grid = roadGrid(roads, s);
+  for (let reach = GRID_M; reach < 200000; reach *= 2) {
+    const near = scan(grid.near(x, y, reach));
+    if (near && near.n.d <= reach) return near;
+  }
+  return scan(roads.keys());
 }
 
 /** Whether water lies under a building: at a corner of its plan, the middle of a side, or its middle (`wetAt`: whether a point of the world is water). */

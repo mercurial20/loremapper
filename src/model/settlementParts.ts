@@ -1,5 +1,5 @@
 import { kindOf, type Building, type BuildingShape, type RoofCover, type Scale } from './buildings';
-import { inWater, nearestOnRoad, overlaps, type RoadLine } from './buildingRules';
+import { inWater, nearestRoad, overlaps, type RoadLine } from './buildingRules';
 import { pick, type Economy } from './economy';
 import { planOf, type Plot } from './plots';
 import { nearestWater, type VillageEnv } from './villageStreets';
@@ -17,13 +17,9 @@ import { nearestWater, type VillageEnv } from './villageStreets';
  * is no street by it.
  */
 export function behind(b: Building, roads: RoadLine[], s: Scale): { line: RoadLine; ox: number; oy: number; len: number; rot: number; front: number; back: number } | null {
-  let near: { line: RoadLine; n: NonNullable<ReturnType<typeof nearestOnRoad>> } | null = null;
-  for (const line of roads) {
-    // (only a street nearer than the nearest found is of use)
-    const n = nearestOnRoad(line, s, b.x, b.y, near?.n.d);
-    if (n && (!near || n.d < near.n.d)) near = { line, n };
-  }
-  if (!near) return null;
+  const found = nearestRoad(roads, s, b.x, b.y);
+  if (!found) return null;
+  const near = { line: found.road, n: found.n };
   // (away from the street: from the nearest point of its line to the house)
   const ox = (b.x - near.n.x) * s.mx;
   const oy = (b.y - near.n.y) * s.my;

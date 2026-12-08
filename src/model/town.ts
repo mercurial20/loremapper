@@ -1,5 +1,5 @@
 import { COVER_TONES, groundUnder, kindOf, type Building, type BuildingShape, type RoofCover } from './buildings';
-import { inWater, Near, nearestOnRoad, onRoad, overlaps, pointAlong, roadLength, rowAlong, runOf, settleBeside, type RoadLine } from './buildingRules';
+import { inWater, Near, nearestOnRoad, onRoad, overlaps, pointAlong, roadLength, roadsNear, rowAlong, runOf, settleBeside, type RoadLine } from './buildingRules';
 import { WALL_PIECE_M, WALL_SHORTEST_M } from './walls';
 import { economyOf, fieldsReach, MIXED, pick, plotChances } from './economy';
 import { planOf, type Plot, type PlotUse } from './plots';
@@ -265,15 +265,27 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       const [u, v] = mOf(...p);
       if (Math.hypot(u, v) < 900) laid.push([u, v]);
     }
+  // (the points laid, by the cell of a lattice of LAID_M they lie in: a street is laid point by point, and each asks of them)
+  const laidAt = new Map<number, [number, number][]>();
+  const LAID_M = 16;
+  const toLaid = (p: [number, number]) => {
+    const k = Math.floor(p[0] / LAID_M) * 2097152 + Math.floor(p[1] / LAID_M);
+    const list = laidAt.get(k);
+    if (list) list.push(p);
+    else laidAt.set(k, [p]);
+  };
+  for (const p of laid) toLaid(p);
   const met = (x: number, y: number, within: number): boolean => {
     const [u, v] = mOf(x, y);
-    for (const [pu, pv] of laid) if (Math.abs(pu - u) < within && Math.abs(pv - v) < within && Math.hypot(pu - u, pv - v) < within) return true;
+    for (let gv = Math.floor((v - within) / LAID_M); gv <= Math.floor((v + within) / LAID_M); gv++)
+      for (let gu = Math.floor((u - within) / LAID_M); gu <= Math.floor((u + within) / LAID_M); gu++)
+        for (const [pu, pv] of laidAt.get(gu * 2097152 + gv) ?? []) if (Math.abs(pu - u) < within && Math.abs(pv - v) < within && Math.hypot(pu - u, pv - v) < within) return true;
     return false;
   };
   const push = (street: PlannedStreet): RoadLine => {
     streets.push(street);
     const line = lineOf(street, s);
-    for (const p of line.pts) laid.push(mOf(...p));
+    for (const p of line.pts) toLaid(mOf(...p));
     return line;
   };
   /** A street laid from a point the way of an angle. `ruled`: by a line, and across the streets it meets (a planned town's); `keep`: along the water, so far from it. */
@@ -747,10 +759,7 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   /** The point of the town's streets nearest a point of the world, of those `of` tells (by their place among the streets), and how far off; null: none nearer than `within`. */
   const streetNear = (p: [number, number], within: number, of: (i: number) => boolean): { at: [number, number]; d: number } | null => {
     let best: { at: [number, number]; d: number } | null = null;
-    lines.forEach((line, i) => {
-      if (!of(i)) return;
-      best = nearOn(p, best ? best.d : within, line) ?? best;
-    });
+    for (const i of roadsNear(lines, s, p[0], p[1], within)) if (of(i)) best = nearOn(p, best ? best.d : within, lines[i]) ?? best;
     return best;
   };
   /**
@@ -785,7 +794,8 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       const ahead = (): [number, number] | null => {
         let to: [number, number] | null = null;
         let least = LANE_JOIN_M;
-        for (const other of lines) {
+        for (const i of roadsNear(lines, s, end[0], end[1], LANE_JOIN_M)) {
+          const other = lines[i];
           if (other === line) continue;
           metresOf(other).forEach(([u, v], k) => {
             const d = Math.hypot(u - eu, v - ev);
@@ -822,7 +832,7 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       if (back) st.points = last ? [...st.points.slice(0, -1), to] : [to, ...st.points.slice(1)];
       else st.points = last ? [...st.points, to] : [to, ...st.points];
       line.pts = lineOf(st, s).pts;
-      for (const q of line.pts) laid.push(mOf(...q));
+      for (const q of line.pts) toLaid(mOf(...q));
     }
   };
   /**
@@ -1142,7 +1152,7 @@ export function planTown(env: VillageEnv): VillagePlan | null {
    */
   const groundOf = (b: Building, use: PlotUse, backs: number[], sides: number[], about: boolean, ways = 1): Plot | null => {
     let street: { x: number; y: number; d: number } | null = null;
-    for (const line of [...edges, ...roads]) {
+    for (const line of [...edges, ...roadsNear(roads, s, b.x, b.y, 80).map((i) => roads[i])]) {
       const to = nearestOnRoad(line, s, b.x, b.y, 80);
       if (to && to.d <= 80 && (!street || to.d < street.d)) street = to;
     }
@@ -1433,8 +1443,8 @@ export function planTown(env: VillageEnv): VillagePlan | null {
    * last houses, nor on the far bank of its river.
    */
   const streetBy = (x: number, y: number, within: number): boolean => {
-    for (const line of lines) {
-      const to = nearestOnRoad(line, s, x, y, within);
+    for (const i of roadsNear(lines, s, x, y, within)) {
+      const to = nearestOnRoad(lines[i], s, x, y, within);
       if (!to || to.d > within) continue;
       let dry = true;
       for (let i = 1; i < 6 && dry; i++) dry = !env.wetAt(x + ((to.x - x) * i) / 6, y + ((to.y - y) * i) / 6);
@@ -1852,8 +1862,8 @@ export function planTown(env: VillageEnv): VillagePlan | null {
         if (sides.size < 3) continue;
         // (laid square to the street nearest it, as its neighbours are)
         let to: { d: number; tx: number; ty: number } | null = null;
-        for (const line of roads) {
-          const n = nearestOnRoad(line, s, x, y, 80);
+        for (const i of roadsNear(roads, s, x, y, 80)) {
+          const n = nearestOnRoad(roads[i], s, x, y, 80);
           if (n && n.d <= 80 && (!to || n.d < to.d)) to = n;
         }
         if (!to || to.d > ENCLOSED_M) continue;
