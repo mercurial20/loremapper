@@ -7,7 +7,7 @@ import { track } from '../analytics';
 import { buildPreviewed, drawGround, dropOutline, dropPreview, generateCountry, offerSites, pickSite, previewDrawn, previewSettlement } from '../editor/village';
 import { formatNumber } from '../i18n';
 import { N_ } from '../i18n/mark';
-import { DRAWN_ACROSS_M } from '../model/territory';
+import { DRAWN_ACROSS_M, DRAWN_AREA_M2 } from '../model/territory';
 import { isStead, type SettlementKind } from '../model/steads';
 import { CULTURES, CULTURE_NAMES, FAITHS, FAITH_NAMES, type Culture, type Faith } from '../model/styles';
 import type { AreaKind } from '../model/types';
@@ -79,7 +79,9 @@ export function PlaceBar() {
         ))}
         <span className="site-pick-own">{t('draw round it on the map with the button held, of any shape and in several parts; what you leave undrawn is laid out by itself')}</span>
         <span className="site-pick-own" title={t('Ground drawn larger is no larger a place, only more to fill: a village drawn kilometres wide would be thousands of houses. A larger town may be chosen before drawing.')}>
-          {t('built ground up to {km} km across', { km: formatNumber(DRAWN_ACROSS_M[pick.what === 'town' ? townSize : pick.what === 'village' ? 'village' : 'stead'] / 1000, 1) })}
+          {pick.what === 'town' && DRAWN_AREA_M2[townSize]
+            ? t('built ground up to {area} km², {km} km across', { area: formatNumber(DRAWN_AREA_M2[townSize]! / 1e6, 0), km: formatNumber(DRAWN_ACROSS_M[townSize] / 1000, 1) })
+            : t('built ground up to {km} km across', { km: formatNumber(DRAWN_ACROSS_M[pick.what === 'town' ? townSize : pick.what === 'village' ? 'village' : 'stead'] / 1000, 1) })}
         </span>
         <button className="btn small" disabled={!draw[draw.kind].length} onClick={() => dropOutline()} title={t('Take away the outline drawn last, of the kind chosen')}>
           <Undo2 size={13} /> {t('Undo outline')}

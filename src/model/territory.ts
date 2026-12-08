@@ -364,10 +364,29 @@ export function partOf(outline: [number, number][], s: Scale, dry?: (x: number, 
  * kilometre to a kilometre along its street (the forest villages of the east, laid along a stream, ran two and three, but
  * that is a row of farms), a market town is a kilometre across with its suburbs, a city two or three, a great city as
  * Constantinople or Rome within its walls five and six. Ground drawn larger is no larger a place: it is only more ground
- * to fill, and a village drawn kilometres wide was laid out as thousands of houses, and took minutes.
+ * to fill, and a village drawn kilometres wide was laid out as thousands of houses, and took minutes. A great city may be
+ * drawn as a capital of a world of its own, up to ten kilometres across and no more than DRAWN_AREA_M2 (asked for by the
+ * owner: a great city of 7 to 8 km was refused); twice Constantinople within the Theodosian walls.
  */
-export const DRAWN_ACROSS_M = { stead: 600, village: 800, town: 1200, city: 3000, metropolis: 6000 } as const;
+export const DRAWN_ACROSS_M = { stead: 600, village: 800, town: 1200, city: 3000, metropolis: 10000 } as const;
 export type DrawnSize = keyof typeof DRAWN_ACROSS_M;
+/** How much built ground may be drawn at the most, m² (only a great city's is asked: the others are held by how far across they are). */
+export const DRAWN_AREA_M2: Partial<Record<DrawnSize, number>> = { metropolis: 30e6 };
+
+/** How much ground some outlines hold together, m² (where they overlap, it is counted twice). */
+export function drawnAreaM2(outlines: [number, number][][], s: Scale): number {
+  let sum = 0;
+  for (const o of outlines) {
+    let a = 0;
+    for (let k = 0; k < o.length; k++) {
+      const p = o[k];
+      const q = o[(k + 1) % o.length];
+      a += p[0] * q[1] - q[0] * p[1];
+    }
+    sum += (Math.abs(a) / 2) * s.mx * s.my;
+  }
+  return sum;
+}
 
 /** How far across some outlines are together, metres: the two points of them farthest apart. */
 export function acrossM(outlines: [number, number][][], s: Scale): number {

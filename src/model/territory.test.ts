@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { pointInPolygon } from '../core/math';
 import { planSettlement } from './planSettlement';
-import { acrossM, DRAWN_ACROSS_M, drawnGround, inOutlines, outlineOf, partOf } from './territory';
+import { acrossM, DRAWN_ACROSS_M, DRAWN_AREA_M2, drawnAreaM2, drawnGround, inOutlines, outlineOf, partOf } from './territory';
 import { planFields, type VillageEnv } from './village';
 import { lineOf } from './villageStreets';
 
@@ -97,6 +97,10 @@ describe('how large ground may be drawn', () => {
     expect(acrossM([band], s)).toBeLessThan(1700);
     expect(acrossM([outline([0, 0], [100, 0], [100, 100]), outline([900, 0], [1000, 0], [1000, 100])], s)).toBeCloseTo(Math.hypot(1000, 100), 3);
     expect(acrossM([], s)).toBe(0);
+    // (and a great city by how much it holds: a rectangle 6 by 5 km is 30 km², two outlines the sum of theirs)
+    expect(drawnAreaM2([outline([0, 0], [6000, 0], [6000, 5000], [0, 5000])], s) / 1e6).toBeCloseTo(30, 3);
+    expect(drawnAreaM2([outline([0, 0], [100, 0], [100, 100]), outline([900, 0], [1000, 0], [1000, 100])], s)).toBeCloseTo(10000, 1);
+    expect(DRAWN_AREA_M2.metropolis).toBe(30e6);
   });
 });
 

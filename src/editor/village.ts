@@ -28,7 +28,7 @@ import { biomeIdAt, chooseSite, chooseSites, CITY_NEED, METROPOLIS_NEED, surroun
 import { isStead, openGroundOf, type SettlementKind } from '../model/steads';
 import { planSettlement } from '../model/planSettlement';
 import { styleOf, type Culture, type Style } from '../model/styles';
-import { acrossM, DRAWN_ACROSS_M, drawnGround, outlineOf, roundOf, type DrawnSize, type Territory } from '../model/territory';
+import { acrossM, DRAWN_ACROSS_M, DRAWN_AREA_M2, drawnAreaM2, drawnGround, outlineOf, roundOf, type DrawnSize, type Territory } from '../model/territory';
 import { allBuildings, groundAt, roadLines, scaleAt, wetAt, withAll, withAllPlots } from './buildings';
 import { fieldStrips, partFields } from './fieldRoads';
 import { editor } from './Editor';
@@ -863,9 +863,15 @@ export function drawnSizeOf(what: SettlementKind): DrawnSize {
 function tooLarge(what: SettlementKind, built: [number, number][][], s: Scale): boolean {
   const most = DRAWN_ACROSS_M[drawnSizeOf(what)];
   const across = acrossM(built, s);
-  if (across <= most) return false;
   // (how large it would be, told up to a tenth: never as the most it may be, when it is more)
   const km = (m: number, up = false) => formatNumber((up ? Math.ceil(m / 100) : Math.floor(m / 100)) / 10, 1);
+  const mostM2 = DRAWN_AREA_M2[drawnSizeOf(what)];
+  const m2 = mostM2 ? drawnAreaM2(built, s) : 0;
+  if (mostM2 && m2 > mostM2 && across <= most) {
+    useEditor.getState().notify(t('Built ground for this is at most {most} km², and this would be {area} km²: draw it smaller.', { most: formatNumber(mostM2 / 1e6, 0), area: formatNumber(Math.ceil(m2 / 1e5) / 10, 1) }), 'error');
+    return true;
+  }
+  if (across <= most) return false;
   useEditor.getState().notify(what === 'town' && drawnSizeOf(what) !== 'metropolis' ? t('Built ground for this size is at most {most} km across, and this would be {across} km: draw it smaller, or choose a larger town.', { most: km(most), across: km(across, true) }) : t('Built ground for this is at most {most} km across, and this would be {across} km: draw it smaller.', { most: km(most), across: km(across, true) }), 'error');
   return true;
 }

@@ -1784,5 +1784,7 @@
   "Built ground for this size is at most {most} km across, and this would be {across} km: draw it smaller, or choose a larger town.": "Застройка такого размера — не больше {most} км поперёк, а здесь вышло бы {across} км: нарисуйте меньше или выберите город крупнее.",
   "Built ground for this is at most {most} km across, and this would be {across} km: draw it smaller.": "Застройка такого поселения — не больше {most} км поперёк, а здесь вышло бы {across} км: нарисуйте меньше.",
   "built ground up to {km} km across": "застройка до {km} км поперёк",
-  "Ground drawn larger is no larger a place, only more to fill: a village drawn kilometres wide would be thousands of houses. A larger town may be chosen before drawing.": "Нарисованная шире территория не делает место крупнее, только добавляет, что заполнять: деревня в несколько километров вышла бы тысячами домов. Город крупнее можно выбрать до рисования."
+  "Ground drawn larger is no larger a place, only more to fill: a village drawn kilometres wide would be thousands of houses. A larger town may be chosen before drawing.": "Нарисованная шире территория не делает место крупнее, только добавляет, что заполнять: деревня в несколько километров вышла бы тысячами домов. Город крупнее можно выбрать до рисования.",
+  "Built ground for this is at most {most} km², and this would be {area} km²: draw it smaller.": "Застройка для этого не больше {most} км², а здесь было бы {area} км²: нарисуйте меньше.",
+  "built ground up to {area} km², {km} km across": "застройка до {area} км², до {km} км поперёк"
 }
