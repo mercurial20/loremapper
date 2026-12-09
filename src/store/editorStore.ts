@@ -195,6 +195,8 @@ interface EditorState {
   activeSource: string | null;
   /** Rivers cut a bed and a soft valley into the terrain as they are drawn. */
   riverCarve: boolean;
+  /** A river drawn by clicks finds its way down the land between them, as water would (see model/riverRoute.ts). */
+  riverFollow: boolean;
   /** Lake tool: fill a hollow up to where it spills (a click), or paint a lake's shape. */
   lakeMode: 'fill' | 'paint';
   /** Lake tool, painting: depth of a painted lake's middle, metres. */
@@ -367,6 +369,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   sourceWidthM: null,
   activeSource: null,
   riverCarve: true,
+  riverFollow: true,
   lakeMode: 'fill',
   lakeDepth: 40,
   selectedLake: null,

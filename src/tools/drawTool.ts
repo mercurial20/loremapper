@@ -21,6 +21,7 @@ import type { ToolId } from '../store/tools';
 import { crestCurve } from '../terrain/ranges';
 import { cellsAlong, erodeRiver } from '../terrain/riverErosion';
 import { riverSnapAt, snapRiver, type SnappedRiver } from '../terrain/riverSnap';
+import { routeRiverThrough } from '../model/riverRoute';
 import { nearX } from './hitTest';
 import { CREST_SNAP_PX, riverSnapRadius, ROAD_SNAP_PX } from './reach';
 import type { Session } from './session';
@@ -41,6 +42,9 @@ function darken(hex: string): string {
   const f = (i: number) => Math.round(parseInt(v.slice(i, i + 2), 16) * 0.55).toString(16).padStart(2, '0');
   return `#${f(0)}${f(2)}${f(4)}`;
 }
+
+/** The most a river drawn by hand cuts into the land beyond its own channel, m (see `cutMost` in terrain/riverErosion.ts). */
+const DRAWN_CUT_M = 12;
 
 /** The tools that draw lines, by clicks or freehand: rivers, roads, borders, realms, the crests of ranges. */
 export function drawTool(s: Session, source: SourceTool) {
@@ -223,7 +227,8 @@ export function drawTool(s: Session, source: SourceTool) {
     const setPaths = (paths: typeof before) => useDoc.setState((s) => ({ doc: { ...s.doc, paths }, revision: s.revision + 1 }));
     setPaths(after);
     const end = p.points[p.points.length - 1];
-    const carve = erodeRiver(model, { fresh: cells.values(), wet: (x, y) => cells.has(y * W + x), mouth: [end[0], end[1]] });
+    // (laid on the land as it is: its bed and a modest valley, no canyon through a plateau)
+    const carve = erodeRiver(model, { fresh: cells.values(), wet: (x, y) => cells.has(y * W + x), mouth: [end[0], end[1]], cutMost: DRAWN_CUT_M });
     history.push({
       label: t('Draw river'),
       cost: carve ? [...carve.before.values(), ...carve.after.values()].reduce((a, t) => a + (t?.byteLength ?? 0), 2048) : 2048,
@@ -281,7 +286,10 @@ export function drawTool(s: Session, source: SourceTool) {
       const def = tool === 'river' ? st.pathDefaults.river : st.pathDefaults.road;
       // a river's mouth meets the sea, a lake or another river; one drawn on through a lake
       // goes on as a second river flowing out of it
-      const snapped: SnappedRiver = tool === 'river' ? snapRiver(editor.model!, useDoc.getState().doc.paths, pts, riverSnapRadius(zoom)) : { points: pts };
+      // (drawn by clicks, it finds its way down the land between them)
+      const model = editor.model!;
+      const course = tool === 'river' && st.riverFollow ? routeRiverThrough({ w: model.W, h: model.H, seaLevel: model.seaLevel, heightAt: (x, y) => model.landHeightAt(x, y) }, pts) : pts;
+      const snapped: SnappedRiver = tool === 'river' ? snapRiver(model, useDoc.getState().doc.paths, course, riverSnapRadius(zoom)) : { points: pts };
       s.overlay().set({ snap: null });
       // a width on the map, the same whatever the zoom it is drawn at; a tributary starts narrower
       // than the river it joins, so it does not come out as wide as it, or as a thread

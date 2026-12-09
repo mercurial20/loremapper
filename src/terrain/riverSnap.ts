@@ -130,6 +130,44 @@ function leaveWater(model: TerrainModel, pts: Vec2[]): Vec2[] {
   return pts;
 }
 
+/**
+ * Where a line drawn first meets another river on its way: the segment of the line, the point, the
+ * river and the place along it. Rivers do not cross: one that meets another joins it there. A
+ * meeting within `skip` of the line's start is passed (a river drawn from beside another).
+ */
+export function firstRiverMeeting(paths: Record<string, PathFeature>, pts: Vec2[], skip: number, self?: string): { seg: number; at: Vec2; id: string; t: number } | null {
+  let best: { seg: number; f: number; at: Vec2; id: string; t: number } | null = null;
+  const lines = Object.values(paths).filter((q) => q.kind === 'river' && q.id !== self && !q.hidden && !q.oxbow && q.points.length >= 2);
+  let along = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [ax, ay] = pts[i];
+    const [bx, by] = pts[i + 1];
+    const ex = bx - ax;
+    const ey = by - ay;
+    const len = Math.hypot(ex, ey);
+    if (best && best.seg < i) break;
+    for (const q of lines) {
+      const c = riverCurve(q.points);
+      for (let k = 1; k < c.length; k++) {
+        const [cx, cy] = c[k - 1];
+        const fx = c[k][0] - cx;
+        const fy = c[k][1] - cy;
+        const den = ex * fy - ey * fx;
+        if (Math.abs(den) < 1e-12) continue;
+        const u = ((cx - ax) * fy - (cy - ay) * fx) / den;
+        const v = ((cx - ax) * ey - (cy - ay) * ex) / den;
+        if (u < 0 || u > 1 || v < 0 || v > 1) continue;
+        if (along + u * len < skip) continue;
+        if (best && (best.seg < i || (best.seg === i && best.f <= u))) continue;
+        const at: Vec2 = [ax + u * ex, ay + u * ey];
+        best = { seg: i, f: u, at, id: q.id, t: nearestOnCurve(c, at).t };
+      }
+    }
+    along += len;
+  }
+  return best && { seg: best.seg, at: best.at, id: best.id, t: best.t };
+}
+
 const lengthOf = (pts: Vec2[]) => pts.reduce((s, p, i) => (i ? s + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0), 0);
 
 /**
@@ -153,6 +191,17 @@ export function snapRiver(model: TerrainModel, paths: Record<string, PathFeature
   pts = leaveWater(model, pts);
   if (pts.length < 2) return { points: pts };
   const through = crossing(model, pts);
+  // drawn on across another river: it joins it where it meets it (rivers do not cross; drawn over
+  // one, it ran across it as though it were not there: seen by the users). Unless it reached a lake
+  // or the sea first, where its course is settled as it is.
+  const meets = firstRiverMeeting(paths, pts, radius * 0.5, self);
+  const wetAt = pts.findIndex((q, i) => i > 0 && isWater(model, q[0], q[1]));
+  if (meets && (!through || meets.seg < through.inSeg) && (wetAt < 0 || meets.seg < wetAt)) {
+    const course = pts.slice(0, meets.seg + 1);
+    while (course.length > 1 && Math.hypot(course[course.length - 1][0] - meets.at[0], course[course.length - 1][1] - meets.at[1]) < radius * 0.5) course.pop();
+    course.push(alongCurve(riverCurve(paths[meets.id].points), meets.t).at);
+    return { points: dedupe(course), outlet: { kind: 'path', id: meets.id, t: meets.t } };
+  }
   if (through) {
     const rest = [through.outAt, ...pts.slice(through.outSeg + 1)];
     if (lengthOf(rest) > Math.max(3, radius)) {

@@ -183,6 +183,23 @@ describe('lakes', () => {
     expect(waterPieces(model, 470, 470, 530, 530).length).toBe(1);
   });
 
+  it('paints a lake on a hillside held by a bank on its low side, not dug down to the foot of the slope', () => {
+    const model = new TerrainModel({ ...flatMap(100, 100, 'standard'), seaLevel: 0 });
+    // a slope rising 3 m a cell to the east: across a brush 24 cells wide, 72 m
+    for (let y = 300; y < 700; y++) for (let x = 300; x < 700; x++) setH(model, x, y, 100 + (x - 300) * 3);
+    const before = model.height.get(511, 500);
+    paintLake(model, disc(model, 500, 500, 12), 30);
+    const level = model.lake.get(500, 500);
+    const lowest = 100 + (487 - 300) * 3;
+    // the water stands over the lowest of its shore, by no more than a bank of 15 m holds
+    expect(level).toBeGreaterThan(lowest + 5);
+    expect(level).toBeLessThanOrEqual(lowest + 15 + 1e-3);
+    // so the hill above is cut by less than it was (to the shore's lowest point and under it)
+    expect(before - model.height.get(511, 500)).toBeLessThan(before - lowest);
+    // and the bank on the low side stands up to the water's level
+    expect(model.height.get(486, 500)).toBeGreaterThan(lowest);
+  });
+
   it('extends a lake with a stroke that runs on from it, with no ridge under the water', () => {
     const model = new TerrainModel({ ...flatMap(100, 100, 'standard'), seaLevel: 0 });
     for (let y = 300; y < 700; y++) for (let x = 300; x < 700; x++) setH(model, x, y, 100 + x * 0.05);

@@ -683,11 +683,18 @@ export function paintLake(model: TerrainModel, cover: Map<number, number>, maxDe
   let level: number;
   if (joined.cells.size) level = joined.level;
   else {
-    // the lowest point of the shore, just outside the shape
-    level = Infinity;
-    for (const [k, v] of near) if (v <= 0 && v >= -1) level = Math.min(level, h(k));
-    if (!Number.isFinite(level)) for (const [k, v] of near) if (v > 0) level = Math.min(level, h(k));
-    if (!Number.isFinite(level)) return { changes: [], cells: [] };
+    // The shore's height just outside the shape: a third of it lower than the level, the rest
+    // higher. At its lowest point (as it was), a lake painted on a hillside was dug down to the foot
+    // of the slope, a pit scores of metres deep cut into the hill above it (seen by the users:
+    // painted lakes «портят рельеф»). Now the water stands a little higher and is held on the low
+    // side by a bank raised to it, as a lake on a slope is held by a moraine or a landslide (no
+    // higher than BANK_MOST over the lowest of the shore).
+    const shore: number[] = [];
+    for (const [k, v] of near) if (v <= 0 && v >= -1) shore.push(h(k));
+    if (!shore.length) for (const [k, v] of near) if (v > 0) shore.push(h(k));
+    if (!shore.length) return { changes: [], cells: [] };
+    shore.sort((a, b) => a - b);
+    level = Math.min(shore[Math.floor((shore.length - 1) * SHORE_BELOW)], shore[0] + BANK_MOST);
   }
   // a lake reaching the sea is the sea (but in a dry lowland, under the sea's level, a lake stands as low as its shore)
   let lowland = false;
@@ -773,6 +780,11 @@ export function paintLake(model: TerrainModel, cover: Map<number, number>, maxDe
   const changes = [height.finish(), setLake(model, wet, level), gone.length ? clearLake(model, gone) : null].filter((c): c is TileChange => !!c);
   return { changes, cells: wet };
 }
+
+/** The share of a painted lake's shore that lies lower than its water, held back by a bank. */
+const SHORE_BELOW = 0.3;
+/** The most a painted lake's water stands over the lowest point of its shore, m: so high a bank holds it there. */
+const BANK_MOST = 15;
 
 /** How deep water painted into the sea is cut, at most, metres. */
 const BAY_DEPTH = 3;

@@ -71,6 +71,19 @@ describe('river erosion', () => {
     }
   });
 
+  it('laid on the land as it is (a river drawn by hand), cuts its bed and a little more, and no gorge', () => {
+    const model = slopeWithRidge();
+    const before = snapshot(model);
+    const fresh = paintRiver(model, 500, 100, 960);
+    erodeRiver(model, { fresh, wet: (x, y) => waterIn(model, x, y), cutMost: 12 });
+    // along its course the bed lies at most its channel's depth and 12 m under the ground, where
+    // the ground does not stand in its way (over the ridge a lake would gather: the ridge stays)
+    let deepest = 0;
+    for (let x = 100; x < 940; x++) deepest = Math.max(deepest, before[120 * 1000 + x] - model.height.get(x, 500));
+    expect(deepest).toBeLessThan(12 + 30 + 25);
+    expect(model.height.get(500, 500)).toBeGreaterThan(before[120 * 1000 + 500] - 60);
+  });
+
   it('opens a valley whose sides are no steeper than the hills around', () => {
     const model = slopeWithRidge();
     const before = snapshot(model);

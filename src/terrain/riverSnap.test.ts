@@ -100,6 +100,30 @@ describe('river snapping', () => {
     expect(dir[0]).toBeLessThan(0);
   });
 
+  it('joins another river where a river drawn on across it meets it: rivers do not cross', () => {
+    const model = coast();
+    const main = river('main', [
+      [900, 300],
+      [700, 400],
+      [500, 450],
+    ], 4);
+    // drawn from the hills in the north-east, over the main river and on down to the sea
+    const s = snapRiver(model, { main }, [
+      [800, 150],
+      [740, 330],
+      [690, 520],
+      [600, 700],
+    ], 16);
+    expect(s.outlet?.kind).toBe('path');
+    if (s.outlet?.kind !== 'path') return;
+    expect(s.outlet.id).toBe('main');
+    const { at: join } = alongCurve(riverCurve(main.points), s.outlet.t);
+    const end = s.points[s.points.length - 1];
+    expect(Math.hypot(end[0] - join[0], end[1] - join[1])).toBeLessThan(1e-6);
+    // nothing of it lies beyond the river it joined
+    expect(Math.max(...s.points.map((p) => p[1]))).toBeLessThan(420);
+  });
+
   it('turns a river drawn on through a lake into one flowing in and one flowing out', () => {
     const model = coast();
     const cells: number[] = [];

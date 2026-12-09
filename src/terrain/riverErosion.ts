@@ -56,6 +56,14 @@ export interface RiverInput {
   wet: (x: number, y: number) => boolean;
   /** Where a drawn river ends; used when it doesn't reach the sea. */
   mouth?: [number, number];
+  /**
+   * The most the river cuts into the land beyond its own channel, m (unset: as deep as its graded
+   * profile lies, a gorge through any hill across it). A river drawn by hand is laid on the land as
+   * it is: it cuts its bed and a modest valley, and where the land falls away faster than a graded
+   * river would (a plateau's edge, a cliff over the sea) it runs down in rapids rather than sinking
+   * the whole plateau into a canyon (seen by the users: drawn rivers «часто портят рельеф»).
+   */
+  cutMost?: number;
 }
 
 /** Shape the terrain around a river; returns the undo record for the height layer. */
@@ -351,6 +359,8 @@ export function erodeRiver(model: TerrainModel, input: RiverInput): TileChange |
   for (let r = 0; r < n; r++) {
     const gr = ground[idx[r]];
     bed[r] = Math.max(Math.min(gr, z[r]), Math.min(gr, sea + 0.5));
+    // (a river laid on the land as it is cuts no deeper than its channel and a little more)
+    if (input.cutMost !== undefined) bed[r] = Math.max(bed[r], gr - (input.cutMost + Math.min(30, 0.3 * (RUNOFF * areaKm2(r)) ** 0.4)));
   }
   // Ground below the graded line stays: a deep basin on the way becomes a lake. A river
   // does cut through low sills, though, so shallow hollows don't leave the water standing:
@@ -484,6 +494,9 @@ export function erodeRiver(model: TerrainModel, input: RiverInput): TileChange |
     const r = order[o];
     const p = down[r];
     if (p >= 0) runLevel[p] = Math.min(runLevel[p], Math.min(ground[idx[r]], runLevel[r]));
+    // (a river laid on the land as it is cuts no gorge to keep running down: where the ground
+    // stands across it higher than a sill, it stays, and the water would gather behind it)
+    if (p >= 0 && input.cutMost !== undefined) runLevel[p] = Math.max(runLevel[p], Math.min(bed[p], ground[idx[p]] - input.cutMost - SILL));
   }
   const before = new Map<number, RasterArray | null>();
   const TS = g.TS;

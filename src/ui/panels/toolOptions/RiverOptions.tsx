@@ -35,6 +35,12 @@ export function RiverOptions() {
         <>
           <Hint>{t('End a river at the sea, a lake or another river and it joins it: the mouth opens into the water. A river keeps its width below the rivers that join it, unless you set it to widen in its panel. Drawn from the mouth upstream, it is turned around.')}</Hint>
           <Toggle
+            label={t('Follow the land')}
+            checked={st.riverFollow}
+            onChange={(v) => st.set({ riverFollow: v })}
+            hint={t('Between the points you click, the river finds its way down the valleys, as water would, and climbs as little as it can. Off, it runs straight from point to point.')}
+          />
+          <Toggle
             label={t('Carve a valley')}
             checked={st.riverCarve}
             onChange={(v) => st.set({ riverCarve: v })}
