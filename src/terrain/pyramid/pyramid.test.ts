@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { drawnAt } from '../drawnHeight';
 import { NO_LAND, Pyramid } from './pyramid';
-import { FINE_TS, fineAt, fineTile, levelFor, levelZoom, type FineWorld } from './shore';
+import { FINE_TS, fineAt, fineTile, levelFor, levelZoom, rugged, type FineWorld } from './shore';
 
 /*
  * A map of 64 × 64 cells: an island, a cone 120 m high and 18 cells in radius about (30.3, 33.7),
@@ -16,7 +16,7 @@ for (let j = 0; j < W; j++)
     cells[j * W + i] = Math.max(-40, cone, bar);
   }
 const clamp = (v: number) => Math.max(0, Math.min(W - 1, v));
-const world: FineWorld = { at: (i, j) => cells[clamp(j) * W + clamp(i)], W, sea: 0, seed: 7.5 };
+const world: FineWorld = { at: (i, j) => cells[clamp(j) * W + clamp(i)], W, sea: 0, seed: 7.5, cellM: 100 };
 
 describe('the levels', () => {
   it('are picked by the zoom: a fine cell one to two pixels broad', () => {
@@ -76,6 +76,26 @@ describe('a tile of fine land', () => {
       if (h >= 0) expect(Math.sign(fineAt(world, 7, x, y))).toBe(Math.sign(h + full(x, y)));
     }
     expect(shore).toBeGreaterThan(50);
+  });
+
+  it('frets a gentle shore a third as much as a steep one: sand drawn out in smooth curves, rock broken into coves', () => {
+    // (the same island: on a map of 10 m cells its side rises 0.67 to a metre, a cliff; on one of 1 km cells 0.0067, a beach)
+    const steep = { ...world, cellM: 10 };
+    const gentle = { ...world, cellM: 1000 };
+    let ratio = 0;
+    let n = 0;
+    for (let a = 0; a < 6.28; a += 0.05) {
+      const x = 30.3 + 18 * Math.cos(a), y = 33.7 + 18 * Math.sin(a);
+      const h = drawnAt(world.at, x, y);
+      const s = fineAt(steep, 7, x, y) - h;
+      if (Math.abs(s) < 0.5) continue;
+      ratio += (fineAt(gentle, 7, x, y) - h) / s;
+      n++;
+    }
+    expect(n).toBeGreaterThan(40);
+    expect(ratio / n).toBeCloseTo(0.35, 2);
+    expect(rugged(0.01)).toBeCloseTo(0.35, 6);
+    expect(rugged(0.2)).toBe(1);
   });
 
   it('lets a finer level keep what a coarser one showed: they differ by the one octave added, weaker than the last', () => {

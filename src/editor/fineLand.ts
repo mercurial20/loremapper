@@ -36,7 +36,7 @@ class FineLand {
     this.unmount();
     this.renderer = renderer;
     this.model = model;
-    this.pyramid = new Pyramid(() => ({ at: (i, j) => model.height.get(i, j), W: model.W, sea: model.seaLevel, seed: this.seed() }));
+    this.pyramid = new Pyramid(() => ({ at: (i, j) => model.height.get(i, j), W: model.W, sea: model.seaLevel, seed: this.seed(), cellM: model.geo.kmPerCellY * 1000 }));
     this.unsubs.push(
       renderer.onView(() => this.update()),
       model.subscribe((layer, rect) => {
@@ -90,7 +90,7 @@ class FineLand {
     const cam = renderer.camera;
     const level = useFineInfo.getState().on ? levelFor(cam.zoom) : 0;
     if (level < 1) return this.none();
-    const madeBy = `${model.seaLevel}/${this.seed()}`;
+    const madeBy = `${model.seaLevel}/${this.seed()}/${model.geo.kmPerCellY}`;
     if (madeBy !== this.madeBy) {
       pyramid.drop(null);
       this.madeBy = madeBy;

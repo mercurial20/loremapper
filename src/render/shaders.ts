@@ -455,6 +455,25 @@ float coastDetail(vec2 w) {
   return s;
 }
 
+// What the fine tiles in view lack of the coast detail as the screen would draw it now: a level's
+// tiles hold each octave as strong as at the closest zoom they are shown at (terrain/pyramid/
+// shore.ts), and the screen, between that and the next level's, fades the finest octaves in as it
+// comes nearer. So the shore changes smoothly with the zoom and does not jump where one level gives
+// way to the next (islets came and went there). At the level's own zoom it is nothing: the shore
+// drawn is the tiles' to the bit.
+float fineResidual(vec2 w) {
+  float s = 0.0;
+  float a = 0.75;
+  float f = 0.45;
+  for (int i = 0; i < 9; i++) {
+    float d = smoothstep(2.5, 7.0, uZoom / f) - smoothstep(2.5, 7.0, 2.0 * uFineScale / f);
+    if (abs(d) > 1e-5) s += a * d * (vn(w, f, float(i) * 17.31 + uSeed) - 0.5);
+    f *= 2.0;
+    a *= 0.52;
+  }
+  return s;
+}
+
 // sub-cell relief for close-ups: gentle in lowlands, ridged in mountains
 float reliefDetail(vec2 w, float mountain) {
   float s = 0.0;
@@ -619,7 +638,11 @@ void main() {
   float gmag = length(grad);
   // fractal detail so coastlines and contours stay crisp & organic when zoomed in;
   // it fades out in deeper water so steep undersea slopes never sprout phantom coasts
-  float nearSurface = h < uSea ? 1.0 - smoothstep(15.0, 150.0, uSea - h) : 1.0;
+  // (and on land above where it could bring the sea: it shapes the shore alone, as the fine land's does)
+  // (a gentle shore keeps a third of it, a steep one all: see rugged in terrain/pyramid/shore.ts)
+  float fretAmp = min(gmag, 3000.0) * 1.3 * (0.35 + 0.65 * smoothstep(0.03, 0.15, min(gmag, 3000.0) / (uCellKm * 1000.0)));
+  float reach = 0.78125 * fretAmp;
+  float nearSurface = h < uSea ? 1.0 - smoothstep(15.0, 150.0, uSea - h) : 1.0 - smoothstep(reach, 2.0 * reach + 1e-3, h - uSea);
   // (close up the shore is the fine tiles' land, which holds that detail as data; where there are
   // none, and from afar, it is worked out here)
   // ---------- dry land under the sea's level ----------
@@ -649,12 +672,15 @@ void main() {
   float fret = 1.0 - smoothstep(0.0, 0.003, dry);
 
   float hD = -1e9;
-  if (uFineOn > 0.5 && uPatScale.y == 1.0 && px <= 0.7 && dry <= 0.0) hD = fineHeight(wp);
+  if (uFineOn > 0.5 && uPatScale.y == 1.0 && px <= 0.7 && dry <= 0.0) {
+    hD = fineHeight(wp);
+    if (hD > -1e7) hD += fineResidual(wp) * fretAmp * nearSurface;
+  }
   // (the fretting moves the shore by a part of a cell of the grid drawn: in a detail area by a part
   // of the area's own cell, metres, so the shore stands where the area's ground puts it. Moved by
   // a part of the world's cell, hundreds of metres, a shore sculpted in an area was drawn far off
   // its place, and a dry pit there had the sea standing round it)
-  if (hD < -1e7) hD = h + coastDetail(wp) * min(gmag, 3000.0) * 1.3 * nearSurface * fret;
+  if (hD < -1e7) hD = h + coastDetail(wp) * fretAmp * nearSurface * fret;
 
   float s = hD - uSea;
   // in pixel art the height is constant inside a block, so measure the coast in blocks from the gradient
@@ -901,6 +927,75 @@ void main() {
     land = mix(land, fcol, smoothstep(0.0, mix(0.35, 0.6, uBiomeSoft), fd) * (1.0 - 0.85 * glade * (1.0 - tr.a * (1.0 - uCoverObjects))));
   }
 
+  // ---------- the shore: a beach, shingle or a cliff, by how steep the land meets the sea ----------
+  // A gentle shore is a beach (sand the sea has laid along it, some tens of metres broad; here and
+  // there a muddy flat instead, where the water is quiet); a steeper one shingle; a steep one a
+  // cliff: bare rock from the water up its face, as high as the land rises steeply, its foot in
+  // shadow. Each by the ground as the map draws it (a cell's own slope, not the shore's fretting),
+  // and only once it is broad enough on the screen to be seen.
+  float shoreK = 0.0;
+  vec3 shoreCol = land;
+  float cliffK = 0.0;
+  float beachK = 0.0;
+  // (the water over a beach: shallow and pale over sand, with the surf's foam along it)
+  float surfK = 0.0;
+  // (how far from the water's edge, metres on the ground; the slope there, rise to run)
+  float pxM = uCellKm * 1000.0 * px;
+  float shoreM = distPx * pxM;
+  float slope = gmag / (uCellKm * 1000.0);
+  if (uPixel <= 0.0 && (distPx > -2.0 || shoreM > -60.0) && shoreM < 200.0 && dryA < 0.5) {
+    float sn = fbmW(wp, 0.9, 61.0, 3);
+    // How steep the shore is: how high the ground drawn stands some 150 m in from the water (or a
+    // cell of the map, where its cells are broader). It runs out into a gentle foot at the water
+    // even under a cliff, so the slope at the water's edge alone would make every shore a beach.
+    float cellM = uCellKm * 1000.0;
+    float reachC = max(150.0 / cellM, 1.0);
+    // (the highest of eight places that far round: at the water's edge the ground's own slope
+    // may point anywhere, the sea's floor being flat)
+    vec2 up = gmag > 1e-3 ? grad / gmag : vec2(1.0, 0.0);
+    float rise = -1e9;
+    for (int k = 0; k < 8; k++) {
+      float a = float(k) * 0.785398;
+      rise = max(rise, hSmoothGrad(w + vec2(cos(a), sin(a)) * reachC).x);
+    }
+    rise -= uSea;
+    float coastSlope = max(rise, 0.0) / (reachC * cellM);
+    // a beach where the shore is gentle; a cliff where it is steep (each fading into shingle between)
+    float gentle = 1.0 - smoothstep(0.04, 0.1, coastSlope);
+    float steep = smoothstep(0.18, 0.4, coastSlope + (sn - 0.5) * 0.1);
+    float breadth = mix(18.0, 55.0, sn) * mix(1.4, 0.8, smoothstep(0.0, 0.05, coastSlope));
+    float seen = smoothstep(0.6, 2.5, breadth / pxM);
+    // the beach: sand up to its breadth from the water and no higher than a storm throws it
+    float onBeach = (1.0 - smoothstep(0.7 * breadth, breadth, shoreM)) * (1.0 - smoothstep(3.0, 5.0, s));
+    vec3 sandC = biomeColor(3.0) * (0.95 + 0.1 * fbmW(wp, 40.0, 7.0, 2));
+    // (a flat of mud in place of sand where the shore is gentlest and the noise says so)
+    float mud = smoothstep(0.62, 0.72, fbmW(wp, 0.35, 19.0, 2)) * (1.0 - smoothstep(0.0, 0.03, coastSlope));
+    sandC = mix(sandC, mix(biomeColor(4.0), sandC, 0.45) * 0.92, mud);
+    // shingle: a narrow band of grey stones
+    float shingleB = mix(6.0, 16.0, sn);
+    float onShingle = 1.0 - smoothstep(0.7 * shingleB, shingleB, shoreM);
+    vec3 stonesC = mix(biomeColor(6.0), sandC, 0.35) * (0.85 + 0.3 * vn(wp, 90.0, 13.0));
+    // the cliff: bare rock from the water up to near the height the land rises to over its first
+    // 150 m (no higher than 80 m: above that a steep shore is a mountainside, wooded where it can be)
+    float cliffH = clamp(rise, 0.0, 80.0) * mix(0.55, 0.85, sn);
+    float onCliff = (1.0 - smoothstep(0.75 * cliffH, cliffH, s)) * (1.0 - smoothstep(1.1, 1.4, shoreM / (reachC * cellM)));
+    // (its face streaked down the slope: lines across the shore, a few metres apart)
+    float along = dot(wp * cellM / uPatScale.y, vec2(-up.y, up.x));
+    float streak = vn(vec2(along / 3.5, 0.5 + 0.02 * s), 1.0, 5.0);
+    vec3 rockC = biomeColor(6.0) * (0.7 + 0.42 * streak) * (0.9 + 0.2 * fbmW(wp, 11.0, 3.0, 3));
+    // (its foot in shadow over the last metres above the water, its top edge dark where the land breaks)
+    rockC *= 1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.15 * cliffH + 1.0, s));
+    float top = 1.0 - smoothstep(0.0, max(1.5 * pxM, 1.5), abs(s - 0.8 * cliffH) / max(slope, 0.05));
+    beachK = gentle * onBeach * seen;
+    cliffK = steep * onCliff * smoothstep(0.6, 2.0, reachC * cellM * 0.5 / pxM);
+    rockC = mix(rockC, rockC * 0.55, top * cliffK);
+    float shingleK = (1.0 - gentle) * (1.0 - steep) * onShingle * smoothstep(0.6, 2.5, shingleB / pxM);
+    shoreCol = mix(mix(stonesC, sandC, gentle), rockC, steep);
+    shoreK = clamp(beachK + shingleK + cliffK, 0.0, 1.0);
+    surfK = gentle * smoothstep(0.6, 2.5, 8.0 / pxM);
+    land = mix(land, shoreCol, shoreK * uBiomeOpacity);
+  }
+
   // shading
   float sh = shade * uHillshade;
   // (relief first: forest and snow hide a faint shade, the one under its pattern, the other in its
@@ -1083,6 +1178,16 @@ void main() {
   }
   // (none across a river's mouth)
   water = mix(water, uRippleColor, rip * uRippleAlpha * uRipples * (1.0 - riverA));
+  // the shallows over a beach: sand seen through the water over its last metres, and a line of foam
+  // a few metres out where the waves break (wandering, broken here and there)
+  if (surfK > 0.0 && shoreM < 0.0) {
+    float outM = -shoreM;
+    float shelfM = 10.0 + 25.0 * fbmW(wp, 2.0, 43.0, 2);
+    water = mix(water, mix(water, biomeColor(3.0) * 1.05, 0.5), surfK * (1.0 - smoothstep(0.0, shelfM, outM)) * (1.0 - riverA));
+    float breakM = 4.0 + 6.0 * fbmW(wp, 6.0, 47.0, 2);
+    float foam = (1.0 - smoothstep(0.0, max(1.2, 1.2 * pxM), abs(outM - breakM))) * smoothstep(0.35, 0.55, fbmW(wp, 14.0, 53.0, 2));
+    water = mix(water, vec3(0.97, 0.98, 0.96), 0.7 * foam * surfK * (1.0 - riverA));
+  }
 
   vec3 col = mix(water, land, landA);
 

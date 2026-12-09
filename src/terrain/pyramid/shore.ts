@@ -46,6 +46,8 @@ export interface FineWorld {
   sea: number;
   /** The pattern's seed (the shader's `uSeed`). */
   seed: number;
+  /** How broad a cell of the map is, m (north to south: the shader's `uCellKm`). */
+  cellM: number;
 }
 
 /** The pattern's seed (the shader's `uSeed`) of a map of a seed: one for its shader, its fine land, its places and its cover. */
@@ -77,11 +79,23 @@ const REACH = (0.5 * AMP) / (1 - GAIN);
  * would be hundreds of metres). Where it could bring the sea it is whole: the shore it draws is
  * the shore the shader drew.
  */
-function fretted(h: number, detail: number, slope: number, sea: number): number {
-  const reach = REACH * slope * 1.3;
+function fretted(h: number, detail: number, slope: number, sea: number, cellM: number): number {
+  const amp = slope * 1.3 * rugged(slope / cellM);
+  const reach = REACH * amp;
   if (reach <= 0) return h;
   const near = h < sea ? 1 - smoothstep(15, 150, sea - h) : 1 - smoothstep(reach, 2 * reach, h - sea);
-  return h + detail * slope * 1.3 * near;
+  return h + detail * amp * near;
+}
+
+/**
+ * How rugged a shore is by how steep the land meets the sea there (rise to run): a gentle shore is
+ * one the sea has laid itself, sand and mud drawn out along it in long smooth curves, and keeps a
+ * third of the fretting; a steep one is rock the sea has broken, capes and coves and skerries, and
+ * keeps all of it. (Fretted alike, every low shore was a maze of bays and islets a foot above the
+ * water: seen by the users.)
+ */
+export function rugged(rise: number): number {
+  return 0.35 + 0.65 * smoothstep(0.03, 0.15, rise);
 }
 
 /** Cubic B-spline weights of four cells in a row, and the weights of its slope. */
@@ -122,7 +136,7 @@ export function fineTile(world: FineWorld, level: number, tx: number, ty: number
 export function fineGrid(world: FineWorld, level: number, xs: Float64Array, ys: Float64Array): Float32Array {
   const TW = xs.length;
   const TH = ys.length;
-  const { W, sea } = world;
+  const { W, sea, cellM } = world;
 
   // ---- the map's cells the grid's ground is drawn through, read once
   const wx0 = Math.floor(xs[0] - 0.5) - 1;
@@ -221,7 +235,7 @@ export function fineGrid(world: FineWorld, level: number, xs: Float64Array, ys: 
       const h = colW[k] * acrossV[c] + colW[k + 1] * acrossV[c + 1] + colW[k + 2] * acrossV[c + 2] + colW[k + 3] * acrossV[c + 3];
       const gx = colD[k] * acrossV[c] + colD[k + 1] * acrossV[c + 1] + colD[k + 2] * acrossV[c + 2] + colD[k + 3] * acrossV[c + 3];
       const gy = colW[k] * acrossD[c] + colW[k + 1] * acrossD[c + 1] + colW[k + 2] * acrossD[c + 2] + colW[k + 3] * acrossD[c + 3];
-      out[o + i] = fretted(h, detail[i], Math.min(Math.sqrt(gx * gx + gy * gy), 3000), sea);
+      out[o + i] = fretted(h, detail[i], Math.min(Math.sqrt(gx * gx + gy * gy), 3000), sea, cellM);
     }
   }
   return out;
@@ -269,5 +283,5 @@ export function fineAt(world: FineWorld, level: number, x: number, y: number): n
     const bottom = at(ix, iy + 1) + (at(ix + 1, iy + 1) - at(ix, iy + 1)) * ux;
     detail += weight * (top + (bottom - top) * uy - 0.5);
   }
-  return fretted(h, detail, Math.min(Math.sqrt(gx * gx + gy * gy), 3000), world.sea);
+  return fretted(h, detail, Math.min(Math.sqrt(gx * gx + gy * gy), 3000), world.sea, world.cellM);
 }

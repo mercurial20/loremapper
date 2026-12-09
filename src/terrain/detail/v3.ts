@@ -18,11 +18,12 @@ import type { AreaFrame } from './v1';
 
 export const KERNEL_V3 = 3;
 
-/** What the shore's fretting is laid by: the map's width (cells, its lattices go once round it), the sea's level (m) and the map's pattern seed (the shader's `uSeed`). */
+/** What the shore's fretting is laid by: the map's width (cells, its lattices go once round it), the sea's level (m), the map's pattern seed (the shader's `uSeed`) and how broad its cells are (m, north to south). */
 export interface Fretting {
   W: number;
   sea: number;
   seed: number;
+  cellM: number;
 }
 
 /** The pyramid's level whose cells are as fine as an area's, or the finest there is: 2^level cells of it to a cell of the map. */
@@ -42,5 +43,5 @@ export function enlargeFretted(world: (ix: number, iy: number) => number, frame:
   const ys = new Float64Array(H);
   for (let i = 0; i < W; i++) xs[i] = frame.x + (i0 + i + 0.5) / frame.sx;
   for (let j = 0; j < H; j++) ys[j] = frame.y + (j0 + j + 0.5) / frame.sy;
-  return fineGrid({ at: world, W: fret.W, sea: fret.sea, seed: fret.seed }, levelOfFrame(frame), xs, ys);
+  return fineGrid({ at: world, W: fret.W, sea: fret.sea, seed: fret.seed, cellM: fret.cellM }, levelOfFrame(frame), xs, ys);
 }

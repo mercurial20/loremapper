@@ -159,7 +159,7 @@ describe('the kernel a detail area’s relief is made by', () => {
     expect(land.kernelVersion).toBe(KERNEL_V3);
     land.bake({});
     const level = levelOfFrame({ x: area.x, y: area.y, sx: land.sx, sy: land.sy });
-    const fine = { at: (i: number, j: number) => world.height.get(i, j), W: world.W, sea: world.seaLevel, seed: 7.5 };
+    const fine = { at: (i: number, j: number) => world.height.get(i, j), W: world.W, sea: world.seaLevel, seed: 7.5, cellM: world.geo.kmPerCellY * 1000 };
     // (its first and last cells and some in its middle are what the map's pyramid holds at those places)
     for (const [i, j] of [[0, 0], [land.nx - 1, 0], [0, 100], [128, 128], [land.nx - 1, land.ny - 1], [77, 3]])
       expect(at(land, i, j)).toBeCloseTo(fineAt(fine, level, area.x + (i + 0.5) / land.sx, area.y + (j + 0.5) / land.sy), 2);

@@ -42,7 +42,7 @@ export const KERNEL_VERSION = KERNEL_V3;
  */
 function enlargeOf(kernel: number, land: AreaLand) {
   return (world: (ix: number, iy: number) => number, frame: AreaFrame, W: number, H: number, i0 = 0, j0 = 0): Float32Array =>
-    kernel === KERNEL_V1 ? enlarge(world, frame, W, H, i0, j0) : kernel === KERNEL_V2 ? enlargeDrawn(world, frame, W, H, i0, j0) : enlargeFretted(world, frame, W, H, i0, j0, { W: land.world.W, sea: land.world.seaLevel, seed: land.patternSeed });
+    kernel === KERNEL_V1 ? enlarge(world, frame, W, H, i0, j0) : kernel === KERNEL_V2 ? enlargeDrawn(world, frame, W, H, i0, j0) : enlargeFretted(world, frame, W, H, i0, j0, { W: land.world.W, sea: land.world.seaLevel, seed: land.patternSeed, cellM: land.world.geo.kmPerCellY * 1000 });
 }
 
 /**
