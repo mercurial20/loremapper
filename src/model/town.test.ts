@@ -198,6 +198,25 @@ describe('a town planned', () => {
     expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(deep);
   }, 60000);
 
+  it('a town on a hillside of 35 % is built in terraces: streets along the slope one above the next, houses on them, stairs between', () => {
+    const plan = planTown(env({ seed: 'terraces', groundAt: (x, y) => 100 - 0.35 * m(x, y)[1], walls: false }))!;
+    expect(plan.buildings.length).toBeGreaterThan(300);
+    // (the streets run along the slope: most of their length within 25 degrees of level)
+    let along = 0;
+    let all = 0;
+    for (const st of plan.streets)
+      for (let i = 1; i < st.points.length; i++) {
+        const [u0, v0] = m(...st.points[i - 1]);
+        const [u1, v1] = m(...st.points[i]);
+        const len = Math.hypot(u1 - u0, v1 - v0);
+        all += len;
+        if (Math.abs(v1 - v0) < len * Math.sin((25 * Math.PI) / 180)) along += len;
+      }
+    expect(along / all).toBeGreaterThan(0.6);
+    // (and stairs straight up between them)
+    expect(plan.streets.filter((st) => st.points.length === 2 && Math.abs(m(...st.points[1])[1] - m(...st.points[0])[1]) > 20).length).toBeGreaterThan(5);
+  }, 60000);
+
   it('a city by a river too broad for a market town to bridge (220 m) spans it as often as not, with a quarter of its own across the bridge; a market town keeps to its bank', () => {
     const wet = (x: number, y: number) => Math.abs(m(x, y)[1] - 200) < 110;
     const across = (size: 'town' | 'city') => {

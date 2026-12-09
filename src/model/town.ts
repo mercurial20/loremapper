@@ -146,6 +146,12 @@ const WALL_STREET_M = 10;
 const WALL_STREET_LEAST_M = 60;
 /** A street led by the town's own hand (one within the wall, a lane led on to a street) keeps this far from the wall's line, metres: its half breadth and the wall's, and a step. */
 const STREET_KEEP_M = 5;
+/** A town on ground falling this steeply and more (metres to the metre) is built in terraces, one street above the next so far apart, metres (a house and its yard on either side); and stairs go up between them every so far along them, metres. */
+const TERRACE_SLOPE = 0.12;
+const TERRACE_M = 44;
+const STAIR_EVERY_M = 90;
+/** How far the ground may fall under a terraced town's house, to its length: its lower side stands on a storey of stone. */
+const TERRACE_HOUSE_FALL = 0.5;
 /** The street within the wall goes no steeper than this, metres up to the metre along it: where the ground behind the wall is steeper it ends. */
 const WALL_STREET_STEEP = 0.14;
 /** A merchant's great house is this deep, metres: a front range and wings behind it about a court. */
@@ -199,6 +205,8 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     if (n && n.d <= ROAD_NEAR_M && (!by || n.d < by.d)) by = n;
   }
   const [gx, gy] = slopeAt(env, cx, cy);
+  /** Whether the town stands on a hillside steep enough to be built in terraces (see TERRACE_SLOPE). */
+  const terraced = Math.hypot(gx, gy) >= TERRACE_SLOPE && env.form !== 'grid';
   const found = nearestWater(env, cx, cy, WATER_NEAR_M);
   let water = found ? { ...found, broad: breadth(env, cx, cy, found.a, found.d, 400) } : null;
   // (a town whose ground was drawn is by the water where its ground is, not only where its middle is: by the shore of its
@@ -1268,6 +1276,46 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     const courts = grown > 1 ? alleys.flatMap((alley) => (roadLength(alley, s) < 110 ? [] : lanesOff(alley, roadLength(alley, s) * (0.4 + 0.2 * rnd()), () => 1e6, () => 55 + rnd() * 45))) : [];
     lines.push(...lanes, ...alleys, ...courts);
   }
+  // ---- a town on a steep hillside: terraces. Streets cannot climb the slope, so they run along it, one above the other,
+  // each with a row of houses on its upper side and its lower, the houses' backs against the rise (the towns of the Alps
+  // and of the Ligurian coast, Amalfi's, Lauterbrunnen's and Gruyères' rows); and between them stairs and steep lanes go
+  // straight up from one terrace to the next.
+  if (terraced && form !== 'grid') {
+    const up = Math.atan2(gy, gx) + Math.PI;
+    const terraces: RoadLine[] = [];
+    for (let k = 1; k * TERRACE_M < TOWN_M * 0.95; k++)
+      for (const side of [1, -1]) {
+        const off = k * TERRACE_M * side;
+        const from: [number, number] = [cx + (Math.cos(up) * off) / s.mx, cy + (Math.sin(up) * off) / s.my];
+        if (!env.inPlace(...from) || env.wetAt(...from) || met(...from, TERRACE_M * 0.4)) continue;
+        const reach = Math.sqrt(Math.max(0, TOWN_M * TOWN_M - off * off));
+        for (const turn of [Math.PI / 2, -Math.PI / 2]) {
+          const terrace = lay(from, up + turn, reach, false);
+          if (terrace) terraces.push(terrace);
+        }
+      }
+    // (the stairs: every so far along a terrace, straight up the slope to the next one above, where it is near)
+    for (const t of terraces) {
+      const len = roadLength(t, s);
+      for (let d = 30 + rnd() * 40; d < len - 15; d += STAIR_EVERY_M * (0.8 + rnd() * 0.4)) {
+        const p = pointAlong(t, s, d);
+        if (!p) continue;
+        const pts: [number, number][] = [[p.x, p.y]];
+        let reached = false;
+        for (let r = 4; r <= TERRACE_M * 1.6; r += 4) {
+          const q: [number, number] = [p.x + (Math.cos(up) * r) / s.mx, p.y + (Math.sin(up) * r) / s.my];
+          if (!env.inPlace(...q) || env.wetAt(...q) || byWall(q[0], q[1], 6)) break;
+          pts.push(q);
+          if (r > 10 && met(...q, 3)) {
+            reached = true;
+            break;
+          }
+        }
+        if (reached && pts.length > 3) lines.push(push({ id: env.newId(), points: [pts[0], pts[pts.length - 1]], widthM: LANE_M, main: false }));
+      }
+    }
+    lines.push(...terraces);
+  }
   // ---- by the water: the street that goes down to it ends at the bank; a bridge and a suburb beyond, or a street along the shore
   const quays: RoadLine[] = [];
   if (water && (form === 'bridge' || form === 'harbour')) {
@@ -1367,7 +1415,8 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     !onRoad(b, roads, s) &&
     !inWater(b, s, env.wetAt) &&
     ((b.kind !== undefined && QUAYSIDE.has(b.kind)) || !flooded(b, s, env.floodAt)) &&
-    !groundUnder(b, s, env.groundAt).steep;
+    // (a terraced town's houses are built into the slope, their lower side on a storey of stone: they stand where the ground under them falls by up to half their length)
+    (terraced ? groundUnder(b, s, env.groundAt).drop <= Math.max(b.w, b.d) * TERRACE_HOUSE_FALL : !groundUnder(b, s, env.groundAt).steep);
   const cover = pick(TOWN_COVERS, rnd());
   const tones = [0, 1, 2].map(() => Math.floor(rnd() * COVER_TONES));
   // (a kind of the common pack is built as the town's people and faith build it: see model/styles.ts)
