@@ -131,14 +131,21 @@ export function hitPeak(ctx: HitContext, x: number, y: number, radiusPx = 12): R
   return best;
 }
 
-/** Topmost selectable item at a point. */
-export function hitAny(ctx: HitContext, x: number, y: number): SelectionRef | null {
+/** The topmost of what lies over the lines and the land at a point: a summit, a label, a symbol. */
+export function hitAbove(ctx: HitContext, x: number, y: number): SelectionRef | null {
   const peak = hitPeak(ctx, x, y, 9);
   if (peak) return { kind: 'peak', id: peak.id };
   const label = hitLabel(ctx, x, y);
   if (label) return { kind: 'label', id: label };
   const obj = hitObject(ctx, x, y);
   if (obj) return { kind: 'object', id: obj };
+  return null;
+}
+
+/** Topmost selectable item at a point. */
+export function hitAny(ctx: HitContext, x: number, y: number): SelectionRef | null {
+  const above = hitAbove(ctx, x, y);
+  if (above) return above;
   const path = hitPath(ctx, x, y);
   if (path) return { kind: 'path', id: path };
   const terr = hitTerritory(ctx, x, y);

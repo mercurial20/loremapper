@@ -33,7 +33,7 @@ export const TOOL_GROUPS: ToolDef[][] = [
       name: N_('Select & edit'),
       key: 'V',
       icon: MousePointer2,
-      help: N_('Click anything to select it: objects, rivers, roads, realms, lakes, islands, seas. Click it again or press Esc to let go. Move, rotate and scale objects; double-click a path/border to add a point, Alt-click to delete one.'),
+      help: N_('Click anything to select it: objects, rivers, roads, realms, lakes, islands, seas, and in a place its buildings and plots. Click it again or press Esc to let go. Move, rotate and scale objects; double-click a path/border to add a point, Alt-click to delete one. Ctrl/Cmd + drag draws a frame anywhere: buildings in it are picked.'),
     },
     { id: 'pan', name: N_('Pan'), key: 'H', icon: Hand, help: N_('Drag to move the view. Space, middle or right mouse also pan.') },
   ],
@@ -75,7 +75,7 @@ export const TOOL_GROUPS: ToolDef[][] = [
       name: N_('Building'),
       key: 'J',
       icon: Home,
-      help: N_('Choose a building below to take it in hand: each click places one, until you press Esc. By a road it stands in a row along it, near another building wall to wall with it (Alt: exactly where you click). Drag to draw one. Shift + click by a road builds along all of it, Shift + drag along a part of it. A tower or a gatehouse placed on a wall is set into it. Click a building to pick it (what was in hand is put down), drag it to move it; Shift + click or Ctrl/Cmd + drag picks several. Delete removes; a click on open ground or Esc lets go, and the next click places nothing until you choose a building again.'),
+      help: N_('Choose a building below to take it in hand: each click places one, until you press Esc. By a road it stands in a row along it, near another building wall to wall with it (Alt: exactly where you click). Drag to draw one. Shift + click by a road builds along all of it, Shift + drag along a part of it. A tower or a gatehouse placed on a wall is set into it. Click a building to pick it (what was in hand is put down), drag it to move it; Shift + click or Ctrl/Cmd + drag picks several. Delete removes; a click on open ground or Esc lets go, and the next click places nothing until you choose a building again. Select picks buildings and plots too, with the same click as a road.'),
     },
   ],
 ];

@@ -504,6 +504,7 @@ export class BuildingLayer implements WorldLayer {
   private shown: Record<string, DetailArea> | null = null;
   private picked: Building[] = [];
   private draft: { list: Building[]; ok: boolean } | null = null;
+  private planDraft: Building | null = null;
   private markZoom = 0;
   private scale: (y: number) => Scale;
   private redraw: () => void;
@@ -596,6 +597,14 @@ export class BuildingLayer implements WorldLayer {
     this.redraw();
   }
 
+  /** The outline of a plot about to be laid (null: none). */
+  setPlanDraft(plan: Building | null) {
+    if (plan === this.planDraft || (plan && this.planDraft && plan.x === this.planDraft.x && plan.y === this.planDraft.y && plan.w === this.planDraft.w && plan.d === this.planDraft.d && plan.rot === this.planDraft.rot)) return;
+    this.planDraft = plan;
+    this.markZoom = 0;
+    this.redraw();
+  }
+
   /** The ghosts of what is about to be placed: a building, or several at a stroke (a wall with its towers, a row along a road); null or none: nothing. `ok`: whether they may stand there. */
   setDraft(what: Building | Building[] | null, ok = true) {
     const list = !what ? [] : Array.isArray(what) ? what : [what];
@@ -668,6 +677,7 @@ export class BuildingLayer implements WorldLayer {
       };
       for (const b of this.picked) add(outlineMesh(b, this.scale(b.y), width, 0.8, [1, 0.86, 0.35, 1]));
       for (const b of this.draft?.list ?? []) add(outlineMesh(b, this.scale(b.y), width, 0.5, this.draft!.ok ? [1, 1, 1, 0.9] : [0.95, 0.3, 0.25, 1]));
+      if (this.planDraft) add(outlineMesh(this.planDraft, this.scale(this.planDraft.y), width, 0.5, [1, 1, 1, 0.9]));
       this.mark.set(line.idx.length ? line : null);
     }
   }

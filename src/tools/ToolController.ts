@@ -40,7 +40,7 @@ function toolController() {
   const viewer = viewerInput(s, projected);
   const lake = lakeTool();
   const brush = brushTool(s, lake);
-  const select = selectTool(s, look);
+  const select = selectTool(s, look, building);
   const object = objectTool(s);
   const source = sourceTool(s);
   const draw = drawTool(s, source);

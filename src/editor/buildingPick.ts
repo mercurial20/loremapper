@@ -19,7 +19,7 @@ export interface Picked {
   b: Building;
 }
 
-/** The buildings picked with the Building tool, those that are still there. */
+/** The buildings picked with the Building tool or Select, those that are still there. */
 export function pickedBuildings(): Picked[] {
   const areas = useDoc.getState().doc.areas;
   const out: Picked[] = [];
@@ -35,7 +35,7 @@ export function pickedBuilding(): Picked | null {
   return pickedBuildings()[0] ?? null;
 }
 
-/** The plot picked with the Building tool, if it is still there. */
+/** The plot picked with the Building tool or Select, if it is still there. */
 export function pickedPlot(): { area: string; p: Plot } | null {
   const pick = useEditor.getState().plot;
   const p = pick ? plotsOf(useDoc.getState().doc.areas[pick.area])[pick.id] : undefined;
@@ -90,7 +90,8 @@ function middleOf(list: Building[]): [number, number] {
  */
 export function turnInHand(by: number): boolean {
   const st = useEditor.getState();
-  if (st.buildingMode === 'plots') {
+  // (the plot picked or in hand: in the Building tool at work on plots, or the plot Select picked)
+  if (st.tool === 'building' ? st.buildingMode === 'plots' : !!st.plot) {
     const mine = pickedPlot();
     const rot = roundTurn((mine ? mine.p.rot : st.plotShape.rot) + by);
     st.set({ plotShape: { ...st.plotShape, rot } });

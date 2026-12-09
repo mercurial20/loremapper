@@ -9,6 +9,8 @@ import { RegionInspector } from './panels/geography/RegionInspector';
 import { ViewerLayers } from './panels/layers/ViewerLayers';
 import { ViewerInfo } from './panels/ViewerInfo';
 import { SelectionInspector } from './panels/inspectors/SelectionInspector';
+import { BuildingInspector } from './panels/inspectors/BuildingInspector';
+import { PickedPlot } from './panels/toolOptions/PlotOptions';
 import { LakeControls } from './panels/LakeInspector';
 import { selectionTitle } from './panels/selectionTitle';
 import { useTranslation } from 'react-i18next';
@@ -24,6 +26,9 @@ export function RightPanel() {
   const border = useDoc((s) => sel.length === 1 && sel[0].kind === 'path' && s.doc.paths[sel[0].id]?.kind === 'border');
   const lake = useEditor((s) => s.selectedLake);
   const hidden = useEditor((s) => s.panelHidden);
+  // (what stands in a place, picked with Select: buildings, or a plot)
+  const houses = useEditor((s) => (s.tool === 'select' ? s.buildingPick.length : 0));
+  const plot = useEditor((s) => s.tool === 'select' && !!s.plot);
   const closeRegion = (
     <button className="icon-btn small" onClick={clearInspect} title={t('Close (Esc)')} aria-label={t('Close')}>
       <X size={14} />
@@ -69,7 +74,12 @@ export function RightPanel() {
     );
   // in the editor the panel holds only what is selected; it slides in over the map, which stays
   // where it is, and away again when nothing is selected
-  const open = (sel.length > 0 || !!lake || !!region) && !hidden;
+  const open = (sel.length > 0 || !!lake || !!region || houses > 0 || plot) && !hidden;
+  const letGo = (
+    <button className="icon-btn small" onClick={() => set({ buildingPick: [], plot: null })} title={t('Close (Esc)')} aria-label={t('Close')}>
+      <X size={14} />
+    </button>
+  );
   return (
     <aside className={'right-panel inspector' + (open ? ' open' : '')} aria-hidden={!open}>
       {open && (
@@ -77,6 +87,16 @@ export function RightPanel() {
         {sel.length > 0 && (
           <Section title={selectionTitle(sel[0]?.kind, sel.length, border)} className="selection-section" actions={closeRegion}>
             <SelectionInspector />
+          </Section>
+        )}
+        {houses > 0 && (
+          <Section title={houses > 1 ? t('Buildings: {n}', { n: houses }) : t('Building')} className="selection-section" actions={letGo}>
+            <BuildingInspector />
+          </Section>
+        )}
+        {plot && (
+          <Section title={t('Plot')} className="selection-section" actions={letGo}>
+            <PickedPlot where="select" />
           </Section>
         )}
         {lake && sel.length === 0 && (

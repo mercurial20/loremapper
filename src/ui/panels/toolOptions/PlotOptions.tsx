@@ -1,10 +1,10 @@
-import { Trash2 } from 'lucide-react';
+import { Stamp, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatNumber } from '../../../i18n';
 import { N_ } from '../../../i18n/mark';
 import { removePlot, updatePlot } from '../../../editor/buildings';
 import { pickedPlot } from '../../../editor/buildingPick';
-import type { PlotUse } from '../../../model/plots';
+import type { Plot, PlotUse } from '../../../model/plots';
 import { useDoc } from '../../../store/docStore';
 import { useEditor } from '../../../store/editorStore';
 import { Hint, Select, Slider } from '../../controls/controls';
@@ -32,38 +32,86 @@ const USES: { value: PlotUse; label: string }[] = [
 ];
 const CROPS = [N_('Ripe grain'), N_('Ploughland'), N_('Fallow'), N_('Young corn'), N_('Stubble'), N_('Hay meadow')];
 
-/**
- * The Building tool at work on plots: the ground about the buildings (gardens, yards, pens,
- * fields, squares). With a plot picked its settings are that plot's, changed as they are set;
- * with none they are what the next plot laid is.
- */
-export function PlotOptions() {
+type PlotShape = Omit<Plot, 'id' | 'x' | 'y' | 'house' | 'set'>;
+
+/** A plot's use, its crop where it is a field strip, its size and its turn: `cur` as it is, `change` a setting changed (`key` tells the changes that are one step of the history). */
+function PlotShapeFields({ cur, change, uses = true }: { cur: PlotShape; change: (patch: Partial<PlotShape>, key: string) => void; uses?: boolean }) {
   const { t } = useTranslation();
-  const shape = useEditor((s) => s.plotShape);
-  const picked = useEditor((s) => s.plot);
-  const set = useEditor((s) => s.set);
-  useDoc((s) => s.doc.areas);
-  const mine = picked ? pickedPlot() : null;
-  const cur = mine ? mine.p : shape;
-  const change = (patch: Partial<typeof shape>, key: string) => {
-    set({ plotShape: { ...shape, ...patch } });
-    if (mine) updatePlot(mine.area, mine.p.id, patch, `plot-${mine.p.id}-${key}`);
-  };
   const m = (v: number) => `${formatNumber(v, v < 10 ? 1 : 0)} ${t('m')}`;
   const deg = (((cur.rot * 180) / Math.PI) % 180 + 180) % 180;
   return (
     <>
-      <Hint>{mine ? t('The picked plot: what you set here changes it. Drag it to move it; Delete removes it.') : t('Click a plot to pick it, or open ground of a place to lay a new one of the kind set here (Alt + click: over another plot).')}</Hint>
-      <Select<PlotUse> label={t('Use')} value={cur.use} options={USES.map((u) => ({ value: u.value, label: t(u.label) }))} onChange={(use) => change({ use }, 'use')} />
+      {uses && <Select<PlotUse> label={t('Use')} value={cur.use} options={USES.map((u) => ({ value: u.value, label: t(u.label) }))} onChange={(use) => change({ use }, 'use')} />}
       {cur.use === 'strip' && <Select label={t('Crop')} value={String(cur.crop ?? 0)} options={CROPS.map((c, i) => ({ value: String(i), label: t(c) }))} onChange={(v) => change({ crop: Number(v) }, 'crop')} />}
       <Slider label={t('Length')} value={cur.w} min={2} max={260} step={0.5} log format={m} onChange={(w) => change({ w }, 'w')} />
       <Slider label={t('Depth')} value={cur.d} min={2} max={260} step={0.5} log format={m} onChange={(d) => change({ d }, 'd')} />
       <Slider label={t('Turn')} value={deg} min={0} max={179} step={1} format={(v) => `${Math.round(v)}°`} onChange={(v) => change({ rot: (v * Math.PI) / 180 }, 'rot')} />
-      {mine && (
+    </>
+  );
+}
+
+/**
+ * The plot picked, with the Building tool or Select: its settings, changed as they are set (not
+ * the next plot's), one like it taken in hand, or it taken away. `where`: in which; with Select,
+ * one like it is taken in hand with the Building tool, at work on plots.
+ */
+export function PickedPlot({ where }: { where: 'tool' | 'select' }) {
+  const { t } = useTranslation();
+  useEditor((s) => s.plot);
+  useDoc((s) => s.doc.areas);
+  const mine = pickedPlot();
+  if (!mine) return null;
+  // (one like it: its use, crop, size and turn, not the house or the settlement it is of)
+  const { id: _id, x: _x, y: _y, house: _house, set: _set, ...shape } = mine.p;
+  const more = () => {
+    useEditor.getState().set({ plotShape: shape, plot: null, plotInHand: true, buildingMode: 'plots' });
+    if (where === 'select') useEditor.getState().setTool('building');
+  };
+  return (
+    <>
+      <Hint>{t('The picked plot: what you set here changes it. Drag it to move it; Delete removes it. A click on open ground or Esc lets go of it.')}</Hint>
+      <div className="btn-row">
+        <button type="button" className="btn small" title={where === 'tool' ? t('Take one like it in hand, and lay as many as you like') : t('Take one like it in hand with the Building tool, and lay as many as you like')} onClick={more}>
+          <Stamp size={13} /> {t('Lay more like it')}
+        </button>
         <button type="button" className="btn small danger" onClick={() => removePlot(mine.area, mine.p.id)}>
           <Trash2 size={13} /> {t('Remove plot')}
         </button>
-      )}
+      </div>
+      <PlotShapeFields cur={mine.p} change={(patch, key) => updatePlot(mine.area, mine.p.id, patch, `plot-${mine.p.id}-${key}`)} />
+    </>
+  );
+}
+
+/**
+ * The Building tool at work on plots: the ground about the buildings (gardens, yards, pens,
+ * fields, squares), in the three states the buildings have (see EditorState.plotInHand). A use
+ * chosen takes a plot of it in hand: each click on open ground of a place lays one, and the
+ * settings are the next one's. A plot picked: the settings are its own (see PickedPlot). Nothing
+ * in hand: the uses alone, and a click only picks.
+ */
+export function PlotOptions() {
+  const { t } = useTranslation();
+  const shape = useEditor((s) => s.plotShape);
+  const inHand = useEditor((s) => s.plotInHand);
+  const picked = useEditor((s) => s.plot);
+  const set = useEditor((s) => s.set);
+  useDoc((s) => s.doc.areas);
+  if (picked && pickedPlot()) return <PickedPlot where="tool" />;
+  return (
+    <>
+      <Hint>{inHand ? t('In hand: each click on open ground of a place lays a plot like this (Alt + click: over another plot), until you press Esc. A click on a plot picks it.') : t('Nothing in hand: choose a use below to lay plots of it, or click a plot on the map to pick it.')}</Hint>
+      <div className="chip-row" role="listbox" aria-label={t('Use')}>
+        {USES.map((u) => {
+          const on = inHand && shape.use === u.value;
+          return (
+            <button key={u.value} type="button" role="option" aria-selected={on} className={'chip' + (on ? ' on' : '')} onClick={() => set({ plotShape: { ...shape, use: u.value }, plotInHand: true })}>
+              {t(u.label)}
+            </button>
+          );
+        })}
+      </div>
+      {inHand && <PlotShapeFields cur={shape} uses={false} change={(patch) => set({ plotShape: { ...shape, ...patch } })} />}
     </>
   );
 }

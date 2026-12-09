@@ -66,8 +66,10 @@ const SCHEMA = {
   // (`mark`: a town's part marked by hand as its ground is drawn, which: its middle, citadel, harbour or wall)
   settlement_plan: { action: ['offered', 'site_offered', 'site_own', 'site_drawn', 'another_plan', 'another_place', 'build', 'cancel', 'mark'], ground: ['built', 'fields', 'both'], mark: ['centre', 'citadel', 'harbour', 'wall'] },
   settlement_changed: { action: ['remove', 'rebuild'] },
-  // (a town drawn by hand with the Building tool: a wall laid from corner to corner (once a wall), a tower or a gatehouse set into a wall, a row drawn out along a stretch of a road, several buildings picked with a frame, moved, taken away, or made again beside themselves)
-  building_edit: { action: ['wall', 'joint', 'row', 'frame', 'group_move', 'group_remove', 'duplicate', 'kind_search', 'kind_recent'] },
+  // (a town drawn by hand with the Building tool: a wall laid from corner to corner (once a wall), a tower or a gatehouse set into a wall, a row drawn out along a stretch of a road, several buildings picked with a frame, moved, taken away, or made again beside themselves; a plot laid by hand)
+  building_edit: { action: ['wall', 'joint', 'row', 'frame', 'group_move', 'group_remove', 'duplicate', 'kind_search', 'kind_recent', 'plot'] },
+  // (what stands in a place picked with Select, as a road is: a building, a plot, buildings in a frame; once a visit for each)
+  select_built: { what: ['building', 'plot', 'frame'] },
   // (a road drawn: which of its ends were put on another road, and whether it took the kind of the road it was begun on)
   road_drawn: { snap: ['none', 'start', 'end', 'both'], kind: ['own', 'as_joined'] },
   // (a river drawn: whether it found its way down the land between the points, whether it cut a valley, and where it ended: the sea or a lake, another river, or on land)
@@ -102,7 +104,7 @@ export type EventProps<E extends ProductEvent> = { [K in keyof Schema[E]]?: Sche
 /** Counted at most once per page load (whatever their properties). */
 const ONCE: ReadonlySet<ProductEvent> = new Set<ProductEvent>(['project_reopened', 'first_edit']);
 /** Counted at most once per page load for each value (which tools, styles, projections, lists were used in a visit). */
-const ONCE_PER_VALUE: ReadonlySet<ProductEvent> = new Set<ProductEvent>(['tool_used', 'style_changed', 'projection_viewed', 'set_aside']);
+const ONCE_PER_VALUE: ReadonlySet<ProductEvent> = new Set<ProductEvent>(['tool_used', 'style_changed', 'projection_viewed', 'set_aside', 'select_built']);
 /** Technical fields PostHog needs to accept an anonymous event. */
 const KEEP = ['token', 'distinct_id', '$lib', '$lib_version', '$process_person_profile'] as const;
 

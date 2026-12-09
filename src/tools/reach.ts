@@ -5,6 +5,8 @@ export const SOURCE_HIT_PX = 12;
 
 /** How close to a crest (screen px) a new line's end joins it. */
 export const CREST_SNAP_PX = 14;
+/** How close to a building (screen px) a click picks it: a house a few pixels across is hard to hit. */
+export const BUILDING_PICK_PX = 6;
 /** How close to another road (screen px) a road's point stands on it. */
 export const ROAD_SNAP_PX = 12;
 /** How close to a shore or another river (screen px) a river's end snaps to it. */

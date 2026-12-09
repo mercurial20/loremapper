@@ -54,8 +54,8 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
       void editor.saveNow();
     } else if (lk === 'd') {
       e.preventDefault();
-      // (the Building tool: the buildings picked are made again beside themselves)
-      if (st.tool === 'building' && st.buildingMode === 'buildings' && st.buildingPick.length) {
+      // (the buildings picked, with the Building tool or Select, are made again beside themselves)
+      if (st.buildingPick.length && (st.tool === 'select' || (st.tool === 'building' && st.buildingMode === 'buildings'))) {
         if (duplicatePicked()) track('building_edit', { action: 'duplicate' });
         else st.notify(t('No room beside them for a copy: move them, or clear the ground on one side.'), 'error');
       } else duplicateRefs(st.selection, 12 / editor.zoom);
@@ -97,17 +97,22 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
     if (st.tool === 'area') area.cancel();
     // (the Building tool: a wall being laid is done; else the building picked is let go of first, then what is in hand)
     if (st.tool === 'building' && building.endWall()) return;
-    if (st.tool === 'building' && st.plot) {
+    // (Select too lets go of the buildings or the plot it picked)
+    if ((st.tool === 'building' || st.tool === 'select') && st.plot) {
       st.set({ plot: null });
       return;
     }
-    if (st.tool === 'building' && st.buildingPick.length) {
+    if ((st.tool === 'building' || st.tool === 'select') && st.buildingPick.length) {
       st.set({ buildingPick: [] });
       return;
     }
     // (then what is in hand is put down: a click picks, and places nothing)
     if (st.tool === 'building' && st.buildingMode === 'buildings' && st.buildingInHand) {
       st.set({ buildingInHand: false });
+      return;
+    }
+    if (st.tool === 'building' && st.buildingMode === 'plots' && st.plotInHand) {
+      st.set({ plotInHand: false });
       return;
     }
     if (draw.draft) draw.cancelDraft();
@@ -133,9 +138,9 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
       if (!draw.draft.points.length) draw.cancelDraft();
       else draw.showDraft(draw.draft.points, null);
     } else if (st.selection.length) deleteRefs(st.selection);
-    // the Building tool: the building picked goes
-    else if (st.tool === 'building' && st.buildingMode === 'plots' && st.plot) removePlot(st.plot.area, st.plot.id);
-    else if (st.tool === 'building' && st.buildingPick.length) {
+    // the Building tool or Select: the plot or the buildings picked go
+    else if ((st.tool === 'building' || st.tool === 'select') && st.plot) removePlot(st.plot.area, st.plot.id);
+    else if ((st.tool === 'building' || st.tool === 'select') && st.buildingPick.length) {
       if (st.buildingPick.length > 1) track('building_edit', { action: 'group_remove' });
       removePicked();
     }
@@ -215,8 +220,8 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
     if (k === 'Enter') return enter();
     if (k === 'Delete' || k === 'Backspace') return remove(e, st);
     if (k.startsWith('Arrow') && st.selection.length) return nudge(e, st, k);
-    // (the Building tool: the arrows move what is picked by a metre, with Shift by ten)
-    if (k.startsWith('Arrow') && st.tool === 'building' && st.buildingMode === 'buildings' && st.buildingPick.length) {
+    // (the Building tool or Select: the arrows move the buildings picked by a metre, with Shift by ten)
+    if (k.startsWith('Arrow') && st.buildingPick.length && (st.tool === 'select' || (st.tool === 'building' && st.buildingMode === 'buildings'))) {
       const m = e.shiftKey ? 10 : 1;
       nudgePicked(k === 'ArrowLeft' ? -m : k === 'ArrowRight' ? m : 0, k === 'ArrowUp' ? -m : k === 'ArrowDown' ? m : 0);
       e.preventDefault();
@@ -224,7 +229,7 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
     }
     if (k === '[' || k === ']' || k === '{' || k === '}') return resize(e, st, k);
     if (st.tool === 'paint' && /^[1-8]$/.test(k)) return pickBiome(st, k);
-    if (st.tool === 'building' && turnKey(e)) return;
+    if ((st.tool === 'building' || (st.tool === 'select' && (st.buildingPick.length || st.plot))) && turnKey(e)) return;
     const tool = TOOL_KEYS[k.toLowerCase()];
     if (tool && !e.altKey) {
       st.setTool(tool);

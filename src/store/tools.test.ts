@@ -58,3 +58,39 @@ describe('taking up a tool and opening a task', () => {
     expect(at().task).toBe('world');
   });
 });
+
+describe('what stands in a place, picked with Select or with the Building tool', () => {
+  const st = () => useEditor.getState();
+  const reset = () => st().set({ tool: 'select', selection: [], buildingPick: [], plot: null, buildingMode: 'buildings', buildingInHand: true, plotInHand: true });
+
+  it('stays picked from Select to the Building tool, which then works on it with nothing in hand', () => {
+    reset();
+    st().set({ buildingPick: [{ area: 'a', id: 'b1' }] });
+    st().setTool('building');
+    expect(st().buildingPick).toEqual([{ area: 'a', id: 'b1' }]);
+    expect(st().buildingInHand).toBe(false);
+    expect(st().buildingMode).toBe('buildings');
+    st().setTool('select');
+    expect(st().buildingPick).toEqual([{ area: 'a', id: 'b1' }]);
+    // (a plot picked: the Building tool is taken up at work on plots)
+    reset();
+    st().set({ plot: { area: 'a', id: 'p1' } });
+    st().setTool('building');
+    expect(st().plot).toEqual({ area: 'a', id: 'p1' });
+    expect(st().buildingMode).toBe('plots');
+    expect(st().plotInHand).toBe(false);
+  });
+
+  it('is let go of when another tool is taken up, or a road or a symbol is selected', () => {
+    reset();
+    st().set({ buildingPick: [{ area: 'a', id: 'b1' }] });
+    st().setTool('road');
+    expect(st().buildingPick).toEqual([]);
+    reset();
+    st().set({ plot: { area: 'a', id: 'p1' } });
+    st().select([{ kind: 'path', id: 'r1' }]);
+    expect(st().plot).toBeNull();
+    expect(st().selection).toEqual([{ kind: 'path', id: 'r1' }]);
+    reset();
+  });
+});

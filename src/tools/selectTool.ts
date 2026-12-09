@@ -5,6 +5,9 @@ import { editor } from '../editor/Editor';
 import { pickRegionAt } from '../editor/geography/inspect';
 import { areaLakeAt, selectAreaLake } from '../editor/areaLakes';
 import { areaLands } from '../editor/areaLands';
+import { buildingAt, scaleAt } from '../editor/buildings';
+import { buildingsOf } from '../model/buildings';
+import { track } from '../analytics';
 import { areaAt, enterArea, flyToSettlement } from '../editor/areas';
 import { pickLake } from '../editor/lakes';
 import { fixedOutline } from '../model/curves';
@@ -17,9 +20,10 @@ import { useDoc } from '../store/docStore';
 import { togglePanel, useEditor } from '../store/editorStore';
 import { lakeAt, lakeDepthAt } from '../terrain/lakes';
 import { riverSnapAt } from '../terrain/riverSnap';
-import { hitAny, hitVertex, insertionIndex, lineDistance, nearX, objectHandleHit } from './hitTest';
+import { hitAbove, hitAny, hitPath, hitVertex, insertionIndex, lineDistance, nearX, objectHandleHit } from './hitTest';
+import type { BuildingTool } from './buildingTool';
 import type { PointerLook } from './pointerLook';
-import { riverSnapRadius, ROAD_SNAP_PX } from './reach';
+import { BUILDING_PICK_PX, riverSnapRadius, ROAD_SNAP_PX } from './reach';
 import type { Gesture, Session } from './session';
 import { t } from '../i18n';
 
@@ -51,8 +55,12 @@ interface NameDrag {
   key: string;
 }
 
-/** The Select tool: picks what is under the pointer, and moves, turns and sizes what is picked, its points and its name. */
-export function selectTool(s: Session, look: PointerLook) {
+/**
+ * The Select tool: picks what is under the pointer, and moves, turns and sizes what is picked, its
+ * points and its name. In a detail place it picks the buildings and the plots as the Building
+ * tool does (see BuildingTool), so what stands there is picked with the same click as a road.
+ */
+export function selectTool(s: Session, look: PointerLook, building: BuildingTool) {
   function selectDown(e: PointerEvent, x: number, y: number) {
     const st = useEditor.getState();
     const ctx = s.hitCtx();
@@ -116,9 +124,17 @@ export function selectTool(s: Session, look: PointerLook) {
       flyToSettlement(town);
       return;
     }
-    const hit = hitAny(ctx, x, y) ?? editor.layers!.names.hit(x, y);
+    // (Ctrl or Cmd + drag: a frame, wherever it begins, for in a town all the ground is houses, plots and streets)
+    if (e.ctrlKey || e.metaKey) {
+      if (!e.shiftKey) letGo();
+      s.drag = marquee({ start: [x, y], additive: e.shiftKey });
+      return;
+    }
+    const above = hitAbove(ctx, x, y);
+    if (!above && pressBuilt(e, x, y)) return;
+    const hit = above ?? hitAny(ctx, x, y) ?? editor.layers!.names.hit(x, y);
     if (!hit) {
-      if (!e.shiftKey) st.select([]);
+      if (!e.shiftKey) letGo();
       s.drag = marquee({ start: [x, y], additive: e.shiftKey });
       return;
     }
@@ -135,6 +151,42 @@ export function selectTool(s: Session, look: PointerLook) {
     }
     const movable = next.filter((r) => r.kind !== 'peak');
     if (movable.length) s.drag = moving({ start: [x, y], base: doc, refs: movable, moved: false, key, toggle });
+  }
+
+  /** Nothing selected or picked any more: no line, symbol or realm, no building, no plot. */
+  function letGo() {
+    const st = useEditor.getState();
+    st.select([]);
+    if (st.buildingPick.length || st.plot) st.set({ buildingPick: [], plot: null });
+  }
+
+  /**
+   * A press on what stands in a detail place, as the Building tool picks it (see buildingPicking.ts):
+   * a building under the pointer, or a few pixels off it where no road is under the pointer; else
+   * the plot under it (a garden, a yard, a field, a square), where no road or river is. It is
+   * picked alone (Shift: a building is added to those picked, or taken out of them), dragged it is
+   * moved, and a click on the one picked lets go of it. True: something was pressed.
+   */
+  function pressBuilt(e: PointerEvent, x: number, y: number): boolean {
+    const st = useEditor.getState();
+    const exact = buildingAt(x, y);
+    if (!exact && hitPath(s.hitCtx(), x, y)) return false;
+    const house = exact ?? buildingAt(x, y, (BUILDING_PICK_PX / editor.zoom) * scaleAt(y).my);
+    // (what else was selected, and a land, sea or lake looked at, is let go of)
+    if (house) {
+      st.deselect();
+      if (st.plot) st.set({ plot: null });
+      s.drag = building.press(e, x, y, house, true);
+      track('select_built', { what: 'building' });
+      return true;
+    }
+    const plot = building.plotPickAt(x, y);
+    if (!plot) return false;
+    st.deselect();
+    if (st.buildingPick.length) st.set({ buildingPick: [] });
+    s.drag = building.plotPress(e, x, y, plot, true);
+    track('select_built', { what: 'plot' });
+    return true;
   }
 
   /** The selection dragged to a new place (a press that does not move is a click on it). */
@@ -355,12 +407,22 @@ export function selectTool(s: Session, look: PointerLook) {
       const px = nearX(geo, (x0 + x1) / 2, x);
       return px >= x0 && px <= x1 && y >= y0 && y <= y1;
     };
+    const st = useEditor.getState();
+    // (buildings in the frame are picked, as the Building tool's frame picks them: the streets about them are not)
+    const kept = d.additive ? st.buildingPick : [];
+    const have = new Set(kept.map((r) => r.id));
+    const houses: { area: string; id: string }[] = [];
+    for (const a of Object.values(doc.areas)) for (const b of Object.values(buildingsOf(a))) if (inside(b.x, b.y) && !have.has(b.id)) houses.push({ area: a.id, id: b.id });
+    if (houses.length) {
+      st.set({ selection: [], plot: null, buildingPick: [...kept, ...houses] });
+      track('select_built', { what: 'frame' });
+      return;
+    }
     const refs: SelectionRef[] = [];
     const lockedLayers = new Set(doc.objectLayers.filter((l) => l.locked || !l.visible).map((l) => l.id));
     for (const o of Object.values(doc.objects)) if (!o.hidden && !lockedLayers.has(o.layerId) && inside(o.x, o.y)) refs.push({ kind: 'object', id: o.id });
     for (const l of Object.values(doc.labels)) if (!l.hidden && inside(l.x, l.y)) refs.push({ kind: 'label', id: l.id });
     for (const p of Object.values(doc.paths)) if (pathShown(doc, p) && !doc.systemLayers[pathLayerOf(p.kind)].locked && p.points.every(([x, y]) => inside(x, y))) refs.push({ kind: 'path', id: p.id });
-    const st = useEditor.getState();
     const base = d.additive ? st.selection : [];
     const ids = new Set(base.map((r) => r.id));
     st.select([...base, ...refs.filter((r) => !ids.has(r.id))]);

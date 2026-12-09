@@ -107,7 +107,11 @@ interface EditorState {
   enterOffer: string | null;
   /** The place being grown (the Expand dialog is open for it). */
   areaExpand: string | null;
-  /** Building tool: the buildings picked (each by the place it stands in and its id; the first is the one whose shape the options show); and the shape the next one is placed with. */
+  /**
+   * The buildings picked (each by the place it stands in and its id; the first is the one whose
+   * shape the options show), with the Building tool or with Select; and the shape the next one is
+   * placed with. Picked with either tool, they stay picked in the other (see keptOnSwitch).
+   */
   buildingPick: { area: string; id: string }[];
   buildingShape: BuildingShape;
   /**
@@ -118,10 +122,12 @@ interface EditorState {
   buildingInHand: boolean;
   /** Building tool, a wall laid from corner to corner: whether a tower is set at each corner. */
   wallTowers: boolean;
-  /** The Building tool works on buildings, or on plots (the ground about them: gardens, yards, pens, fields): which; the plot picked; and what a new plot is. */
+  /** The Building tool works on buildings, or on plots (the ground about them: gardens, yards, pens, fields): which; the plot picked (with that tool or with Select); and what a new plot is. */
   buildingMode: 'buildings' | 'plots';
   plot: { area: string; id: string } | null;
   plotShape: { w: number; d: number; rot: number; use: PlotUse; crop?: number };
+  /** Whether the Building tool, at work on plots, has a plot in hand: a click on open ground lays one. As with a building (see buildingInHand), a use chosen takes one in hand, a plot picked or let go of leaves the hand empty. */
+  plotInHand: boolean;
   /** The detail area being worked inside (its relief brushes shape its own grid), if any. */
   insideArea: string | null;
   /** A settlement is about to be generated and its site is being chosen: in which place, a village or a town, and the sites offered (the world's cells, the best first, each with what speaks for it). The next click on the map chooses: an offered site, or any point of the place. */
@@ -338,6 +344,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   buildingMode: 'buildings',
   plot: null,
   plotShape: { w: 12, d: 24, rot: 0, use: 'garden' },
+  plotInHand: true,
   insideArea: null,
   sitePick: null,
   townSize: 'town',
@@ -434,7 +441,8 @@ export const useEditor = create<EditorState>((set, get) => ({
     set(p);
   },
   select(selection) {
-    set(selection.length ? { selection, inspect: null, selectedLake: null } : { selection });
+    // (one thing is picked at a time: a road or a symbol, or buildings, or a plot)
+    set(selection.length ? { selection, inspect: null, selectedLake: null, buildingPick: [], plot: null } : { selection });
   },
   notify(text, kind = 'info') {
     set({ toast: { id: Date.now(), text, kind } });
@@ -447,11 +455,23 @@ export const useEditor = create<EditorState>((set, get) => ({
  * the others, so a selection never gets in the way of painting or panning.
  */
 function keptOnSwitch(s: EditorState, tool: ToolId): Partial<EditorState> {
-  if (s.readOnly || tool === 'select') return {};
+  if (s.readOnly) return {};
+  // (buildings and a plot are picked with Select or with the Building tool, and stay picked from one to the other: in the
+  // Building tool their options are shown, on buildings or on plots as what is picked is, and nothing is in hand)
+  const picks = tool === 'select' ? {} : tool === 'building' ? pickedInBuildingTool(s) : s.buildingPick.length || s.plot ? { buildingPick: [], plot: null } : {};
+  if (tool === 'select') return picks;
+  if (tool === 'building') return { ...picks, selection: [], inspect: null, selectedLake: null };
   const none = { selection: [], inspect: null, selectedLake: null };
-  if (tool === 'lake') return { selection: [], inspect: s.selectedLake ? s.inspect : null };
+  if (tool === 'lake') return { ...picks, selection: [], inspect: s.selectedLake ? s.inspect : null };
   const kinds: Partial<Record<ToolId, SelectionRef['kind']>> = { river: 'path', road: 'path', border: 'path', object: 'object', label: 'label', territory: 'territory', peak: 'peak' };
   const kind = kinds[tool];
-  if (kind && s.selection.length && s.selection.every((r) => r.kind === kind)) return { inspect: null, selectedLake: null };
-  return none;
+  if (kind && s.selection.length && s.selection.every((r) => r.kind === kind)) return { ...picks, inspect: null, selectedLake: null };
+  return { ...none, ...picks };
+}
+
+/** The Building tool taken up with buildings or a plot picked: it works on what is picked, and has nothing in hand. */
+function pickedInBuildingTool(s: EditorState): Partial<EditorState> {
+  if (s.plot) return { buildingMode: 'plots', plotInHand: false, buildingPick: [] };
+  if (s.buildingPick.length) return { buildingMode: 'buildings', buildingInHand: false };
+  return {};
 }

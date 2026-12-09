@@ -7,19 +7,18 @@ import { track } from '../analytics';
 import { createArea } from '../editor/areas';
 import { addBuilding, addPlot, allBuildings, buildAlongRoad, buildingAt, changeBuildings, placeAt, placeBuildings, plotAt, refusalText, roadLines, rowBeside, scaleAt, updatePlot, whyNot } from '../editor/buildings';
 import { pickedBuildings, pickedPlot, turnInHand } from '../editor/buildingPick';
-import { planOf } from '../model/plots';
+import { planOf, type Plot } from '../model/plots';
 import { editor } from '../editor/Editor';
 import { t } from '../i18n';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import { buildingPicking } from './buildingPicking';
 import { wallChain } from './buildingWall';
-import type { Session } from './session';
+import { BUILDING_PICK_PX } from './reach';
+import type { Gesture, Session } from './session';
 
 /** A press that moves less than this (px) is a click. */
 const CLICK_PX = 5;
-/** A click this near a building (px) picks it: a house a few pixels across is hard to hit. */
-const PICK_PX = 6;
 /** The size of the place made for a building placed where there is none, km. */
 const NEW_PLACE_KM = 1;
 /** The wheel turns what is in hand by this much (radians) for every so much of its travel. */
@@ -125,7 +124,7 @@ export function buildingTool(s: Session) {
    */
   function pickAt(x: number, y: number) {
     // (the one under the pointer, else the one nearest it within a few pixels)
-    const hit = buildingAt(x, y) ?? buildingAt(x, y, (PICK_PX / editor.zoom) * scaleAt(y).my);
+    const hit = buildingAt(x, y) ?? buildingAt(x, y, (BUILDING_PICK_PX / editor.zoom) * scaleAt(y).my);
     return hit && !s.alt && isWall(hit.b) && isWallJoint(useEditor.getState().buildingShape) ? null : hit;
   }
 
@@ -133,45 +132,81 @@ export function buildingTool(s: Session) {
   function hover(x: number, y: number) {
     if (s.tool !== 'building') return;
     if (laysWall(x, y)) return wall.hover(x, y);
-    // (no ghost at work on plots, over a building, or with several picked: a click then places nothing)
     const st = useEditor.getState();
-    // (nor with nothing in hand, or one picked: a click then picks or lets go)
-    const ghost = st.buildingMode === 'plots' || !st.buildingInHand || st.buildingPick.length || pickAt(x, y) ? null : ghostAt(x, y);
+    // (at work on plots, the plot in hand: its outline where a click would lay it)
+    if (st.buildingMode === 'plots') {
+      layer()?.setPlanDraft(plotGhostAt(x, y, s.alt));
+      editor.requestRender();
+      return;
+    }
+    // (no ghost over a building, or with nothing in hand, or one picked: a click then picks or lets go)
+    const ghost = !st.buildingInHand || st.buildingPick.length || pickAt(x, y) ? null : ghostAt(x, y);
     showGhost(ghost?.b ?? null, ghost?.into);
     editor.requestRender();
   }
 
   function leave() {
     showGhost(null);
+    layer()?.setPlanDraft(null);
   }
 
-  /** The tool at work on plots: a click picks the plot there (of two, the smaller), held and moved it is carried; on open ground of a place, or anywhere with Alt, a new plot is laid. */
+  /** The plot a click at a point would pick: the one under it (of two, the smaller). */
+  const plotPickAt = (x: number, y: number) => plotAt(x, y);
+
+  /** A press on a plot: it is picked alone, and what was in hand is put down; held and moved, it is carried. `toggle`: a click on the plot picked lets go of it (as Select lets go of what it has picked). */
+  function plotPress(e: PointerEvent, x: number, y: number, hit: { area: string; p: Plot }, toggle = false): Gesture {
+    const st = useEditor.getState();
+    const mine = st.plot?.id === hit.p.id;
+    st.set({ plot: { area: hit.area, id: hit.p.id }, plotInHand: false });
+    const off: [number, number] = [x - hit.p.x, y - hit.p.y];
+    const key = `move-plot-${hit.p.id}-${Date.now()}`;
+    let moved = false;
+    return {
+      kind: 'building',
+      move: (ev, mx, my) => {
+        if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < CLICK_PX) return;
+        moved = true;
+        updatePlot(hit.area, hit.p.id, { x: mx - off[0], y: my - off[1] }, key);
+      },
+      end: () => {
+        if (!moved && mine && toggle) useEditor.getState().set({ plot: null });
+      },
+    };
+  }
+
+  /** The plot in hand at a point: its ghost, where a click would lay it (none: nothing in hand, or it would not be laid there). */
+  function plotGhostAt(x: number, y: number, over: boolean): Building | null {
+    const st = useEditor.getState();
+    if (!st.plotInHand || st.plot || !placeAt(x, y) || (!over && plotPickAt(x, y))) return null;
+    return planOf({ id: 'ghost', x, y, ...st.plotShape });
+  }
+
+  /**
+   * The tool at work on plots, in the three states the buildings have (see EditorState.plotInHand).
+   * A click on a plot picks it (of two, the smaller), held and moved it is carried. With one
+   * picked a click on open ground lets go of it; with a plot in hand it lays one there, in a place
+   * (Alt: even over another plot, as a garden within a field), and it stays in hand; with nothing
+   * in hand it does nothing.
+   */
   function plotDown(e: PointerEvent, x: number, y: number) {
     const st = useEditor.getState();
-    // (Alt: a new one is laid even where a plot lies, as a garden within a field)
-    const hit = e.altKey ? null : plotAt(x, y);
+    const hit = e.altKey && st.plotInHand && !st.plot ? null : plotPickAt(x, y);
     if (hit) {
-      st.set({ plot: { area: hit.area, id: hit.p.id }, plotShape: { w: hit.p.w, d: hit.p.d, rot: hit.p.rot, use: hit.p.use, crop: hit.p.crop } });
-      const off: [number, number] = [x - hit.p.x, y - hit.p.y];
-      const key = `move-plot-${hit.p.id}-${Date.now()}`;
-      let moved = false;
-      s.drag = {
-        kind: 'building',
-        move: (ev, mx, my) => {
-          if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < CLICK_PX) return;
-          moved = true;
-          updatePlot(hit.area, hit.p.id, { x: mx - off[0], y: my - off[1] }, key);
-        },
-      };
+      s.drag = plotPress(e, x, y, hit);
       return;
     }
+    if (st.plot) {
+      st.set({ plot: null });
+      return;
+    }
+    if (!st.plotInHand) return;
     const place = placeAt(x, y);
     if (!place) {
       st.notify(t('A plot is laid in a detail place: make one here first, or set a building down.'), 'error');
       return;
     }
-    const id = addPlot(place.id, { x, y }, st.plotShape);
-    st.set({ plot: { area: place.id, id } });
+    addPlot(place.id, { x, y }, st.plotShape);
+    track('building_edit', { action: 'plot' });
   }
 
   function down(e: PointerEvent, x: number, y: number) {
@@ -283,23 +318,26 @@ export function buildingTool(s: Session) {
     turnInHand(steps * WHEEL_TURN);
   }
 
-  /** What is picked is marked on the map; picked no more when the tool is put down or the building goes. */
+  /** What is picked is marked on the map, with this tool or with Select; picked no more when another tool is taken up or the building goes. */
   function mark() {
-    const plot = useEditor.getState().buildingMode === 'plots' ? pickedPlot() : null;
+    const plot = pickedPlot();
     layer()?.setPicked(plot ? [planOf(plot.p)] : pickedBuildings().map((p) => p.b));
   }
   useEditor.subscribe((st, was) => {
-    if (st.buildingPick !== was.buildingPick || st.plot !== was.plot || st.buildingMode !== was.buildingMode) mark();
-    // (at work on plots no ghost of a building follows the pointer)
-    if (st.buildingMode !== was.buildingMode) showGhost(null);
+    if (st.buildingPick !== was.buildingPick || st.plot !== was.plot) mark();
+    // (at work on plots no ghost of a building follows the pointer, nor of a plot on buildings)
+    if (st.buildingMode !== was.buildingMode) {
+      showGhost(null);
+      layer()?.setPlanDraft(null);
+    }
     if (st.tool !== was.tool && was.tool === 'building') {
       showGhost(null);
-      if (st.buildingPick.length) st.set({ buildingPick: [] });
+      layer()?.setPlanDraft(null);
     }
     // (a wall being laid is done when the wall is put down: another kind taken up, the plots, another tool)
     if (wall.laying() && (st.tool !== 'building' || !wall.active())) wall.done();
     // (the shape of the next one changed, in the options or by a turn: its ghost is of the new shape where the pointer is)
-    if ((st.buildingShape !== was.buildingShape || st.buildingInHand !== was.buildingInHand || st.buildingPick !== was.buildingPick) && st.tool === 'building' && s.pointer.inside && !s.drag) hover(s.pointer.x, s.pointer.y);
+    if ((st.buildingShape !== was.buildingShape || st.buildingInHand !== was.buildingInHand || st.buildingPick !== was.buildingPick || st.plotShape !== was.plotShape || st.plotInHand !== was.plotInHand || st.plot !== was.plot) && st.tool === 'building' && s.pointer.inside && !s.drag) hover(s.pointer.x, s.pointer.y);
   });
   useDoc.subscribe((d, was) => {
     if (d.doc.areas !== was.doc.areas) mark();
@@ -308,5 +346,7 @@ export function buildingTool(s: Session) {
   /** Escape and Enter with a wall being laid: the wall is done. True: one was. */
   const endWall = (): boolean => wall.done();
 
-  return { hover, down, leave, wheel, endWall };
+  return { hover, down, leave, wheel, endWall, pickAt, press: picking.press, frame: picking.frame, plotPickAt, plotPress };
 }
+
+export type BuildingTool = ReturnType<typeof buildingTool>;

@@ -11,7 +11,7 @@ import type { Gesture, Session } from './session';
 const CLICK_PX = 5;
 
 /**
- * The Building tool at work on what stands: picking buildings and moving them. A press on a
+ * The Building tool, and Select in a detail place, at work on what stands: picking buildings and moving them. A press on a
  * building picks it alone (Shift: adds it to those picked, or takes it out of them), and what was
  * in hand is put down (see EditorState.buildingInHand); held and
  * moved, it is carried, and where several are picked all of them with it, each keeping its
@@ -24,8 +24,8 @@ const CLICK_PX = 5;
 export function buildingPicking(s: Session, settled: (b: Building, x: number, y: number) => Building) {
   const refOf = (p: Picked) => ({ area: p.area, id: p.b.id });
 
-  /** A press on a building. */
-  function press(e: PointerEvent, x: number, y: number, hit: Picked): Gesture {
+  /** A press on a building. `toggle`: a click on the one building picked lets go of it (as Select lets go of what it has picked). */
+  function press(e: PointerEvent, x: number, y: number, hit: Picked, toggle = false): Gesture {
     const st = useEditor.getState();
     const mine = st.buildingPick.some((r) => r.id === hit.b.id);
     if (e.shiftKey) {
@@ -56,8 +56,9 @@ export function buildingPicking(s: Session, settled: (b: Building, x: number, y:
       },
       end: () => {
         if (moved && group.length > 1) track('building_edit', { action: 'group_move' });
-        // (a click on one of several picked: it alone is picked)
+        // (a click on one of several picked: it alone is picked; on the one picked, with Select, it is let go of)
         if (!moved && mine && group.length > 1) alone();
+        else if (!moved && mine && toggle) useEditor.getState().set({ buildingPick: [] });
       },
     };
   }
