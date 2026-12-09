@@ -20,7 +20,7 @@ import { Modal } from './Modal';
 
 interface News {
   /** What the card is about; "Try it" takes its user there (see `tryIt`). */
-  id: 'places' | 'fields' | 'walls' | 'group' | 'ground' | 'snap' | 'secrets' | 'settle' | 'towns' | 'peoples' | 'steads' | 'land' | 'workspace' | 'realms' | 'areas' | 'roads';
+  id: 'cities' | 'peopled' | 'shores' | 'marks' | 'straight' | 'places' | 'fields' | 'walls' | 'group' | 'ground' | 'snap' | 'secrets' | 'settle' | 'towns' | 'peoples' | 'steads' | 'land' | 'workspace' | 'realms' | 'areas' | 'roads';
   title: string;
   text: string;
   image: string;
@@ -32,25 +32,70 @@ interface News {
 /** What a smaller release since has brought (NEWS_SINCE): told at the head of the dialog, with no announcement. */
 const LATEST: News[] = [
   {
-    id: 'places',
-    title: N_('Places have a tab of their own'),
+    id: 'cities',
+    title: N_('Towns that grew where they stand'),
     text: N_(
-      'What is made in fine detail has moved out of World into a new tab, Places: the place tool, Building and Road, and the list of places, with a search by name and by kind, however many there are. World is about the world alone and fits one screen. In the Building tool the 74 kinds are in groups, with a search and the kinds you chose last.',
+      'A town is built by its history: grown out of a village or founded at once, it keeps the walls of the stages it outgrew, standing within it or pulled down for a broad street. Its wall follows its hill or its ridge, a city by a broad river bridges it and has a quarter across, a hill town climbs in terraces, and about it lie churchyards, gardens, hamlets, farmsteads and barns. Its story is told on the place’s card.',
     ),
-    image: 'whats-new/places.jpg',
+    image: 'whats-new/cities.jpg',
   },
   {
-    id: 'fields',
-    title: N_('Fields of every size, and roads between them'),
+    id: 'peopled',
+    title: N_('A world with its peoples'),
     text: N_(
-      'A village’s fields are no longer a chequerboard: a long furlong lies beside two short, with strips broad in one and narrow in the next. A road is led round a neighbour’s fields, and where it must cross them, or where you draw a road over a field yourself, the field parts for it.',
+      'Generate a world with its settlements, and its people live where they would: realms parted by ranges, rivers and straits, a capital at the heart of each, towns by food, water and trade, castles on the heights by the borders. Each town has its history, and “Build it” on its mark builds it.',
     ),
-    image: 'whats-new/fields.jpg',
+    image: 'whats-new/peopled.jpg',
+  },
+  {
+    id: 'shores',
+    title: N_('Shores and rivers like the Earth’s'),
+    text: N_(
+      'Beaches along gentle shores, shingle and cliffs where the land falls steeply, and no islets coming and going with the zoom. A river you draw finds the valley between your clicks and joins the river it meets; a generated river is as wide as it truly is and winds over its floodplain to its mouth.',
+    ),
+    image: 'whats-new/shores.jpg',
+  },
+  {
+    id: 'marks',
+    title: N_('Mark where a town’s parts go'),
+    text: N_(
+      'Drawing a town’s ground, click where its centre, its citadel and its harbour should be, and draw the line of its wall: the town is laid out round them, and what you leave unmarked it places itself. A mark a little off the ground drawn is joined to it.',
+    ),
+    image: 'whats-new/marks.jpg',
+  },
+  {
+    id: 'straight',
+    title: N_('Straight streets, and a click to pick'),
+    text: N_(
+      'Lay a road straight: click corner after corner, and dashed guides lead it parallel or square to the roads near, or a block away from them, its length written by the pointer. Snapping to roads can be switched off. Select picks buildings and plots with the same click as roads.',
+    ),
+    image: 'whats-new/straight.jpg',
   },
 ];
 
 /** The smaller releases before that one, the latest first: their cards stay, each release's under its own heading. */
 const BEFORE: { in: string; news: News[] }[] = [
+  {
+    in: '1.5.3',
+    news: [
+      {
+        id: 'places',
+        title: N_('Places have a tab of their own'),
+        text: N_(
+          'What is made in fine detail has moved out of World into a new tab, Places: the place tool, Building and Road, and the list of places, with a search by name and by kind, however many there are. World is about the world alone and fits one screen. In the Building tool the 74 kinds are in groups, with a search and the kinds you chose last.',
+        ),
+        image: 'whats-new/places.jpg',
+      },
+      {
+        id: 'fields',
+        title: N_('Fields of every size, and roads between them'),
+        text: N_(
+          'A village’s fields are no longer a chequerboard: a long furlong lies beside two short, with strips broad in one and narrow in the next. A road is led round a neighbour’s fields, and where it must cross them, or where you draw a road over a field yourself, the field parts for it.',
+        ),
+        image: 'whats-new/fields.jpg',
+      },
+    ],
+  },
   {
     in: '1.5.2',
     news: [
@@ -204,7 +249,7 @@ export function WhatsNewDialog() {
     track('whats_new', { action: n.id });
     const st = useEditor.getState();
     // (the real land is offered in the Generate dialog; the rest are a task's tools)
-    set({ dialog: n.id === 'land' ? 'generate' : null });
+    set({ dialog: n.id === 'land' || n.id === 'peopled' ? 'generate' : null });
     if (n.id === 'workspace') st.set({ task: 'world', taskPanelOpen: true });
     else if (n.id === 'realms') st.setTool('territory');
     else if (n.id === 'areas') {
@@ -213,6 +258,20 @@ export function WhatsNewDialog() {
     }
     else if (n.id === 'roads' || n.id === 'snap') st.setTool('road');
     else if (n.id === 'places') st.set({ task: 'places', taskPanelOpen: true });
+    else if (n.id === 'cities') {
+      st.setTool('area');
+      st.set({ areaMode: 'place' });
+      st.notify(t('Place a frame, enter the place from the list of places, and press Generate on the bar over the map'));
+    } else if (n.id === 'peopled') st.notify(t('Turn on “Scatter named settlements” under the advanced settings, and generate'));
+    else if (n.id === 'shores') st.setTool('river');
+    else if (n.id === 'marks') {
+      st.setTool('area');
+      st.set({ areaMode: 'place' });
+      st.notify(t('Place a frame, enter the place, press Generate on the bar over the map, then “Draw its ground”: Centre, Citadel, Harbour and Wall are on its bar'));
+    } else if (n.id === 'straight') {
+      st.setTool('road');
+      st.set({ pathDefaults: { ...st.pathDefaults, road: { ...st.pathDefaults.road, straight: true } } });
+    }
     else if (n.id === 'fields') {
       st.setTool('area');
       st.set({ areaMode: 'place' });

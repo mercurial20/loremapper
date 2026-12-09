@@ -188,7 +188,7 @@ export function drawTool(s: Session, source: SourceTool) {
     if (!g || g.lengthM === null) return undefined;
     // (in words: the map's font has no signs for them)
     const marks = [...new Set(g.guides.map((x) => (x.kind === 'square' ? t('square') : x.kind === 'straight' ? t('straight on') : t('parallel'))))].join(', ');
-    return [formatLength(g.lengthM / 1000, useEditor.getState().units), marks, g.blocks ? t('{n} blocks from the road', { n: g.blocks }) : ''].filter(Boolean).join(' · ');
+    return [formatLength(g.lengthM / 1000, useEditor.getState().units), marks, g.blocks === 1 ? t('a block from the road') : g.blocks ? t('{n} blocks from the road', { n: g.blocks }) : ''].filter(Boolean).join(' · ');
   }
 
   function showCrestSnap(x: number, y: number) {

@@ -6,6 +6,44 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.4-alpha.1] — 2026-12-09
+
+### Added
+
+- **A town grows through its stages.** A town has a history of its own, drawn from what it lives by: a road through it, a harbour, its fields, ore in its hills. It grew out of a village or was founded as a town at once, slowly or by leaps, and what each stage left stays: the wall of its market-town days stands within the city it became, or was pulled down for a broad street with a gate of it left here and there. The history is told in a few sentences on the place’s card.
+- **A town’s wall follows its ground.** On a hill it goes round the brow, on a ridge along it; elsewhere it is an oval or an egg with the market off its middle. A town that grew fast has outgrown its wall and runs out along its roads.
+- **A city spans its river.** A city by a river up to 260 m broad (a great city’s up to 360 m) bridges it two times in three, with a quarter of its own across and landings along both banks; before, a river broader than 110 m was bridged by no town.
+- **Hill towns in terraces.** On ground falling 12 % or more a town lays its streets along the slope, one above the next, its houses built into the rise and stairs straight up between. A town above a steep shore has a stepped street down to the water and its harbour at its foot.
+- **A town’s open ground, and houses of many kinds.** A churchyard about each church, a cloister garden in a monastery, a garden by the castle and the great houses, a fairground before a gate, gardens and vineyards in the gaps among the houses within the wall. Cottages in the poor quarter, a family’s tower over a merchant’s house now and then, a guild’s hall, paved courts behind great houses and inns, workshop yards, and sheds, byres and barns at the town’s edge.
+- **A town’s country.** Hamlets of its own at the edge of its fields, each with its road to the town; farmsteads among fields of their own, their tracks going to the town; a grange of barns and granaries by a road out; fields as far as a town of its size needs, tilled from its middle outward, with common pasture, not wood, between the town and its farthest strips. «Fields and farms», in the place’s bar, off builds the town alone.
+- **A harbour as large as its town.** A town whose ground was drawn has its harbour on the shore of its ground, with a street down to it; its quay runs along the waterfront to the wall, and a city’s and a great city’s harbour has more piers, moles and shipwrights’ yards.
+- **Mark where a town’s parts go.** «Draw its ground» has four marks for a town: Centre (its market square, with the church and the town hall by it), Citadel (its castle, outside the wall if marked there, with a lane to the town), Harbour (the shore it turns to, with its quays) and Wall (a line drawn round, which its wall is laid along, open on broad water, with gates where its streets go through). What is not marked the town lays out itself. A centre or a harbour marked up to 450 m off the ground drawn is joined to it.
+- **A generated world is peopled.** With «Scatter named settlements» a world’s realms are parted by its ranges, rivers and straits, each with a capital at its heart and its border along the crests; cities, market towns and villages stand by their food, water, trade and defence, castles on heights by the borders, towers on the passes. Each town keeps the history it grew by, and «Build it» on its mark settles its land and builds it as planned.
+- **Shores by how steep they are.** A gentle shore is a beach, with pale shallows and a broken line of surf; a steep one is a cliff of bare rock; shingle between. A sandy shore is drawn in long smooth curves, a rocky one broken into capes and coves.
+- **Rivers drawn by hand keep to the land.** A river finds the valley between the points it is drawn by («Follow the land», on by default), joins a river it meets and cuts its bed, not a canyon. A lake painted on a hillside is held by a bank, not dug into the hill.
+- **Generated rivers as they are.** A generated river is as wide as the water it carries (a river 80 km long is some 20 m broad at its mouth, where it was 146 m), winds over its floodplain as a river of its width does, and ends in the sea or on the line of the river it joins.
+- **Roads laid straight, led by guides.** «Lay it: Straight» in the Road tool puts a corner at each click, the road straight between; a drag lays one straight piece. The next corner is drawn to dashed guides: parallel or square to the roads near, straight on from the last piece or square to it, one, two or three blocks from a road («Block», 60 m at first), and onto a road where a guide crosses it. The length of the piece and the guide it follows are written by the pointer. A road’s panel has «Straight from point to point».
+- **Snapping may be switched off.** «Snap to roads», in the Road tool, and «Snap to roads and neighbours», in the Building tool, are remembered in this browser; <kbd>Alt</kbd> does the other way for the moment. A tower or a gatehouse is still set into a wall.
+- **Select picks buildings and plots.** The click that picks a road or a river picks a building, or one within a few pixels, or a plot. <kbd>Shift</kbd> adds a building, a drag moves what is picked, <kbd>Delete</kbd>, the arrows and the turning keys work on it, and <kbd>Ctrl</kbd> or <kbd>Cmd</kbd> + drag frames buildings anywhere. Their panel on the right tells what can be done with them, and what is picked stays picked when the Building tool is taken up.
+
+### Changed
+
+- **The Building tool in three plain states.** A building in hand: each click places one, until <kbd>Esc</kbd>. Buildings picked: what is chosen in the options changes them. Nothing in hand: a click only picks. Before, a building just placed or just removed stayed in the options, and the next click placed it again. Plots work the same way, a plot in hand shown as its outline under the pointer.
+- **How large built ground may be drawn.** A great city up to 30 km² and 10 km across; a village 0.8 km across, a market town 1.2 km, a city 3 km. Ground drawn larger is refused, and the drawing bar tells how large it may be.
+- **A large town is planned in seconds, not minutes.** A great city drawn 4.2 by 3 km is planned in under 3 s and built in about as long, where a place of 10 by 10 km took 3 to 4 minutes.
+- **A new place stands on the land the map shows close up**, its shore running on across its edge. Places built in before keep the ground they were built on.
+- **A save writes only the places that changed.** On a large settled map the page was held up a third of a second after every click; now some 40 ms. The undo history weighs a step by what it holds, so a long session keeps less memory.
+- **The New place frame’s largest size is 10 km**, the most a place may be, not 20.
+
+### Fixed
+
+- **A town’s streets are one net.** No lane stops a few metres short of a street or ends blind against the wall: every wall has a street along its inner side, and a great city’s old wall one on each side.
+- **Houses stand 1.5 m above the sea at the least**, not 10 to 20 cm; only the quay’s buildings stand lower.
+- **A new world clears what was drawn on the old land**: roads, places, towns, realms, names and objects stood on land that was no longer there. Undo brings it all back.
+- **A drawn town’s wall is no longer filled with gardens.** Thousands of small gardens covered the empty ground within a wall drawn large; now a garden is a gap among houses.
+- **A town’s history says it lived by a harbour only where it has one.**
+- **A low islet has a beach round it**, not a beach all over (and inside a place, not grey shingle); a generated realm’s border keeps to the coast.
+
 ## [1.5.3-alpha.1] — 2026-12-07
 
 ### Added
@@ -558,7 +596,8 @@ First public beta.
 - Export to PNG (current view or whole planet, complete map or revealed areas only), 16/8-bit heightmap PNG, and `.loremap` project archives with re-import.
 - Docker image (nginx) and `compose.yaml` for one-command self-hosting.
 
-[Unreleased]: https://github.com/mercurial20/loremapper/compare/v1.5.3-alpha.1...HEAD
+[Unreleased]: https://github.com/mercurial20/loremapper/compare/v1.5.4-alpha.1...HEAD
+[1.5.4-alpha.1]: https://github.com/mercurial20/loremapper/compare/v1.5.3-alpha.1...v1.5.4-alpha.1
 [1.5.3-alpha.1]: https://github.com/mercurial20/loremapper/compare/v1.5.2-alpha.1...v1.5.3-alpha.1
 [1.5.2-alpha.1]: https://github.com/mercurial20/loremapper/compare/v1.5.1-alpha.2...v1.5.2-alpha.1
 [1.5.1-alpha.2]: https://github.com/mercurial20/loremapper/compare/v1.5.1-alpha.1...v1.5.1-alpha.2

@@ -426,11 +426,18 @@ uses two small analytics services and a counter, only so we can see whether the 
   | a map was exported | image, heightmap or project; the image's projection; whether it was made for the master or for the players, and whether the map had anything marked secret (yes or no) |
   | a project was imported, a reference image added, *Share on r/LoreMapper* clicked | — |
   | a tool, map style or projection was used (once per visit for each) | the tool's, style's or projection's name |
-  | a settlement was generated | what it is (village, town, a town with its villages, farm, fort, castle, monastery, camps), a town's size, its people and faith from the fixed lists, and whether the people was chosen or left to the land |
-  | a step on the way to a settlement | which: sites offered, an offered site or a point of your own chosen, its ground drawn by hand (and what was drawn: the built ground, the fields, or both), another plan, another place, built, given up |
+  | a settlement was generated | what it is (village, town, a town with its villages, farm, fort, castle, monastery, camps), a town's size, whether a town was built with its fields and farms or alone, its people and faith from the fixed lists, and whether the people was chosen or left to the land |
+  | a step on the way to a settlement | which: sites offered, an offered site or a point of your own chosen, its ground drawn by hand (and what was drawn: the built ground, the fields, or both), a town's part marked (its centre, citadel, harbour or wall), another plan, another place, built, given up |
+  | a town was drawn by hand with the Building tool | which: a wall laid, a tower or gatehouse set into it, a row along a road, buildings picked with a frame, moved, removed or copied, a building found by search or among the last chosen, a plot laid |
+  | a building, a plot or a frame of buildings was picked with Select (once per visit for each) | which of the three |
   | a settlement was removed or built anew | which of the two |
   | a detail area was entered | by which way: the offer shown when it is made, a double click, or its button in the list |
-  | a road was drawn | which of its ends were put on another road (none, the first, the last, both), and whether it took the kind of the road it starts on |
+  | the list of places was used | which: a search begun, a kind chosen, more shown, the list brought back |
+  | a road was drawn | which of its ends were put on another road (none, the first, the last, both), whether it took the kind of the road it starts on, and whether it was laid as a curve or straight |
+  | snapping was switched | for roads or for buildings, on or off |
+  | a river was drawn | whether it followed the land, whether it cut a valley, and where it ended (the sea or a lake, another river, on land) |
+  | a generated world was peopled | how many realms (0, 1, 2–4, 5 or more) |
+  | a town the generator marked was built | its size (village, town, city, great city), and whether it was built |
   | a land was settled | how many places (1–9, 10–29, 30 or more), how densely, its people and faith, whether the work was stopped |
   | a thing was marked secret or no longer, or covered with fog | what kind of thing (realm, line, map symbol, name, or several) |
   | the lists of hidden and secret things were used (once per visit for each) | which: show, show all, go to |

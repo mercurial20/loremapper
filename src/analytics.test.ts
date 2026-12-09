@@ -87,6 +87,15 @@ describe('event properties', () => {
     expect(cleanProps('land_settled', { places: '30+', density: 'usual', people: 'nomad', faith: 'sky', end: 'stopped', count: 37 })).toEqual({ places: '30+', density: 'usual', people: 'nomad', faith: 'sky', end: 'stopped' });
     expect(cleanProps('secret_marked', { kind: 'territory', action: 'keep', id: 'terr-1', name: 'Hidden Vale' })).toEqual({ kind: 'territory', action: 'keep' });
     expect(cleanProps('map_exported', { format: 'image', projection: 'flat', audience: 'players', secrets: 'some' })).toEqual({ format: 'image', projection: 'flat', audience: 'players', secrets: 'some' });
+    // (a town's part marked, a road laid straight, snapping switched, a river drawn, what Select picked: never where or which)
+    expect(cleanProps('settlement_plan', { action: 'mark', mark: 'citadel', x: 12, y: 40 })).toEqual({ action: 'mark', mark: 'citadel' });
+    expect(cleanProps('road_drawn', { snap: 'end', kind: 'own', lay: 'straight', id: 'path-1', length: 248 })).toEqual({ snap: 'end', kind: 'own', lay: 'straight' });
+    expect(cleanProps('snap_switched', { what: 'buildings', to: 'off' })).toEqual({ what: 'buildings', to: 'off' });
+    expect(cleanProps('river_drawn', { follow: 'on', carve: 'off', into: 'river', name: 'Arn' })).toEqual({ follow: 'on', carve: 'off', into: 'river' });
+    expect(cleanProps('select_built', { what: 'plot', id: 'h-3' })).toEqual({ what: 'plot' });
+    // (a generator's world peopled and one of its towns built: how many realms, what size, never their names)
+    expect(cleanProps('world_peopled', { realms: '2-4', names: ['Arn', 'Vel'] })).toEqual({ realms: '2-4' });
+    expect(cleanProps('mark_built', { size: 'city', end: 'done', name: 'Yrarmoor' })).toEqual({ size: 'city', end: 'done' });
   });
 });
 
