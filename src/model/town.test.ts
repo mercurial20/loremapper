@@ -198,6 +198,22 @@ describe('a town planned', () => {
     expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(deep);
   }, 60000);
 
+  it('a city by a river too broad for a market town to bridge (220 m) spans it as often as not, with a quarter of its own across the bridge; a market town keeps to its bank', () => {
+    const wet = (x: number, y: number) => Math.abs(m(x, y)[1] - 200) < 110;
+    const across = (size: 'town' | 'city') => {
+      let spans = 0;
+      for (let i = 0; i < 6; i++) {
+        const plan = planTown(env({ size, seed: `span-${size}-${i}`, form: undefined, wetAt: wet, walls: false }))!;
+        // (houses across: a windmill on the far bank's rise is no quarter)
+        const far = plan.buildings.filter((b) => m(b.x, b.y)[1] > 320 && b.kind !== 'windmill');
+        if (far.length >= (size === 'city' ? 60 : 1)) spans++;
+      }
+      return spans;
+    };
+    expect(across('city')).toBeGreaterThanOrEqual(2);
+    expect(across('town')).toBe(0);
+  }, 60000);
+
   it('has a wall about it: towers at its corners, a gatehouse where a street goes through, a castle; lanes end at it, houses stand within and a few without', () => {
     const plan = planTown(env({ walls: true }))!;
     const bs = plan.buildings;

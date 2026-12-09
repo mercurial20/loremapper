@@ -86,6 +86,15 @@ const SUBURB_M: [number, number] = [110, 280];
 const SUBURB_CHAPEL_FROM = 22;
 const SUBURB_INN_M = 90;
 const BRIDGE_MOST_M = 110;
+/**
+ * A city bridged broader water, and a great city broader still, metres, and lay on both its banks: the bridges of a
+ * city's river were its pride, built over a lifetime (Prague's Charles Bridge over the Vltava, 300 m of it at the river,
+ * Old London Bridge's 270 m, Regensburg's Stone Bridge, Florence's four), and the town across the bridge was a quarter of
+ * its own (Prague's Lesser Town, Cologne's Deutz, Buda and Pest, Florence's Oltrarno). How likely a city by such water
+ * spans it, rather than keeping to its own bank with a harbour.
+ */
+const BRIDGE_GREAT_M: Record<TownSize, number> = { town: BRIDGE_MOST_M, city: 260, metropolis: 360 };
+const SPAN_CHANCE = 0.65;
 const QUAY_KEEP_M = 22;
 /** A town whose ground was drawn is by the water where its ground comes within this of broad water, metres, wherever its middle is. */
 const DRAWN_SHORE_M = 60;
@@ -191,7 +200,7 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   }
   const [gx, gy] = slopeAt(env, cx, cy);
   const found = nearestWater(env, cx, cy, WATER_NEAR_M);
-  let water = found ? { ...found, broad: breadth(env, cx, cy, found.a, found.d, 240) } : null;
+  let water = found ? { ...found, broad: breadth(env, cx, cy, found.a, found.d, 400) } : null;
   // (a town whose ground was drawn is by the water where its ground is, not only where its middle is: by the shore of its
   // ground nearest its middle where broad water is, a harbour town, its harbour there; a river is left to its middle)
   let shore: { at: [number, number]; d: number; broad: number } | null = null;
@@ -233,7 +242,9 @@ export function planTown(env: VillageEnv): VillagePlan | null {
           ? chance < 0.7
             ? 'bridge'
             : 'market'
-          : 'harbour'
+          : water.broad <= BRIDGE_GREAT_M[env.size ?? 'town'] && chance < SPAN_CHANCE
+            ? 'bridge'
+            : 'harbour'
         : by
           ? chance < 0.6
             ? 'street'
@@ -1271,21 +1282,28 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     const here = end ? nearestWater(env, end[0], end[1], 130) : null;
     if (!end || !here) form = 'market';
     else if (form === 'bridge') {
-      const broad = breadth(env, end[0], end[1], here.a, here.d, 240);
+      const broad = breadth(env, end[0], end[1], here.a, here.d, 400);
       const far = here.d + broad + 46;
       const over: [number, number] = [end[0] + (Math.cos(here.a) * far) / s.mx, end[1] + (Math.sin(here.a) * far) / s.my];
-      if (broad > BRIDGE_MOST_M || !env.inPlace(...over) || env.wetAt(...over)) form = 'market';
+      if (broad > BRIDGE_GREAT_M[env.size ?? 'town'] || !env.inPlace(...over) || env.wetAt(...over)) form = water.broad > BRIDGE_MOST_M ? 'harbour' : 'market';
       else {
-        // (the street over the river, the bridge in its midst; beyond it a suburb: a street along the far bank and one on from the bridge)
+        // (the street over the river, the bridge in its midst; beyond it a suburb: a street along the far bank and one on from
+        // the bridge. A city's is a quarter of its own, as far along the bank as the city's own streets reach, its lanes off them)
         lines.push(push({ id: env.newId(), points: [end, [(end[0] + over[0]) / 2, (end[1] + over[1]) / 2], over], widthM: STREET_M, main: true }));
-        const beyond = [lay(over, here.a + Math.PI / 2, 140 + rnd() * 50, true, 'no', 46), lay(over, here.a - Math.PI / 2, 140 + rnd() * 50, true, 'no', 46), lay(over, here.a, 130 + rnd() * 60, true)].filter((l): l is RoadLine => !!l);
-        lines.push(...beyond, ...beyond.flatMap((l) => lanesOff(l, 60 + rnd() * 20, () => 90 + rnd() * 30, () => 70 + rnd() * 50)));
-        // (a river town's landing: a quay along its own bank, one way from the bridge's foot)
-        const landing = lay(end, here.a + (rnd() < 0.5 ? 1 : -1) * (Math.PI / 2), (90 + rnd() * 50) * Math.sqrt(grown), true, 'no', QUAY_KEEP_M);
-        if (landing) {
-          quays.push(landing);
-          lines.push(landing);
-        }
+        const across = Math.pow(grown, 0.8);
+        const beyond = [lay(over, here.a + Math.PI / 2, (140 + rnd() * 50) * across, true, 'no', 46), lay(over, here.a - Math.PI / 2, (140 + rnd() * 50) * across, true, 'no', 46), lay(over, here.a, (130 + rnd() * 60) * across, true)].filter((l): l is RoadLine => !!l);
+        lines.push(...beyond, ...beyond.flatMap((l) => lanesOff(l, 60 + rnd() * 20, () => (90 + rnd() * 30) * Math.min(1.6, across), () => 70 + rnd() * 50)));
+        // (a river town's landing: a quay along its own bank, one way from the bridge's foot; a city's both ways, and on the far bank too)
+        const both = grown > 1.3;
+        const ways = both ? [1, -1] : [rnd() < 0.5 ? 1 : -1];
+        for (const [from, a] of [[end, here.a], ...(both ? [[over, here.a + Math.PI]] : [])] as [[number, number], number][])
+          for (const w of ways) {
+            const landing = lay(from, a + w * (Math.PI / 2), (90 + rnd() * 50) * across, true, 'no', QUAY_KEEP_M);
+            if (landing) {
+              quays.push(landing);
+              lines.push(landing);
+            }
+          }
       }
     } else {
       // (the quay: a street along the shore both ways from where the town's street comes down to it)
