@@ -7,7 +7,7 @@ import { track } from '../analytics';
 import { buildPreviewed, drawGround, dropOutline, dropPreview, generateCountry, offerSites, pickSite, previewDrawn, previewSettlement } from '../editor/village';
 import { formatNumber } from '../i18n';
 import { N_ } from '../i18n/mark';
-import { DRAWN_ACROSS_M, DRAWN_AREA_M2 } from '../model/territory';
+import { DRAWN_ACROSS_M, DRAWN_AREA_M2, drawnAny } from '../model/territory';
 import { isStead, type SettlementKind } from '../model/steads';
 import { CULTURES, CULTURE_NAMES, FAITHS, FAITH_NAMES, type Culture, type Faith } from '../model/styles';
 import type { AreaKind } from '../model/types';
@@ -70,6 +70,17 @@ export function PlaceBar() {
       { kind: 'built' as const, label: t('Built ground · {n}', { n: draw.built.length }), title: t('The outlines you draw next are where it is built: its streets and houses keep within them, the main street along the middle of each. Several may be drawn: a town on both banks, a village in two ends. None drawn: it stands where the lie of the place suits it.') },
       { kind: 'fields' as const, label: t('Fields · {n}', { n: draw.fields.length }), title: t('The outlines you draw next are where its fields lie: they are filled with ploughed strips, however far from the houses, and a farm of one house may have dozens. None drawn: a round of fields about it, as ever.') },
     ];
+    // (a town's parts: its middle, its citadel and its harbour marked by a click, its wall drawn round it; what is not marked it lays out by itself)
+    const parts =
+      pick.what === 'town'
+        ? [
+            { kind: 'centre' as const, label: t('Centre'), on: !!draw.centre, title: t('Click where the town’s middle is to be: its market square, the church and the town hall by it. Click again to move it.') },
+            { kind: 'citadel' as const, label: t('Citadel'), on: !!draw.citadel, title: t('Click where its castle is to stand: on a height above the town, by its wall, or apart. A lane leads down from its gate to the town. Click again to move it.') },
+            { kind: 'harbour' as const, label: t('Harbour'), on: !!draw.harbour, title: t('Click by the water where its harbour is to be: the quays, piers and warehouses are laid along the shore there, and a street goes down to them. Click again to move it.') },
+            { kind: 'wall' as const, label: t('Wall'), on: !!draw.wall, title: t('Draw round the town with the button held, where its wall is to go: gates where its streets go through, open along broad water. Draw again to draw it anew.') },
+          ]
+        : [];
+    const has = draw.kind === 'built' || draw.kind === 'fields' ? draw[draw.kind].length > 0 : !!draw[draw.kind];
     return (
       <div className="projection-banner place-bar site-pick" role="status">
         <Pencil size={14} /> <b>{t('Draw its ground:')}</b>
@@ -78,16 +89,28 @@ export function PlaceBar() {
             {k.label}
           </button>
         ))}
-        <span className="site-pick-own">{t('draw round it on the map with the button held, of any shape and in several parts; what you leave undrawn is laid out by itself')}</span>
+        {parts.length > 0 && <span className="place-bar-sep" aria-hidden="true" />}
+        {parts.map((k) => (
+          <button key={k.kind} className={draw.kind === k.kind ? `btn small primary ground-${k.kind}` : `btn small ground-${k.kind}`} aria-pressed={draw.kind === k.kind} onClick={() => set({ sitePick: { ...pick, draw: { ...draw, kind: k.kind } } })} title={k.title}>
+            {k.on && <Check size={12} />} {k.label}
+          </button>
+        ))}
+        <span className="site-pick-own">
+          {draw.kind === 'centre' || draw.kind === 'citadel' || draw.kind === 'harbour'
+            ? t('click on the map to mark it; what you leave unmarked is laid out by itself')
+            : draw.kind === 'wall'
+              ? t('draw round the town on the map with the button held, where its wall is to go')
+              : t('draw round it on the map with the button held, of any shape and in several parts; what you leave undrawn is laid out by itself')}
+        </span>
         <span className="site-pick-own" title={t('Ground drawn larger is no larger a place, only more to fill: a village drawn kilometres wide would be thousands of houses. A larger town may be chosen before drawing.')}>
           {pick.what === 'town' && DRAWN_AREA_M2[townSize]
             ? t('built ground up to {area} km², {km} km across', { area: formatNumber(DRAWN_AREA_M2[townSize]! / 1e6, 0), km: formatNumber(DRAWN_ACROSS_M[townSize] / 1000, 1) })
             : t('built ground up to {km} km across', { km: formatNumber(DRAWN_ACROSS_M[pick.what === 'town' ? townSize : pick.what === 'village' ? 'village' : 'stead'] / 1000, 1) })}
         </span>
-        <button className="btn small" disabled={!draw[draw.kind].length} onClick={() => dropOutline()} title={t('Take away the outline drawn last, of the kind chosen')}>
+        <button className="btn small" disabled={!has} onClick={() => dropOutline()} title={t('Take away the outline drawn last, of the kind chosen; or the wall, or the mark')}>
           <Undo2 size={13} /> {t('Undo outline')}
         </button>
-        <button className="btn small primary" disabled={!draw.built.length && !draw.fields.length} onClick={() => void previewDrawn()} title={t('Plan the settlement on the ground drawn: its plan is shown, and nothing is built until you say so')}>
+        <button className="btn small primary" disabled={!drawnAny(draw)} onClick={() => void previewDrawn()} title={t('Plan the settlement on the ground drawn: its plan is shown, and nothing is built until you say so')}>
           <Check size={13} /> {t('Show the plan')}
         </button>
         <button className="btn small" onClick={() => drawGround(false)} title={t('Choose one of the offered sites, or a point of your own, and let it be laid out by itself')}>

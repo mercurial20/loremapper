@@ -215,6 +215,31 @@ describe('a town planned', () => {
     }
   }, 60000);
 
+  it('keeps to the parts marked for it by hand: its castle at the citadel marked, its wall along the line drawn, its harbour on the shore marked', () => {
+    const w = (u: number, v: number): [number, number] => [500 + u / s.mx, 500 + v / s.my];
+    const drawn = (marks: object) => ({ parts: [], fields: [], fieldsAt: () => true, ...marks });
+    // (a citadel 320 m east of the square: the castle within 60 m of it, with a lane down to the town)
+    const keep = planTown(env({ seed: 'marked-citadel', drawn: drawn({ citadel: w(320, -60) }) }))!;
+    const castles = keep.buildings.filter((b) => b.kind === 'castle');
+    expect(castles.length).toBe(1);
+    expect(Math.hypot(m(castles[0].x, castles[0].y)[0] - 320, m(castles[0].x, castles[0].y)[1] + 60)).toBeLessThan(60);
+    // (a wall drawn as a long box, 900 by 500 m: its pieces along that line, gates where streets go through)
+    const box = [w(-450, -250), w(450, -250), w(450, 250), w(-450, 250)];
+    const walled = planTown(env({ seed: 'marked-wall', drawn: drawn({ wall: box }) }))!;
+    const pieces = walled.buildings.filter((b) => b.kind === 'wall' || b.kind === 'tower' || b.kind === 'roundtower' || b.kind === 'gatehouse');
+    expect(pieces.length).toBeGreaterThan(30);
+    const offLine = (b: Building) => {
+      const [u, v] = m(b.x, b.y);
+      return Math.min(Math.abs(Math.abs(u) - 450) + Math.max(0, Math.abs(v) - 250), Math.abs(Math.abs(v) - 250) + Math.max(0, Math.abs(u) - 450));
+    };
+    expect(pieces.filter((b) => offLine(b) < 25).length / pieces.length).toBeGreaterThan(0.85);
+    expect(walled.buildings.filter((b) => b.kind === 'gatehouse').length).toBeGreaterThanOrEqual(2);
+    // (the sea to the south and a lake to the north, the lake the nearer: the harbour marked on the sea has the quay there)
+    const wet = (x: number, y: number) => m(x, y)[1] > 330 || Math.hypot(m(x, y)[0], m(x, y)[1] + 260) < 90;
+    const port = planTown(env({ seed: 'marked-harbour', wetAt: wet, form: undefined, drawn: drawn({ harbour: w(60, 330) }) }))!;
+    expect(port.buildings.filter((b) => b.kind === 'warehouse' && m(b.x, b.y)[1] > 200).length).toBeGreaterThanOrEqual(2);
+  }, 90000);
+
   it('a town on a hillside of 35 % is built in terraces: streets along the slope one above the next, houses on them, stairs between', () => {
     const plan = planTown(env({ seed: 'terraces', groundAt: (x, y) => 100 - 0.35 * m(x, y)[1], walls: false }))!;
     expect(plan.buildings.length).toBeGreaterThan(300);

@@ -6,7 +6,7 @@ import { sampleSpline } from './curves';
 import type { Economy } from './economy';
 import type { Plot } from './plots';
 import type { Surroundings } from './site';
-import type { Part } from './territory';
+import type { Part, TownMarks } from './territory';
 
 /*
  * The streets of a village, laid out by its form. Villages are not all one street with lanes:
@@ -110,9 +110,10 @@ export interface VillageEnv {
    * them, and the main street of each goes by its middle line. `fields`: the outlines of its
    * fields (none: a round about it, as ever); the fields fill them, however far from the houses,
    * and lie nowhere else. `fieldsAt`: whether a point may be a field's: within the place and,
-   * where outlines of fields were drawn, within one of them.
+   * where outlines of fields were drawn, within one of them. A town's parts marked by hand (see
+   * TownMarks): its middle is `centre`, and the town keeps its citadel, harbour and wall to the marks.
    */
-  drawn?: { parts: Part[]; fields: [number, number][][]; fieldsAt(x: number, y: number): boolean };
+  drawn?: TownMarks & { parts: Part[]; fields: [number, number][][]; fieldsAt(x: number, y: number): boolean };
 }
 
 /** A street of the plan: the points its line is drawn through (the world's cells), and how broad it is, metres. */

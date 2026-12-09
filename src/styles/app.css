@@ -3515,3 +3515,8 @@ input[type='range']::-moz-range-thumb {
 /* (the two kinds of drawn ground bear the colours their outlines have on the map) */
 .place-bar .btn.ground-built { box-shadow: inset 0 -3px 0 #e0562b; }
 .place-bar .btn.ground-fields { box-shadow: inset 0 -3px 0 #f2cf45; }
+.place-bar .btn.ground-centre { box-shadow: inset 0 -3px 0 #d9324a; }
+.place-bar .btn.ground-citadel { box-shadow: inset 0 -3px 0 #8a5cc7; }
+.place-bar .btn.ground-harbour { box-shadow: inset 0 -3px 0 #2f86c9; }
+.place-bar .btn.ground-wall { box-shadow: inset 0 -3px 0 #9a8f80; }
+.place-bar .place-bar-sep { width: 1px; align-self: stretch; background: var(--border-2); margin: 2px 2px; }

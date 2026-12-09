@@ -29,7 +29,7 @@ import { biomeIdAt, chooseSite, chooseSites, CITY_NEED, METROPOLIS_NEED, surroun
 import { isStead, openGroundOf, type SettlementKind } from '../model/steads';
 import { planSettlement } from '../model/planSettlement';
 import { styleOf, type Culture, type Style } from '../model/styles';
-import { acrossM, DRAWN_ACROSS_M, DRAWN_AREA_M2, drawnAreaM2, drawnGround, outlineOf, roundOf, type DrawnSize, type Territory } from '../model/territory';
+import { acrossM, DRAWN_ACROSS_M, DRAWN_AREA_M2, drawnAny, drawnAreaM2, drawnGround, isMarkKind, outlineOf, roundOf, type DrawnSize, type Territory } from '../model/territory';
 import { allBuildings, floodTest, groundAt, roadLines, scaleAt, wetAt, withAll, withAllPlots } from './buildings';
 import { fieldStrips, partFields } from './fieldRoads';
 import { editor } from './Editor';
@@ -562,12 +562,13 @@ async function prepareSettlement(areaId: string, what: SettlementKind, at?: [num
   const off = 12 / scaleAt(area.y + area.h / 2).mx;
   const within = (x: number, y: number) => x >= area.x + off && y >= area.y + off && x <= area.x + area.w - off && y <= area.y + area.h - off;
   // (its ground as drawn, if it was: the parts of its built ground are worked out on dry land)
-  const ground = how.drawn && how.drawn.built.length + how.drawn.fields.length ? drawnGround(how.drawn, scaleAt(area.y + area.h / 2), within, (x, y) => !wetAt(x, y)) : null;
+  const ground = how.drawn && drawnAny(how.drawn) ? drawnGround(how.drawn, scaleAt(area.y + area.h / 2), within, (x, y) => !wetAt(x, y)) : null;
   if (ground && how.drawn!.built.length && !ground.parts.length) {
     if (!how.quiet) st.notify(t('The ground drawn for building holds no dry land within the place: draw it on land.'), 'error');
     return null;
   }
-  const heart = ground?.parts[0]?.heart;
+  // (a town's middle marked by hand stands where it was marked)
+  const heart = (town && how.drawn?.centre) || ground?.parts[0]?.heart;
   const site = heart ? { x: heart[0], y: heart[1] } : at ? { x: at[0], y: at[1] } : chooseSite(sv, { ...needFor(what, size, how.style?.culture), ...(how.apartM ? { apartM: how.apartM } : {}) }, `${areaId}-${count}`);
   if (!site) {
     if (!how.quiet) st.notify(noSite(what), 'error');
@@ -790,7 +791,7 @@ export async function offerSites(areaId: string, what: SettlementKind, drawn?: T
     return;
   }
   // (come back from a plan of drawn ground: the drawing is there to be gone on with)
-  st.set({ sitePick: { area: areaId, what, sites, ...(drawn ? { draw: { kind: 'built' as const, built: drawn.built, fields: drawn.fields } } : {}) } });
+  st.set({ sitePick: { area: areaId, what, sites, ...(drawn ? { draw: { ...drawn, kind: 'built' as const } } : {}) } });
   track('settlement_plan', { action: 'offered' });
   flyTo({ x: area.x, y: area.y, w: area.w, h: area.h }, 0.85);
 }
@@ -829,6 +830,8 @@ export async function previewSettlement(areaId: string, what: SettlementKind, at
 /** An outline is drawn of points no nearer one another than so many pixels of the screen, and holds ground no less than so many metres across. */
 const OUTLINE_POINT_PX = 7;
 const OUTLINE_LEAST_M = 30;
+/** A town's wall drawn by hand goes round no less than so many metres across. */
+const WALL_LEAST_M = 120;
 
 /** The drawing of a settlement's ground begun (see model/territory.ts) in the place of choosing a site, or given up for choosing one. */
 export function drawGround(on: boolean): void {
@@ -841,8 +844,10 @@ export function drawGround(on: boolean): void {
 
 /**
  * A stroke drawn while a settlement's ground is being drawn: closed, it is one more outline of
- * what is being drawn, built ground or fields. Only what of it lies in the place counts (a
- * settlement is made in the place one is in); a stroke too small to hold ground is passed over.
+ * what is being drawn, built ground or fields, or the town's wall (one: drawn again, it is drawn
+ * anew). A town's middle, citadel or harbour is marked by a click, and moved by another. Only what
+ * of it lies in the place counts (a settlement is made in the place one is in); a stroke too
+ * small to hold ground is passed over.
  */
 export function addOutline(stroke: [number, number][]): void {
   const st = useEditor.getState();
@@ -851,12 +856,27 @@ export function addOutline(stroke: [number, number][]): void {
   if (!pick?.draw || !area || !editor.renderer) return;
   const s = scaleAt(area.y + area.h / 2);
   const held = stroke.map(([x, y]): [number, number] => [Math.min(area.x + area.w, Math.max(area.x, x)), Math.min(area.y + area.h, Math.max(area.y, y))]);
-  const outline = outlineOf(held, s, (OUTLINE_POINT_PX / editor.renderer.camera.zoom) * s.mx, OUTLINE_LEAST_M);
-  if (!outline) {
-    st.notify(t('Draw round the ground with the button held: a closed outline some tens of metres across at the least, within the place.'), 'error');
+  const { draw } = pick;
+  if (isMarkKind(draw.kind)) {
+    const at = held[held.length - 1];
+    if (draw.kind !== 'harbour' && wetAt(at[0], at[1])) {
+      st.notify(draw.kind === 'centre' ? t('The town’s middle is marked on dry land.') : t('The citadel is marked on dry land.'), 'error');
+      return;
+    }
+    track('settlement_plan', { action: 'mark', mark: draw.kind });
+    st.set({ sitePick: { ...pick, draw: { ...draw, [draw.kind]: at } } });
     return;
   }
-  const { draw } = pick;
+  const outline = outlineOf(held, s, (OUTLINE_POINT_PX / editor.renderer.camera.zoom) * s.mx, draw.kind === 'wall' ? WALL_LEAST_M : OUTLINE_LEAST_M);
+  if (!outline) {
+    st.notify(draw.kind === 'wall' ? t('Draw round the town with the button held, where its wall is to go: a closed line some hundreds of metres across at the least, within the place.') : t('Draw round the ground with the button held: a closed outline some tens of metres across at the least, within the place.'), 'error');
+    return;
+  }
+  if (draw.kind === 'wall') {
+    track('settlement_plan', { action: 'mark', mark: 'wall' });
+    st.set({ sitePick: { ...pick, draw: { ...draw, wall: outline } } });
+    return;
+  }
   if (draw.kind === 'built' && tooLarge(pick.what, [...draw.built, outline], s)) return;
   st.set({ sitePick: { ...pick, draw: { ...draw, [draw.kind]: [...draw[draw.kind], outline] } } });
 }
@@ -883,13 +903,17 @@ function tooLarge(what: SettlementKind, built: [number, number][][], s: Scale): 
   return true;
 }
 
-/** The outline drawn last, of the kind being drawn, taken away. */
+/** The outline drawn last, of the kind being drawn, taken away; or the wall, or the mark, of that kind. */
 export function dropOutline(): void {
   const st = useEditor.getState();
   const pick = st.sitePick;
   if (!pick?.draw) return;
   const { draw } = pick;
-  st.set({ sitePick: { ...pick, draw: { ...draw, [draw.kind]: draw[draw.kind].slice(0, -1) } } });
+  if (draw.kind === 'built' || draw.kind === 'fields') st.set({ sitePick: { ...pick, draw: { ...draw, [draw.kind]: draw[draw.kind].slice(0, -1) } } });
+  else {
+    const { [draw.kind]: _, ...rest } = draw;
+    st.set({ sitePick: { ...pick, draw: rest } });
+  }
 }
 
 /**
@@ -901,8 +925,9 @@ export async function previewDrawn(): Promise<void> {
   const st = useEditor.getState();
   const pick = st.sitePick;
   if (!pick?.draw) return;
-  const { built, fields } = pick.draw;
-  if (!built.length && !fields.length) {
+  const { kind: _, ...drawn } = pick.draw;
+  const { built, fields } = drawn;
+  if (!drawnAny(drawn)) {
     st.notify(t('Nothing is drawn yet: draw round the ground with the button held.'), 'error');
     return;
   }
@@ -910,10 +935,10 @@ export async function previewDrawn(): Promise<void> {
   const s = scaleAt(area ? area.y + area.h / 2 : pick.sites[0].y);
   // (the size may have been changed since the ground was drawn)
   if (tooLarge(pick.what, built, s)) return;
-  const by = fields.length ? roundOf(fields.flat(), s) : pick.sites[0];
+  const by = drawn.centre ? { x: drawn.centre[0], y: drawn.centre[1] } : fields.length ? roundOf(fields.flat(), s) : pick.sites[0];
   const site = pick.sites.reduce((a, b) => (Math.hypot((b.x - by.x) * s.mx, (b.y - by.y) * s.my) < Math.hypot((a.x - by.x) * s.mx, (a.y - by.y) * s.my) ? b : a));
-  track('settlement_plan', { action: 'site_drawn', ground: built.length && fields.length ? 'both' : built.length ? 'built' : 'fields' });
-  await previewSettlement(pick.area, pick.what, [site.x, site.y], 0, { built, fields });
+  track('settlement_plan', { action: 'site_drawn', ...(built.length || fields.length ? { ground: built.length && fields.length ? 'both' : built.length ? 'built' : 'fields' } : {}) });
+  await previewSettlement(pick.area, pick.what, [site.x, site.y], 0, drawn);
 }
 
 /** The settlement whose plan is shown, built as planned (see previewSettlement). */

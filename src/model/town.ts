@@ -122,6 +122,13 @@ const WALL_STEP_M = 54;
 const STREET_BY_M = 75;
 const WALL_RAY_M = 12;
 const WALL_WATER_M = 40;
+/** A harbour marked by hand is the water within this of the mark, metres; a wall marked by hand is laid along its outline in steps of this, metres. */
+const HARBOUR_MARK_M = 250;
+const WALL_MARK_STEP_M = 12;
+/** A citadel marked by hand stands at the mark or, where there is no room for it there, as near it as it can, no farther than this, metres. */
+const CITADEL_MARK_M = 60;
+/** Its lane goes straight from its gate to the nearest street of the town where that is no farther than this, metres. */
+const CITADEL_LANE_M = 400;
 /** The wall of a town whose ground was drawn stands this far within the ground's edge, metres; and a further part of the town is walled if it is of so much ground or more, m². */
 const WALL_IN_M = 18;
 const WALLED_PART_M2 = 12000;
@@ -234,6 +241,20 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       water = { a: Math.atan2(v, u), d: shore.d, broad: shore.broad };
     }
   }
+  // (a harbour marked by hand: the water nearest the mark is the town's, its quays there, whatever water is nearer its middle)
+  const marks = env.drawn;
+  if (marks?.harbour) {
+    const [hx, hy] = marks.harbour;
+    const to = nearestWater(env, hx, hy, HARBOUR_MARK_M);
+    if (to) {
+      const [u, v] = mOf(hx + (Math.cos(to.a) * (to.d + 2)) / s.mx, hy + (Math.sin(to.a) * (to.d + 2)) / s.my);
+      const a = Math.atan2(v, u);
+      // (the shore as the ray from the middle meets it: where its first water is that way)
+      let d = 10;
+      while (d < Math.hypot(u, v) + 40 && !env.wetAt(cx + (Math.cos(a) * d) / s.mx, cy + (Math.sin(a) * d) / s.my)) d += 5;
+      water = { a, d, broad: breadth(env, cx, cy, a, d, 400) };
+    }
+  }
   // ---- how it grew to its size (see model/townHistory.ts): what it lives by draws its history, by chances of its own
   const grow: Growers = {
     road: by ? 1 - (by.d / ROAD_NEAR_M) * 0.5 : 0,
@@ -266,13 +287,15 @@ export function planTown(env: VillageEnv): VillagePlan | null {
             : chance < 0.65
               ? 'market'
               : 'street';
+  // (a harbour marked: the town lives by it, a harbour town on broad water, a bridge town with its landings on a river)
+  if (marks?.harbour && water && !env.form) form = water.broad > BRIDGE_MOST_M ? 'harbour' : 'bridge';
   if ((form === 'bridge' || form === 'harbour') && !water) form = 'market';
   // ---- a harbour town stands on its harbour: its square a block back from the quay, the town in a half round about it
   // along the shore, and not a round town some way inland with one street down to the water (the towns of a coast: the
   // waterfront is where they began and what they live by). The middle asked for is moved to the shore; having half the
   // ground of a round town, it reaches as much farther along the shore. A town whose ground was drawn stays where it was drawn.
   let movedToShore = false;
-  if (form === 'harbour' && water && !chief && water.d > HARBOUR_BACK_M * size.square + 16) {
+  if (form === 'harbour' && water && !chief && !marks?.centre && water.d > HARBOUR_BACK_M * size.square + 16) {
     const go = water.d - HARBOUR_BACK_M * size.square;
     const x = cx + (Math.cos(water.a) * go) / s.mx;
     const y = cy + (Math.sin(water.a) * go) / s.my;
@@ -284,7 +307,7 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       movedToShore = true;
     }
   }
-  const seaside = movedToShore || (form === 'harbour' && !!water && !chief && water.d <= HARBOUR_BACK_M * size.square + 16);
+  const seaside = movedToShore || (form === 'harbour' && !!water && !chief && !marks?.centre && water.d <= HARBOUR_BACK_M * size.square + 16);
   if (seaside) {
     TOWN_M *= 1.2;
     CORE_M *= 1.1;
@@ -571,7 +594,21 @@ export function planTown(env: VillageEnv): VillagePlan | null {
    */
   const layAlong = (part: Part): [number, number][] | null => {
     const edge = part.edge(WALL_IN_M);
-    if (edge.length < 8) return null;
+    return edge.length < 8 ? null : layBy(edge);
+  };
+  /** A wall laid along an outline drawn by hand for it (see TownMarks.wall): its points some metres apart, open along broad water. */
+  const layMarked = (outline: [number, number][]): [number, number][] | null => {
+    const dense: [number, number][] = [];
+    for (let i = 0; i < outline.length; i++) {
+      const p = outline[i];
+      const q = outline[(i + 1) % outline.length];
+      const steps = Math.max(1, Math.ceil(Math.hypot((q[0] - p[0]) * s.mx, (q[1] - p[1]) * s.my) / WALL_MARK_STEP_M));
+      for (let k = 0; k < steps; k++) dense.push([p[0] + ((q[0] - p[0]) * k) / steps, p[1] + ((q[1] - p[1]) * k) / steps]);
+    }
+    return dense.length < 8 ? null : layBy(dense);
+  };
+  /** A wall's corners along a line round the town, the world's cells: smoothed, and open where broad water is at hand. */
+  const layBy = (edge: [number, number][]): [number, number][] | null => {
     // (the lattice's steps smoothed out of it: each point the mean of those about it)
     const n = edge.length;
     const smooth = edge.map((_, i): [number, number] => {
@@ -598,7 +635,7 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   // outgrew the one within; a wall pulled down left a ring street where it stood, and its gates standing in the street)
   const walled: [number, number][][] = [];
   const razed: [number, number][][] = [];
-  const isWalled = env.walls ?? rnd() < 0.6;
+  const isWalled = !!marks?.wall || (env.walls ?? rnd() < 0.6);
   // (a stage's wall stood where a town of that size has it, and well within the town's own)
   // (a town that grew fast into its stage outgrew its wall before it could build a new one: the wall goes round the town
   // it was, and the rest of it lies outside, along the roads out of its gates)
@@ -609,7 +646,9 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     const ring = layRing(far);
     return ring && (!within || ring.filter((p) => insideM(within, ...p)).length > ring.length * 0.9) ? ring : null;
   };
-  const ownWall = isWalled ? ((chief && layAlong(chief)) ?? layRing(ownFar)) : null;
+  const ownWall = isWalled ? ((marks?.wall && layMarked(marks.wall)) ?? (chief && layAlong(chief)) ?? layRing(ownFar)) : null;
+  // (a wall marked by hand reaches as far as it was drawn: the streets out of the square go to it and through its gates)
+  if (ownWall && marks?.wall) WALL_M = Math.max(WALL_M, ...ownWall.map(([u, v]) => Math.hypot(u, v)));
   for (const old of history.walls) {
     const ring = old.wall === 'standing' && !ownWall ? null : stageRing(old.stage, ownWall);
     if (ring) (old.wall === 'standing' ? walled : razed).push(ring);
@@ -631,7 +670,7 @@ export function planTown(env: VillageEnv): VillagePlan | null {
    * wall; the faubourgs taken into a town's enceinte one by one). Which street out of the square it lies on, -1 none; and
    * how far past the old wall that street then goes.
    */
-  const newTownArm = walled.length && !chief && (env.newTown ?? rnd() < NEW_TOWN_CHANCE[env.size ?? 'town'] + (history.boomed ? 0.2 : -0.15)) ? Math.floor(rnd() * 4) : -1;
+  const newTownArm = walled.length && !chief && !marks?.wall && (env.newTown ?? rnd() < NEW_TOWN_CHANCE[env.size ?? 'town'] + (history.boomed ? 0.2 : -0.15)) ? Math.floor(rnd() * 4) : -1;
   const newTownM = newTownArm < 0 ? 0 : (NEW_TOWN_M[0] + rnd() * (NEW_TOWN_M[1] - NEW_TOWN_M[0])) * Math.sqrt(grown);
   const beyond = (arm = -2): number => (!walled.length ? 0 : arm === newTownArm ? WALL_M + newTownM : WALL_M + (rnd() < (history.boomed ? OUTGROWN_SUBURB_CHANCE : SUBURB_CHANCE) ? (SUBURB_M[0] + rnd() * (SUBURB_M[1] - SUBURB_M[0])) * Math.sqrt(grown) : 45));
   /** Whether a point of the world lies within so many metres of the wall's line. */
@@ -1565,8 +1604,8 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       }
     }
     // (the castle: on the height within the outer wall, if the town has one; else by the wall's highest corner; on level
-    // ground, by the corner farthest from the gates; where there is room)
-    if (ri !== mainRing) continue;
+    // ground, by the corner farthest from the gates; where there is room. A citadel marked by hand stands at its mark: below)
+    if (ri !== mainRing || marks?.citadel) continue;
     // (a hill within the wall that stands well above the square is the castle's: a castle was set on the height that
     // commands a town, and the town lay under it. It looks down on the town, and a lane leads down from its gate)
     const top: { x: number; y: number; h: number }[] = [];
@@ -1612,6 +1651,41 @@ export function planTown(env: VillageEnv): VillagePlan | null {
         made.push(castle);
         pleasance(castle);
         break place;
+      }
+  }
+
+  // ---- a citadel marked by hand: the castle at the mark, walled town or not, facing the town, a lane down from its gate to the town's streets
+  if (marks?.citadel) {
+    const [kx, ky] = marks.citadel;
+    const stone = { cover: 'slate' as RoofCover, tone: tones[1] };
+    citadel: for (let r = 0; r <= CITADEL_MARK_M; r += 8)
+      for (let k = 0; k < (r ? Math.ceil((2 * Math.PI * r) / 8) : 1); k++) {
+        const a = r ? (k / Math.ceil((2 * Math.PI * r) / 8)) * 2 * Math.PI : 0;
+        const x = kx + (Math.cos(a) * r) / s.mx;
+        const y = ky + (Math.sin(a) * r) / s.my;
+        if (env.wetAt(x, y)) continue;
+        const down = Math.atan2((cy - y) * s.my, (cx - x) * s.mx);
+        const castle: Building = { id: env.newId(), ...kindOf('castle')!.shape, kind: 'castle', x, y, rot: down + Math.PI, ...stone };
+        if (!free(castle)) continue;
+        made.push(castle);
+        pleasance(castle);
+        // (its lane goes to the nearest street on its own side of the wall: one led straight at the town would end blind under the wall)
+        const side = withinWall(x, y);
+        const [gu, gv] = mOf(x, y);
+        let to: [number, number] | null = null;
+        for (const list of laidAt.values())
+          for (const q of list)
+            if ((!to || Math.hypot(q[0] - gu, q[1] - gv) < Math.hypot(to[0] - gu, to[1] - gv)) && withinWall(cx + q[0] / s.mx, cy + q[1] / s.my) === side) to = q;
+        const way = to ? Math.atan2(to[1] - gv, to[0] - gu) : down;
+        const gate: [number, number] = [x + (Math.cos(way) * (castle.w / 2 + 5)) / s.mx, y + (Math.sin(way) * (castle.w / 2 + 5)) / s.my];
+        // (straight from its gate to that street, where one is near enough; else led over the land towards the town)
+        const lane = to && Math.hypot(to[0] - gu, to[1] - gv) < CITADEL_LANE_M ? push({ id: env.newId(), points: [gate, [cx + to[0] / s.mx, cy + to[1] / s.my]], widthM: LANE_M, main: false }) : lay(gate, way, Math.min(900, Math.max(60, farM(x, y) - 20)), false, 'straight');
+        if (lane) {
+          leadOn(lane);
+          lines.push(lane);
+          roads.push(lane);
+        }
+        break citadel;
       }
   }
 

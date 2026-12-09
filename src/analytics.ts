@@ -63,7 +63,8 @@ const SCHEMA = {
   },
   // (the way to a settlement, step by step: sites offered, one of them or a point of the user's own chosen, another plan or place asked for, built, given up)
   // (`ground`: with a plan asked for ground drawn by hand, what was drawn: where it is built, where its fields lie, or both)
-  settlement_plan: { action: ['offered', 'site_offered', 'site_own', 'site_drawn', 'another_plan', 'another_place', 'build', 'cancel'], ground: ['built', 'fields', 'both'] },
+  // (`mark`: a town's part marked by hand as its ground is drawn, which: its middle, citadel, harbour or wall)
+  settlement_plan: { action: ['offered', 'site_offered', 'site_own', 'site_drawn', 'another_plan', 'another_place', 'build', 'cancel', 'mark'], ground: ['built', 'fields', 'both'], mark: ['centre', 'citadel', 'harbour', 'wall'] },
   settlement_changed: { action: ['remove', 'rebuild'] },
   // (a town drawn by hand with the Building tool: a wall laid from corner to corner (once a wall), a tower or a gatehouse set into a wall, a row drawn out along a stretch of a road, several buildings picked with a frame, moved, taken away, or made again beside themselves)
   building_edit: { action: ['wall', 'joint', 'row', 'frame', 'group_move', 'group_remove', 'duplicate', 'kind_search', 'kind_recent'] },

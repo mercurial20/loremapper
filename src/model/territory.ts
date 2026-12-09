@@ -14,10 +14,35 @@ import type { Scale } from './buildings';
  * settlement takes the shape that was drawn.
  */
 
-/** The ground drawn for a settlement, in the world's cells: outlines of its built ground and of its fields. */
-export interface Territory {
+/** The ground drawn for a settlement, in the world's cells: outlines of its built ground and of its fields; and, for a town, where its parts are (see TownMarks). */
+export interface Territory extends TownMarks {
   built: [number, number][][];
   fields: [number, number][][];
+}
+
+/**
+ * Where a town's parts are, marked by hand as its ground is drawn, the world's cells; what is not
+ * marked the town lays out by itself. Its middle, where its market square is; its citadel, where
+ * its castle stands; its harbour, the water's edge its quays are laid along and its street down to
+ * the water goes to; its wall, the outline the wall goes round (a gate where a street out of the
+ * square goes through it, open along broad water as any wall).
+ */
+export interface TownMarks {
+  centre?: [number, number];
+  citadel?: [number, number];
+  harbour?: [number, number];
+  wall?: [number, number][];
+}
+
+/** What a stroke draws while a settlement's ground is drawn: an outline of its built ground or of its fields, a town's wall, or a mark of one of a town's parts. */
+export type DrawKind = 'built' | 'fields' | 'wall' | 'centre' | 'citadel' | 'harbour';
+/** Those that are a point: a click marks it, and another click moves it. */
+export const MARK_KINDS = ['centre', 'citadel', 'harbour'] as const;
+export const isMarkKind = (k: DrawKind): k is (typeof MARK_KINDS)[number] => (MARK_KINDS as readonly string[]).includes(k);
+
+/** Whether anything is drawn: an outline, or a town's part marked. */
+export function drawnAny(t: Territory): boolean {
+  return t.built.length + t.fields.length > 0 || !!(t.centre || t.citadel || t.harbour || t.wall);
 }
 
 /** A part of a settlement's built ground: an outline and what the planners need of it. */
@@ -438,7 +463,7 @@ export function outlineOf(stroke: [number, number][], s: Scale, everyM: number, 
 }
 
 /** A settlement's drawn ground as its planner is told of it (see VillageEnv.drawn, and `inPlace` there). */
-export interface DrawnGround {
+export interface DrawnGround extends TownMarks {
   parts: Part[];
   fields: [number, number][][];
   /** Where it may be built: within the place and, where built ground was drawn, within it. */
@@ -457,6 +482,10 @@ export function drawnGround(t: Territory, s: Scale, within: (x: number, y: numbe
   return {
     parts,
     fields: t.fields,
+    ...(t.centre ? { centre: t.centre } : {}),
+    ...(t.citadel ? { citadel: t.citadel } : {}),
+    ...(t.harbour ? { harbour: t.harbour } : {}),
+    ...(t.wall && t.wall.length >= 3 ? { wall: t.wall } : {}),
     // (on a part's ground: a piece of an outline too small to be a part, an islet or a strip of the far bank, is not built on)
     inPlace: (x, y) => within(x, y) && (!parts.length || parts.some((p) => p.holds(x, y))),
     fieldsAt: (x, y) => within(x, y) && (!t.fields.length || inOutlines(t.fields, x, y)),

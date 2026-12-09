@@ -11,7 +11,7 @@ import type { BuildingShape } from '../model/buildings';
 import type { PlotUse } from '../model/plots';
 import type { SettlementKind } from '../model/steads';
 import type { Culture, Faith } from '../model/styles';
-import type { Territory } from '../model/territory';
+import type { DrawKind, Territory } from '../model/territory';
 import { t } from '../i18n';
 import { TERRAIN_PRESETS, type TerrainPreset } from './terrainPresets';
 import { type BrushGroup, TASK_TOOLS, TERRAIN_TOOLS, type TaskId, type ToolId, UNIVERSAL_TOOLS, taskOf } from './tools';
@@ -130,7 +130,7 @@ interface EditorState {
     what: SettlementKind;
     sites: { x: number; y: number; why: string[] }[];
     /** Its ground is being drawn by hand and not a site chosen (see model/territory.ts): which is drawn by the next stroke, where it is built or where its fields lie, and the outlines drawn so far, in the world's cells. */
-    draw?: { kind: 'built' | 'fields'; built: [number, number][][]; fields: [number, number][][] };
+    draw?: Territory & { kind: DrawKind };
   } | null;
   /** How large the next town generated is to be: a market town, a city, a great city (see model/town.ts). */
   townSize: 'town' | 'city' | 'metropolis';
