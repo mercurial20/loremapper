@@ -111,9 +111,10 @@ export interface VillageEnv {
    * fields (none: a round about it, as ever); the fields fill them, however far from the houses,
    * and lie nowhere else. `fieldsAt`: whether a point may be a field's: within the place and,
    * where outlines of fields were drawn, within one of them. A town's parts marked by hand (see
-   * TownMarks): its middle is `centre`, and the town keeps its citadel, harbour and wall to the marks.
+   * TownMarks): its middle is `centre`, and the town keeps its citadel, harbour and wall to the marks;
+   * `place`: the place's own ground, built ground or not, where a citadel marked apart from the town stands.
    */
-  drawn?: TownMarks & { parts: Part[]; fields: [number, number][][]; fieldsAt(x: number, y: number): boolean };
+  drawn?: TownMarks & { parts: Part[]; fields: [number, number][][]; fieldsAt(x: number, y: number): boolean; place?(x: number, y: number): boolean };
 }
 
 /** A street of the plan: the points its line is drawn through (the world's cells), and how broad it is, metres. */

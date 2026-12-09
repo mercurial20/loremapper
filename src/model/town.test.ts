@@ -3,7 +3,7 @@ import { kindOf, type Building } from './buildings';
 import { nearestOnRoad, onRoad, overlaps, type RoadLine } from './buildingRules';
 import { planOf } from './plots';
 import { planSettlement } from './planSettlement';
-import { inOutlines, partsOf } from './territory';
+import { drawnGround, inOutlines, partsOf } from './territory';
 import { planTown } from './town';
 import { lineOf, planFields, type VillageEnv } from './village';
 
@@ -238,6 +238,30 @@ describe('a town planned', () => {
     const wet = (x: number, y: number) => m(x, y)[1] > 330 || Math.hypot(m(x, y)[0], m(x, y)[1] + 260) < 90;
     const port = planTown(env({ seed: 'marked-harbour', wetAt: wet, form: undefined, drawn: drawn({ harbour: w(60, 330) }) }))!;
     expect(port.buildings.filter((b) => b.kind === 'warehouse' && m(b.x, b.y)[1] > 200).length).toBeGreaterThanOrEqual(2);
+  }, 90000);
+
+  it('whose middle and citadel are marked off the built ground drawn, near it, has its square at the mark joined to its ground and its castle at the citadel; a middle marked far off is told', () => {
+    // (as the user drew it: two outlines meeting at a corner, the middle and the citadel marked in the notch between them, some 200 m off)
+    const S = { mx: 10, my: 10 };
+    const M = (x: number, y: number): [number, number] => [(x - 500) * S.mx, (y - 500) * S.my];
+    const built: [number, number][][] = [
+      [[380, 470], [480, 440], [520, 520], [430, 580]],
+      [[500, 560], [600, 540], [620, 640], [520, 650]],
+    ];
+    const within = (x: number, y: number) => x > 0 && y > 0 && x < 1000 && y < 1000;
+    const centre: [number, number] = [505, 470];
+    const citadel: [number, number] = [505, 445];
+    const ground = drawnGround({ built, fields: [], centre, citadel }, S, within, () => true);
+    expect(ground.away).toBeUndefined();
+    const plan = planTown(env({ scale: S, centre, size: 'city', seed: 'marked-off', inPlace: ground.inPlace, drawn: ground }))!;
+    expect(plan).not.toBeNull();
+    const near = (b: { x: number; y: number }, p: [number, number]) => Math.hypot(...M(b.x, b.y).map((v, i) => v - M(...p)[i]));
+    expect(near(plan.plots.find((q) => q.use === 'square')!, centre)).toBeLessThan(15);
+    expect(near(plan.buildings.find((b) => b.kind === 'castle')!, citadel)).toBeLessThan(60);
+    // (and the town is built over both outlines, not only about its square)
+    for (const o of built) expect(plan.buildings.filter((b) => inOutlines([o], b.x, b.y)).length).toBeGreaterThan(300);
+    // (a middle marked 800 m off: not joined, and the planner is told so)
+    expect(drawnGround({ built, fields: [], centre: [505, 380] }, S, within, () => true).away).toBe('centre');
   }, 90000);
 
   it('a town on a hillside of 35 % is built in terraces: streets along the slope one above the next, houses on them, stairs between', () => {

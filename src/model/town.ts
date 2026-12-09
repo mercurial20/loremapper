@@ -198,7 +198,9 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   // (a town whose ground was drawn, see model/territory.ts, is as large as its outline: its size then says how grand it is,
   // how many ways out, parishes and great houses it has, and the outline how far it reaches)
   const chief = env.drawn?.parts[0];
-  let TOWN_M = chief ? Math.min(DRAWN_MOST_M[env.size ?? 'town'], Math.max(DRAWN_LEAST_M, chief.reachM)) : size.town;
+  // (as far as its ground reaches from its middle: from the heart of its chief part, or from where its middle was marked)
+  const offHeart = chief && env.drawn?.centre ? Math.hypot((chief.heart[0] - cx) * s.mx, (chief.heart[1] - cy) * s.my) : 0;
+  let TOWN_M = chief ? Math.min(DRAWN_MOST_M[env.size ?? 'town'], Math.max(DRAWN_LEAST_M, chief.reachM + offHeart)) : size.town;
   let CORE_M = size.core * (chief ? Math.min(2, Math.max(0.65, TOWN_M / size.town)) : 1);
   let WALL_M = TOWN_M + WALL_OUT_M;
   /** How much larger than a market town it is: its streets are as much longer. */
@@ -334,6 +336,10 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       const a = chief.spine[Math.max(0, spineAt - 1)];
       const b = chief.spine[Math.min(chief.spine.length - 1, spineAt + 1)];
       rot = Math.atan2((b[1] - a[1]) * s.my, (b[0] - a[0]) * s.mx);
+    } else if (marks?.centre) {
+      // (a middle marked off the line: its high street goes to the line, along which the rest of the town lies)
+      const near = chief.spine.reduce((p, q) => (farM(...q) < farM(...p) ? q : p));
+      rot = Math.atan2(...(mOf(...near).reverse() as [number, number]));
     }
   }
   const c = Math.cos(rot);
@@ -742,7 +748,8 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   const further: RoadLine[] = [];
   // (and a street into each lobe of the chief part that its middle line passes by, along the lobe's own middle line)
   if (spineAt >= 0 && form !== 'grid') for (const points of chief!.branches) further.push(push({ id: env.newId(), points, widthM: STREET_M, main: true }));
-  for (const part of (env.drawn?.parts ?? []).slice(1)) {
+  // (a middle marked off the chief part's middle line: the line is a street of its own as a further part's is, joined to the square's)
+  for (const part of (env.drawn?.parts ?? []).slice(spineAt < 0 && marks?.centre && chief && chief.spine.length > 2 ? 0 : 1)) {
     const chiefAt = streets.flatMap((st) => lineOf(st, s).pts);
     const own: RoadLine[] = [];
     if (part.spine.length > 2 && part.lengthM >= 60) {
@@ -1468,8 +1475,9 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   const meets = (b: Building, list: Plot[], gap: number): boolean => list.some((o) => !apart(b, o, gap) && overlaps(b, planOf(o), s, gap));
   /** What stands on a quay by the water, on ground high water covers: the quay was raised under them (see VillageEnv.floodAt). */
   const QUAYSIDE = new Set(['crane', 'customs', 'warehouse', 'shipyard', 'stalls'].map((id) => kindIn(env.style, id)));
-  const free = (b: Building, row: Building[] = [], gap = 1, onSquare = false): boolean =>
-    env.inPlace(b.x, b.y) &&
+  /** Whether a building may stand: on the town's ground (`ground`: on other ground, a citadel marked apart from it), clear of what stands and of the streets, on dry land. */
+  const free = (b: Building, row: Building[] = [], gap = 1, onSquare = false, ground: (x: number, y: number) => boolean = env.inPlace): boolean =>
+    ground(b.x, b.y) &&
     (onSquare || apart(b, lot, 0.5) || !overlaps(b, lot, s, 0.5)) &&
     (onSquare || !wharf.some((o) => Math.abs(o.x - b.x) * s.mx < 40 && Math.abs(o.y - b.y) * s.my < 40 && overlaps(b, planOf(o), s, 0.5))) &&
     !meets(b, parishes, 0.5) &&
@@ -1666,7 +1674,7 @@ export function planTown(env: VillageEnv): VillagePlan | null {
         if (env.wetAt(x, y)) continue;
         const down = Math.atan2((cy - y) * s.my, (cx - x) * s.mx);
         const castle: Building = { id: env.newId(), ...kindOf('castle')!.shape, kind: 'castle', x, y, rot: down + Math.PI, ...stone };
-        if (!free(castle)) continue;
+        if (!free(castle, [], 1, false, marks.place)) continue;
         made.push(castle);
         pleasance(castle);
         // (its lane goes to the nearest street on its own side of the wall: one led straight at the town would end blind under the wall)

@@ -1,3 +1,4 @@
+import { formatLength } from '../core/units';
 import type { TownHistory } from '../model/townHistory';
 import { track, type EventProps } from '../analytics';
 import { smoothstep, uid } from '../core/math';
@@ -29,7 +30,7 @@ import { biomeIdAt, chooseSite, chooseSites, CITY_NEED, METROPOLIS_NEED, surroun
 import { isStead, openGroundOf, type SettlementKind } from '../model/steads';
 import { planSettlement } from '../model/planSettlement';
 import { styleOf, type Culture, type Style } from '../model/styles';
-import { acrossM, DRAWN_ACROSS_M, DRAWN_AREA_M2, drawnAny, drawnAreaM2, drawnGround, isMarkKind, outlineOf, roundOf, type DrawnSize, type Territory } from '../model/territory';
+import { acrossM, DRAWN_ACROSS_M, DRAWN_AREA_M2, drawnAny, drawnAreaM2, drawnGround, isMarkKind, MARK_JOIN_M, outlineOf, roundOf, type DrawnSize, type Territory } from '../model/territory';
 import { allBuildings, floodTest, groundAt, roadLines, scaleAt, wetAt, withAll, withAllPlots } from './buildings';
 import { fieldStrips, partFields } from './fieldRoads';
 import { editor } from './Editor';
@@ -565,6 +566,12 @@ async function prepareSettlement(areaId: string, what: SettlementKind, at?: [num
   const ground = how.drawn && drawnAny(how.drawn) ? drawnGround(how.drawn, scaleAt(area.y + area.h / 2), within, (x, y) => !wetAt(x, y)) : null;
   if (ground && how.drawn!.built.length && !ground.parts.length) {
     if (!how.quiet) st.notify(t('The ground drawn for building holds no dry land within the place: draw it on land.'), 'error');
+    return null;
+  }
+  // (a town's middle or harbour marked far off the built ground drawn: it is not joined to it)
+  if (town && ground?.away) {
+    const m = formatLength(MARK_JOIN_M / 1000, st.units);
+    if (!how.quiet) st.notify(ground.away === 'centre' ? t('The town’s middle is marked too far from the built ground drawn: mark it on it, or no farther than {m} from it.', { m }) : t('The harbour is marked too far from the built ground drawn: mark it by the water no farther than {m} from it, or draw the built ground down to the water.', { m }), 'error');
     return null;
   }
   // (a town's middle marked by hand stands where it was marked)

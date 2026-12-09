@@ -100,7 +100,7 @@ const PIECE_LEAST_M2 = 3000;
  * is cut by it in pieces, and each piece of any size is a part of its own, with its own middle
  * line: what was drawn on both banks is built on both. None: the outline holds no ground.
  */
-export function piecesOf(outline: [number, number][], s: Scale, dry: (x: number, y: number) => boolean = () => true): Part[] {
+export function piecesOf(outline: [number, number][], s: Scale, dry: (x: number, y: number) => boolean = () => true, joins: Join[] = []): Part[] {
   if (outline.length < 3) return [];
   let x0 = Infinity;
   let y0 = Infinity;
@@ -112,6 +112,15 @@ export function piecesOf(outline: [number, number][], s: Scale, dry: (x: number,
     x1 = Math.max(x1, x);
     y1 = Math.max(y1, y);
   }
+  for (const j of joins)
+    for (const [x, y] of [j.from, j.to]) {
+      x0 = Math.min(x0, x - j.rM / s.mx);
+      y0 = Math.min(y0, y - j.rM / s.my);
+      x1 = Math.max(x1, x + j.rM / s.mx);
+      y1 = Math.max(y1, y + j.rM / s.my);
+    }
+  /** Whether a point lies within the outline or a round joined to it. */
+  const within = (x: number, y: number) => pointInPolygon(x, y, outline) || joins.some((j) => inJoin(j, s, x, y));
   const wM = (x1 - x0) * s.mx;
   const hM = (y1 - y0) * s.my;
   if (!(wM > 0) || !(hM > 0)) return [];
@@ -122,7 +131,7 @@ export function piecesOf(outline: [number, number][], s: Scale, dry: (x: number,
   const wx = (i: number) => x0 + ((i - 1) * step) / s.mx;
   const wy = (j: number) => y0 + ((j - 1) * step) / s.my;
   const inside = new Uint8Array(nx * ny);
-  for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) if (pointInPolygon(wx(i), wy(j), outline) && dry(wx(i), wy(j))) inside[j * nx + i] = 1;
+  for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) if (within(wx(i), wy(j)) && dry(wx(i), wy(j))) inside[j * nx + i] = 1;
 
   // ---- the pieces of its ground
   const piece = new Int32Array(nx * ny);
@@ -326,10 +335,12 @@ export function piecesOf(outline: [number, number][], s: Scale, dry: (x: number,
     const heart = line.length ? line[heartAt] : at(deep);
     // (how far its ground reaches from the heart: of an outline that is one piece, how far the outline does)
     let reachM = 0;
-    if (ids.length === 1) for (const p of outline) reachM = Math.max(reachM, mOf(p, heart));
-    else for (let k = 0; k < piece.length; k++) if (own(k)) reachM = Math.max(reachM, mOf(at(k), heart) + step / 2);
+    if (ids.length === 1) {
+      for (const p of outline) reachM = Math.max(reachM, mOf(p, heart));
+      for (const j of joins) reachM = Math.max(reachM, mOf(j.from, heart) + j.rM);
+    } else for (let k = 0; k < piece.length; k++) if (own(k)) reachM = Math.max(reachM, mOf(at(k), heart) + step / 2);
     const holds = (x: number, y: number): boolean => {
-      if (!pointInPolygon(x, y, outline)) return false;
+      if (!within(x, y)) return false;
       const i = Math.round(((x - x0) * s.mx) / step) + 1;
       const j = Math.round(((y - y0) * s.my) / step) + 1;
       if (i < 1 || j < 1 || i > nx - 2 || j > ny - 2) return false;
@@ -422,10 +433,35 @@ export function acrossM(outlines: [number, number][][], s: Scale): number {
   return most;
 }
 
-/** The parts of a settlement's built ground, of its drawn outlines: the largest the first (it is the chief: the settlement's middle is in it). */
-export function partsOf(built: [number, number][][], s: Scale, dry?: (x: number, y: number) => boolean): Part[] {
-  return built.flatMap((o) => piecesOf(o, s, dry)).sort((a, b) => b.areaM2 - a.areaM2);
+/** The parts of a settlement's built ground, of its drawn outlines: the largest the first (it is the chief: the settlement's middle is in it). `joins`: rounds joined each to the outline that holds its band's end (see Join). */
+export function partsOf(built: [number, number][][], s: Scale, dry?: (x: number, y: number) => boolean, joins: Join[] = []): Part[] {
+  return built.flatMap((o) => piecesOf(o, s, dry, joins.filter((j) => pointInPolygon(...j.to, o)))).sort((a, b) => b.areaM2 - a.areaM2);
 }
+
+/**
+ * Ground joined to an outline of built ground: a round about a point marked by hand off it (a
+ * town's middle, its harbour), and a band as broad as the round from it to the outline, so that
+ * what was marked stands on the town's ground and is reached from it. `to` lies within the outline.
+ */
+export interface Join {
+  from: [number, number];
+  to: [number, number];
+  rM: number;
+}
+const inJoin = (j: Join, s: Scale, x: number, y: number): boolean => {
+  const ux = (j.to[0] - j.from[0]) * s.mx;
+  const uy = (j.to[1] - j.from[1]) * s.my;
+  const px = (x - j.from[0]) * s.mx;
+  const py = (y - j.from[1]) * s.my;
+  const len2 = ux * ux + uy * uy;
+  const f = len2 > 0 ? Math.max(0, Math.min(1, (px * ux + py * uy) / len2)) : 0;
+  return Math.hypot(px - f * ux, py - f * uy) <= j.rM;
+};
+
+/** A town's middle or harbour marked off its built ground is joined to it when no farther from it than this, metres (and the town is not planned when farther: see DrawnGround.away). */
+export const MARK_JOIN_M = 450;
+/** How far about such a mark its ground reaches, and how broad the band to the built ground is, metres: a market square, the church and the town hall by it. */
+const MARK_ROOM_M = 150;
 
 /** A round that holds all of some outlines and points: its middle and how far it reaches, metres. */
 export function roundOf(points: [number, number][], s: Scale): { x: number; y: number; rM: number } {
@@ -470,6 +506,10 @@ export interface DrawnGround extends TownMarks {
   inPlace(x: number, y: number): boolean;
   /** Where a field of it may lie: within the place and, where fields were drawn, within them. */
   fieldsAt(x: number, y: number): boolean;
+  /** The place's own ground, built ground or not: a citadel marked by hand stands where it was marked, on a height apart from the town as often as in it. */
+  place(x: number, y: number): boolean;
+  /** A town's part marked farther than MARK_JOIN_M off the built ground drawn: it cannot be joined to it, and the town is not planned. */
+  away?: 'centre' | 'harbour';
 }
 
 /**
@@ -478,9 +518,25 @@ export interface DrawnGround extends TownMarks {
  * for; `dry`: whether it is not water.
  */
 export function drawnGround(t: Territory, s: Scale, within: (x: number, y: number) => boolean, dry?: (x: number, y: number) => boolean): DrawnGround {
-  const parts = partsOf(t.built, s, dry);
+  // (a town's middle or harbour marked off the built ground: joined to it by a band from the nearest of its ground)
+  const onBuilt = (x: number, y: number) => within(x, y) && (!dry || dry(x, y)) && inOutlines(t.built, x, y);
+  const joins: Join[] = [];
+  let away: DrawnGround['away'];
+  for (const kind of ['centre', 'harbour'] as const) {
+    const mark = t[kind];
+    if (!mark || !t.built.length || onBuilt(...mark)) continue;
+    const to = nearestOf(mark, s, MARK_JOIN_M, onBuilt);
+    if (to) joins.push({ from: mark, to, rM: MARK_ROOM_M });
+    else away ??= kind;
+  }
+  const parts = partsOf(t.built, s, dry, joins);
+  // (the part its middle is marked in is the chief, whatever its size: the town's middle is in it)
+  const mid = t.centre && parts.findIndex((p) => p.holds(...t.centre!));
+  if (mid && mid > 0) parts.unshift(...parts.splice(mid, 1));
   return {
     parts,
+    ...(away ? { away } : {}),
+    place: (x, y) => within(x, y) && (!dry || dry(x, y)),
     fields: t.fields,
     ...(t.centre ? { centre: t.centre } : {}),
     ...(t.citadel ? { citadel: t.citadel } : {}),
@@ -490,4 +546,24 @@ export function drawnGround(t: Territory, s: Scale, within: (x: number, y: numbe
     inPlace: (x, y) => within(x, y) && (!parts.length || parts.some((p) => p.holds(x, y))),
     fieldsAt: (x, y) => within(x, y) && (!t.fields.length || inOutlines(t.fields, x, y)),
   };
+}
+
+/** The nearest point to `from` within `mostM` metres where `ok` holds, looked for in rings 10 m apart; null: none. */
+function nearestOf(from: [number, number], s: Scale, mostM: number, ok: (x: number, y: number) => boolean): [number, number] | null {
+  for (let r = 10; r <= mostM; r += 10) {
+    const n = Math.ceil((2 * Math.PI * r) / 10);
+    let best: [number, number] | null = null;
+    for (let k = 0; k < n && !best; k++) {
+      const a = (k / n) * 2 * Math.PI;
+      const p: [number, number] = [from[0] + (Math.cos(a) * r) / s.mx, from[1] + (Math.sin(a) * r) / s.my];
+      if (ok(...p)) best = p;
+    }
+    if (best) {
+      // (some way into the ground, not on its very edge: the band's end lies well within the outline)
+      const d = Math.hypot((best[0] - from[0]) * s.mx, (best[1] - from[1]) * s.my);
+      const deeper: [number, number] = [from[0] + ((best[0] - from[0]) * (d + 20)) / d, from[1] + ((best[1] - from[1]) * (d + 20)) / d];
+      return ok(...deeper) ? deeper : best;
+    }
+  }
+  return null;
 }
