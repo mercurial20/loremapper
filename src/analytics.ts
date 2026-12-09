@@ -73,6 +73,9 @@ const SCHEMA = {
   place_entered: { via: ['offer', 'double_click', 'panel'] },
   // (the list of places: a search begun, a kind chosen, more shown, the list brought back from a tool)
   places_list: { action: ['search', 'filter', 'more', 'back'] },
+  // (a world's people made with it: how many realms its generator drew; a town of the generator's built where its mark stands, by its size)
+  world_peopled: { realms: ['0', '1', '2-4', '5+'] },
+  mark_built: { size: ['village', 'town', 'city', 'metropolis'], end: ['done', 'none'] },
   // (a land settled whole: how many places were made, how closely, whose they are; whether the work was stopped)
   land_settled: {
     places: ['1-9', '10-29', '30+'],

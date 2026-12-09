@@ -8,6 +8,7 @@ const SUFFIXES: Record<string, string[]> = {
   tower: ['watch', 'beacon', 'sight'],
   ruin: ['dust', 'grave', 'shade'],
   river: ['water', 'run', 'burn', 'rill', 'flow', 'wash', 'bourne'],
+  realm: ['ia', 'land', 'mark', 'ria', 'heim', 'ost', 'ance', 'wyn'],
 };
 export function makeName(kind: keyof typeof SUFFIXES, rnd: () => number = Math.random): string {
   const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)];

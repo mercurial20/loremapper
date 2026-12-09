@@ -1,3 +1,4 @@
+import type { TownHistory } from './townHistory';
 import type { Style } from './styles';
 import type { Building, Scale } from './buildings';
 import { nearestOnRoad, pointAlong, roadLength, type RoadLine } from './buildingRules';
@@ -94,6 +95,8 @@ export interface VillageEnv {
   newTown?: boolean;
   /** A town: how large it is (see model/town.ts); not given: a market town. */
   size?: 'town' | 'city' | 'metropolis';
+  /** A town's history given it before it is built (a world's generator plans its towns with theirs, see model/worldTowns.ts): it grows by it, if it is of its size. */
+  history?: TownHistory;
   /** The form the settlement is to have; not given: the form its ground and its living ask for. */
   form?: VillageForm | TownForm;
   /** Whose settlement it is: the people that builds it and the faith it keeps (see model/styles.ts). Not given: the common pack, as the planners lay it out. */

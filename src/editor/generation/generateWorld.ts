@@ -38,6 +38,8 @@ export async function generateWorld(o: GenerateOptions, opts: { sample?: boolean
   if (st.readOnly && !opts.sample) return;
   const whole = isWhole(o);
   st.set({ busy: t('Generating terrain…') });
+  /** How many realms the world's people were given; null: none were asked for. */
+  let peopled: number | null = null;
   try {
     const res = await generateInWorker(o.generator ?? DEFAULT_GENERATOR, worldRequest(o));
     const changes = rastersOnMap(model, res, whole);
@@ -60,9 +62,12 @@ export async function generateWorld(o: GenerateOptions, opts: { sample?: boolean
     // (a great flat map made at its true size: many rivers, as wide as they truly are)
     const greatMap = whole && model.geo.flat && mapKm >= SMALL_MAP_KM && res.trueSize;
     const rivers = riverPaths(model, res.rivers, greatMap, st.pathDefaults.river.color, o.seed);
-    const placed = o.settlements ? scatterSettlements(model, whole ? (greatMap ? settlementCount(mapKm) : 26) : 7, res.region, o.seed, res.rivers, greatMap) : [];
+    // (the people: their towns, castles and towers, and on a new world their realms)
+    const people = o.settlements ? scatterSettlements(model, whole ? (greatMap ? settlementCount(mapKm) : 26) : 7, res.region, o.seed, res.rivers, greatMap) : { objects: [], territories: [] };
+    const realms = whole ? people.territories : [];
+    peopled = o.settlements && whole ? new Set(realms.map((r) => r.name)).size : null;
     const named = greatMap ? withNamesOfGreatest(rivers, o.seed) : rivers;
-    useDoc.setState((s) => ({ doc: { ...s.doc, paths: { ...laid.paths, ...byId(named) }, objects: { ...laid.objects, ...byId(placed) } }, revision: s.revision + 1 }));
+    useDoc.setState((s) => ({ doc: { ...s.doc, paths: { ...laid.paths, ...byId(named) }, objects: { ...laid.objects, ...byId(people.objects) }, territories: { ...laid.territories, ...byId(realms) } }, revision: s.revision + 1 }));
 
     const after = useDoc.getState().doc;
     history.push({
@@ -79,6 +84,7 @@ export async function generateWorld(o: GenerateOptions, opts: { sample?: boolean
     });
     useEditor.getState().notify(whole ? t('World generated') : t('Land generated in view'));
     track('world_generated', { preset: presetOf(o), realism: o.realism, generator: o.generator ?? DEFAULT_GENERATOR });
+    if (peopled !== null) track('world_peopled', { realms: peopled === 0 ? '0' : peopled === 1 ? '1' : peopled < 5 ? '2-4' : '5+' });
   } catch (e) {
     if (e instanceof Cancelled) useEditor.getState().notify(t('Generation cancelled — the map is unchanged'));
     else {

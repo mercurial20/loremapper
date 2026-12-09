@@ -13,6 +13,8 @@ import { check, createArea, deleteArea, flyTo } from './areas';
 import { scaleAt } from './buildings';
 import { editor } from './Editor';
 import { makeName } from './generation/placeNames';
+import { TOWN_META } from './generation/settlements';
+import type { TownHistory } from '../model/townHistory';
 import { riverLines, waterAt } from './site';
 import { generateSettlement } from './village';
 import { shown, stoppable, working } from './working';
@@ -31,6 +33,17 @@ const MARKS: Record<string, { kind: LandKind; great?: boolean }> = {
   'builtin:village': { kind: 'village' },
   'builtin:castle': { kind: 'castle' },
 };
+
+/** A town's history as a mark carries it (JSON, see TOWN_META); none where it carries none or what it carries is not one. */
+function historyIn(text: string | undefined): TownHistory | null {
+  if (!text) return null;
+  try {
+    const h = JSON.parse(text) as TownHistory;
+    return Array.isArray(h.steps) && h.steps.length && typeof h.cause === 'string' ? h : null;
+  } catch {
+    return null;
+  }
+}
 
 /** The longest side of a land settled at once, km. */
 export const LAND_MOST_KM = 120;
@@ -69,9 +82,15 @@ export function planLand(r: Rect, density: Density, style: Style = landStyle(r))
         return { x: near(v.x), y: v.y, kind: v.size === 'town' ? ('town' as const) : place === 'castle' || place === 'monastery' || place === 'farm' ? place : ('village' as const), placeKm: 0.5 };
       }),
     kept: Object.values(doc.areas).map((a) => ({ x: near(a.x), y: a.y, w: a.w, h: a.h })),
+    // (a mark the world's generator set says what it is: a city's is a great place, see TOWN_META)
     marks: Object.values(doc.objects)
       .filter((o) => MARKS[o.assetId] && !o.hidden && o.name)
-      .map((o) => ({ id: o.id, x: near(o.x), y: o.y, name: o.name!, ...MARKS[o.assetId] })),
+      .map((o) => {
+        const sized = o.meta?.[TOWN_META.size];
+        const kind = sized === 'village' ? 'village' : MARKS[o.assetId].kind;
+        const great = sized ? sized === 'city' || sized === 'metropolis' : MARKS[o.assetId].great;
+        return { id: o.id, x: near(o.x), y: o.y, name: o.name!, kind, ...(great ? { great: true } : {}) };
+      }),
     seed: `${Math.round(r.x)}-${Math.round(r.y)}-${Math.round(r.w)}-${Math.round(r.h)}`,
   };
   const plan = settleLand(env, density);
@@ -189,7 +208,12 @@ export async function settle(r: Rect, density: Density): Promise<number> {
       const depth = history.depth;
       const id = createArea(frame, o.name ?? nameOf(o.kind, rnd, taken));
       if (!id) continue;
-      const built = await generateSettlement(id, o.kind, undefined, undefined, { quiet: true, fly: false, size: o.great ? 'city' : 'town', style });
+      // (a mark of the world's generator is built as the town it was planned as: its size, and the history it grew by)
+      const mark = o.mark ? useDoc.getState().doc.objects[o.mark] : undefined;
+      const sized = mark?.meta?.[TOWN_META.size];
+      const size = sized === 'town' || sized === 'city' || sized === 'metropolis' ? sized : o.great ? 'city' : 'town';
+      const grewBy = historyIn(mark?.meta?.[TOWN_META.history]);
+      const built = await generateSettlement(id, o.kind, undefined, undefined, { quiet: true, fly: false, size, style, ...(grewBy ? { history: grewBy } : {}) });
       if (!built) deleteArea(id);
       else {
         made[o.kind]++;
@@ -217,4 +241,25 @@ export async function settle(r: Rect, density: Density): Promise<number> {
     track('operation_failed', { op: 'settle' });
     throw e;
   });
+}
+
+/** The land settled about a town's mark when it is built from its mark, km a side: its own place and its country's villages about it. */
+const MARK_LAND_KM = { village: 4, town: 7, city: 10, metropolis: 12 };
+
+/**
+ * A town of the world's generator built where its mark stands (see generation/settlements.ts):
+ * the land about it settled, the town first as the town it was planned as (its size, the history
+ * it grew by), under its mark's name, then the villages of its country about it, joined by roads.
+ * One step of the history. Returns how many places were made.
+ */
+export async function buildMark(id: string): Promise<number> {
+  const o = useDoc.getState().doc.objects[id];
+  const world = editor.model;
+  if (!o || !world) return 0;
+  const sized = o.meta?.[TOWN_META.size];
+  const size = sized === 'village' || sized === 'town' || sized === 'city' || sized === 'metropolis' ? sized : MARKS[o.assetId]?.great ? 'city' : 'town';
+  const km = Math.min(LAND_MOST_KM, MARK_LAND_KM[size]);
+  const made = await settle(rectAround(world.geo, o.x, o.y, km, km), 'usual');
+  track('mark_built', { size, end: made && !useDoc.getState().doc.objects[id] ? 'done' : 'none' });
+  return made;
 }

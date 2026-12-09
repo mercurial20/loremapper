@@ -241,7 +241,9 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     fields: eco.arable,
     mines: Math.min(1, (env.about?.land.rock ?? 0) * 2 + Math.max(0, ((env.about?.reliefM ?? 0) - 80) / 300)),
   };
-  let history = historyOf(env.size ?? 'town', grow, runOf(env.seed + '-town-history'));
+  // (a town planned before it was built, as a world's generator plans its towns, grows by the history it was given, if it is of its size)
+  const given = env.history && env.history.steps[env.history.steps.length - 1]?.to === (env.size ?? 'town') ? env.history : null;
+  let history = given ?? historyOf(env.size ?? 'town', grow, runOf(env.seed + '-town-history'));
   // ---- its form: by the water that is near, the road that is there, and by chance (see TownForm)
   const chance = rnd();
   let form: TownForm =

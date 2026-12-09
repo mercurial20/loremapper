@@ -99,6 +99,18 @@ function rings(mask: Uint8Array, w: number, h: number): Vec2[][] {
   return out;
 }
 
+/** The outer rings of a mask's true cells (counter-clockwise in this orientation: their area below 0), the largest first. */
+export function outerRings(mask: Uint8Array, w: number, h: number): Vec2[][] {
+  return rings(mask, w, h)
+    .map((ring) => ({ ring, a: area(ring) }))
+    .filter((x) => x.a < 0)
+    .sort((p, q) => p.a - q.a)
+    .map((x) => x.ring);
+}
+
+/** A ring's signed area, cells² (below 0: counter-clockwise in the map's orientation, an outer ring). */
+export const ringArea = (r: Vec2[]) => area(r);
+
 const area = (r: Vec2[]) => {
   let a = 0;
   for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] - r[i][0]) * (r[j][1] + r[i][1]);

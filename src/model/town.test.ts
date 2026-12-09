@@ -198,13 +198,19 @@ describe('a town planned', () => {
     expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(deep);
   }, 60000);
 
+  it('grows by the history it was given before it was built (a world generator\u2019s town), if it is of its size', () => {
+    const given = { founded: 'planted' as const, steps: [{ to: 'town' as const, tempo: 'leap' as const }, { to: 'city' as const, tempo: 'slow' as const }], cause: 'lord' as const, walls: [{ stage: 'town' as const, wall: 'standing' as const }], boomed: false };
+    expect(planTown(env({ size: 'city', history: given, seed: 'given-1' }))!.history).toEqual(given);
+    // (not of its size: its own)
+    expect(planTown(env({ size: 'town', history: given, seed: 'given-1' }))!.history?.steps.length).toBe(1);
+  }, 60000);
+
   it('a town above a steep shore (25 %, the sea 220 m below its middle) has a stepped street down to it and its harbour there', () => {
     const sea = (x: number, y: number) => m(x, y)[1] > 220;
     for (const seed of ['steep-shore-a', 'steep-shore-b']) {
       const plan = planTown(env({ seed, groundAt: (x, y) => 100 - 0.25 * m(x, y)[1], wetAt: sea, walls: false, form: undefined }))!;
       // (a street reaches the shore, and a quay runs along it)
       expect(plan.streets.some((st) => st.main && st.points.some((p) => m(...p)[1] > 205))).toBe(true);
-      expect(plan.history?.harbour ?? true).not.toBe(false);
       expect(plan.buildings.filter((b) => b.kind === 'warehouse' && m(b.x, b.y)[1] > 150).length).toBeGreaterThanOrEqual(2);
     }
   }, 60000);

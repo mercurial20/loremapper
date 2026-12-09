@@ -1,3 +1,4 @@
+import type { TownHistory } from '../model/townHistory';
 import { track, type EventProps } from '../analytics';
 import { smoothstep, uid } from '../core/math';
 import { BIOMES } from '../core/planet';
@@ -540,7 +541,7 @@ export interface Prepared {
  * `at` is, and its fields fill the outlines drawn for them. Null: there was
  * no room (and it is said why, unless `quiet`).
  */
-async function prepareSettlement(areaId: string, what: SettlementKind, at?: [number, number], form?: VillageForm | TownForm, how: { apartM?: number; quiet?: boolean; shuffle?: number; known?: { sv: Survey; land: AreaLand }; size?: Prepared['size']; style?: Style; drawn?: Territory } = {}): Promise<Prepared | null> {
+async function prepareSettlement(areaId: string, what: SettlementKind, at?: [number, number], form?: VillageForm | TownForm, how: { apartM?: number; quiet?: boolean; shuffle?: number; known?: { sv: Survey; land: AreaLand }; size?: Prepared['size']; style?: Style; drawn?: Territory; history?: TownHistory } = {}): Promise<Prepared | null> {
   const town = what === 'town';
   const stead = isStead(what) ? STEADS[what] : null;
   const size = how.size ?? useEditor.getState().townSize;
@@ -594,6 +595,7 @@ async function prepareSettlement(areaId: string, what: SettlementKind, at?: [num
     biomeAt: (x, y) => biomeIdAt(sv, x, y),
     form,
     size: town ? size : undefined,
+    ...(town && how.history ? { history: how.history } : {}),
     style: how.style ?? styleOf(about, st.settleCulture === 'auto' ? undefined : st.settleCulture, st.settleFaith === 'auto' ? undefined : st.settleFaith),
     drawn: ground ?? undefined,
   };
@@ -689,7 +691,7 @@ async function buildSettlement(p: Prepared, how: { quiet?: boolean; fly?: boolea
  * buildSettlement) at once, shown as busy the while. Returns how many buildings it has; 0:
  * there was no room for one, or other work was going on.
  */
-export async function generateSettlement(areaId: string, what: SettlementKind, at?: [number, number], form?: VillageForm | TownForm, how: { apartM?: number; quiet?: boolean; fly?: boolean; known?: { sv: Survey; land: AreaLand }; size?: Prepared['size']; style?: Style } = {}): Promise<number> {
+export async function generateSettlement(areaId: string, what: SettlementKind, at?: [number, number], form?: VillageForm | TownForm, how: { apartM?: number; quiet?: boolean; fly?: boolean; known?: { sv: Survey; land: AreaLand }; size?: Prepared['size']; style?: Style; history?: TownHistory } = {}): Promise<number> {
   const run = async () => {
     if (!how.quiet) await shown(planning(what));
     const p = await prepareSettlement(areaId, what, at, form, how);

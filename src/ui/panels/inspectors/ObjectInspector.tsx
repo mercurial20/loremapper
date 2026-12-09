@@ -12,12 +12,54 @@ import { useEditor } from '../../../store/editorStore';
 import { Hint, MeasureField, NumberField, Select, Slider, TextField, Toggle } from '../../controls/controls';
 import { useTranslation } from 'react-i18next';
 import { Actions } from './Actions';
+import { buildMark } from '../../../editor/settleLand';
+import { TOWN_META } from '../../../editor/generation/settlements';
+import type { TownHistory } from '../../../model/townHistory';
+import { historyText } from '../../townHistoryText';
 import { geo, longSide, sig } from './shared';
+
+/** What a town's mark set by the world's generator says of it (see TOWN_META): its size, its realm, how it grew; and a way to build it. */
+function TownPart({ o }: { o: MapObject }) {
+  const { t } = useTranslation();
+  const realm = useDoc((s) => (o.meta[TOWN_META.realm] ? s.doc.territories[o.meta[TOWN_META.realm]]?.name : undefined));
+  const busy = useEditor((s) => !!s.busy);
+  const size = o.meta[TOWN_META.size];
+  if (!size) return null;
+  let history: TownHistory | null = null;
+  try {
+    history = o.meta[TOWN_META.history] ? (JSON.parse(o.meta[TOWN_META.history]) as TownHistory) : null;
+  } catch {
+    history = null;
+  }
+  const label: Record<string, string> = { village: t('Village'), town: t('Market town'), city: t('City'), metropolis: t('Great city') };
+  return (
+    <div className="town-part">
+      <div className="kv">
+        <span>{t('Settlement')}</span>
+        <b>{label[size] ?? size}</b>
+      </div>
+      {realm && (
+        <div className="kv">
+          <span>{t('Realm')}</span>
+          <b>{realm}</b>
+        </div>
+      )}
+      {history && <Hint>{historyText(history, t).join(' ')}</Hint>}
+      <button className="btn small" disabled={busy} onClick={() => void buildMark(o.id)} title={t('Build this settlement where its mark stands, as it was planned, with the villages of its country about it')}>
+        {t('Build it')}
+      </button>
+    </div>
+  );
+}
+
+/** The properties a mark of the world's generator carries for itself, not shown among the custom ones. */
+const OWN_META = new Set<string>(Object.values(TOWN_META));
 
 function MetaEditor({ o }: { o: MapObject }) {
   const { t } = useTranslation();
-  const entries = Object.entries(o.meta);
-  const setMeta = (meta: Record<string, string>) => updateObjects([o.id], { meta }, t('Edit metadata'), 'meta:' + o.id);
+  const entries = Object.entries(o.meta).filter(([k]) => !OWN_META.has(k));
+  const own = Object.fromEntries(Object.entries(o.meta).filter(([k]) => OWN_META.has(k)));
+  const setMeta = (meta: Record<string, string>) => updateObjects([o.id], { meta: { ...meta, ...own } }, t('Edit metadata'), 'meta:' + o.id);
   return (
     <div className="meta-editor">
       <div className="meta-head">
@@ -118,6 +160,7 @@ export function ObjectInspector({ o }: { o: MapObject }) {
           )}
         </>
       )}
+      <TownPart o={o} />
       <TextField label={t('Description')} value={o.description} multiline onChange={(v) => upd({ description: v }, 'desc')} />
       <div className="kv">
         <span>{t('Location')}</span>
