@@ -51,9 +51,9 @@ import { historyOf, withoutHarbour, type Growers } from './townHistory';
  */
 export type TownSize = 'town' | 'city' | 'metropolis';
 const SIZES: Record<TownSize, { core: number; town: number; arms: number; parishes: number; great: number; square: number; fieldsM: number; filled: [number, number, number]; gardens: number; rounds: number[] }> = {
-  town: { core: 105, town: 215, arms: 4, parishes: 0, great: 1, square: 1, fieldsM: 900, filled: [0.4, 0.12, 0], gardens: 0.45, rounds: [0.64] },
-  city: { core: 155, town: 335, arms: 6, parishes: 3, great: 2, square: 1.3, fieldsM: 1100, filled: [0.8, 0.45, 0.05], gardens: 0.15, rounds: [0.42, 0.76] },
-  metropolis: { core: 210, town: 470, arms: 8, parishes: 6, great: 4, square: 1.6, fieldsM: 1300, filled: [0.95, 0.65, 0.12], gardens: 0.05, rounds: [0.3, 0.5, 0.8] },
+  town: { core: 105, town: 215, arms: 4, parishes: 0, great: 1, square: 1, fieldsM: 1100, filled: [0.4, 0.12, 0], gardens: 0.45, rounds: [0.64] },
+  city: { core: 155, town: 335, arms: 6, parishes: 3, great: 2, square: 1.3, fieldsM: 1450, filled: [0.8, 0.45, 0.05], gardens: 0.15, rounds: [0.42, 0.76] },
+  metropolis: { core: 210, town: 470, arms: 8, parishes: 6, great: 4, square: 1.6, fieldsM: 2000, filled: [0.95, 0.65, 0.12], gardens: 0.05, rounds: [0.3, 0.5, 0.8] },
 };
 /** How deep the plot behind a house is where its back is built on, metres, by how far out it stands: short, for the ground is dear. */
 const FILLED_DEPTHS = [[20, 14, 10], [26, 18, 12], [34, 24]];
@@ -2210,5 +2210,5 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   }
 
   // (the fields keep out of the town: outside a round about its middle; of a town whose ground was drawn, outside what was drawn, see planFields)
-  return { streets, buildings: gone.size ? made.filter((b) => !gone.has(b)) : made, plots, economy: eco, form, history, fields: { x: cx, y: cy, rM: Math.min(size.fieldsM, Math.max(620, reach * 1.4 + 260)) * Math.max(TOWN_TILLED, fieldsReach(eco)) + 20, turn: rot, innerM: chief ? 0 : (rings.length ? WALL_M : TOWN_M) + 20, ...(newTown ? { keepOut: [newTown.map(([u, v]): [number, number] => [cx + u / s.mx, cy + v / s.my])] } : {}) } };
+  return { streets, buildings: gone.size ? made.filter((b) => !gone.has(b)) : made, plots, economy: eco, form, history, fields: { x: cx, y: cy, rM: Math.min(size.fieldsM, Math.max(620, reach * 1.5 + 420)) * Math.max(TOWN_TILLED, fieldsReach(eco)) + 20, turn: rot, innerM: chief ? 0 : (rings.length ? WALL_M : TOWN_M) + 20, ...(newTown ? { keepOut: [newTown.map(([u, v]): [number, number] => [cx + u / s.mx, cy + v / s.my])] } : {}) } };
 }

@@ -36,6 +36,8 @@ export interface VillagePlan {
   gates?: [number, number][];
   /** Where farmsteads stand among its fields (the world's cells): a town's, see planSettlement.ts. */
   steads?: [number, number][];
+  /** Where hamlets of its own stand at the edge of its fields (the world's cells): a town's, see planSettlement.ts. */
+  hamlets?: [number, number][];
   /** How a town grew to its size (see townHistory.ts). */
   history?: TownHistory;
 }

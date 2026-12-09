@@ -410,6 +410,25 @@ describe('a town planned', () => {
     }
   });
 
+  it('has its country: hamlets of its own at the edge of its fields, each with its road to the town, and a grange of barns and granaries by a road out of it', () => {
+    const big = (x: number, y: number) => far({ x, y }) < 2400;
+    for (const [size, least] of [['town', 1], ['city', 2]] as const) {
+      const e = env({ size, inPlace: big, seed: `country-${size}` });
+      const plan = planSettlement('town', e)!;
+      const hamlets = plan.hamlets ?? [];
+      expect(hamlets.length).toBeGreaterThanOrEqual(least);
+      for (const [x, y] of hamlets) {
+        // (a village: a dozen houses and more about it, out at the fields' edge)
+        expect(far({ x, y })).toBeGreaterThan(plan.fields.rM * 0.5);
+        expect(plan.buildings.filter((b) => Math.hypot((b.x - x) * s.mx, (b.y - y) * s.my) < 250).length).toBeGreaterThan(12);
+      }
+      // (the grange: a great barn, granaries by it)
+      const barns = plan.buildings.filter((b) => b.kind === 'barn' && b.w >= 24);
+      expect(barns.length).toBeGreaterThanOrEqual(1);
+      for (const barn of barns) expect(plan.buildings.filter((b) => b.kind === 'granary' && Math.hypot((b.x - barn.x) * s.mx, (b.y - barn.y) * s.my) < 40).length).toBeGreaterThanOrEqual(1);
+    }
+  }, 60000);
+
   it('has farmsteads among its fields: a few to a town, more to a city, each a house with its barn by a track to the town, the fields laid about them', () => {
     const big = (x: number, y: number) => far({ x, y }) < 2400;
     for (const [size, least] of [['town', 3], ['city', 5]] as const) {
@@ -417,7 +436,8 @@ describe('a town planned', () => {
       const plan = planSettlement('town', e)!;
       const steads = plan.steads ?? [];
       expect(steads.length).toBeGreaterThanOrEqual(least);
-      const town = plan.buildings.filter((b) => !steads.some((p) => Math.hypot((p[0] - b.x) * s.mx, (p[1] - b.y) * s.my) < 90));
+      // (the town's own: not its farms', its hamlets' or its granges')
+      const town = plan.buildings.filter((b) => b.kind !== 'barn' && b.kind !== 'granary' && ![...steads, ...(plan.hamlets ?? [])].some((p) => Math.hypot((p[0] - b.x) * s.mx, (p[1] - b.y) * s.my) < (steads.includes(p) ? 90 : 300)));
       const reach = Math.max(...town.map(far));
       for (const [x, y] of steads) {
         // (out among the fields: past the town's last house, within the fields' round, apart from the next)

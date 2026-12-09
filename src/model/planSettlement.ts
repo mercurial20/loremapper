@@ -1,5 +1,5 @@
-import { nearestOnRoad, onRoad, overlaps, runOf } from './buildingRules';
-import { groundUnder, kindOf, type Building } from './buildings';
+import { nearestOnRoad, onRoad, overlaps, pointAlong, refusal, roadLength, runOf, settleBeside } from './buildingRules';
+import { groundUnder, kindOf, toWorld, type Building } from './buildings';
 import { planNomads } from './nomads';
 import { isStead, planStead, type SettlementKind } from './steads';
 import { dress } from './styles';
@@ -24,7 +24,13 @@ export function planSettlement(what: SettlementKind, env: VillageEnv): VillagePl
     if (light) plan.buildings.push(light);
   }
   if (env.drawn) plan.fields = drawnRound(env, plan);
-  if (what === 'town' && !camp) farmsteads(env, plan);
+  if (what === 'town' && !camp) {
+    // (what the town's own buildings reach, before its country is added: its granges stand just past it)
+    const own = plan.buildings.slice();
+    hamlets(env, plan);
+    farmsteads(env, plan, own);
+    granges(env, plan, own);
+  }
   dress(plan.buildings, env.style, runOf(env.seed + '-dress'));
   if (!camp && !isStead(what)) unfinished(env, plan, what === 'town');
   return plan;
@@ -70,7 +76,7 @@ function unfinished(env: VillageEnv, plan: VillagePlan, town: boolean): void {
 }
 
 /** How many farmsteads stand among a town's fields, by its size. */
-const FARMSTEADS = { town: 4, city: 7, metropolis: 10 };
+const FARMSTEADS = { town: 5, city: 9, metropolis: 14 };
 /** A farmstead stands no nearer the town's last house than the first, metres, no nearer the fields' edge than the second, no nearer another than the third; and a track is made from it to a street of the town no farther than the last. */
 const FARM_FROM_TOWN_M = 170;
 const FARM_FROM_EDGE_M = 90;
@@ -88,12 +94,13 @@ const FARM_TRACK_FAR_M = 2000;
  * fields were drawn by hand, on the ground drawn for them. They are added to the town's plan:
  * the fields are then laid about them.
  */
-function farmsteads(env: VillageEnv, plan: VillagePlan): void {
+function farmsteads(env: VillageEnv, plan: VillagePlan, own: Building[]): void {
   const f = plan.fields;
   const s = env.scale;
   const farM = (x: number, y: number) => Math.hypot((x - f.x) * s.mx, (y - f.y) * s.my);
+  // (how far the town reaches: its own buildings, not its hamlets')
   let reach = 0;
-  for (const b of plan.buildings) reach = Math.max(reach, farM(b.x, b.y));
+  for (const b of own) reach = Math.max(reach, farM(b.x, b.y));
   // (where the fields are: outside the town and within their round; drawn ones, wherever their outlines lie within it)
   const drawnFields = env.drawn?.fields ?? [];
   if ((f.innerM ?? 0) >= f.rM && !drawnFields.length) return;
@@ -135,11 +142,13 @@ function farmsteads(env: VillageEnv, plan: VillagePlan): void {
     return best;
   };
   const sites: [number, number][] = [];
+  // (clear of the hamlets as of each other)
+  const hamletsAt = plan.hamlets ?? [];
   for (let k = 0; k < (boxes.length ? Math.min(count, boxes.length) : count); k++)
     for (let tries = 0; tries < 10; tries++) {
       const [x, y] = tryAt(k, tries);
       if (!mayBe(x, y) || env.wetAt(x, y) || built?.(x, y)) continue;
-      if (sites.some((p) => Math.hypot((p[0] - x) * s.mx, (p[1] - y) * s.my) < FARM_APART_M)) continue;
+      if (sites.some((p) => Math.hypot((p[0] - x) * s.mx, (p[1] - y) * s.my) < FARM_APART_M) || hamletsAt.some((p) => Math.hypot((p[0] - x) * s.mx, (p[1] - y) * s.my) < HAMLET_APART_M * 0.8)) continue;
       if (plan.buildings.some((b) => Math.hypot((b.x - x) * s.mx, (b.y - y) * s.my) < FARM_FROM_TOWN_M - 40)) continue;
       // (its way out looks to where its track will go: the nearest street out of the town, or the nearest of any)
       const aim = nearestOf(mains, x, y, FARM_TRACK_MOST_M) ?? nearestOf([...lines, ...env.roads], x, y, FARM_TRACK_FAR_M);
@@ -165,6 +174,161 @@ function farmsteads(env: VillageEnv, plan: VillagePlan): void {
       break;
     }
   if (sites.length) plan.steads = sites;
+}
+
+/** How many hamlets of its own stand at the edge of a town's fields, by its size; how far out in the round, as shares of its reach that way; and the least distance from a farmstead or another hamlet, metres. */
+const HAMLETS = { town: 1, city: 3, metropolis: 5 };
+const HAMLET_AT: [number, number] = [0.72, 0.92];
+const HAMLET_APART_M = 420;
+/** A hamlet's track goes to the nearest street out of the town within this, metres. */
+const HAMLET_TRACK_MOST_M = 1800;
+
+/**
+ * The hamlets of a town's country: a town of thousands ate far more than its own people could
+ * plough, and the fields about it were worked from villages of their own in it as well as from
+ * its farms (the villages of a city's contado, which owed it their grain; the townships about an
+ * English borough), each with its track or road to the town's market. Each is a village planned as
+ * one alone is (village.ts), set out at the edge of the town's fields, apart from its farmsteads
+ * and from each other; the fields are then laid about them, as about the farms.
+ */
+function hamlets(env: VillageEnv, plan: VillagePlan): void {
+  if (env.drawn) return;
+  const f = plan.fields;
+  const s = env.scale;
+  const rnd = runOf(env.seed + '-hamlets');
+  const count = HAMLETS[env.size ?? 'town'] - (env.size === undefined && rnd() < 0.5 ? 1 : 0);
+  if (count <= 0) return;
+  const farM = (x: number, y: number) => Math.hypot((x - f.x) * s.mx, (y - f.y) * s.my);
+  const within = (x: number, y: number) => env.inPlace(x, y) && farM(x, y) < f.rM - 40;
+  const mains = plan.streets.filter((st) => st.main).map((st) => lineOf(st, s));
+  const turn = rnd() * 2 * Math.PI;
+  const taken: [number, number][] = [...(plan.steads ?? [])];
+  const ours: [number, number][] = [];
+  for (let k = 0; k < count; k++)
+    for (let tries = 0; tries < 12; tries++) {
+      const a = turn + ((k + 0.2 + 0.6 * rnd()) / count) * 2 * Math.PI;
+      const r = fieldsReachM(f, a) * (HAMLET_AT[0] + rnd() * (HAMLET_AT[1] - HAMLET_AT[0]));
+      const x = f.x + (Math.cos(a) * r) / s.mx;
+      const y = f.y + (Math.sin(a) * r) / s.my;
+      if (!within(x, y) || env.wetAt(x, y)) continue;
+      if ([...taken, ...ours].some((p) => Math.hypot((p[0] - x) * s.mx, (p[1] - y) * s.my) < HAMLET_APART_M)) continue;
+      if (plan.buildings.some((b) => Math.hypot((b.x - x) * s.mx, (b.y - y) * s.my) < 160)) continue;
+      const lines = plan.streets.map((st) => lineOf(st, s));
+      const village = planVillage({ ...env, centre: [x, y], toward: [f.x, f.y], seed: `${env.seed}-hamlet-${k}`, inPlace: within, roads: [...env.roads, ...lines], buildings: [...env.buildings, ...plan.buildings], drawn: undefined, form: undefined, size: undefined, walls: false, newTown: false });
+      if (!village || village.buildings.length < 6 || village.buildings.some((b) => onRoad(b, lines, s) || plan.buildings.some((o) => overlaps(b, o, s, 2)))) continue;
+      // (its road to the town: from the end of its streets nearest the town to the nearest street out of it)
+      const ends = village.streets.flatMap((st) => [st.points[0], st.points[st.points.length - 1]]);
+      const end = ends.reduce((a2, b2) => (farM(...b2) < farM(...a2) ? b2 : a2), ends[0]);
+      let best: { d: number; x: number; y: number } | null = null;
+      for (const line of mains) {
+        const n = nearestOnRoad(line, s, end[0], end[1], best?.d ?? HAMLET_TRACK_MOST_M);
+        if (n && n.d < (best?.d ?? HAMLET_TRACK_MOST_M)) best = n;
+      }
+      const tracks = village.streets.slice();
+      if (best && best.d > 24) {
+        const steps = Math.ceil(best.d / 12);
+        let dry = true;
+        for (let i = 1; i < steps && dry; i++) dry = !env.wetAt(end[0] + ((best.x - end[0]) * i) / steps, end[1] + ((best.y - end[1]) * i) / steps);
+        if (!dry) continue;
+        tracks.push({ id: env.newId(), points: [end, [(end[0] + best.x) / 2, (end[1] + best.y) / 2], [best.x, best.y]], widthM: 4, main: false });
+      }
+      plan.buildings.push(...village.buildings);
+      plan.plots.push(...village.plots);
+      plan.streets.push(...tracks);
+      ours.push([x, y]);
+      break;
+    }
+  if (ours.length) plan.hamlets = ours;
+}
+
+/** How many granges a town has by its size: a yard of its barns and granaries by a street out of it, just past its last house. */
+const GRANGES = { town: 1, city: 1, metropolis: 2 };
+const GRANGE_BEYOND_M: [number, number] = [25, 120];
+
+/**
+ * A town's granges: the barns and granaries its grain was gathered into from its country, the
+ * tithe barns of its church and the store barns of its lords and merchants (the great barns of
+ * Coggeshall and Great Coxwell, the granges of the abbeys, the city granaries against a hard
+ * winter). A yard by a street out of the town just past its last house, where the carts come in
+ * from the fields without crossing the town: a great barn along the street, granaries behind it
+ * on their staddles, and a smaller barn across the yard.
+ */
+function granges(env: VillageEnv, plan: VillagePlan, own: Building[]): void {
+  if (env.drawn) return;
+  const s = env.scale;
+  const f = plan.fields;
+  const rnd = runOf(env.seed + '-granges');
+  const farM = (x: number, y: number) => Math.hypot((x - f.x) * s.mx, (y - f.y) * s.my);
+  // (the town's own buildings by 50 m squares: how far a point is from the nearest of them, and whether that one lies nearer the middle)
+  const grid = new Map<number, Building[]>();
+  const key = (u: number, v: number) => Math.floor(u / 50) * 65536 + Math.floor(v / 50);
+  for (const b of own) {
+    const k = key(b.x * s.mx, b.y * s.my);
+    const list = grid.get(k);
+    if (list) list.push(b);
+    else grid.set(k, [b]);
+  }
+  const edgeOf = (x: number, y: number): { d: number; b: Building } | null => {
+    let best: { d: number; b: Building } | null = null;
+    const u = x * s.mx;
+    const v = y * s.my;
+    for (let du = -3; du <= 3; du++)
+      for (let dv = -3; dv <= 3; dv++)
+        for (const b of grid.get(key(u + du * 50, v + dv * 50)) ?? []) {
+          const d = Math.hypot(b.x * s.mx - u, b.y * s.my - v);
+          if (!best || d < best.d) best = { d, b };
+        }
+    return best;
+  };
+  const country = [...(plan.steads ?? []), ...(plan.hamlets ?? [])];
+  const lines = plan.streets.map((st) => lineOf(st, s));
+  const mains = plan.streets.filter((st) => st.main).map((st) => lineOf(st, s));
+  const want = GRANGES[env.size ?? 'town'];
+  const made: Building[] = [];
+  const free = (b: Building) => env.inPlace(b.x, b.y) && !refusal(b, s, [...plan.buildings, ...made], lines, env.groundAt, env.wetAt, 3);
+  // (by the roads out of the town that lead somewhere: its streets, and the tracks to its hamlets and farms)
+  const order = [...mains, ...plan.streets.filter((st) => !st.main && st.widthM >= 3).map((st) => lineOf(st, s))].map((line) => ({ line, r: rnd() })).sort((a, b) => a.r - b.r);
+  let yards = 0;
+  for (const { line: street } of order) {
+    if (yards >= want) break;
+    const line = street;
+    const len = roadLength(line, s);
+    // (a point along it just past the town's edge: its nearest house of the town so far off, and nearer the middle than it; clear of the farms and hamlets out in the fields)
+    const want0 = GRANGE_BEYOND_M[0] + rnd() * (GRANGE_BEYOND_M[1] - GRANGE_BEYOND_M[0]);
+    let at = -1;
+    let off = Infinity;
+    for (let d = 15; d < len - 15; d += 6) {
+      const p = pointAlong(line, s, d);
+      if (!p) continue;
+      const e = edgeOf(p.x, p.y);
+      if (!e || e.d < GRANGE_BEYOND_M[0] || farM(e.b.x, e.b.y) >= farM(p.x, p.y)) continue;
+      if (country.some((c) => Math.hypot((c[0] - p.x) * s.mx, (c[1] - p.y) * s.my) < 160)) continue;
+      if (Math.abs(e.d - want0) < off) {
+        off = Math.abs(e.d - want0);
+        at = d;
+      }
+    }
+    if (at < 0) continue;
+    const side: 1 | -1 = rnd() < 0.5 ? 1 : -1;
+    const barn = settleBeside({ id: env.newId(), x: 0, y: 0, ...kindOf('barn')!.shape, w: 24 + rnd() * 10, d: 10, kind: 'barn', tone: 0 }, line, side, at, s, free, 40);
+    if (!barn) continue;
+    made.push(barn);
+    // (behind the barn, granaries in a row, and across the yard a smaller barn: the yard opens on the street)
+    const p = pointAlong(line, s, at)!;
+    // (which way is away from the street: the barn's v axis, or against it)
+    const [bx, by] = toWorld(barn, s, 0, 1);
+    const away = (bx - barn.x) * (barn.x - p.x) * s.mx * s.mx + (by - barn.y) * (barn.y - p.y) * s.my * s.my >= 0 ? 1 : -1;
+    const back = (off: number, across: number, kind: string, w?: number) => {
+      const [x, y] = toWorld(barn, s, off, across);
+      const o: Building = { id: env.newId(), x, y, ...kindOf(kind)!.shape, ...(w ? { w } : {}), rot: barn.rot, kind, tone: 0 };
+      if (free(o)) made.push(o);
+    };
+    const granaries = 2 + Math.floor(rnd() * 3);
+    for (let k = 0; k < granaries; k++) back(-barn.w / 2 + 4 + k * 11, away * 18, 'granary');
+    if (rnd() < 0.7) back(barn.w / 2 + 12, away * 12, 'barn', 14);
+    yards++;
+  }
+  plan.buildings.push(...made);
 }
 
 /** A settlement drawn larger than its planner's round of ground has that round so much beyond its last house, metres; one that keeps its fields outside it, a town: so much, for they begin at its edge. */
