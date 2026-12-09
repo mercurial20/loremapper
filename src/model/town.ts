@@ -150,6 +150,8 @@ const STREET_KEEP_M = 5;
 const TERRACE_SLOPE = 0.12;
 const TERRACE_M = 44;
 const STAIR_EVERY_M = 90;
+/** A town by water that its street down to it could not reach (the shore too steep) has a stepped street down to it from that street's end, when the water is no farther, metres. */
+const STAIR_DOWN_M = 320;
 /** How far the ground may fall under a terraced town's house, to its length: its lower side stands on a storey of stone. */
 const TERRACE_HOUSE_FALL = 0.5;
 /** The street within the wall goes no steeper than this, metres up to the metre along it: where the ground behind the wall is steeper it ends. */
@@ -1326,6 +1328,27 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       const near = streetNear(shore.at, TOWN_M * 2, () => true);
       end = near ? shore.at : undefined;
       if (near && near.d > 12) lines.push(push({ id: env.newId(), points: [near.at, [(near.at[0] + shore.at[0]) / 2, (near.at[1] + shore.at[1]) / 2], shore.at], widthM: STREET_M, main: true }));
+    }
+    // (a town on a steep shore: the street down to the water stopped where the ground fell too steeply for carts. A
+    // stepped street goes on from it straight down to the water, as the stair-streets of Amalfi, Positano and Dubrovnik
+    // come down to their harbours, and the quay is laid at its foot)
+    if (!shore && !arms[down]) end = at(0, down === 2 ? hd : -hd);
+    if (end && !shore && !nearestWater(env, end[0], end[1], 130)) {
+      const far = nearestWater(env, end[0], end[1], STAIR_DOWN_M);
+      if (far) {
+        const steps: [number, number][] = [end];
+        for (let d = 4; d <= far.d + 4; d += 4) {
+          const q: [number, number] = [end[0] + (Math.cos(far.a) * d) / s.mx, end[1] + (Math.sin(far.a) * d) / s.my];
+          if (!env.inPlace(...q) || env.wetAt(...q)) break;
+          steps.push(q);
+        }
+        const foot = steps[steps.length - 1];
+        if (steps.length > 3 && nearestWater(env, foot[0], foot[1], 20)) {
+          const stair = push({ id: env.newId(), points: [end, foot], widthM: STREET_M, main: true });
+          lines.push(stair);
+          end = foot;
+        }
+      }
     }
     const here = end ? nearestWater(env, end[0], end[1], 130) : null;
     if (!end || !here) form = 'market';

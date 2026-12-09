@@ -198,6 +198,17 @@ describe('a town planned', () => {
     expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(deep);
   }, 60000);
 
+  it('a town above a steep shore (25 %, the sea 220 m below its middle) has a stepped street down to it and its harbour there', () => {
+    const sea = (x: number, y: number) => m(x, y)[1] > 220;
+    for (const seed of ['steep-shore-a', 'steep-shore-b']) {
+      const plan = planTown(env({ seed, groundAt: (x, y) => 100 - 0.25 * m(x, y)[1], wetAt: sea, walls: false, form: undefined }))!;
+      // (a street reaches the shore, and a quay runs along it)
+      expect(plan.streets.some((st) => st.main && st.points.some((p) => m(...p)[1] > 205))).toBe(true);
+      expect(plan.history?.harbour ?? true).not.toBe(false);
+      expect(plan.buildings.filter((b) => b.kind === 'warehouse' && m(b.x, b.y)[1] > 150).length).toBeGreaterThanOrEqual(2);
+    }
+  }, 60000);
+
   it('a town on a hillside of 35 % is built in terraces: streets along the slope one above the next, houses on them, stairs between', () => {
     const plan = planTown(env({ seed: 'terraces', groundAt: (x, y) => 100 - 0.35 * m(x, y)[1], walls: false }))!;
     expect(plan.buildings.length).toBeGreaterThan(300);
