@@ -97,6 +97,8 @@ export interface VillageEnv {
   size?: 'town' | 'city' | 'metropolis';
   /** A town's history given it before it is built (a world's generator plans its towns with theirs, see model/worldTowns.ts): it grows by it, if it is of its size. */
   history?: TownHistory;
+  /** False: a town is built alone, with no fields about it, no farmsteads, hamlets or granges (the gardens behind its houses it keeps). Not given: with them. */
+  country?: boolean;
   /** The form the settlement is to have; not given: the form its ground and its living ask for. */
   form?: VillageForm | TownForm;
   /** Whose settlement it is: the people that builds it and the faith it keeps (see model/styles.ts). Not given: the common pack, as the planners lay it out. */

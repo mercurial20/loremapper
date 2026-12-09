@@ -596,6 +596,7 @@ async function prepareSettlement(areaId: string, what: SettlementKind, at?: [num
     form,
     size: town ? size : undefined,
     ...(town && how.history ? { history: how.history } : {}),
+    ...(town && !st.townFarms ? { country: false } : {}),
     style: how.style ?? styleOf(about, st.settleCulture === 'auto' ? undefined : st.settleCulture, st.settleFaith === 'auto' ? undefined : st.settleFaith),
     drawn: ground ?? undefined,
   };
@@ -744,10 +745,10 @@ export async function generateCountry(areaId: string): Promise<number> {
   });
 }
 
-/** What is counted of a settlement built (see analytics.ts): what it is, a town's size, whose it is, and whether its people was the user's choice or the land's. */
+/** What is counted of a settlement built (see analytics.ts): what it is, a town's size and whether it has its farms, whose it is, and whether its people was the user's choice or the land's. */
 function builtAs(p: Prepared, what: SettlementKind | 'country'): EventProps<'settlement_generated'> {
   const style = p.env.style;
-  return { what, ...(p.town ? { size: p.size } : {}), ...(style ? { people: style.culture, faith: style.faith } : {}), by: useEditor.getState().settleCulture === 'auto' ? 'land' : 'user' };
+  return { what, ...(p.town ? { size: p.size, farms: p.env.country === false ? 'no' : 'yes' } : {}), ...(style ? { people: style.culture, faith: style.faith } : {}), by: useEditor.getState().settleCulture === 'auto' ? 'land' : 'user' };
 }
 
 /** How many sites are offered for a settlement, and how near an offered site's mark a click is its own, px. */

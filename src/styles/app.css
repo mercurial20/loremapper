@@ -3060,6 +3060,20 @@ input[type='range']::-moz-range-thumb {
   padding: 2px 8px;
   font: inherit;
 }
+.place-bar .place-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border-2);
+  border-radius: 999px;
+  padding: 2px 9px 2px 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.place-bar .place-toggle input {
+  margin: 0;
+  accent-color: var(--accent);
+}
 .projection-banner svg {
   color: var(--accent-2);
   flex: none;

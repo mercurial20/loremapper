@@ -55,6 +55,8 @@ const SCHEMA = {
   settlement_generated: {
     what: ['village', 'town', 'country', 'farm', 'fort', 'castle', 'monastery', 'camp'],
     size: ['town', 'city', 'metropolis'],
+    // (a town's: built with its fields, farmsteads, hamlets and granges about it, or alone)
+    farms: ['yes', 'no'],
     people: ['west', 'desert', 'highland', 'coast', 'nomad'],
     faith: ['church', 'mosque', 'temple', 'sky'],
     by: ['land', 'user'],

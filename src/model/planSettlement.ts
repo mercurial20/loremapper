@@ -24,7 +24,10 @@ export function planSettlement(what: SettlementKind, env: VillageEnv): VillagePl
     if (light) plan.buildings.push(light);
   }
   if (env.drawn) plan.fields = drawnRound(env, plan);
-  if (what === 'town' && !camp) {
+  if (what === 'town' && !camp && env.country === false) {
+    // (the town alone: its fields' round no farther than its own edge, so none are laid)
+    plan.fields = { ...plan.fields, rM: plan.fields.innerM ?? 0 };
+  } else if (what === 'town' && !camp) {
     // (what the town's own buildings reach, before its country is added: its granges stand just past it)
     const own = plan.buildings.slice();
     hamlets(env, plan);

@@ -446,6 +446,18 @@ describe('a town planned', () => {
     }
   }, 60000);
 
+  it('built alone, as the user may ask, has no fields, farmsteads, hamlets or granges about it', () => {
+    const big = (x: number, y: number) => far({ x, y }) < 2400;
+    const e = env({ size: 'city', inPlace: big, seed: 'country-city', country: false });
+    const plan = planSettlement('town', e)!;
+    expect(plan.hamlets ?? []).toHaveLength(0);
+    expect(plan.steads ?? []).toHaveLength(0);
+    expect(plan.buildings.filter((b) => b.kind === 'barn' && b.w >= 24)).toHaveLength(0);
+    expect(planFields(e, plan, plan.streets.map((st) => lineOf(st, s))).strips).toHaveLength(0);
+    // (the town itself as it is with them)
+    expect(plan.buildings.length).toBeGreaterThan(400);
+  }, 60000);
+
   it('has farmsteads among its fields: a few to a town, more to a city, each a house with its barn by a track to the town, the fields laid about them', () => {
     const big = (x: number, y: number) => far({ x, y }) < 2400;
     for (const [size, least] of [['town', 3], ['city', 5]] as const) {

@@ -57,6 +57,7 @@ export function PlaceBar() {
   const pick = useEditor((s) => s.sitePick);
   const plan = useEditor((s) => s.planPreview);
   const townSize = useEditor((s) => s.townSize);
+  const townFarms = useEditor((s) => s.townFarms);
   const culture = useEditor((s) => s.settleCulture);
   const faith = useEditor((s) => s.settleFaith);
   // (what the user chose to generate, kept while the place and its kind are the same)
@@ -173,6 +174,11 @@ export function PlaceBar() {
           <option value="city">{t('City')}</option>
           <option value="metropolis">{t('Great city')}</option>
         </select>
+      )}
+      {(what === 'town' || what === 'country') && (
+        <label className="place-toggle" title={t('With its country: fields as far as a town of its size needs, farmsteads among them, hamlets of its own and a grange of barns by a road out of it. Without: the town alone, its gardens behind its houses, the land about it left as it is.')}>
+          <input type="checkbox" checked={townFarms} onChange={(e) => set({ townFarms: e.target.checked })} /> {t('Fields and farms')}
+        </label>
       )}
       <select
         className="place-kind"

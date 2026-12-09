@@ -110,6 +110,12 @@ interface EditorState {
   /** Building tool: the buildings picked (each by the place it stands in and its id; the first is the one whose shape the options show); and the shape the next one is placed with. */
   buildingPick: { area: string; id: string }[];
   buildingShape: BuildingShape;
+  /**
+   * Whether the Building tool has a building in hand: its ghost follows the pointer and a click on
+   * open ground places it. A kind chosen in the pack is taken in hand; a building picked, let go
+   * of or taken away leaves the hand empty, and a click then only picks.
+   */
+  buildingInHand: boolean;
   /** Building tool, a wall laid from corner to corner: whether a tower is set at each corner. */
   wallTowers: boolean;
   /** The Building tool works on buildings, or on plots (the ground about them: gardens, yards, pens, fields): which; the plot picked; and what a new plot is. */
@@ -128,6 +134,8 @@ interface EditorState {
   } | null;
   /** How large the next town generated is to be: a market town, a city, a great city (see model/town.ts). */
   townSize: 'town' | 'city' | 'metropolis';
+  /** Whether the next town generated has its country about it: its fields, farmsteads, hamlets and granges (see model/planSettlement.ts); off, the town alone, its gardens behind its houses. */
+  townFarms: boolean;
   /** Whose the next settlement generated is to be: the people that builds it and the faith it keeps (see model/styles.ts); auto: as its land makes likeliest, the faith as that people's is. */
   settleCulture: Culture | 'auto';
   settleFaith: Faith | 'auto';
@@ -325,6 +333,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   areaExpand: null,
   buildingPick: [],
   buildingShape: { w: 10, d: 7, rot: 0, storeys: 1, roof: 'gable', cover: 'tile' },
+  buildingInHand: true,
   wallTowers: true,
   buildingMode: 'buildings',
   plot: null,
@@ -332,6 +341,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   insideArea: null,
   sitePick: null,
   townSize: 'town',
+  townFarms: true,
   settleCulture: 'auto',
   settleFaith: 'auto',
   planPreview: null,
