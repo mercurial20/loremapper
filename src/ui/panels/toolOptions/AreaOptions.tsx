@@ -1,10 +1,11 @@
 import { formatLength } from '../../../core/units';
+import { PLACE_MAX_KM } from '../../../model/areas';
 import { useEditor } from '../../../store/editorStore';
 import { Segmented } from '../../controls/controls';
 import { useTranslation } from 'react-i18next';
 
-/** Sizes an area is often placed at (km): a fort or battle site, a town, a city, a great city. */
-const AREA_SIZES = [0.5, 1, 5, 20];
+/** Sizes an area is often placed at (km): a fort or battle site, a town, a city, a great city (the most a place may be). */
+const AREA_SIZES = [0.5, 1, 5, PLACE_MAX_KM];
 
 export function AreaOptions() {
   const { t } = useTranslation();
