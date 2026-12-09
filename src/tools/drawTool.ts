@@ -328,6 +328,7 @@ export function drawTool(s: Session, source: SourceTool) {
       else if (tool === 'river') addFeature('path', all[0], t('Draw river'));
       // (a road drawn over fields parts them: it runs between two fields, not over one)
       else addRoad(all[0], t('Draw road'));
+      if (tool === 'river') track('river_drawn', { follow: st.riverFollow ? 'on' : 'off', carve: st.riverCarve ? 'on' : 'off', into: snapped.outlet?.kind === 'path' ? 'river' : snapped.outlet ? 'water' : 'land' });
       if (tool === 'road') track('road_drawn', { snap: startOn ? (endOn ? 'both' : 'start') : endOn ? 'end' : 'none', kind: like ? 'as_joined' : 'own' });
       st.select(all.map((p) => ({ kind: 'path' as const, id: p.id })));
     } else if (tool === 'territory' && pts.length >= 3) addTerritory(pts);

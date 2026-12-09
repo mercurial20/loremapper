@@ -67,6 +67,8 @@ const SCHEMA = {
   building_edit: { action: ['wall', 'joint', 'row', 'frame', 'group_move', 'group_remove', 'duplicate', 'kind_search', 'kind_recent'] },
   // (a road drawn: which of its ends were put on another road, and whether it took the kind of the road it was begun on)
   road_drawn: { snap: ['none', 'start', 'end', 'both'], kind: ['own', 'as_joined'] },
+  // (a river drawn: whether it found its way down the land between the points, whether it cut a valley, and where it ended: the sea or a lake, another river, or on land)
+  river_drawn: { follow: ['on', 'off'], carve: ['on', 'off'], into: ['water', 'river', 'land'] },
   // (a place entered, and by which way: the offer shown when it is made, a double click on it with Select, its button in the list of places)
   place_entered: { via: ['offer', 'double_click', 'panel'] },
   // (the list of places: a search begun, a kind chosen, more shown, the list brought back from a tool)
