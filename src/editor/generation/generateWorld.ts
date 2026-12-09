@@ -59,7 +59,7 @@ export async function generateWorld(o: GenerateOptions, opts: { sample?: boolean
     const mapKm = Math.max(model.geo.W, model.geo.H) * model.geo.cellKm;
     // (a great flat map made at its true size: many rivers, as wide as they truly are)
     const greatMap = whole && model.geo.flat && mapKm >= SMALL_MAP_KM && res.trueSize;
-    const rivers = riverPaths(model, res.rivers, greatMap, st.pathDefaults.river.color);
+    const rivers = riverPaths(model, res.rivers, greatMap, st.pathDefaults.river.color, o.seed);
     const placed = o.settlements ? scatterSettlements(model, whole ? (greatMap ? settlementCount(mapKm) : 26) : 7, res.region, o.seed, res.rivers, greatMap) : [];
     const named = greatMap ? withNamesOfGreatest(rivers, o.seed) : rivers;
     useDoc.setState((s) => ({ doc: { ...s.doc, paths: { ...laid.paths, ...byId(named) }, objects: { ...laid.objects, ...byId(placed) } }, revision: s.revision + 1 }));

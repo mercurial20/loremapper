@@ -1,11 +1,12 @@
 import { chaikin, evenSpacing, mulberry32, simplifyPath, uid } from '../../core/math';
 import { BIOME_CHANNELS } from '../../core/planet';
-import type { MountainRange, PathFeature } from '../../model/types';
+import type { MountainRange, PathFeature, Vec2 } from '../../model/types';
 import type { GenResult } from '../../terrain/generators/contract';
 import { NO_WATER, type TerrainModel, type TileChange } from '../../terrain/TerrainModel';
 import type { RasterArray } from '../../terrain/TileGrid';
 import { t } from '../../i18n';
 import { makeName } from './placeNames';
+import { layRivers, riverOutlets } from './riverCourses';
 
 /*
  * What a generator gave back, made into what a map holds: its rasters laid into the map's layers,
@@ -106,32 +107,39 @@ export function rangesOf(res: GenResult, seed: number): Record<string, MountainR
 }
 
 /**
- * The generator's rivers as the map's paths, of the colour rivers are drawn in (`greatMap`: a great
- * flat map made at its true size, whose rivers are as wide as they truly are).
+ * The generator's rivers as the map's paths, of the colour rivers are drawn in, each as wide as it
+ * truly is (the map draws it a fine line from afar: see minHw in shaders.ts), ending in the sea or
+ * joined to the river it flows into. On a map of ordinary size they wind over their floodplains as
+ * rivers of their width do (see riverCourses.ts); a great flat map (`greatMap`, made at its true
+ * size) has too many, its cells too coarse for their bends: it keeps the generator's courses, and
+ * leaves out the least of them from afar (see RIVER_MIN_PX in shaders.ts).
  */
-export function riverPaths(model: TerrainModel, rivers: GenResult['rivers'], greatMap: boolean, color: string): PathFeature[] {
-  const out: PathFeature[] = [];
-  for (const river of rivers) {
-    const simp = evenSpacing(simplifyPath(chaikin(river.points, 2), 0.6), 5);
-    if (simp.length < 2) continue;
-    const shift = model.geo.wrapX(simp[0][0]) - simp[0][0];
-    out.push({
-      id: uid('path-'),
+export function riverPaths(model: TerrainModel, rivers: GenResult['rivers'], greatMap: boolean, color: string, seed: number): PathFeature[] {
+  const traced = rivers
+    .map((river) => ({ points: (greatMap ? evenSpacing(simplifyPath(chaikin(river.points, 2), 0.6), 5) : simplifyPath(river.points, 0.2)) as Vec2[], width: Math.max(0.004, river.widthKm / model.geo.cellKm) }))
+    .filter((r) => r.points.length >= 2);
+  const laid = greatMap ? traced.map((r) => ({ ...r, into: null })) : layRivers(model, traced, seed);
+  const ids = laid.map(() => uid('path-'));
+  const outlets = riverOutlets(laid, ids);
+  return laid.map((r, i) => {
+    const shift = model.geo.wrapX(r.points[0][0]) - r.points[0][0];
+    const outlet = outlets[i];
+    return {
+      id: ids[i],
       kind: 'river',
-      points: simp.map(([x, y]) => [x + shift, y]),
-      // (on a great map a river keeps its true width: the map shows it as a fine line from afar,
-      // and leaves out the least of them, see RIVER_MIN_PX in shaders.ts)
-      width: greatMap ? Math.max(0.004, river.widthKm / model.geo.cellKm) : Math.max(0.6, river.widthCells),
-      ...(greatMap ? { lesser: true, physicalWidth: true } : {}),
+      points: r.points.map(([x, y]) => [x + shift, y]),
+      width: r.width,
+      physicalWidth: true,
+      ...(greatMap ? { lesser: true } : {}),
+      ...(outlet ? { outlet } : {}),
       color,
       style: 'solid',
       taper: true,
       name: '',
       hidden: false,
       locked: false,
-    });
-  }
-  return out;
+    };
+  });
 }
 
 /**
