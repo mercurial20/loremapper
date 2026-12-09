@@ -1,5 +1,5 @@
 import { track } from '../../../analytics';
-import { Copy, RefreshCw, Search, Trash2, X } from 'lucide-react';
+import { Copy, RefreshCw, Replace, Search, Stamp, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatNumber } from '../../../i18n';
@@ -7,7 +7,7 @@ import { groundOf, nameSettlement } from '../../../editor/buildings';
 import { duplicatePicked, patchPicked, pickedBuildings, removePicked } from '../../../editor/buildingPick';
 import { namesOf } from '../../../model/settlements';
 import { rebuildSettlement, removeSettlement, wholeOf } from '../../../editor/settlements';
-import { BUILDING_MAX_M, BUILDING_MIN_M, COVER_TONES, STOREYS_MAX, kindOf, ridgeM, type BuildingFigure, type BuildingShape, type BuildingState, type RoofCover, type RoofKind } from '../../../model/buildings';
+import { BUILDING_MAX_M, BUILDING_MIN_M, COVER_TONES, STOREYS_MAX, kindOf, ridgeM, shapeOf, type BuildingFigure, type BuildingShape, type BuildingState, type RoofCover, type RoofKind } from '../../../model/buildings';
 import { BUILDING_GROUPS, findKinds, groupOf, withRecent } from '../../buildingGroups';
 import { buildingThumb } from '../../buildingThumb';
 import { PlotOptions } from './PlotOptions';
@@ -67,9 +67,10 @@ let turnedTo: { kind: string; group: number } | null = null;
  * building's, changed as they are set, and the ground under it is told: how far it drops across
  * the plan, and whether that is too steep for a house without a terrace. With several picked
  * they show the first one's, and what is set is set for them all: a block of houses is roofed
- * anew, or made another kind, at a stroke. With none picked they are the shape the next one is
- * placed with. A building just placed is not picked (see
- * buildingTool.ts): choosing the next one's kind here changes nothing that stands.
+ * anew at a stroke. A kind chosen in the pack is taken in hand to place, and what is picked is
+ * let go of: it is made another kind only when that is asked (Change its kind). With a building
+ * in hand they are the shape it is placed with; with nothing in hand the pack alone is shown (see
+ * EditorState.buildingInHand).
  *
  * The panel has one scroll, its own, and the settings fit a screen: of the pack's seventy-odd
  * kinds one group is shown at a time (the group of the kind in hand, or the one turned to), with
@@ -81,6 +82,7 @@ export function BuildingOptions() {
   const shape = useEditor((s) => s.buildingShape);
   const picked = useEditor((s) => s.buildingPick);
   const mode = useEditor((s) => s.buildingMode);
+  const inHand = useEditor((s) => s.buildingInHand);
   const wallTowers = useEditor((s) => s.wallTowers);
   const set = useEditor((s) => s.set);
   // (the building's own values, and the ground under it, follow the document)
@@ -91,10 +93,15 @@ export function BuildingOptions() {
   const cur: BuildingShape = mine ? mine.b : shape;
   const whole = mine && !many ? wholeOf(mine.area, mine.b.id) : null;
   const ownName = mine ? namesOf(useDoc.getState().doc.areas[mine.area])[mine.b.id] : undefined;
+  // (with one picked, what is set is set for it alone: the next one in hand is not changed by it)
   const change = (patch: Partial<BuildingShape>, key: string) => {
-    set({ buildingShape: { ...shape, ...patch } });
     if (mine) patchPicked(patch, key);
+    else set({ buildingShape: { ...shape, ...patch } });
   };
+  // (the pack, with one picked, makes it another kind only when asked: else a kind chosen there is taken in hand, and what is picked let go of)
+  // (asked for the building picked then: another picked is not changed by it)
+  const [retypeFor, setRetypeFor] = useState<string | null>(null);
+  const retype = !!mine && retypeFor === mine.b.id;
   const ground = mine && !many ? groundOf(mine.area, mine.b) : null;
   const m = (v: number) => `${formatNumber(v, v < 10 ? 1 : 0)} ${t('m')}`;
   // (a full round: a church's tower is at one end of it, and it is turned end for end too)
@@ -109,7 +116,11 @@ export function BuildingOptions() {
     const k = kindOf(id);
     if (!k) return;
     // (a kind is placed with its own shape: its size, storeys, roof and figure; the turn stays)
-    change({ ...k.shape, figure: k.shape.figure, rot: cur.rot, tone: cur.tone, kind: id === 'house' ? undefined : id }, 'kind');
+    const shaped = { ...k.shape, figure: k.shape.figure, rot: cur.rot, tone: cur.tone, kind: id === 'house' ? undefined : id };
+    if (mine && retype) {
+      patchPicked(shaped, 'kind');
+      setRetypeFor(null);
+    } else set({ buildingShape: { ...shape, ...shaped }, buildingPick: [], buildingInHand: true });
     const next = withRecent(recent, id);
     setRecent(next);
     try {
@@ -122,7 +133,8 @@ export function BuildingOptions() {
   const tile = (id: string, from?: 'kind_search' | 'kind_recent') => {
     const k = kindOf(id);
     if (!k) return null;
-    const on = kind === id;
+    // (the kind in hand, or the picked one's; with nothing in hand none)
+    const on = (mine || inHand) && kind === id;
     return (
       <button key={id} type="button" role="option" aria-selected={on} className={on ? 'building-tile active' : 'building-tile'} title={t(k.name)} onClick={() => choose(id, from)}>
         <img src={buildingThumb(id, 44)} alt="" width={44} height={44} draggable={false} />
@@ -161,13 +173,23 @@ export function BuildingOptions() {
       {modes}
       <Hint>
         {many
-          ? t('{n} buildings picked: what you set here changes them all. Drag one to move them, the arrow keys move them by a metre; Esc lets go of them.', { n: all.length })
+          ? t('{n} buildings picked: what you set here changes them all. Drag one to move them, the arrow keys move them by a metre. A click on open ground or Esc lets go of them.', { n: all.length })
           : mine
-            ? t('The picked building: what you set here changes it, and the next one placed is like it. Esc lets go of it.')
-            : t('The next building: what you set here is what the next click places. Nothing that stands is changed.')}
+            ? t('The picked building: what you set here changes it alone. Drag it to move it. A click on open ground or Esc lets go of it; a building chosen below is taken in hand to place.')
+            : inHand
+              ? t('In hand: each click on open ground places one like this, until you press Esc. A click on a building picks it.')
+              : t('Nothing in hand: choose a building below to place it, or click one on the map to pick it.')}
       </Hint>
       {mine && (
         <div className="btn-row">
+          {!many && (
+            <button type="button" className="btn small" title={t('Take one like it in hand, and place as many as you like')} onClick={() => set({ buildingShape: shapeOf(mine.b), buildingPick: [], buildingInHand: true })}>
+              <Stamp size={13} /> {t('Place more like it')}
+            </button>
+          )}
+          <button type="button" className={retype ? 'btn small primary' : 'btn small'} aria-pressed={retype} title={t('Make it another kind: choose the kind in the pack below')} onClick={() => setRetypeFor(retype ? null : mine.b.id)}>
+            <Replace size={13} /> {t('Change its kind')}
+          </button>
           <button type="button" className="btn small" title={t('A copy beside what is picked, picked in its stead: drag it to where it is wanted (Ctrl/Cmd + D)')} onClick={() => !duplicatePicked() && useEditor.getState().notify(t('No room beside them for a copy: move them, or clear the ground on one side.'), 'error')}>
             <Copy size={13} /> {t('Copy beside')}
           </button>
@@ -177,7 +199,7 @@ export function BuildingOptions() {
         </div>
       )}
       {/* (a wall in hand: it is laid from corner to corner, see buildingWall.ts) */}
-      {!mine && cur.kind === 'wall' && (
+      {!mine && inHand && cur.kind === 'wall' && (
         <>
           <Hint>{t('A wall is laid from corner to corner: click where it begins, then each corner in turn. Click a tower, a gatehouse or the end of a wall to join the wall to it. Click the last corner again, or press Enter or Esc, to end it.')}</Hint>
           <Toggle label={t('A tower at each corner')} checked={wallTowers} onChange={(v) => set({ wallTowers: v })} />
@@ -205,6 +227,7 @@ export function BuildingOptions() {
         </label>
       )}
       {/* (the pack, each kind a picture of itself: found by its name, among those lately chosen, or in its group) */}
+      {mine && retype && <Hint>{t('Choose its new kind below.')}</Hint>}
       <div className="search-field">
         <Search size={14} />
         <input
@@ -262,42 +285,46 @@ export function BuildingOptions() {
           </div>
         </div>
       )}
-      <Fold id="building-size" title={t('Size and turn')} summary={`${m(cur.w)} × ${m(cur.d)} · ${Math.round(deg)}°`}>
-        <Slider label={t('Length')} value={cur.w} min={BUILDING_MIN_M} max={BUILDING_MAX_M} step={0.5} log format={m} onChange={(w) => change({ w }, 'w')} />
-        <Slider label={t('Depth')} value={cur.d} min={BUILDING_MIN_M} max={BUILDING_MAX_M} step={0.5} log format={m} onChange={(d) => change({ d }, 'd')} />
-        <Slider label={t('Turn')} value={deg} min={0} max={359} step={1} format={(v) => `${Math.round(v)}°`} onChange={(v) => change({ rot: (v * Math.PI) / 180 }, 'rot')} />
-        <Slider label={t('Storeys')} value={cur.storeys} min={1} max={STOREYS_MAX} step={1} format={(v) => String(Math.round(v))} onChange={(v) => change({ storeys: Math.round(v) }, 'storeys')} />
-        <Segmented<'straight' | BuildingFigure>
-          label={t('Figure')}
-          value={cur.figure ?? 'straight'}
-          options={FIGURES.map((o) => ({ value: o.value, label: t(o.label), title: o.title && t(o.title) }))}
-          onChange={(figure) => change({ figure: figure === 'straight' ? undefined : figure }, 'figure')}
-        />
-        <div className="planet-stats">
-          <div>
-            <span>{t('Height to the ridge')}</span>
-            <b>{m(ridgeM(cur))}</b>
-          </div>
-          {ground && (
-            <div>
-              <span>{t('Ground under it')}</span>
-              <b>{t('drops {drop} across the plan', { drop: m(ground.drop) })}</b>
+      {(mine || inHand) && (
+        <>
+          <Fold id="building-size" title={t('Size and turn')} summary={`${m(cur.w)} × ${m(cur.d)} · ${Math.round(deg)}°`}>
+            <Slider label={t('Length')} value={cur.w} min={BUILDING_MIN_M} max={BUILDING_MAX_M} step={0.5} log format={m} onChange={(w) => change({ w }, 'w')} />
+            <Slider label={t('Depth')} value={cur.d} min={BUILDING_MIN_M} max={BUILDING_MAX_M} step={0.5} log format={m} onChange={(d) => change({ d }, 'd')} />
+            <Slider label={t('Turn')} value={deg} min={0} max={359} step={1} format={(v) => `${Math.round(v)}°`} onChange={(v) => change({ rot: (v * Math.PI) / 180 }, 'rot')} />
+            <Slider label={t('Storeys')} value={cur.storeys} min={1} max={STOREYS_MAX} step={1} format={(v) => String(Math.round(v))} onChange={(v) => change({ storeys: Math.round(v) }, 'storeys')} />
+            <Segmented<'straight' | BuildingFigure>
+              label={t('Figure')}
+              value={cur.figure ?? 'straight'}
+              options={FIGURES.map((o) => ({ value: o.value, label: t(o.label), title: o.title && t(o.title) }))}
+              onChange={(figure) => change({ figure: figure === 'straight' ? undefined : figure }, 'figure')}
+            />
+            <div className="planet-stats">
+              <div>
+                <span>{t('Height to the ridge')}</span>
+                <b>{m(ridgeM(cur))}</b>
+              </div>
+              {ground && (
+                <div>
+                  <span>{t('Ground under it')}</span>
+                  <b>{t('drops {drop} across the plan', { drop: m(ground.drop) })}</b>
+                </div>
+              )}
             </div>
-          )}
-        </div>
-      </Fold>
-      <Fold id="building-roof" title={t('Roof')} summary={`${label(ROOFS, cur.roof)} · ${label(COVERS, cur.cover)}`}>
-        <Segmented<RoofKind> label={t('Roof')} value={cur.roof} options={ROOFS.map((o) => ({ value: o.value, label: t(o.label), title: o.title && t(o.title) }))} onChange={(roof) => change({ roof }, 'roof')} />
-        <Select<RoofCover> label={t('Roofing')} value={cur.cover} options={COVERS.map((o) => ({ value: o.value, label: t(o.label) }))} onChange={(cover) => change({ cover }, 'cover')} />
-        <Slider label={t('Roofing tone')} value={(cur.tone ?? 0) + 1} min={1} max={COVER_TONES} step={1} format={(v) => String(Math.round(v))} onChange={(v) => change({ tone: Math.round(v) - 1 }, 'tone')} />
-      </Fold>
-      <Fold id="building-state" title={t('It stands')} summary={label(STATES, cur.state ?? 'whole')}>
-        <Segmented<'whole' | BuildingState>
-          value={cur.state ?? 'whole'}
-          options={STATES.map((o) => ({ value: o.value, label: t(o.label), title: o.title && t(o.title) }))}
-          onChange={(state) => change({ state: state === 'whole' ? undefined : state }, 'state')}
-        />
-      </Fold>
+          </Fold>
+          <Fold id="building-roof" title={t('Roof')} summary={`${label(ROOFS, cur.roof)} · ${label(COVERS, cur.cover)}`}>
+            <Segmented<RoofKind> label={t('Roof')} value={cur.roof} options={ROOFS.map((o) => ({ value: o.value, label: t(o.label), title: o.title && t(o.title) }))} onChange={(roof) => change({ roof }, 'roof')} />
+            <Select<RoofCover> label={t('Roofing')} value={cur.cover} options={COVERS.map((o) => ({ value: o.value, label: t(o.label) }))} onChange={(cover) => change({ cover }, 'cover')} />
+            <Slider label={t('Roofing tone')} value={(cur.tone ?? 0) + 1} min={1} max={COVER_TONES} step={1} format={(v) => String(Math.round(v))} onChange={(v) => change({ tone: Math.round(v) - 1 }, 'tone')} />
+          </Fold>
+          <Fold id="building-state" title={t('It stands')} summary={label(STATES, cur.state ?? 'whole')}>
+            <Segmented<'whole' | BuildingState>
+              value={cur.state ?? 'whole'}
+              options={STATES.map((o) => ({ value: o.value, label: t(o.label), title: o.title && t(o.title) }))}
+              onChange={(state) => change({ state: state === 'whole' ? undefined : state }, 'state')}
+            />
+          </Fold>
+        </>
+      )}
       {ground?.steep && <p className="error-text">{t('This ground is steep for a building: it drops more than a quarter of the building’s length. Level a terrace under it with the Flatten brush, or turn it along the slope.')}</p>}
       {help}
     </>

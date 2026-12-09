@@ -18,6 +18,8 @@ import type { Session } from './session';
 
 /** A press that moves less than this (px) is a click. */
 const CLICK_PX = 5;
+/** A click this near a building (px) picks it: a house a few pixels across is hard to hit. */
+const PICK_PX = 6;
 /** The size of the place made for a building placed where there is none, km. */
 const NEW_PLACE_KM = 1;
 /** The wheel turns what is in hand by this much (radians) for every so much of its travel. */
@@ -36,13 +38,14 @@ const WHEEL_PER_TURN = 40;
  * drawn onto a wall under the pointer and, placed, is set into it: the wall is parted about it.
  * A gatehouse is drawn astride a road. With a wall in hand a wall is laid from corner to corner
  * (see buildingWall.ts). A building is not placed into another, on a road, or on ground too
- * steep for it: the ghost is marked, and the click says why. A building placed is not picked: the tool is in
- * hand for the next one, and what is set in the options is the next one's. A click on a building
- * picks it (its shape shows in the options, where it is changed, and is the next one's too: one
- * like it is placed by the next click on open ground), a drag on one moves it, Delete removes
- * it, Escape lets go of it. Several are picked with Shift + click or a frame (Ctrl or Cmd +
- * drag) and are moved, changed and removed as one (see buildingPicking.ts); with several picked
- * a click on open ground lets go of them and places nothing. Shift + the wheel turns what is in
+ * steep for it: the ghost is marked, and the click says why. The tool is in one of three states.
+ * A building in hand (a kind chosen in the options' pack): its ghost follows the pointer, a click
+ * places it, and it stays in hand for the next one. One picked or several (a click on a building,
+ * Shift + click, a frame drawn with Ctrl or Cmd + drag): the options are theirs and change them, a
+ * drag moves them, Delete removes them (see buildingPicking.ts); a click on open ground, or
+ * Escape, lets go of them and places nothing. Nothing in hand (after a pick is let go of or taken
+ * away, or Escape with a building in hand): a click picks what it is on and does nothing else, so
+ * a stray click places nothing. Shift + the wheel turns what is in
  * hand: what is picked, or with none the one about to be placed. A building stands in a detail place: placed where there is
  * none, a place is made about it.
  */
@@ -121,7 +124,8 @@ export function buildingTool(s: Session) {
    * (Alt: it is picked, as anything is).
    */
   function pickAt(x: number, y: number) {
-    const hit = buildingAt(x, y);
+    // (the one under the pointer, else the one nearest it within a few pixels)
+    const hit = buildingAt(x, y) ?? buildingAt(x, y, (PICK_PX / editor.zoom) * scaleAt(y).my);
     return hit && !s.alt && isWall(hit.b) && isWallJoint(useEditor.getState().buildingShape) ? null : hit;
   }
 
@@ -131,7 +135,8 @@ export function buildingTool(s: Session) {
     if (laysWall(x, y)) return wall.hover(x, y);
     // (no ghost at work on plots, over a building, or with several picked: a click then places nothing)
     const st = useEditor.getState();
-    const ghost = st.buildingMode === 'plots' || st.buildingPick.length > 1 || pickAt(x, y) ? null : ghostAt(x, y);
+    // (nor with nothing in hand, or one picked: a click then picks or lets go)
+    const ghost = st.buildingMode === 'plots' || !st.buildingInHand || st.buildingPick.length || pickAt(x, y) ? null : ghostAt(x, y);
     showGhost(ghost?.b ?? null, ghost?.into);
     editor.requestRender();
   }
@@ -188,11 +193,12 @@ export function buildingTool(s: Session) {
       s.drag = picking.press(e, x, y, hit);
       return;
     }
-    // (several picked: a click on open ground lets go of them, and places nothing)
-    if (st.buildingPick.length > 1) {
+    // (one picked or several: a click on open ground lets go of them, and places nothing; with nothing in hand, nothing is placed)
+    if (st.buildingPick.length) {
       st.set({ buildingPick: [] });
       return;
     }
+    if (!st.buildingInHand) return;
     // (Shift, by a road: a click builds along the whole road, with buildings of about the options' shape; a drag along it,
     // a row on the pointer's side of the stretch dragged over, shown as it is drawn out)
     const here = ghostAt(x, y);
@@ -260,9 +266,9 @@ export function buildingTool(s: Session) {
           changeBuildings(t('Set into a wall'), [joint, ...into.flatMap((w) => cutWall(w, joint, sc, () => uid('bld-')))], into);
           track('building_edit', { action: 'joint' });
         } else addBuilding(area, { x: bx, y: by }, shape);
-        // (none is picked: the next click places the next one, and what is chosen in the options is the next one's.
-        // A drawn one's length and turn are the next one's too)
-        useEditor.getState().set({ buildingPick: [], ...(drawn ? { buildingShape: { ...st.buildingShape, w: shape.w, rot: shape.rot } } : {}) });
+        // (none is picked: it stays in hand, the next click places the next one, and what is chosen in the options is the
+        // next one's. A drawn one's length and turn are the next one's too)
+        useEditor.getState().set({ buildingPick: [], buildingInHand: true, ...(drawn ? { buildingShape: { ...st.buildingShape, w: shape.w, rot: shape.rot } } : {}) });
       },
     };
   }
@@ -293,7 +299,7 @@ export function buildingTool(s: Session) {
     // (a wall being laid is done when the wall is put down: another kind taken up, the plots, another tool)
     if (wall.laying() && (st.tool !== 'building' || !wall.active())) wall.done();
     // (the shape of the next one changed, in the options or by a turn: its ghost is of the new shape where the pointer is)
-    if (st.buildingShape !== was.buildingShape && st.tool === 'building' && s.pointer.inside && !s.drag) hover(s.pointer.x, s.pointer.y);
+    if ((st.buildingShape !== was.buildingShape || st.buildingInHand !== was.buildingInHand || st.buildingPick !== was.buildingPick) && st.tool === 'building' && s.pointer.inside && !s.drag) hover(s.pointer.x, s.pointer.y);
   });
   useDoc.subscribe((d, was) => {
     if (d.doc.areas !== was.doc.areas) mark();

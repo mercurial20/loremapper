@@ -1,4 +1,4 @@
-import { buildingsOf, shapeOf, type Building } from '../model/buildings';
+import { buildingsOf, type Building } from '../model/buildings';
 import { track } from '../analytics';
 import { whyNot } from '../editor/buildings';
 import { mayStand, movePicked, pickedBuildings, type Picked } from '../editor/buildingPick';
@@ -12,7 +12,8 @@ const CLICK_PX = 5;
 
 /**
  * The Building tool at work on what stands: picking buildings and moving them. A press on a
- * building picks it alone (Shift: adds it to those picked, or takes it out of them); held and
+ * building picks it alone (Shift: adds it to those picked, or takes it out of them), and what was
+ * in hand is put down (see EditorState.buildingInHand); held and
  * moved, it is carried, and where several are picked all of them with it, each keeping its
  * place among the rest. Ctrl or Cmd + drag draws a frame: the buildings whose middles lie in it
  * are picked (Shift: added to those picked). One carried takes its place as one placed does
@@ -28,10 +29,11 @@ export function buildingPicking(s: Session, settled: (b: Building, x: number, y:
     const st = useEditor.getState();
     const mine = st.buildingPick.some((r) => r.id === hit.b.id);
     if (e.shiftKey) {
-      st.set({ buildingPick: mine ? st.buildingPick.filter((r) => r.id !== hit.b.id) : [...st.buildingPick, refOf(hit)] });
+      st.set({ buildingPick: mine ? st.buildingPick.filter((r) => r.id !== hit.b.id) : [...st.buildingPick, refOf(hit)], buildingInHand: false });
       return { kind: 'building' };
     }
-    const alone = () => st.set({ buildingPick: [refOf(hit)], buildingShape: shapeOf(hit.b) });
+    // (what was in hand is put down: the options are now the picked one's, and a click on open ground lets go of it)
+    const alone = () => st.set({ buildingPick: [refOf(hit)], buildingInHand: false });
     if (!mine) alone();
     const group = pickedBuildings();
     const off: [number, number] = [x - hit.b.x, y - hit.b.y];
@@ -81,7 +83,7 @@ export function buildingPicking(s: Session, settled: (b: Building, x: number, y:
         for (const a of Object.values(useDoc.getState().doc.areas))
           for (const b of Object.values(buildingsOf(a))) if (b.x >= x0 && b.x <= x1 && b.y >= y0 && b.y <= y1 && !have.has(b.id)) within.push({ area: a.id, b });
         const pick = [...kept, ...within.map(refOf)];
-        useEditor.getState().set({ buildingPick: pick, ...(within.length && !kept.length ? { buildingShape: shapeOf(within[0].b) } : {}) });
+        useEditor.getState().set({ buildingPick: pick, ...(pick.length ? { buildingInHand: false } : {}) });
         if (pick.length > 1) track('building_edit', { action: 'frame' });
       },
     };

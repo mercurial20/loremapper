@@ -75,7 +75,7 @@ export const TOOL_GROUPS: ToolDef[][] = [
       name: N_('Building'),
       key: 'J',
       icon: Home,
-      help: N_('Click to place the building chosen below; the tool stays in hand for the next one. By a road it stands in a row along it, near another building wall to wall with it (Alt: exactly where you click). Drag to draw one. Shift + click by a road builds along all of it, Shift + drag along a part of it. A tower or a gatehouse placed on a wall is set into it. Click a building to pick it, drag it to move it; Shift + click or Ctrl/Cmd + drag picks several. Delete removes, Esc lets go.'),
+      help: N_('Choose a building below to take it in hand: each click places one, until you press Esc. By a road it stands in a row along it, near another building wall to wall with it (Alt: exactly where you click). Drag to draw one. Shift + click by a road builds along all of it, Shift + drag along a part of it. A tower or a gatehouse placed on a wall is set into it. Click a building to pick it (what was in hand is put down), drag it to move it; Shift + click or Ctrl/Cmd + drag picks several. Delete removes; a click on open ground or Esc lets go, and the next click places nothing until you choose a building again.'),
     },
   ],
 ];

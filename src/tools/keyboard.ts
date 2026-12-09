@@ -95,7 +95,7 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
       return;
     }
     if (st.tool === 'area') area.cancel();
-    // (the Building tool: a wall being laid is done; else the building picked is let go of first)
+    // (the Building tool: a wall being laid is done; else the building picked is let go of first, then what is in hand)
     if (st.tool === 'building' && building.endWall()) return;
     if (st.tool === 'building' && st.plot) {
       st.set({ plot: null });
@@ -103,6 +103,11 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
     }
     if (st.tool === 'building' && st.buildingPick.length) {
       st.set({ buildingPick: [] });
+      return;
+    }
+    // (then what is in hand is put down: a click picks, and places nothing)
+    if (st.tool === 'building' && st.buildingMode === 'buildings' && st.buildingInHand) {
+      st.set({ buildingInHand: false });
       return;
     }
     if (draw.draft) draw.cancelDraft();

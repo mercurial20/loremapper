@@ -118,7 +118,7 @@ export function wallChain(s: Session, show: (list: Building[] | null, ok: boolea
 
   return {
     /** Whether a wall is in hand: the next building is a length of wall. */
-    active: () => useEditor.getState().buildingMode === 'buildings' && isWall(shape()),
+    active: () => useEditor.getState().buildingMode === 'buildings' && useEditor.getState().buildingInHand && !useEditor.getState().buildingPick.length && isWall(shape()),
     /** Whether a wall is being laid: begun and not done. */
     laying: () => !!from,
     hover,
