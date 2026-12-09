@@ -129,6 +129,7 @@ function toolController() {
     if (draw.draft && draw.draft.tool === prev) draw.finishDraft();
     if (prev === 'measure' && s.tool !== 'measure') measure.clearMeasure();
     if (prev === 'area' && s.tool !== 'area') area.cancel();
+    draw.leave();
     s.overlay().set({ hover: null });
     look.updateCursorStyle();
   }
@@ -142,6 +143,7 @@ function toolController() {
   const onLeave = () => {
     source.clearPreview();
     building.leave();
+    draw.leave();
     s.pointer.inside = false;
     s.overlay()?.set({ brush: null, stampPreview: null, hover: null, areaDraft: null });
     useEditor.getState().set({ cursor: null });

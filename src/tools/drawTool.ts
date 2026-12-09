@@ -6,7 +6,6 @@ import { editor } from '../editor/Editor';
 import { addCrestLine, snapToCrest } from '../editor/ranges';
 import { fillAt } from '../editor/regions';
 import { routeThrough } from '../model/borderRoute';
-import { sampleSpline } from '../model/curves';
 import { history } from '../model/history';
 import { pathLayerOf } from '../model/layers';
 import { mapSpan } from '../model/names';
@@ -23,7 +22,11 @@ import { cellsAlong, erodeRiver } from '../terrain/riverErosion';
 import { riverSnapAt, snapRiver, type SnappedRiver } from '../terrain/riverSnap';
 import { routeRiverThrough } from '../model/riverRoute';
 import { nearX } from './hitTest';
-import { CREST_SNAP_PX, riverSnapRadius, ROAD_SNAP_PX } from './reach';
+import { CREST_SNAP_PX, GUIDE_PX, GUIDE_REACH_PX, riverSnapRadius, ROAD_SNAP_PX, snaps } from './reach';
+import { guideRoadPoint, type GuideRoad, type Guided } from '../model/roadGuides';
+import { curveNear, pathLine, sampleSpline } from '../model/curves';
+import { scaleAt } from '../editor/buildings';
+import { formatLength } from '../core/units';
 import type { Session } from './session';
 import type { SourceTool } from './sourceTool';
 import { t } from '../i18n';
@@ -33,7 +36,7 @@ interface FreehandDrag {
   points: Vec2[];
   startScreen: Vec2;
   moved: boolean;
-  /** Alt was held at the press: a road's point is put where the pointer is, not on a road near it. */
+  /** A road's point is put where the pointer is, not on a road near it: the switch off, or Alt held at the press (see snaps). */
   free: boolean;
 }
 
@@ -62,7 +65,7 @@ export function drawTool(s: Session, source: SourceTool) {
       source.down(e, x, y);
       return;
     }
-    const d: FreehandDrag = { points: [[x, y]], startScreen: [e.clientX, e.clientY], moved: false, free: e.altKey };
+    const d: FreehandDrag = { points: [[x, y]], startScreen: [e.clientX, e.clientY], moved: false, free: !snaps(st.snap.roads, e.altKey) };
     s.drag = {
       kind: 'freehand',
       move(e, x, y) {
@@ -70,7 +73,12 @@ export function drawTool(s: Session, source: SourceTool) {
         const px = nearX(editor.model!.geo, d.points[0][0], x);
         if (Math.hypot(e.clientX - d.startScreen[0], e.clientY - d.startScreen[1]) > 6) d.moved = true;
         if (d.moved && Math.hypot(px - last[0], y - last[1]) * editor.zoom > 4) d.points.push([px, y]);
-        if (d.moved) showDraft(d.points, null);
+        // (a road laid straight, with none being laid: dragged, a straight piece from the press to the pointer)
+        if (d.moved && straight() && !draft) {
+          const from = roadPoint(d.points[0][0], d.points[0][1], d.free, null, null);
+          const to = roadPoint(px, y, d.free, from.at, null);
+          showDraft([from.at], to.at, to.guided);
+        } else if (d.moved && !straight()) showDraft(d.points, null);
         if (s.tool === 'river') showRiverSnap(x, y);
       },
       end: () => finishFreehand(d),
@@ -79,6 +87,16 @@ export function drawTool(s: Session, source: SourceTool) {
 
   /** The free pointer: the draft runs on to it, and where a line's end would snap is marked. */
   function hover(x: number, y: number) {
+    // (a road laid straight: its next corner where the guides lead it, they shown, with the length of the piece)
+    if (straight()) {
+      const px = draft ? nearX(editor.model!.geo, draft.points[0][0], x) : x;
+      const r = roadPoint(px, y, !snaps(useEditor.getState().snap.roads, s.alt), draft?.points.at(-1) ?? null, draft?.points.at(-2) ?? null);
+      showDraft(draft?.points ?? [], r.at, r.guided);
+      showSnap(r.on || r.guided?.guides.length ? r.at : null);
+      return;
+    }
+    // (what was shown at the pointer of a road laid straight goes, laid so no more)
+    leave();
     // (a road's next point would stand on a road near the pointer: the draft runs on to there)
     const snap = s.tool === 'road' ? roadSnap(x, y) : null;
     if (draft) showDraft(draft.points, [nearX(editor.model!.geo, draft.points[0][0], snap ? snap.at[0] : x), snap ? snap.at[1] : y]);
@@ -121,13 +139,56 @@ export function drawTool(s: Session, source: SourceTool) {
   /**
    * Road tool: where a point put here would stand on another road, a dozen pixels of the screen
    * off at the most, so that roads meet without the map being brought close (none: no road is
-   * near, the roads are hidden, or the point is put freely: Alt held).
+   * near, the roads are hidden, or the point is put freely: the switch off, or Alt held).
    */
-  function roadSnap(x: number, y: number, free = s.alt): RoadSnap | null {
+  function roadSnap(x: number, y: number, free = !snaps(useEditor.getState().snap.roads, s.alt)): RoadSnap | null {
     const doc = useDoc.getState().doc;
     if (free || !doc.systemLayers[pathLayerOf('road')].visible) return null;
     const geo = editor.model!.geo;
     return roadSnapAt(Object.values(doc.paths), [x, y], ROAD_SNAP_PX / editor.zoom, editor.zoom, undefined, (ref, at) => ref + geo.deltaX(ref, at));
+  }
+
+  /** Whether a road is being laid straight: from click to click, a corner at each, led by guides (see EditorState.pathDefaults.road). */
+  function straight() {
+    return s.tool === 'road' && useEditor.getState().pathDefaults.road.straight;
+  }
+
+  /**
+   * Where a road's next point stands, put at a point: on a road near it (see roadSnap), and, laid
+   * straight, where the guides about it lead it from its last corner (`from`) and the one before
+   * (`prev`; see model/roadGuides.ts). `on`: the road it stands on; `guided`: the guides followed.
+   * Put freely (the switch off, or Alt held), it stands where it is put.
+   */
+  function roadPoint(x: number, y: number, free: boolean, from: Vec2 | null, prev: Vec2 | null): { at: Vec2; on: string | null; guided: Guided | null } {
+    const snap = roadSnap(x, y, free);
+    if (!straight() || free) return { at: snap ? snap.at : [x, y], on: snap?.id ?? null, guided: null };
+    const geo = editor.model!.geo;
+    const doc = useDoc.getState().doc;
+    const sc = scaleAt(y);
+    const pxM = sc.my / editor.zoom;
+    const blockM = useEditor.getState().pathDefaults.road.blockM;
+    const reachM = Math.max(3.5 * blockM, GUIDE_REACH_PX * pxM);
+    const reach = reachM / Math.min(sc.mx, sc.my);
+    const roads: GuideRoad[] = [];
+    if (doc.systemLayers[pathLayerOf('road')].visible)
+      for (const q of Object.values(doc.paths)) {
+        if (q.kind !== 'road' || q.hidden || q.points.length < 2) continue;
+        const qx = nearX(geo, q.points[0][0], x);
+        if (!curveNear(q.points, qx, y, reach)) continue;
+        const back = x - qx;
+        roads.push({ id: q.id, pts: pathLine(q, editor.zoom).map(([a, b]) => [a + back, b] as Vec2) });
+      }
+    const near = (p: Vec2 | null): Vec2 | null => (p ? [nearX(geo, x, p[0]), p[1]] : null);
+    const guided = guideRoadPoint({ pointer: [x, y], from: near(from), prev: near(prev), roads, blockM, mx: sc.mx, my: sc.my, nearM: GUIDE_PX * pxM, reachM, onRoad: snap ? snap.at : null });
+    return { at: guided.at, on: snap?.id ?? guided.road ?? null, guided };
+  }
+
+  /** What is written by the pointer while a road is laid straight: the length of the piece, the guides it follows, how many blocks off the road it stands. */
+  function guideLabel(g: Guided | null): string | undefined {
+    if (!g || g.lengthM === null) return undefined;
+    // (in words: the map's font has no signs for them)
+    const marks = [...new Set(g.guides.map((x) => (x.kind === 'square' ? t('square') : x.kind === 'straight' ? t('straight on') : t('parallel'))))].join(', ');
+    return [formatLength(g.lengthM / 1000, useEditor.getState().units), marks, g.blocks ? t('{n} blocks from the road', { n: g.blocks }) : ''].filter(Boolean).join(' · ');
   }
 
   function showCrestSnap(x: number, y: number) {
@@ -147,7 +208,7 @@ export function drawTool(s: Session, source: SourceTool) {
     editor.requestRender();
   }
 
-  function showDraft(points: Vec2[], cursor: Vec2 | null) {
+  function showDraft(points: Vec2[], cursor: Vec2 | null, guided: Guided | null = null) {
     const t = draft?.tool ?? s.tool;
     const st = useEditor.getState();
     const color =
@@ -158,13 +219,26 @@ export function drawTool(s: Session, source: SourceTool) {
           : t === 'ridge'
             ? 0x3b2a1e
             : hexToNumber(st.territoryDefaults.color);
-    s.overlay().set({ draft: { points, closed: t === 'territory', color, cursor } });
+    const corners = t === 'road' && st.pathDefaults.road.straight;
+    s.overlay().set({ draft: { points, closed: t === 'territory', color, cursor, ...(corners ? { corners, guides: guided?.guides ?? [], label: points.length ? guideLabel(guided) : undefined } : {}) } });
     editor.requestRender();
   }
 
   function finishFreehand(d: FreehandDrag) {
     const tool = s.tool;
-    if (d.moved && d.points.length >= 2) {
+    // (a road laid straight, dragged: a straight road from the press to the release; with one being laid, a corner where it is let go)
+    if (straight() && d.moved && d.points.length >= 2) {
+      const end = d.points[d.points.length - 1];
+      if (draft) d.points = [end];
+      else {
+        const from = roadPoint(d.points[0][0], d.points[0][1], d.free, null, null);
+        const to = roadPoint(end[0], end[1], d.free, from.at, null);
+        s.overlay().set({ draft: null, snap: null });
+        editor.requestRender();
+        commitDrawing(tool, [from.at, to.at], [from.on, to.on]);
+        return;
+      }
+    } else if (d.moved && d.points.length >= 2) {
       // freehand stroke → simplified, editable spline
       // (a border led along a crest or a river is drawn roughly: the line between its points is found on the land)
       const loose = tool === 'border' && useEditor.getState().pathDefaults.border.follow !== 'free';
@@ -191,9 +265,11 @@ export function drawTool(s: Session, source: SourceTool) {
       return;
     }
     // click mode: add a vertex to the draft
-    const snap = tool === 'road' ? roadSnap(d.points[0][0], d.points[0][1], d.free) : null;
-    const p = snap ? snap.at : d.points[0];
     if (!draft || draft.tool !== tool) draft = { tool, points: [], on: [] };
+    // (a road's point stands on a road near it, and laid straight where the guides lead it)
+    const put = tool === 'road' ? roadPoint(draft.points.length ? nearX(editor.model!.geo, draft.points[0][0], d.points[0][0]) : d.points[0][0], d.points[0][1], d.free, draft.points.at(-1) ?? null, draft.points.at(-2) ?? null) : null;
+    const snap = put?.on ? put : null;
+    const p = put ? put.at : d.points[0];
     const pts = draft.points;
     if (tool === 'territory' && pts.length >= 3) {
       const [fx, fy] = pts[0];
@@ -203,7 +279,7 @@ export function drawTool(s: Session, source: SourceTool) {
       }
     }
     pts.push(pts.length ? [nearX(editor.model!.geo, pts[0][0], p[0]), p[1]] : p);
-    draft.on.push(snap ? snap.id : null);
+    draft.on.push(snap ? snap.on : null);
     showDraft(pts, null);
   }
 
@@ -320,6 +396,7 @@ export function drawTool(s: Session, source: SourceTool) {
         hidden: false,
         locked: false,
         ...(like ? roadKindOf(like) : {}),
+        ...(tool === 'road' && st.pathDefaults.road.straight ? { corners: true } : {}),
       });
       const all = [snapped, ...(snapped.more ?? [])].filter((r) => r.points.length >= 2).map(make);
       if (!all.length) return;
@@ -329,7 +406,7 @@ export function drawTool(s: Session, source: SourceTool) {
       // (a road drawn over fields parts them: it runs between two fields, not over one)
       else addRoad(all[0], t('Draw road'));
       if (tool === 'river') track('river_drawn', { follow: st.riverFollow ? 'on' : 'off', carve: st.riverCarve ? 'on' : 'off', into: snapped.outlet?.kind === 'path' ? 'river' : snapped.outlet ? 'water' : 'land' });
-      if (tool === 'road') track('road_drawn', { snap: startOn ? (endOn ? 'both' : 'start') : endOn ? 'end' : 'none', kind: like ? 'as_joined' : 'own' });
+      if (tool === 'road') track('road_drawn', { snap: startOn ? (endOn ? 'both' : 'start') : endOn ? 'end' : 'none', kind: like ? 'as_joined' : 'own', lay: st.pathDefaults.road.straight ? 'straight' : 'curve' });
       st.select(all.map((p) => ({ kind: 'path' as const, id: p.id })));
     } else if (tool === 'territory' && pts.length >= 3) addTerritory(pts);
   }
@@ -386,12 +463,20 @@ export function drawTool(s: Session, source: SourceTool) {
     addTerritory(region.points, [px, y]);
   }
 
+  /** The pointer gone from the map, or another tool taken up: what is shown at the pointer of a road laid straight goes, but a draft being drawn stays. */
+  function leave() {
+    if (draft || !s.overlay().state.draft) return;
+    s.overlay().set({ draft: null, snap: null });
+    editor.requestRender();
+  }
+
   return {
     get draft() {
       return draft;
     },
     down,
     hover,
+    leave,
     dblclick,
     syncCrests,
     showDraft,

@@ -77,8 +77,13 @@ interface EditorState {
   /** New rivers use metres; roads and borders use a share of the map's shorter side. */
   pathDefaults: {
     river: { widthM: number; color: string; taper: boolean };
-    /** (`inherit`: a road begun on another road is of that road's kind, not of what is set here) */
-    road: { share: number; color: string; style: RoadStyle; inherit: boolean };
+    /**
+     * (`inherit`: a road begun on another road is of that road's kind, not of what is set here;
+     * `straight`: laid straight from click to click, a corner at each, led by guides along the roads
+     * near it (see model/roadGuides.ts), else a smooth curve through the clicks; `blockM`: how far
+     * apart, metres, a street laid straight is led parallel to another, a block of houses between)
+     */
+    road: { share: number; color: string; style: RoadStyle; inherit: boolean; straight: boolean; blockM: number };
     /** (`follow`: the line between the points set is led along the crest of the mountains or along a river) */
     border: { share: number; color: string; style: RoadStyle; follow: BorderFollow };
   };
@@ -126,6 +131,12 @@ interface EditorState {
   buildingMode: 'buildings' | 'plots';
   plot: { area: string; id: string } | null;
   plotShape: { w: number; d: number; rot: number; use: PlotUse; crop?: number };
+  /**
+   * Whether what is put down is drawn to what is near it: a road's point onto a road near it
+   * (`roads`), a building to the road beside it and wall to wall with a neighbour (`buildings`).
+   * Alt held does the other way for the while. Remembered in this browser (see setSnap).
+   */
+  snap: { roads: boolean; buildings: boolean };
   /** Whether the Building tool, at work on plots, has a plot in hand: a click on open ground lays one. As with a building (see buildingInHand), a use chosen takes one in hand, a plot picked or let go of leaves the hand empty. */
   plotInHand: boolean;
   /** The detail area being worked inside (its relief brushes shape its own grid), if any. */
@@ -288,6 +299,30 @@ function storedPanelHidden(): boolean {
   }
 }
 
+const SNAP_KEY = 'loremapper.snap';
+
+/** Whether roads and buildings are drawn to what is near them, as last set in this browser (both, at first). */
+function storedSnap(): EditorState['snap'] {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(SNAP_KEY) ?? '{}');
+    const k = (kept ?? {}) as Partial<EditorState['snap']>;
+    return { roads: k.roads !== false, buildings: k.buildings !== false };
+  } catch {
+    return { roads: true, buildings: true };
+  }
+}
+
+/** Roads or buildings drawn to what is near them, or not (and the choice remembered in this browser). */
+export function setSnap(what: keyof EditorState['snap'], on: boolean) {
+  const snap = { ...useEditor.getState().snap, [what]: on };
+  useEditor.getState().set({ snap });
+  try {
+    localStorage.setItem(SNAP_KEY, JSON.stringify(snap));
+  } catch {
+    // remembering the choice is a convenience only
+  }
+}
+
 function storedUnits(): Units {
   try {
     return localStorage.getItem('loremapper.units') === 'imperial' ? 'imperial' : 'metric';
@@ -320,7 +355,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   activeObjectLayer: 'layer-settlements',
   pathDefaults: {
     river: { widthM: 150, color: '#4f86ad', taper: true },
-    road: { share: 1 / 1500, color: '#7a5532', style: 'dashed', inherit: true },
+    road: { share: 1 / 1500, color: '#7a5532', style: 'dashed', inherit: true, straight: false, blockM: 60 },
     border: { share: 1 / 1100, color: '#5a2a22', style: 'dashed', follow: 'free' },
   },
   territoryDefaults: { type: 'kingdom', color: '#b5452f', borderStyle: 'dashed', piece: false, method: 'draw' },
@@ -345,6 +380,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   plot: null,
   plotShape: { w: 12, d: 24, rot: 0, use: 'garden' },
   plotInHand: true,
+  snap: storedSnap(),
   insideArea: null,
   sitePick: null,
   townSize: 'town',

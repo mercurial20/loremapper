@@ -8,8 +8,8 @@ import { roadLook } from '../model/roads';
 import { FONT_FAMILY } from './fonts';
 import type { WorldLayer } from './MapRenderer';
 import { territoryLabelPos } from './TerritoryLayer';
-import { fixedOutline, outlineCurve, sampleSpline } from '../model/curves';
-import { strokePolyline } from './vectorGeometry';
+import { fixedOutline, outlineCurve, pathLine, sampleSpline } from '../model/curves';
+import { dashes, strokePolyline } from './vectorGeometry';
 
 export interface BrushCursor {
   x: number;
@@ -30,7 +30,12 @@ export interface MeasureState {
 
 export interface OverlayState {
   brush: BrushCursor | null;
-  draft: { points: Vec2[]; closed: boolean; color: number; cursor: Vec2 | null } | null;
+  /**
+   * A line being drawn: its points, and the pointer it runs on to. `corners`: straight from point
+   * to point (a road laid straight), else a smooth curve; `guides`: the guides the next point
+   * follows, drawn dashed; `label`: what to write by the pointer (the length of the last piece).
+   */
+  draft: { points: Vec2[]; closed: boolean; color: number; cursor: Vec2 | null; corners?: boolean; guides?: { a: Vec2; b: Vec2 }[]; label?: string } | null;
   measure: MeasureState | null;
   marquee: { x0: number; y0: number; x1: number; y1: number } | null;
   hover: SelectionRef | null;
@@ -269,7 +274,7 @@ export class OverlayLayer implements WorldLayer {
         } else if (ref.kind === 'path') {
           const p = doc.paths[ref.id];
           if (!p || p.points.length < 2) continue;
-          const pts = sampleSpline(p.points, this.zoom);
+          const pts = pathLine(p, this.zoom);
           strokePolyline(g, pts);
           // (a road as wide as it is drawn: its line, or itself close up)
           let w = p.width;
@@ -365,14 +370,20 @@ export class OverlayLayer implements WorldLayer {
     }
 
     // draft polyline / polygon
+    // (the guides a road laid straight follows, dashed under the line: before its first point too)
+    for (const gd of s.draft?.guides ?? []) {
+      for (const piece of dashes([gd.a, gd.b], 6 * px, 4 * px)) strokePolyline(g, piece);
+      g.stroke({ width: 1.4 * px, color: ACCENT, alpha: 0.9 });
+    }
     if (s.draft && s.draft.points.length) {
       const pts = s.draft.cursor ? [...s.draft.points, s.draft.cursor] : s.draft.points;
       if (pts.length >= 2) {
-        const smooth = sampleSpline(pts, this.zoom, s.draft.closed && pts.length > 2);
-        strokePolyline(g, smooth, s.draft.closed && pts.length > 2);
+        const line = s.draft.corners ? pts : sampleSpline(pts, this.zoom, s.draft.closed && pts.length > 2);
+        strokePolyline(g, line, s.draft.closed && pts.length > 2);
         g.stroke({ width: 2.2 * px, color: s.draft.color, alpha: 0.95, cap: 'round', join: 'round' });
       }
       for (const [x, y] of s.draft.points) this.handle(x, y, 3.5);
+      if (s.draft.label && s.draft.cursor) this.text(ti++, s.draft.label, s.draft.cursor[0], s.draft.cursor[1] - 10 * px);
     }
 
     // marquee

@@ -5,7 +5,7 @@ import { distToSegment, pointInPolygon } from '../core/math';
 import { objectHandles, toLocal } from '../assets/objectGeometry';
 import type { MapDocument, SelectionRef, Vec2 } from '../model/types';
 import type { ResolvedPeak } from '../terrain/peaks';
-import { curveNear, outlineCurve, sampleSpline } from '../model/curves';
+import { curveNear, outlineCurve, pathLine } from '../model/curves';
 import { objectSize } from '../assets/objectGeometry';
 
 /** Shift x so it is the copy of `x` nearest to `ref` (longitude wrap). */
@@ -80,7 +80,7 @@ export function hitPath(ctx: HitContext, x: number, y: number): string | null {
     // (asked at every move of the pointer, of every line of the map: one the pointer is nowhere
     // near is passed over before its curve is laid out, and of thousands of roads a few are near)
     if (!curveNear(p.points, px, y, tol)) continue;
-    const pts = sampleSpline(p.points, ctx.zoom, false, 8);
+    const pts = pathLine(p, ctx.zoom, 8);
     // (a river is hit on its water as it is drawn there, and a few pixels beside it: it narrows
     // upstream, and a click on the land by a narrow reach is a click on the land)
     if (p.kind === 'river' && ctx.riverBank && ctx.riverBank(px, y) > 6 / ctx.zoom) continue;

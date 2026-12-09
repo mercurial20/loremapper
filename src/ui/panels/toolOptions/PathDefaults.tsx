@@ -2,7 +2,8 @@ import { formatLength } from '../../../core/units';
 import { editor } from '../../../editor/Editor';
 import type { BorderFollow } from '../../../model/borderRoute';
 import type { RoadStyle } from '../../../model/types';
-import { useEditor } from '../../../store/editorStore';
+import { setSnap, useEditor } from '../../../store/editorStore';
+import { track } from '../../../analytics';
 import { mapSpan, PATH_SHARE_MAX, PATH_SHARE_MIN } from '../../../model/names';
 import { RiverWidth } from '../RiverWidth';
 import { ColorField, Hint, Segmented, Select, Slider, Toggle } from '../../controls/controls';
@@ -84,6 +85,29 @@ export function PathDefaults({ tool }: { tool: 'river' | 'road' | 'border' }) {
             ]}
             onChange={(v) => st.set({ pathDefaults: { ...st.pathDefaults, road: { ...st.pathDefaults.road, style: v } } })}
           />
+          <Segmented<'curve' | 'straight'>
+            label={t('Lay it')}
+            value={st.pathDefaults.road.straight ? 'straight' : 'curve'}
+            onChange={(v) => st.set({ pathDefaults: { ...st.pathDefaults, road: { ...st.pathDefaults.road, straight: v === 'straight' } } })}
+            options={[
+              { value: 'curve', label: t('Curved'), title: t('A smooth curve through the points you click') },
+              { value: 'straight', label: t('Straight'), title: t('Straight from click to click, a corner at each, led by guides along the roads near it') },
+            ]}
+          />
+          {st.pathDefaults.road.straight && (
+            <>
+              <Slider
+                label={t('Block')}
+                value={st.pathDefaults.road.blockM}
+                min={20}
+                max={300}
+                step={5}
+                format={(v) => formatLength(v / 1000, st.units)}
+                onChange={(v) => st.set({ pathDefaults: { ...st.pathDefaults, road: { ...st.pathDefaults.road, blockM: v } } })}
+              />
+              <Hint>{t('Click corner after corner, or drag a straight piece; double-click or Enter ends the road. The next corner is drawn to the dashed guides: parallel or square to a road near it, straight on, and a block away from a road, so a street beside another leaves room for houses between them. The length of the piece is written by the pointer.')}</Hint>
+            </>
+          )}
           <Toggle
             label={t('Same kind as the road it starts on')}
             checked={st.pathDefaults.road.inherit}
@@ -94,7 +118,19 @@ export function PathDefaults({ tool }: { tool: 'river' | 'road' | 'border' }) {
               ? t('A road begun on another road takes its class, true width, surface and line. One begun on open land is as set here.')
               : t('Every new road is as set here, whatever road it starts on.')}
           </Hint>
-          <Hint>{t('A point put near another road stands on it, so roads meet without zooming in. Hold Alt to put a point freely. A road’s point dragged with Select does the same.')}</Hint>
+          <Toggle
+            label={t('Snap to roads')}
+            checked={st.snap.roads}
+            onChange={(v) => {
+              setSnap('roads', v);
+              track('snap_switched', { what: 'roads', to: v ? 'on' : 'off' });
+            }}
+          />
+          <Hint>
+            {st.snap.roads
+              ? t('A point put near another road stands on it, so roads meet without zooming in. Hold Alt to put a point freely. A road’s point dragged with Select does the same.')
+              : t('A point stands exactly where you put it, even by another road. Hold Alt to put it on the road near it.')}
+          </Hint>
         </>
       ) : (
         <Toggle label={t('Taper from source to mouth')} checked={st.pathDefaults.river.taper} onChange={(v) => st.set({ pathDefaults: { ...st.pathDefaults, river: { ...st.pathDefaults.river, taper: v } } })} />

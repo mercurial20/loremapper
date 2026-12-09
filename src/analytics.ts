@@ -70,8 +70,10 @@ const SCHEMA = {
   building_edit: { action: ['wall', 'joint', 'row', 'frame', 'group_move', 'group_remove', 'duplicate', 'kind_search', 'kind_recent', 'plot'] },
   // (what stands in a place picked with Select, as a road is: a building, a plot, buildings in a frame; once a visit for each)
   select_built: { what: ['building', 'plot', 'frame'] },
-  // (a road drawn: which of its ends were put on another road, and whether it took the kind of the road it was begun on)
-  road_drawn: { snap: ['none', 'start', 'end', 'both'], kind: ['own', 'as_joined'] },
+  // (a road drawn: which of its ends were put on another road, whether it took the kind of the road it was begun on, and whether it was laid straight from click to click)
+  road_drawn: { snap: ['none', 'start', 'end', 'both'], kind: ['own', 'as_joined'], lay: ['curve', 'straight'] },
+  // (roads or buildings no longer drawn to what is near them, or drawn again)
+  snap_switched: { what: ['roads', 'buildings'], to: ['on', 'off'] },
   // (a river drawn: whether it found its way down the land between the points, whether it cut a valley, and where it ended: the sea or a lake, another river, or on land)
   river_drawn: { follow: ['on', 'off'], carve: ['on', 'off'], into: ['water', 'river', 'land'] },
   // (a place entered, and by which way: the offer shown when it is made, a double click on it with Select, its button in the list of places)

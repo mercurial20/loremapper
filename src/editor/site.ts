@@ -1,4 +1,4 @@
-import { sampleSpline } from '../model/curves';
+import { pathLine } from '../model/curves';
 import type { RoadLine } from '../model/buildingRules';
 import { survey, type SiteEnv, type Survey, type Water } from '../model/site';
 import { useDoc } from '../store/docStore';
@@ -21,7 +21,7 @@ export function riverLines(): RoadLine[] {
   const lines: RoadLine[] = [];
   for (const p of Object.values(useDoc.getState().doc.paths)) {
     if (p.kind !== 'river' || p.hidden || p.points.length < 2) continue;
-    lines.push({ id: p.id, pts: sampleSpline(p.points, 8, false, 6) as [number, number][], halfM: (p.width / 2) * cellM });
+    lines.push({ id: p.id, pts: pathLine(p, 8, 6) as [number, number][], halfM: (p.width / 2) * cellM });
   }
   return lines;
 }

@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { groundOf } from '../../../editor/buildings';
 import { patchPicked } from '../../../editor/buildingPick';
 import { kindOf, type BuildingShape } from '../../../model/buildings';
-import { useEditor } from '../../../store/editorStore';
+import { setSnap, useEditor } from '../../../store/editorStore';
+import { track } from '../../../analytics';
 import { Fold, Hint, Segmented, Toggle } from '../../controls/controls';
 import { toolDef } from '../../toolDefs';
 import { PickedHead, retypePicked, usePicked } from '../inspectors/BuildingInspector';
@@ -34,6 +35,7 @@ export function BuildingOptions() {
   const mode = useEditor((s) => s.buildingMode);
   const inHand = useEditor((s) => s.buildingInHand);
   const wallTowers = useEditor((s) => s.wallTowers);
+  const snap = useEditor((s) => s.snap.buildings);
   const set = useEditor((s) => s.set);
   const { mine, many } = usePicked();
   const cur: BuildingShape = mine ? mine.b : shape;
@@ -100,7 +102,20 @@ export function BuildingOptions() {
       )}
       {/* (the pack: the kind in hand, or the picked one's, is marked; with nothing in hand none) */}
       <BuildingPack marked={mine || inHand ? (cur.kind ?? 'house') : null} onChoose={choose} />
-      {(mine || inHand) && <BuildingShapeFolds cur={cur} change={change} ground={ground} />}
+      {(mine || inHand) && (
+        <>
+          <Toggle
+            label={t('Snap to roads and neighbours')}
+            hint={snap ? t('By a road a building stands in a row along it, near another wall to wall with it; Alt: exactly where you put it') : t('A building stands exactly where you put it; Alt: by a road in a row along it, near another wall to wall with it')}
+            checked={snap}
+            onChange={(v) => {
+              setSnap('buildings', v);
+              track('snap_switched', { what: 'buildings', to: v ? 'on' : 'off' });
+            }}
+          />
+          <BuildingShapeFolds cur={cur} change={change} ground={ground} />
+        </>
+      )}
       {help}
     </>
   );

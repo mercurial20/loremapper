@@ -14,7 +14,7 @@ import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import { buildingPicking } from './buildingPicking';
 import { wallChain } from './buildingWall';
-import { BUILDING_PICK_PX } from './reach';
+import { BUILDING_PICK_PX, snaps } from './reach';
 import type { Gesture, Session } from './session';
 
 /** A press that moves less than this (px) is a click. */
@@ -64,10 +64,12 @@ export function buildingTool(s: Session) {
    * Near a road a building is drawn to the road (beside it on the point's side, its ridge along
    * it; `road`: that road) and, where it would stand into a neighbour there, moved along to
    * beside it, wall to wall where it comes near one. Elsewhere it is drawn to a neighbour it
-   * comes near (see snapBeside).
+   * comes near (see snapBeside). With the switch off (EditorState.snap) it is drawn to neither,
+   * but a tower or a gatehouse is still set into a wall; Alt held then draws it to them.
    */
   function settled(b: Building, x: number, y: number, fresh = true): { b: Building; road: RoadLine | null; into: Building[] } {
-    if (s.alt) return { b, road: null, into: [] };
+    const on = useEditor.getState().snap.buildings;
+    if (on && s.alt) return { b, road: null, into: [] };
     const sc = scaleAt(y);
     if (fresh && isWallJoint(b)) {
       const on = ontoWall(b, allBuildings(), sc, x, y);
@@ -77,6 +79,7 @@ export function buildingTool(s: Session) {
       const on = astrideRoad(b, roadLines(), sc, x, y);
       if (on) return { b: on, road: null, into: [] };
     }
+    if (!snaps(on, s.alt)) return { b, road: null, into: [] };
     const snap = snapToRoad(b, roadLines(), sc, x, y);
     if (snap) {
       const row = settleBeside(snap.b, snap.road, snap.side, snap.along, sc, (c) => !whyNot(c)) ?? snap.b;
@@ -337,7 +340,7 @@ export function buildingTool(s: Session) {
     // (a wall being laid is done when the wall is put down: another kind taken up, the plots, another tool)
     if (wall.laying() && (st.tool !== 'building' || !wall.active())) wall.done();
     // (the shape of the next one changed, in the options or by a turn: its ghost is of the new shape where the pointer is)
-    if ((st.buildingShape !== was.buildingShape || st.buildingInHand !== was.buildingInHand || st.buildingPick !== was.buildingPick || st.plotShape !== was.plotShape || st.plotInHand !== was.plotInHand || st.plot !== was.plot) && st.tool === 'building' && s.pointer.inside && !s.drag) hover(s.pointer.x, s.pointer.y);
+    if ((st.buildingShape !== was.buildingShape || st.buildingInHand !== was.buildingInHand || st.buildingPick !== was.buildingPick || st.plotShape !== was.plotShape || st.plotInHand !== was.plotInHand || st.plot !== was.plot || st.snap !== was.snap) && st.tool === 'building' && s.pointer.inside && !s.drag) hover(s.pointer.x, s.pointer.y);
   });
   useDoc.subscribe((d, was) => {
     if (d.doc.areas !== was.doc.areas) mark();

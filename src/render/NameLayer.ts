@@ -7,7 +7,7 @@ import type { WorldLayer } from './MapRenderer';
 import type { StylePreset } from './styles';
 import type { LabelLayer } from './TerritoryLayer';
 import { TextLabel } from './TextLabel';
-import { sampleSpline } from '../model/curves';
+import { pathLine } from '../model/curves';
 
 interface Entry {
   kind: 'object' | 'path';
@@ -256,7 +256,7 @@ const defaultOffset = (h: number, size: number): Vec2 => [0, h / 2 + size * 0.95
 
 /** How far along a river or road (0–1) the point nearest a map point is. */
 export function pathFraction(p: PathFeature, x: number, y: number): number {
-  const pts: Vec2[] = sampleSpline(p.points, 1, false, 2);
+  const pts: Vec2[] = pathLine(p, 1, 2);
   let total = 0;
   let best = Infinity;
   let at = 0;
@@ -273,7 +273,7 @@ export function pathFraction(p: PathFeature, x: number, y: number): number {
 
 /** Where along a river or road its name goes: the point `nameAt` of the way, its direction there (never upside down), and its length. */
 export function pathAnchor(p: PathFeature): { x: number; y: number; rotation: number; length: number } {
-  const pts: Vec2[] = sampleSpline(p.points, 1, false, 2);
+  const pts: Vec2[] = pathLine(p, 1, 2);
   let total = 0;
   const cum = [0];
   for (let i = 1; i < pts.length; i++) {

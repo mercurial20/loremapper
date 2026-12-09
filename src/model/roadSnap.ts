@@ -1,4 +1,4 @@
-import { curveNear, sampleSpline } from './curves';
+import { curveNear, pathLine } from './curves';
 import type { PathFeature, Vec2 } from './types';
 
 /*
@@ -43,7 +43,7 @@ export function roadSnapAt(roads: Iterable<PathFeature>, p: Vec2, radius: number
       end = { at: [at[0] + back, at[1]], id: q.id, end: d0 <= d1 ? 'start' : 'end', d: de };
     }
     if (end) continue;
-    const curve = sampleSpline(q.points, zoom);
+    const curve = pathLine(q, zoom);
     for (let i = 1; i < curve.length; i++) {
       const [ax, ay] = curve[i - 1];
       const dx = curve[i][0] - ax;

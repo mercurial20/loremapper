@@ -2,7 +2,7 @@ import { polygonCentroid } from '../../core/math';
 import { formatHeight, formatLength } from '../../core/units';
 import { editor } from '../../editor/Editor';
 import { TERRITORY_TYPE_LABELS } from '../../model/types';
-import { sampleSpline } from '../../model/curves';
+import { pathLine } from '../../model/curves';
 import { useDoc } from '../../store/docStore';
 import { useEditor } from '../../store/editorStore';
 import { formatPlace } from '../format';
@@ -42,7 +42,7 @@ export function ViewerInfo() {
   if (ref.kind === 'path') {
     const p = doc.paths[ref.id];
     if (!p) return null;
-    const pts = sampleSpline(p.points, 1, false, 2);
+    const pts = pathLine(p, 1, 2);
     let len = 0;
     for (let i = 1; i < pts.length; i++) len += geo.distanceKm(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]);
     return (

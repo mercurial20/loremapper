@@ -8,7 +8,7 @@ import { labelGroup, labelStyle, mapLong, MIN_ICON_PX, MIN_NAME_PX, objectNameGr
 import { besidePath, pathAnchor } from '../../../render/NameLayer';
 import { isOpenWater } from '../../../terrain/lakes';
 import type { StylePreset } from '../../../render/styles';
-import { outlineCurve, sampleSpline } from '../../../model/curves';
+import { outlineCurve, pathLine } from '../../../model/curves';
 import { useDoc } from '../../../store/docStore';
 import { useEditor } from '../../../store/editorStore';
 import { editor } from '../../Editor';
@@ -88,7 +88,7 @@ export function drawVectors(p: Painter, style: StylePreset, opts: VectorOptions)
     ctx.lineJoin = 'round';
     // (rivers are water: they come with the terrain)
     for (const path of Object.values(doc.paths).filter((x) => !x.hidden && x.points.length >= 2 && x.kind === kind)) {
-      const pts = sampleSpline(path.points, p.cell, false, 4);
+      const pts = pathLine(path, p.cell, 4);
       const runs = p.runs(pts);
       const w = Math.max(path.width * p.cell, 1.2 * u);
       ctx.strokeStyle = path.color;

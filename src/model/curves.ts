@@ -3,7 +3,8 @@ import type { Vec2 } from './types';
 
 /*
  * The line a feature's points stand for. A path, a crest or an outline drawn by hand is kept as
- * a few points; what is drawn, measured, picked and carved is the smooth curve through them.
+ * a few points; what is drawn, measured, picked and carved is the smooth curve through them, or,
+ * for a road laid straight, the straight lines from point to point (see pathLine).
  * (How that curve is then dashed, dotted and stroked is the picture's: render/vectorGeometry.)
  */
 
@@ -15,6 +16,26 @@ export function sampleSpline(points: Vec2[], zoom: number, closed = false, pxSte
   const segs = closed ? points.length : points.length - 1;
   const perSeg = Math.max(2, Math.min(48, Math.ceil((len * zoom) / pxStep / Math.max(1, segs))));
   return catmullRom(points, perSeg, closed);
+}
+
+/** Straight lines from point to point, each cut into pieces of about `pxStep` screen pixels (as many as sampleSpline gives a curve), so what walks along a line walks along it alike. */
+export function sampleStraight(points: Vec2[], zoom: number, pxStep = 5): Vec2[] {
+  if (points.length < 2) return points.slice();
+  let len = 0;
+  for (let i = 1; i < points.length; i++) len += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+  const perSeg = Math.max(2, Math.min(48, Math.ceil((len * zoom) / pxStep / (points.length - 1))));
+  const out: Vec2[] = [points[0]];
+  for (let i = 1; i < points.length; i++) {
+    const [ax, ay] = points[i - 1];
+    const [bx, by] = points[i];
+    for (let k = 1; k <= perSeg; k++) out.push([ax + ((bx - ax) * k) / perSeg, ay + ((by - ay) * k) / perSeg]);
+  }
+  return out;
+}
+
+/** The line of a path, to draw, measure, pick or build by: the smooth curve through its points, or for a road laid straight (`corners`) the straight lines between them. */
+export function pathLine(p: { points: Vec2[]; corners?: boolean }, zoom: number, pxStep = 5): Vec2[] {
+  return p.corners ? sampleStraight(p.points, zoom, pxStep) : sampleSpline(p.points, zoom, false, pxStep);
 }
 
 /** The rectangle a line's points lie in and how far its curve may swing past them (a part of the longest step between two): kept by the points, which are others once the line is changed. */

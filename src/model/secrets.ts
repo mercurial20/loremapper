@@ -1,5 +1,5 @@
 import { pointInPolygon } from '../core/math';
-import { outlineCurve, sampleSpline } from './curves';
+import { outlineCurve, pathLine } from './curves';
 import type { MapDocument, PathFeature, Territory, Vec2 } from './types';
 
 /*
@@ -120,7 +120,7 @@ function bordersForPlayers(paths: MapDocument['paths'], territories: MapDocument
  * none): it is then no border of anything they know.
  */
 function cutForPlayers(p: PathFeature, secret: Land[], known: Land[], reach: number): PathFeature[] | null {
-  const pts = sampleSpline(p.points, 1, false, 2);
+  const pts = pathLine(p, 1, 2);
   const n = pts.length - 1;
   if (n < 1) return null;
   const gone: boolean[] = [];

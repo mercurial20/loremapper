@@ -1,5 +1,5 @@
 import { smoothstep } from '../core/math';
-import { sampleSpline } from '../model/curves';
+import { pathLine } from '../model/curves';
 import { roadWidthM } from '../model/roads';
 import { CoverLayer } from '../render/CoverLayer';
 import type { MapRenderer } from '../render/MapRenderer';
@@ -197,7 +197,7 @@ class CoverObjects {
       // is drawn, see onWay)
       const half = p.kind === 'river' ? -(p.width / 2 + RIVER_REACH_M / cellM) : (roadWidthM(p) / 2 + ROAD_VERGE_M) / cellM;
       // (a road is narrow: its line is followed more closely than a river's)
-      const pts = sampleSpline(p.points, p.kind === 'river' ? 8 : 24, false, 6);
+      const pts = pathLine(p, p.kind === 'river' ? 8 : 24, 6);
       for (let i = 1; i < pts.length; i++) {
         const [ax, ay] = pts[i - 1];
         const [bx, by] = pts[i];

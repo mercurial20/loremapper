@@ -103,6 +103,8 @@ export interface PathFeature {
   settlement?: string;
   /** Roads: led between settlements by the generator (see editor/village.ts): a stretch of it may be raised to a greater class when a greater road takes its way. */
   link?: boolean;
+  /** Roads: laid straight from point to point, a corner at each (default: a smooth curve through them; see pathLine in model/curves.ts). */
+  corners?: boolean;
 }
 
 /** How a source's water ended: in the sea, a lake, a lake of its own with no outflow, … */

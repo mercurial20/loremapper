@@ -8,7 +8,7 @@ import { ItemNameStyle } from '../NameStyles';
 import { useDoc } from '../../../store/docStore';
 import { useEditor } from '../../../store/editorStore';
 import { useViewInfo } from '../../../store/viewInfo';
-import { sampleSpline } from '../../../model/curves';
+import { pathLine } from '../../../model/curves';
 import { ColorField, Hint, MeasureField, Select, Slider, TextField, Toggle } from '../../controls/controls';
 import { useTranslation } from 'react-i18next';
 import { t } from '../../../i18n';
@@ -35,7 +35,7 @@ export function PathInspector({ p }: { p: PathFeature }) {
   const tribs = p.kind === 'river' ? tributaries(useDoc.getState().doc.paths, p.id) : [];
   const span = editor.model ? mapSpan(editor.model.W, editor.model.H) : 1000;
   let len = 0;
-  const pts = sampleSpline(p.points, 1, false, 2);
+  const pts = pathLine(p, 1, 2);
   for (let i = 1; i < pts.length; i++) len += g.distanceKm(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]);
   return (
     <>
@@ -165,6 +165,7 @@ export function PathInspector({ p }: { p: PathFeature }) {
             onChange={(v) => upd({ surface: v }, 'surface')}
           />
           <Hint>{t('From afar a road is a line no thicker than its class allows (trails fade out first); close up, once it is a few pixels wide, it is drawn as itself, as wide as it truly is.')}</Hint>
+          <Toggle label={t('Straight from point to point')} hint={t('A corner at each of its points, the road straight between them; off, a smooth curve through them')} checked={!!p.corners} onChange={(v) => upd({ corners: v || undefined }, 'corners')} />
         </>
       ) : (
         // a river from a source is as wide as the water it carries, and runs the way the water does

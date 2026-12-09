@@ -1,7 +1,7 @@
 import { track } from '../analytics';
 import { t } from '../i18n';
 import type { Rect } from '../model/areas';
-import { outlineCurve, sampleSpline } from '../model/curves';
+import { outlineCurve, pathLine } from '../model/curves';
 import { patchTerritory, realmPieces } from '../model/realms';
 import type { Thing, ThingKind } from '../model/secrets';
 import type { MapDocument } from '../model/types';
@@ -60,7 +60,7 @@ export function shapesOf(doc: MapDocument, thing: Thing): FogShape[] {
   if (thing.kind === 'path') {
     const p = doc.paths[thing.id];
     if (!p || p.points.length < 2) return [];
-    return [{ kind: 'line', points: sampleSpline(p.points, 1, false, 4), reach: p.width / 2 + MARGIN }];
+    return [{ kind: 'line', points: pathLine(p, 1, 4), reach: p.width / 2 + MARGIN }];
   }
   if (thing.kind === 'object') {
     const o = doc.objects[thing.id];

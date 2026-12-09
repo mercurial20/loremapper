@@ -3,7 +3,7 @@ import { t } from '../i18n';
 import { withName } from '../model/settlements';
 import { BUILDING_MAX_M, buildingsOf, fitShape, groundUnder, holds, isWall, withBuildings, type Building, type BuildingShape, type Scale } from '../model/buildings';
 import { GAP_M, HAND_GAP_M, refusal, rowAlong, runOf, type Refusal, type RoadLine } from '../model/buildingRules';
-import { sampleSpline } from '../model/curves';
+import { pathLine } from '../model/curves';
 import { planOf, plotsOf, withPlots, type Plot } from '../model/plots';
 import { roadWidthM } from '../model/roads';
 import type { AreaKind, DetailArea, MapDocument, PathFeature } from '../model/types';
@@ -61,7 +61,7 @@ export function roadLines(): RoadLine[] {
 
 /** A road as buildings see it: the line as it is drawn, in steps of a couple of metres where the road's points allow, and half its true breadth. */
 export function roadLineOf(p: PathFeature): RoadLine {
-  return { id: p.id, pts: sampleSpline(p.points, 2.5 * editor.model!.geo.kmPerCellY * 1000) as [number, number][], halfM: roadWidthM(p) / 2 };
+  return { id: p.id, pts: pathLine(p, 2.5 * editor.model!.geo.kmPerCellY * 1000) as [number, number][], halfM: roadWidthM(p) / 2 };
 }
 
 let allOf: { areas: MapDocument['areas']; all: Building[] } | null = null;

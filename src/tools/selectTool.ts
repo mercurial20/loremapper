@@ -23,7 +23,7 @@ import { riverSnapAt } from '../terrain/riverSnap';
 import { hitAbove, hitAny, hitPath, hitVertex, insertionIndex, lineDistance, nearX, objectHandleHit } from './hitTest';
 import type { BuildingTool } from './buildingTool';
 import type { PointerLook } from './pointerLook';
-import { BUILDING_PICK_PX, riverSnapRadius, ROAD_SNAP_PX } from './reach';
+import { BUILDING_PICK_PX, riverSnapRadius, ROAD_SNAP_PX, snaps } from './reach';
 import type { Gesture, Session } from './session';
 import { t } from '../i18n';
 
@@ -435,7 +435,7 @@ export function selectTool(s: Session, look: PointerLook, building: BuildingTool
     const pts = item.points.slice();
     // (a road's point dragged near another road stands on it, as when the road is drawn; Alt: where the pointer is)
     const geo = editor.model!.geo;
-    const road = d.ref.kind === 'path' && (item as PathFeature).kind === 'road' && !s.alt && doc.systemLayers[pathLayerOf('road')].visible;
+    const road = d.ref.kind === 'path' && (item as PathFeature).kind === 'road' && snaps(useEditor.getState().snap.roads, s.alt) && doc.systemLayers[pathLayerOf('road')].visible;
     const snap = road ? roadSnapAt(Object.values(doc.paths), [x, y], ROAD_SNAP_PX / editor.zoom, editor.zoom, item.id, (ref, at) => ref + geo.deltaX(ref, at)) : null;
     if (d.ref.kind === 'path' && (item as PathFeature).kind === 'road') s.overlay().set({ snap: snap ? snap.at : null });
     pts[d.index] = [nearX(geo, item.points[0][0], snap ? snap.at[0] : x), snap ? snap.at[1] : y];

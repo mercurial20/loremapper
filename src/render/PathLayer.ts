@@ -3,7 +3,7 @@ import { roadClass, roadLook, roadRank, roadSurface, roadWidthM } from '../model
 import type { MapDocument, PathFeature, RoadSurface, Vec2 } from '../model/types';
 import type { WorldLayer } from './MapRenderer';
 import { hexToNumber, type StylePreset } from './styles';
-import { sampleSpline } from '../model/curves';
+import { pathLine } from '../model/curves';
 import { RoadStrip } from './roadStrip';
 import { riverDistance } from '../terrain/riverField';
 import type { TileGrid } from '../terrain/TileGrid';
@@ -311,7 +311,7 @@ export class PathLayer implements WorldLayer {
       // (a lane seen from so far that it does not show is not laid out at all)
       if (alpha <= 0.01 && look.surface <= 0) return;
     }
-    const pts = sampleSpline(p.points, zoom);
+    const pts = pathLine(p, zoom);
     if (look && look.surface > 0) {
       // (asphalt is a made thing, ruled as it is: it stays flat)
       if (this.sheet && roadSurface(p) !== 'asphalt') this.drawStrip(e, pts, look.surface);
