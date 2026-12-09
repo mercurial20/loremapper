@@ -78,6 +78,9 @@ const NEW_TOWN_LEAST_M = 55;
 /** The new town's street goes on this far past the new town's own wall, metres: through a gate. */
 const NEW_TOWN_GATE_M = 45;
 const SUBURB_CHANCE = 0.6;
+/** A town that grew fast into its stage walled this much of the way from its old core to its edge before it outgrew its wall; and how likely each of its gates then has a suburb before it. */
+const OUTGROWN = 0.45;
+const OUTGROWN_SUBURB_CHANCE = 0.9;
 const SUBURB_M: [number, number] = [110, 280];
 /** A suburb of so many houses has a chapel of its own; and its inn stands within so many metres of the gate. */
 const SUBURB_CHAPEL_FROM = 22;
@@ -377,6 +380,68 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   // ---- the wall, about the town's middle: a ring on open ground, drawn in where water or a cliff is near (laid out now,
   // built when the streets out of the square are laid: they go through it, each by a gate, and so reach past it)
   const bend = [rnd() * 6.28, rnd() * 6.28];
+  /**
+   * The line of a wall on level ground, about a round of 1 (its area that of the round). No town's wall is a round, and
+   * hardly one an even oval: a wall went round what the town was when it was built, and a town grew out along its roads
+   * and its water, more on one side than the other. Its market, where it began, seldom stands in the middle of its wall
+   * (Nördlingen and the bastides are the few rounds; Cologne's is a half round on the Rhine, York's, Chester's and
+   * Carcassonne's are lopsided, many a town's an egg or a D). So: an oval, longer along the way the town lies, by as
+   * much as half again; its middle off the market, by a fifth or so, any way; and a lump here and a flat there. Drawn by
+   * chances of its own, so the rest of the plan stands as it stood.
+   */
+  const shapeRnd = runOf(env.seed + '-town-wall');
+  const long = 1 + 0.5 * shapeRnd();
+  const offAt = shapeRnd() * 2 * Math.PI;
+  const offCentre = 0.06 + 0.16 * shapeRnd();
+  const lumps = [shapeRnd() * 6.28, shapeRnd() * 6.28, shapeRnd() * 6.28];
+  const wallShape = (a: number): number => {
+    const c = Math.cos(a - rot);
+    const n = Math.sin(a - rot);
+    const oval = Math.sqrt(long) / Math.sqrt(c * c + long * long * n * n);
+    return oval * (1 + offCentre * Math.cos(a - offAt)) * (1 + 0.07 * Math.sin(2 * a + bend[0]) + 0.06 * Math.sin(3 * a + bend[1]) + 0.04 * Math.sin(5 * a + lumps[0]));
+  };
+  /** How far the ground falls below a wall's middle before the wall stands there, metres, the least the brow is looked for at, and more. */
+  const BROW_DROPS = [3, 5, 8, 12, 17, 24, 33, 45];
+  /**
+   * Where a wall of about `far` metres goes round a height: on each of `count` rays about its middle, how far out the
+   * ground has fallen so far below the middle that the wall stands at the brow, the fall chosen so the wall holds as
+   * much as a wall of `far` would (no more than half again so far out, no nearer than half). Null: the middle is on no
+   * height (the ground falls away on less than half its sides), and the wall goes by its shape on level ground.
+   */
+  const browOf = (far: number, [ou, ov]: [number, number], count: number): number[] | null => {
+    const g0 = env.groundAt(cx + ou / s.mx, cy + ov / s.my);
+    const top = far * 1.5;
+    const reach: number[][] = [];
+    for (let k = 0; k < count; k++) {
+      const a = (k / count) * 2 * Math.PI;
+      const row = BROW_DROPS.map(() => Infinity);
+      let j = 0;
+      for (let r = 30; r <= top && j < BROW_DROPS.length; r += 6) {
+        const x = cx + (ou + Math.cos(a) * r) / s.mx;
+        const y = cy + (ov + Math.sin(a) * r) / s.my;
+        if (env.wetAt(x, y) || !env.inPlace(x, y)) break;
+        const fall = g0 - env.groundAt(x, y);
+        while (j < BROW_DROPS.length && fall >= BROW_DROPS[j]) row[j++] = r;
+      }
+      reach.push(row);
+    }
+    // (the least fall at which the wall holds as much as it would on level ground)
+    let pick = -1;
+    for (let j = 0; j < BROW_DROPS.length && pick < 0; j++) {
+      const rs = reach.map((row) => Math.min(row[j], top)).sort((p, q) => p - q);
+      if (rs[Math.floor(rs.length / 2)] >= far * 0.85) pick = j;
+    }
+    if (pick < 0) pick = BROW_DROPS.length - 1;
+    const falls = reach.filter((row) => row[pick] < top).length;
+    if (falls < count * 0.5) return null;
+    // (the brow, a little within it, smoothed over the neighbouring rays: the wall goes round the hill's shoulder, not into every gully)
+    const raw = reach.map((row) => Math.max(far * 0.5, Math.min(top, row[pick] - 8)));
+    return raw.map((_, k) => {
+      let sum = 0;
+      for (let d = -3; d <= 3; d++) sum += raw[(k + d + count) % count];
+      return sum / 7;
+    });
+  };
   /** The corners of a wall that stand on the shore of broad water: between two of them no wall is built (see layRing). */
   const onShore = new Set<[number, number]>();
   /**
@@ -392,11 +457,13 @@ export function planTown(env: VillageEnv): VillagePlan | null {
     const count = Math.max(48, Math.round((2 * Math.PI * far) / WALL_RAY_M));
     const line: [number, number][] = [];
     const shore: boolean[] = [];
+    // (a town on a height walls the height: its wall goes round by the brow, where the ground begins to fall away)
+    const brow = shape ? null : browOf(far, [ou, ov], count);
     for (let k = 0; k < count; k++) {
       const a = (k / count) * 2 * Math.PI;
       const at = (r: number): [number, number] => [cx + (ou + Math.cos(a) * r) / s.mx, cy + (ov + Math.sin(a) * r) / s.my];
-      // (no town's wall is a round: it runs farther out here and nearer there, as the town grew)
-      const most = far * (shape ? shape(a) : 1 + 0.1 * Math.sin(2 * a + bend[0]) + 0.07 * Math.sin(3 * a + bend[1]));
+      // (no town's wall is a round: it runs farther out here and nearer there, as the town grew, see wallShape)
+      const most = brow ? brow[k] : far * (shape ? shape(a) : wallShape(a));
       let r = 60;
       let water = false;
       for (; r < most; r += 4) {
@@ -510,13 +577,16 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   const razed: [number, number][][] = [];
   const isWalled = env.walls ?? rnd() < 0.6;
   // (a stage's wall stood where a town of that size has it, and well within the town's own)
+  // (a town that grew fast into its stage outgrew its wall before it could build a new one: the wall goes round the town
+  // it was, and the rest of it lies outside, along the roads out of its gates)
+  const ownFar = history.boomed ? CORE_M + (TOWN_M - CORE_M) * OUTGROWN + WALL_OUT_M : WALL_M;
   const stageRing = (stage: TownSize, within: [number, number][] | null): [number, number][] | null => {
-    const far = Math.min(SIZES[stage].town + WALL_OUT_M, WALL_M * 0.78);
+    const far = Math.min(SIZES[stage].town + WALL_OUT_M, ownFar * 0.78);
     if (far < CORE_M * 0.8) return null;
     const ring = layRing(far);
     return ring && (!within || ring.filter((p) => insideM(within, ...p)).length > ring.length * 0.9) ? ring : null;
   };
-  const ownWall = isWalled ? ((chief && layAlong(chief)) ?? layRing(WALL_M)) : null;
+  const ownWall = isWalled ? ((chief && layAlong(chief)) ?? layRing(ownFar)) : null;
   for (const old of history.walls) {
     const ring = old.wall === 'standing' && !ownWall ? null : stageRing(old.stage, ownWall);
     if (ring) (old.wall === 'standing' ? walled : razed).push(ring);
@@ -540,7 +610,7 @@ export function planTown(env: VillageEnv): VillagePlan | null {
    */
   const newTownArm = walled.length && !chief && (env.newTown ?? rnd() < NEW_TOWN_CHANCE[env.size ?? 'town'] + (history.boomed ? 0.2 : -0.15)) ? Math.floor(rnd() * 4) : -1;
   const newTownM = newTownArm < 0 ? 0 : (NEW_TOWN_M[0] + rnd() * (NEW_TOWN_M[1] - NEW_TOWN_M[0])) * Math.sqrt(grown);
-  const beyond = (arm = -2): number => (!walled.length ? 0 : arm === newTownArm ? WALL_M + newTownM : WALL_M + (rnd() < SUBURB_CHANCE ? (SUBURB_M[0] + rnd() * (SUBURB_M[1] - SUBURB_M[0])) * Math.sqrt(grown) : 45));
+  const beyond = (arm = -2): number => (!walled.length ? 0 : arm === newTownArm ? WALL_M + newTownM : WALL_M + (rnd() < (history.boomed ? OUTGROWN_SUBURB_CHANCE : SUBURB_CHANCE) ? (SUBURB_M[0] + rnd() * (SUBURB_M[1] - SUBURB_M[0])) * Math.sqrt(grown) : 45));
   /** Whether a point of the world lies within so many metres of the wall's line. */
   const byWall = (x: number, y: number, within: number): boolean => {
     const [u, v] = mOf(x, y);
@@ -636,6 +706,36 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   // (the wall is there from now on: lanes end at it. Where a street out of the square goes through it there is a gate: the
   // corner nearest the crossing is moved to it, before any lane is laid, for a lane ends at the wall as it will stand)
   rings = walled;
+  // (a street out of the square that ends within the wall, or at it, where the wall runs farther out than the street was
+  // laid (an oval's long side, an egg's broad end), goes on straight through it, a gate, and on past it: no gate opens on nothing)
+  if (rings.length && !chief)
+    for (const arm of arms) {
+      if (!arm) continue;
+      const st = streets.find((o) => o.id === arm.id);
+      if (!st || st.points.length < 2) continue;
+      const end = st.points[st.points.length - 1];
+      const before = st.points[st.points.length - 2];
+      if (withinWall(...end) === 0 && !byWall(end[0], end[1], 20)) continue;
+      const [eu, ev] = mOf(...end);
+      const [bu, bv] = mOf(...before);
+      const way = Math.atan2(ev - bv, eu - bu);
+      let go = 0;
+      for (let d = 4; d < 600; d += 4) {
+        const x = cx + (eu + Math.cos(way) * d) / s.mx;
+        const y = cy + (ev + Math.sin(way) * d) / s.my;
+        if (env.wetAt(x, y) || !env.inPlace(x, y)) break;
+        if (withinWall(x, y) === 0 && !byWall(x, y, 20)) {
+          go = d + NEW_TOWN_GATE_M;
+          break;
+        }
+      }
+      if (!go) continue;
+      const to: [number, number] = [cx + (eu + Math.cos(way) * go) / s.mx, cy + (ev + Math.sin(way) * go) / s.my];
+      if (!env.inPlace(...to) || env.wetAt(...to)) continue;
+      st.points = [...st.points, to];
+      arm.pts = lineOf(st, s).pts;
+      for (const q of arm.pts) toLaid(mOf(...q));
+    }
   /** The corners of a new town's wall that are the old wall's own: between two of them the wall is the old one, built with it (see the new town, below). */
   const shared = new Set<[number, number]>();
   /** Which of a wall's corners are gates, and which way the street goes through each: found for a wall, its corners moved to the crossings or new ones set in (see within). */
@@ -903,7 +1003,8 @@ export function planTown(env: VillageEnv): VillagePlan | null {
       // (of the street and the square at hand, the nearer that may be led to straight)
       if (near) {
         for (const one of [near, near === bySquare ? byStreet : bySquare.d < LANE_GAP_M ? bySquare : null]) if (!to && one && clearWay(end, one.at, one === bySquare)) to = one.at;
-      } else if (!st.main) {
+      } else if (!st.main || withinWall(...end) > 0) {
+        // (a street out of the square that stopped within the walls, short of the gate, is as blind as a lane: led on the same way)
         const one = ahead();
         to = one && clearWay(end, one) ? one : null;
         if (!to && farM(...end) < TOWN_M * INNER_SHARE) {
