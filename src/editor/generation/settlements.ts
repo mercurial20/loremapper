@@ -55,15 +55,48 @@ export function scatterSettlements(model: TerrainModel, count: number, region: G
   const rnd = mulberry32(seed ^ 0x9e3779b9);
   const size = Math.max(2.5, Math.min(region.w, region.h) / 48);
 
-  // ---- the realms: their land on the plan's grid, traced
+  // ---- the realms: their land traced on a grid of up to 1024 cells across, the plan's owner of each
+  // (the plan's grid is a couple of kilometres a cell: traced on it, a border ran out to sea and
+  // across the land a cell in from the coast; on the finer grid it keeps to the coast)
   const territories: Territory[] = [];
   const realmIds: string[] = [];
   const long = Math.max(region.w, region.h);
   const { owner, gw, gh, step, x0, y0 } = plan.grid;
+  const fs = Math.max(1, Math.ceil(long / 1024));
+  const fw = Math.ceil(region.w / fs);
+  const fh = Math.ceil(region.h / fs);
+  const whose = new Int16Array(fw * fh).fill(-1);
+  for (let j = 0; j < fh; j++) {
+    for (let i = 0; i < fw; i++) {
+      const x = region.x0 + (i + 0.5) * fs;
+      const y = region.y0 + (j + 0.5) * fs;
+      if (model.landHeightAt(geo.wrapX(x), Math.min(y, geo.H - 1)) <= sea || isLake(model.lake.get(Math.floor(geo.wrapX(x)), Math.min(Math.floor(y), geo.H - 1)))) continue;
+      // (the plan's cell it lies in, or the nearest of its land about it, where the coast is finer than the plan's cells)
+      const gi = Math.floor((x - x0) / step);
+      const gj = Math.floor((y - y0) / step);
+      let o = -1;
+      for (let r = 0; r <= 2 && o < 0; r++) {
+        let best = Infinity;
+        for (let dj = -r; dj <= r; dj++) {
+          for (let di = -r; di <= r; di++) {
+            const a = gi + di;
+            const b = gj + dj;
+            if (a < 0 || b < 0 || a >= gw || b >= gh || owner[b * gw + a] < 0) continue;
+            const d = Math.hypot(x0 + (a + 0.5) * step - x, y0 + (b + 0.5) * step - y);
+            if (d < best) {
+              best = d;
+              o = owner[b * gw + a];
+            }
+          }
+        }
+      }
+      whose[j * fw + i] = o;
+    }
+  }
   plan.realms.forEach((_, r) => {
-    const mask = new Uint8Array(gw * gh);
-    for (let k = 0; k < mask.length; k++) if (owner[k] === r) mask[k] = 1;
-    const outer = outerRings(mask, gw, gh);
+    const mask = new Uint8Array(fw * fh);
+    for (let k = 0; k < mask.length; k++) if (whose[k] === r) mask[k] = 1;
+    const outer = outerRings(mask, fw, fh);
     if (!outer.length) {
       realmIds.push('');
       return;
@@ -71,11 +104,11 @@ export function scatterSettlements(model: TerrainModel, count: number, region: G
     const biggest = -ringArea(outer[0]);
     const name = makeName('realm', rnd);
     const color = REALM_COLORS[r % REALM_COLORS.length];
-    const kept = outer.filter((ring) => -ringArea(ring) >= Math.max(6, biggest * 0.004));
+    const kept = outer.filter((ring) => -ringArea(ring) >= Math.max(24, biggest * 0.0005));
     const realm = kept.length > 1 ? uid('realm-') : undefined;
     realmIds.push(realm ?? '');
     kept.forEach((ring, k) => {
-      const pts = simplifyPath(ring, 0.7).map(([x, y]) => [x0 + x * step, y0 + y * step] as Vec2);
+      const pts = simplifyPath(ring, 0.8).map(([x, y]) => [region.x0 + x * fs, region.y0 + y * fs] as Vec2);
       if (pts.length < 3) return;
       const t: Territory = {
         id: uid('terr-'),
@@ -88,7 +121,7 @@ export function scatterSettlements(model: TerrainModel, count: number, region: G
         borderStyle: 'solid',
         borderWidth: 1.6,
         showLabel: k === 0,
-        labelSize: Math.min(long / 38, Math.max(long / 140, Math.sqrt(-ringArea(ring)) * step * 0.09)),
+        labelSize: Math.min(long / 38, Math.max(long / 140, Math.sqrt(-ringArea(ring)) * fs * 0.09)),
         labelPos: null,
         description: '',
         hidden: false,

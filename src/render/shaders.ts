@@ -960,10 +960,37 @@ void main() {
     }
     rise -= uSea;
     float coastSlope = max(rise, 0.0) / (reachC * cellM);
+    // How far the water truly is. The height over the sea divided by the ground's slope tells it
+    // only where the shore falls evenly: on a low and uneven islet every hummock read as a few
+    // metres from the water, and the whole islet was drawn a beach (in a place, where the ground is
+    // rougher, shingle). So the ground is looked at round about, rings farther and farther out;
+    // where none of a ring lies under the sea (by more than the fretting could move it), the water
+    // is at least three quarters as far as that ring (a cove may lie between its eight looks).
+    if (shoreM > 0.0) {
+      float wetBy = 0.8 * fretAmp + 0.5;
+      bool fineHere = uFineOn > 0.5 && uPatScale.y == 1.0 && px <= 0.7 && dry <= 0.0;
+      float farM = 0.0;
+      for (int r = 0; r < 4; r++) {
+        float rm = (r == 0 ? 0.15 : r == 1 ? 0.35 : r == 2 ? 0.7 : 1.4) * reachC * cellM;
+        float lowest = 1e9;
+        for (int k = 0; k < 8; k++) {
+          float a = float(k) * 0.785398 + float(r) * 0.39;
+          vec2 at = w + vec2(cos(a), sin(a)) * rm / cellM;
+          // (the fine tiles' ground where they are, as the shore is drawn from it: an islet smaller
+          // than the map's cells is not in the cells at all)
+          float g = fineHere ? fineHeight(at) : -1e9;
+          if (g < -1e7) g = hSmoothGrad(at).x;
+          lowest = min(lowest, g - uSea);
+        }
+        if (lowest < wetBy) break;
+        farM = 0.75 * rm;
+      }
+      shoreM = max(shoreM, farM);
+    }
     // a beach where the shore is gentle; a cliff where it is steep (each fading into shingle between)
     float gentle = 1.0 - smoothstep(0.04, 0.1, coastSlope);
     float steep = smoothstep(0.18, 0.4, coastSlope + (sn - 0.5) * 0.1);
-    float breadth = mix(18.0, 55.0, sn) * mix(1.4, 0.8, smoothstep(0.0, 0.05, coastSlope));
+    float breadth = mix(18.0, 50.0, sn) * mix(1.2, 0.8, smoothstep(0.0, 0.05, coastSlope));
     float seen = smoothstep(0.6, 2.5, breadth / pxM);
     // the beach: sand up to its breadth from the water and no higher than a storm throws it
     float onBeach = (1.0 - smoothstep(0.7 * breadth, breadth, shoreM)) * (1.0 - smoothstep(3.0, 5.0, s));
