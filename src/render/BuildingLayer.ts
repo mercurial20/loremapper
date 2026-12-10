@@ -449,26 +449,49 @@ export class Part {
   }
 }
 
-/** What is drawn of a place: its plots, its buildings' mass, and their roofs and shadows piece by piece (see buildingPieces.ts). */
+/** The sheets a place is drawn in: its plots, its buildings' mass from afar, their roofs with their shadows close up. */
+type Sheet = 'plots' | 'mass' | 'roofs';
+const SHEETS: readonly Sheet[] = ['plots', 'mass', 'roofs'];
+
+/** A place's sheet is made while the place lies within this share of the view's size about it: a little ahead of the view as it moves. */
+const MAKE_AHEAD = 0.5;
+/** A sheet of a place not wanted near the view for this long, ms, is let go of. */
+const LET_GO_MS = 15_000;
+/** How long a frame spends making the sheets newly wanted, ms; the rest follow in the frames after (a picture drawn to be kept makes all it shows at once). */
+const MAKE_MS = 10;
+
+/**
+ * What is drawn of a place: its plots, its buildings' mass, and their roofs and shadows piece by
+ * piece (see buildingPieces.ts). Each sheet of it is made when it is first to be drawn near the
+ * view, and let go of when it has not been for a while: a map of 700 places held the meshes of
+ * them all, some 140 MB on the page and as much on the graphics card, for the few on the screen.
+ */
 interface Group {
   content: unknown;
+  /** Where the place lies, cells of the world. */
+  area: Box;
   /** Its buildings and its plots as they are drawn. */
   buildings: Record<string, Building>;
   plotsOf: Record<string, Plot>;
   grid: PieceGrid;
-  /** Where all that is drawn of it lies, cells of the world (null: nothing is), and whether any of it was on the screen at the last frame. */
-  box: Box | null;
+  /** Where all that is drawn of it lies, cells of the world: its place, and what is made of it; and whether any of it was on the screen at the last frame. */
+  box: Box;
   near: boolean;
+  /** When each sheet made was last wanted (performance.now()); a sheet absent is not made. */
+  made: Partial<Record<Sheet, number>>;
   plots: Part;
   mass: Part;
   pieces: Map<number, { roofs: Part; shadows: Part }>;
 }
 
-/** Where all that is drawn of a place lies: the rectangle that holds its plots, its buildings' mass and every piece of them. */
-function bounds(group: Group): Box | null {
-  let out: Box | null = null;
+/** Where a place lies, cells of the world. */
+const areaBox = (a: DetailArea): Box => ({ x0: a.x, y0: a.y, x1: a.x + a.w, y1: a.y + a.h });
+
+/** Where all that is drawn of a place lies: the rectangle that holds the place, its plots, its buildings' mass and every piece of them. */
+function bounds(group: Group): Box {
+  let out: Box = group.area;
   const add = (b: Box | null) => {
-    if (b) out = out ? { x0: Math.min(out.x0, b.x0), y0: Math.min(out.y0, b.y0), x1: Math.max(out.x1, b.x1), y1: Math.max(out.y1, b.y1) } : b;
+    if (b) out = { x0: Math.min(out.x0, b.x0), y0: Math.min(out.y0, b.y0), x1: Math.max(out.x1, b.x1), y1: Math.max(out.y1, b.y1) };
   };
   add(group.plots.box);
   add(group.mass.box);
@@ -515,7 +538,7 @@ export class BuildingLayer implements WorldLayer {
     this.container.addChild(this.under.plots, this.under.mass, this.under.shadows, this.ghostShadow.mesh, this.under.roofs, this.ghost.mesh, this.mark.mesh);
   }
 
-  /** The places' buildings changed: each place whose content is another is drawn again, the rest are left. */
+  /** The places' buildings changed: each place whose content is another is drawn again (what is made of it), the rest are left. */
   sync(areas: Record<string, DetailArea>) {
     const was = this.shown;
     this.shown = areas;
@@ -535,7 +558,7 @@ export class BuildingLayer implements WorldLayer {
       }
       let group = had;
       if (!group) {
-        group = { content: null, buildings: {}, plotsOf: {}, grid: { ox: a.x, oy: a.y, cells: PIECE_M / this.scale(a.y + a.h / 2).my }, box: null, near: true, plots: new Part(), mass: new Part(), pieces: new Map() };
+        group = { content: null, area: areaBox(a), buildings: {}, plotsOf: {}, grid: { ox: a.x, oy: a.y, cells: PIECE_M / this.scale(a.y + a.h / 2).my }, box: areaBox(a), near: true, made: {}, plots: new Part(), mass: new Part(), pieces: new Map() };
         this.groups.set(id, group);
         this.under.plots.addChild(group.plots.mesh);
         this.under.mass.addChild(group.mass.mesh);
@@ -543,34 +566,14 @@ export class BuildingLayer implements WorldLayer {
         group.mass.alpha(this.alphas.mass);
       }
       group.content = a.content;
+      group.area = areaBox(a);
       if (plots !== group.plotsOf) {
         group.plotsOf = plots;
-        group.plots.set(plotMeshes(Object.values(plots), this.scale));
+        if (group.made.plots !== undefined) group.plots.set(plotMeshes(Object.values(plots), this.scale));
       }
       const touched = changedPieces(group.grid, group.buildings, buildings);
-      for (const [key, list] of buildingsOfPieces(group.grid, buildings, touched)) {
-        let piece = group.pieces.get(key);
-        if (!list.length) {
-          if (piece) {
-            piece.roofs.mesh.destroy();
-            piece.shadows.mesh.destroy();
-            group.pieces.delete(key);
-          }
-          continue;
-        }
-        if (!piece) {
-          piece = { roofs: new Part(), shadows: new Part() };
-          group.pieces.set(key, piece);
-          this.under.shadows.addChild(piece.shadows.mesh);
-          this.under.roofs.addChild(piece.roofs.mesh);
-          piece.shadows.alpha(this.alphas.shadows);
-          piece.roofs.alpha(this.alphas.roofs);
-        }
-        const { roofs, shadows } = buildingMeshes(list, (b) => this.scale(b.y));
-        piece.roofs.set(roofs);
-        piece.shadows.set(shadows);
-      }
-      if (touched.size) group.mass.set(massMeshes(Object.values(buildings), (b) => this.scale(b.y)));
+      if (group.made.roofs !== undefined) this.makePieces(group, buildings, touched);
+      if (touched.size && group.made.mass !== undefined) group.mass.set(massMeshes(Object.values(buildings), (b) => this.scale(b.y)));
       group.buildings = buildings;
       group.box = bounds(group);
       // (what was made now is held back or shown at the next frame, with the rest of the place)
@@ -578,6 +581,57 @@ export class BuildingLayer implements WorldLayer {
       changed = true;
     }
     if (changed) this.redraw();
+  }
+
+  /** The roofs and shadows of these pieces of a place made again (made, or taken away where none stands any more). */
+  private makePieces(group: Group, buildings: Record<string, Building>, keys: Set<number>) {
+    for (const [key, list] of buildingsOfPieces(group.grid, buildings, keys)) {
+      let piece = group.pieces.get(key);
+      if (!list.length) {
+        if (piece) {
+          piece.roofs.mesh.destroy();
+          piece.shadows.mesh.destroy();
+          group.pieces.delete(key);
+        }
+        continue;
+      }
+      if (!piece) {
+        piece = { roofs: new Part(), shadows: new Part() };
+        group.pieces.set(key, piece);
+        this.under.shadows.addChild(piece.shadows.mesh);
+        this.under.roofs.addChild(piece.roofs.mesh);
+        piece.shadows.alpha(this.alphas.shadows);
+        piece.roofs.alpha(this.alphas.roofs);
+      }
+      const { roofs, shadows } = buildingMeshes(list, (b) => this.scale(b.y));
+      piece.roofs.set(roofs);
+      piece.shadows.set(shadows);
+    }
+  }
+
+  /** A sheet of a place made, as it is now. */
+  private make(group: Group, sheet: Sheet) {
+    if (sheet === 'plots') group.plots.set(plotMeshes(Object.values(group.plotsOf), this.scale));
+    else if (sheet === 'mass') group.mass.set(massMeshes(Object.values(group.buildings), (b) => this.scale(b.y)));
+    else this.makePieces(group, group.buildings, changedPieces(group.grid, {}, group.buildings));
+    group.box = bounds(group);
+    // (shown or held back at this frame, with the rest of the place)
+    group.near = true;
+  }
+
+  /** A sheet of a place let go of. */
+  private unmake(group: Group, sheet: Sheet) {
+    if (sheet === 'plots') group.plots.set(null);
+    else if (sheet === 'mass') group.mass.set(null);
+    else {
+      for (const piece of group.pieces.values()) {
+        piece.roofs.mesh.destroy();
+        piece.shadows.mesh.destroy();
+      }
+      group.pieces.clear();
+    }
+    delete group.made[sheet];
+    group.box = bounds(group);
   }
 
   /** What is drawn of a place, taken away. */
@@ -649,16 +703,38 @@ export class BuildingLayer implements WorldLayer {
     this.under.mass.visible = alphas.mass > 0;
     this.under.shadows.visible = alphas.shadows > 0;
     this.under.roofs.visible = alphas.roofs > 0;
+    // ---- what is made: of the places about the view, the sheets drawn at this zoom, a few milliseconds' worth a frame; a sheet not drawn near the view a while is let go of
+    const now = performance.now();
+    const wanted: Record<Sheet, boolean> = { plots: this.container.visible && alphas.plots > 0, mass: this.container.visible && alphas.mass > 0, roofs: this.container.visible && alphas.roofs > 0 };
+    const ahead = Math.max(view.x1 - view.x0, view.y1 - view.y0) * MAKE_AHEAD;
+    let more = false;
+    for (const g of this.groups.values()) {
+      const close = boxInView(g.box, view, ahead);
+      for (const sheet of SHEETS) {
+        const at = g.made[sheet];
+        if (close && wanted[sheet]) {
+          if (at === undefined) {
+            if (!view.whole && (more || performance.now() - now > MAKE_MS)) {
+              more = true;
+              continue;
+            }
+            this.make(g, sheet);
+          }
+          g.made[sheet] = now;
+        } else if (at !== undefined && now - at > LET_GO_MS) this.unmake(g, sheet);
+      }
+    }
+    if (more) this.redraw();
     if (this.container.visible)
       for (const g of this.groups.values()) {
-        const near = !!g.box && boxInView(g.box, view);
+        const near = boxInView(g.box, view);
         if (!near && !g.near) continue;
         g.near = near;
         g.plots.show(near);
         g.mass.show(near);
         for (const piece of g.pieces.values()) {
-          piece.shadows.show(near && boxInView(piece.shadows.box ?? g.box!, view));
-          piece.roofs.show(near && boxInView(piece.roofs.box ?? g.box!, view));
+          piece.shadows.show(near && boxInView(piece.shadows.box ?? g.box, view));
+          piece.roofs.show(near && boxInView(piece.roofs.box ?? g.box, view));
         }
       }
     this.ghost.alpha(0.75 * k);
