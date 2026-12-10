@@ -679,6 +679,16 @@ export class AreaLand {
     for (const layer of ['height', 'biome', 'water', 'lake'] as const) m.grid(layer).forgetBut((tx, ty) => keep(tx, ty) || this.loose.has(ty * NX + tx));
   }
 
+  /**
+   * (On the lattice.) Let go of all that is made again, the same, when next asked for: its tiles in
+   * every layer (but those written to and not yet told, see `trim`) and the kernel's relief kept at
+   * hand (some 24 MB a place at most). For a place not shown a while.
+   */
+  forget() {
+    this.trim(() => false);
+    this.bases.clear();
+  }
+
   /** (On the lattice.) How many tiles of heights are held now. */
   get heldTiles(): number {
     return this.model.height.tiles.size;

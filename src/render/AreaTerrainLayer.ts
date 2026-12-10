@@ -16,8 +16,9 @@ interface Entry {
   /** (A place on the lattice.) The part of its grid the flow picture lies over, as told to the shader; and the tiles it shows now. */
   flowBox: string;
   shown: Set<number>;
-  /** When it last showed a tile of its own (performance.now()). */
+  /** When it last showed a tile of its own (performance.now()), and whether it has let go of all it held since (see AreaLand.forget). */
   shownAt: number;
+  forgot: boolean;
   /** The picked land's mask as the area itself draws that land (see terrain/areaPicked.ts), over its frame; none: the world's cells' mask. */
   picked: BufferImageSource | null;
 }
@@ -114,7 +115,7 @@ export class AreaTerrainLayer implements WorldLayer {
     const stop = [land.model.subscribe(told), land.model.onRedraw(told)];
     const unsub = () => stop.forEach((f) => f());
     this.container.addChild(holder);
-    this.entries.set(land.id, { land, layer, uniforms, holder, unsub, wide: null, flow: null, flowBox: '', shown: new Set(), shownAt: performance.now(), picked: null });
+    this.entries.set(land.id, { land, layer, uniforms, holder, unsub, wide: null, flow: null, flowBox: '', shown: new Set(), shownAt: performance.now(), forgot: false, picked: null });
     this.renderer.requestRender();
   }
 
@@ -217,10 +218,16 @@ export class AreaTerrainLayer implements WorldLayer {
   private letGo(e: Entry, keys: Set<number>) {
     const { land } = e;
     const now = performance.now();
-    if (keys.size) e.shownAt = now;
-    else {
-      // (a place that holds much lets go of it at once, as one shown does past what it shows)
-      if (land.heldTiles > 64 || (land.heldTiles && now - e.shownAt > UNSEEN_MS)) land.trim(() => false);
+    if (keys.size) {
+      e.shownAt = now;
+      e.forgot = false;
+    } else {
+      // (a place that holds much lets go of it at once, as one shown does past what it shows; and
+      // what is asked of it while it is not shown, by what is laid about the view, goes again)
+      if (now - e.shownAt > UNSEEN_MS) {
+        if (!e.forgot || land.heldTiles) land.forget();
+        e.forgot = true;
+      } else if (land.heldTiles > 64) land.trim(() => false);
       return;
     }
     const g = land.model.height;
