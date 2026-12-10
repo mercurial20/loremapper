@@ -219,7 +219,8 @@ export class AreaTerrainLayer implements WorldLayer {
     const now = performance.now();
     if (keys.size) e.shownAt = now;
     else {
-      if (land.heldTiles && now - e.shownAt > UNSEEN_MS) land.trim(() => false);
+      // (a place that holds much lets go of it at once, as one shown does past what it shows)
+      if (land.heldTiles > 64 || (land.heldTiles && now - e.shownAt > UNSEEN_MS)) land.trim(() => false);
       return;
     }
     const g = land.model.height;
