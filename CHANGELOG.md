@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.4-alpha.2] — 2026-12-10
+
+### Fixed
+
+- **A large map takes some 40 % less of the tab's memory.** On a map of 4,096 cells a side the browser tab held 1.2 to 1.6 GB, and more the longer one worked. Five things held more than they needed. Every texture of the land was kept twice: once on the graphics card, and once more in the page, as the data it was filled from. A tile next to a river was given the river's two large textures, though no river reached into it. A place built by Settle the land kept its ground for as long as the map was open. The meshes of every place's buildings and plots were made when the map was opened, though from afar none is drawn and close up only a few are on the screen. And a road that had been on the screen kept its drawing after it left. Now the land's textures live on the graphics card alone; river textures are made only where a river reaches; a place out of sight for 20 seconds lets go of its ground, and makes it again, the same, when it is looked at; buildings and plots are made into meshes as the view comes near them, in a tenth of a second for a city, and let go of 15 seconds after it leaves; and a road off the screen lets go of its drawing. Measured on a map of 701 places and 5,484 roads: 1,227 MB with the map open before, 740 MB now; 1,453 MB after entering twelve of its places, 911 MB now; on a map of many rivers, about 1,600 MB before and 819 MB now. The picture is the same.
+
 ## [1.5.4-alpha.1] — 2026-12-09
 
 ### Added
@@ -596,7 +602,8 @@ First public beta.
 - Export to PNG (current view or whole planet, complete map or revealed areas only), 16/8-bit heightmap PNG, and `.loremap` project archives with re-import.
 - Docker image (nginx) and `compose.yaml` for one-command self-hosting.
 
-[Unreleased]: https://github.com/mercurial20/loremapper/compare/v1.5.4-alpha.1...HEAD
+[Unreleased]: https://github.com/mercurial20/loremapper/compare/v1.5.4-alpha.2...HEAD
+[1.5.4-alpha.2]: https://github.com/mercurial20/loremapper/compare/v1.5.4-alpha.1...v1.5.4-alpha.2
 [1.5.4-alpha.1]: https://github.com/mercurial20/loremapper/compare/v1.5.3-alpha.1...v1.5.4-alpha.1
 [1.5.3-alpha.1]: https://github.com/mercurial20/loremapper/compare/v1.5.2-alpha.1...v1.5.3-alpha.1
 [1.5.2-alpha.1]: https://github.com/mercurial20/loremapper/compare/v1.5.1-alpha.2...v1.5.2-alpha.1
