@@ -274,13 +274,20 @@ export class PathLayer implements WorldLayer {
     for (const o of [e.g, e.fill, e.strip?.paving, e.strip?.core]) if (o && o.zIndex !== z) o.zIndex = z;
   }
 
-  /** A line that has left the screen: drawn no more, and made again when it comes back. */
+  /**
+   * A line that has left the screen: drawn no more, and made again when it comes back. What it was
+   * drawn with goes, on the page and on the graphics card: hidden, it held it as long as the map was
+   * open, and a tour of a map of 5000 roads had them hold some 40 MB more.
+   */
   private leave(e: Entry) {
     e.near = false;
     e.bucket = NaN;
-    e.g.visible = false;
-    if (e.edge) e.edge.visible = false;
-    if (e.fill) e.fill.visible = false;
+    for (const g of [e.g, e.edge, e.fill]) {
+      if (!g) continue;
+      g.visible = false;
+      g.clear();
+      g.context.unload();
+    }
     e.strip?.hide();
   }
 
