@@ -3,6 +3,7 @@ import type { TextureSource } from 'pixi.js';
 import type { CellRect, RasterLayer, TerrainModel } from '../terrain/TerrainModel';
 import type { RasterArray, TileGrid } from '../terrain/TileGrid';
 import { dropCopy, emptyOf, type GpuUpload } from './gpuUpload';
+import { riverReaches } from './riverReach';
 import { FOG_FRAGMENT, TERRAIN_FRAGMENT, TILE_VERTEX } from './shaders';
 
 /** Cells of neighbour data copied around each tile texture (keeps shading seamless). */
@@ -535,7 +536,7 @@ export class RasterTileLayer {
       if (this.kind === 'terrain' && this.rivers) {
         // (the field of another grid: a few of its cells about the tile, in small textures of their own)
         const win = this.riverMap ? this.riverWindow(t.tx, t.ty) : null;
-        const needR = win ? this.fillRiverWindow(t.tx, t.ty, null, null) : this.neighbourhoodAllocated(this.rivers as TileGrid<RasterArray>, t.tx, t.ty);
+        const needR = win ? this.fillRiverWindow(t.tx, t.ty, null, null) : riverReaches(this.rivers, t.tx, t.ty, APRON);
         if (needR !== t.hasOwnRiver) {
           rebuild = true;
           t.hasOwnRiver = needR;
