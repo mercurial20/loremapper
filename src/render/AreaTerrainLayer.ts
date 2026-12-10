@@ -16,6 +16,8 @@ interface Entry {
   /** (A place on the lattice.) The part of its grid the flow picture lies over, as told to the shader; and the tiles it shows now. */
   flowBox: string;
   shown: Set<number>;
+  /** When it last showed a tile of its own (performance.now()). */
+  shownAt: number;
   /** The picked land's mask as the area itself draws that land (see terrain/areaPicked.ts), over its frame; none: the world's cells' mask. */
   picked: BufferImageSource | null;
 }
@@ -41,6 +43,12 @@ const TILE_LEAST_PX = 6;
 const CLOSE_PX = 0.5;
 const CLOSE_MOST = 400;
 const WORK_TILE_PX = 64;
+/**
+ * A place on the lattice that has shown none of its land for this long, ms, lets go of all it
+ * holds: made again, the same, when it is looked at. A place built by Settle the land held its
+ * few tiles (some 7 MB a place with its middle level) for as long as the map was open.
+ */
+const UNSEEN_MS = 20_000;
 
 /**
  * The relief of the detail areas that are open, each drawn by the terrain shader on its own grid,
@@ -106,7 +114,7 @@ export class AreaTerrainLayer implements WorldLayer {
     const stop = [land.model.subscribe(told), land.model.onRedraw(told)];
     const unsub = () => stop.forEach((f) => f());
     this.container.addChild(holder);
-    this.entries.set(land.id, { land, layer, uniforms, holder, unsub, wide: null, flow: null, flowBox: '', shown: new Set(), picked: null });
+    this.entries.set(land.id, { land, layer, uniforms, holder, unsub, wide: null, flow: null, flowBox: '', shown: new Set(), shownAt: performance.now(), picked: null });
     this.renderer.requestRender();
   }
 
@@ -178,8 +186,7 @@ export class AreaTerrainLayer implements WorldLayer {
    * The tiles of a place on the lattice to show in a view, by key. Its fine grid: close up, all
    * in view; from farther off, only the tiles where something was made in it (over its middle
    * level, or the world's land), while they are not too small on the screen. Its middle level:
-   * all in view, whenever the fine grid does not show all of the place. And the place lets go of
-   * the tiles it holds far from those shown.
+   * all in view, whenever the fine grid does not show all of the place.
    */
   private tilesInView(land: AreaLand, view: ViewRect, zoom: number): Set<number> {
     const keys = new Set<number>();
@@ -187,12 +194,10 @@ export class AreaTerrainLayer implements WorldLayer {
     const TS = g.TS;
     const v = this.range(land, view);
     if (v.tx0 > v.tx1 || v.ty0 > v.ty1) return keys;
+    const tilePx = (zoom * TS) / land.sx;
     if (land.owner) {
       if (!this.close(land.owner, view, zoom)) for (let ty = v.ty0; ty <= v.ty1; ty++) for (let tx = v.tx0; tx <= v.tx1; tx++) keys.add(g.key(tx, ty));
-      return keys;
-    }
-    const tilePx = (zoom * TS) / land.sx;
-    if (this.close(land, view, zoom)) {
+    } else if (this.close(land, view, zoom)) {
       if (tilePx >= TILE_LEAST_PX) for (let ty = v.ty0; ty <= v.ty1; ty++) for (let tx = v.tx0; tx <= v.tx1; tx++) keys.add(g.key(tx, ty));
     } else if (tilePx >= (land.middle ? WORK_TILE_PX : TILE_LEAST_PX)) {
       const cx = (v.x0 + v.x1) / 2 / TS - 0.5;
@@ -201,7 +206,23 @@ export class AreaTerrainLayer implements WorldLayer {
       if (work.length > FAR_TILES) work.sort((a, b) => Math.hypot(a[0] - cx, a[1] - cy) - Math.hypot(b[0] - cx, b[1] - cy));
       for (const [tx, ty] of work.slice(0, FAR_TILES)) keys.add(g.key(tx, ty));
     }
-    // (what it holds beyond the tiles shown and those about them goes: made again when looked at)
+    return keys;
+  }
+
+  /**
+   * What a place on the lattice holds beyond the tiles shown and those about them goes, made again
+   * when looked at; and all it holds once it has shown none for a while (see UNSEEN_MS), a place's
+   * middle level too.
+   */
+  private letGo(e: Entry, keys: Set<number>) {
+    const { land } = e;
+    const now = performance.now();
+    if (keys.size) e.shownAt = now;
+    else {
+      if (land.heldTiles && now - e.shownAt > UNSEEN_MS) land.trim(() => false);
+      return;
+    }
+    const g = land.model.height;
     if (land.heldTiles > keys.size * 4 + 64) {
       const NX = g.NX;
       land.trim((tx, ty) => {
@@ -209,7 +230,6 @@ export class AreaTerrainLayer implements WorldLayer {
         return false;
       });
     }
-    return keys;
   }
 
   prepare(zoom: number, _zoomChanged: boolean, view: ViewRect) {
@@ -239,6 +259,7 @@ export class AreaTerrainLayer implements WorldLayer {
       let box = { x: 0, y: 0, w: land.nx, h: land.ny };
       if (land.sparse) {
         e.shown = this.tilesInView(land, view, zoom);
+        this.letGo(e, e.shown);
         e.layer.want(e.shown);
         // (the flow picture lies over the tiles shown, so that it is as fine there as a small area's)
         if (e.shown.size) {
