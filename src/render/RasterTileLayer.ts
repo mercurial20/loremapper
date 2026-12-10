@@ -2,6 +2,7 @@ import { BufferImageSource, Container, Geometry, GlProgram, Mesh, Shader, Unifor
 import type { TextureSource } from 'pixi.js';
 import type { CellRect, RasterLayer, TerrainModel } from '../terrain/TerrainModel';
 import type { RasterArray, TileGrid } from '../terrain/TileGrid';
+import { dropCopy, emptyOf, type GpuUpload } from './gpuUpload';
 import { FOG_FRAGMENT, TERRAIN_FRAGMENT, TILE_VERTEX } from './shaders';
 
 /** Cells of neighbour data copied around each tile texture (keeps shading seamless). */
@@ -80,6 +81,9 @@ export class RasterTileLayer {
 
   private model: TerrainModel;
   private kind: Kind;
+  /** Where the tiles' textures are sent once filled (the page keeps no copy). */
+  private gpu: GpuUpload;
+  private stopLost: () => void;
   private styleUniforms: UniformGroup;
   private ramp: TextureSource | null;
   /** Which cells are the picked land's or water's own (see MapRenderer.setPicked). */
@@ -101,9 +105,11 @@ export class RasterTileLayer {
   private wanted = new Set<number>();
   private frame = 0;
 
-  constructor(model: TerrainModel, kind: Kind, styleUniforms: UniformGroup, ramp: TextureSource | null, picked: TextureSource | null = null, fine: TextureSource | null = null, ground: TextureSource | null = null, ground2: TextureSource | null = null) {
+  constructor(model: TerrainModel, kind: Kind, gpu: GpuUpload, styleUniforms: UniformGroup, ramp: TextureSource | null, picked: TextureSource | null = null, fine: TextureSource | null = null, ground: TextureSource | null = null, ground2: TextureSource | null = null) {
     this.model = model;
     this.kind = kind;
+    this.gpu = gpu;
+    this.stopLost = gpu.onLost(() => this.lost());
     this.styleUniforms = styleUniforms;
     this.ramp = ramp;
     this.picked = picked;
@@ -173,7 +179,25 @@ export class RasterTileLayer {
       addressMode: 'clamp-to-edge',
       autoGenerateMipmaps: false,
       alphaMode: 'no-premultiply-alpha',
+      // (never unloaded by the renderer when idle: a tile's texture has no copy to load it again from)
+      autoGarbageCollect: false,
     });
+  }
+
+  /** A tile's own texture, empty until filled and sent (see GpuUpload.put). */
+  private makeTexture(format: 'r32float' | 'rgba32float' | 'rgba8unorm' | 'r8unorm', linear: boolean, size?: number): BufferImageSource {
+    const src = this.makeSource(format, emptyOf(format), linear, size);
+    dropCopy(src);
+    return src;
+  }
+
+  /** The GPU lost its textures (see GpuUpload): every tile is filled again before it is drawn. */
+  private lost() {
+    for (const t of this.tiles.values()) {
+      t.dirty = true;
+      if (this.sparse) t.ready = false;
+    }
+    this.anyDirty = true;
   }
 
   private buildDefaults() {
@@ -489,8 +513,6 @@ export class RasterTileLayer {
   sync(): boolean {
     if (!this.anyDirty) return false;
     this.anyDirty = false;
-    const n = this.S * this.S;
-    const nh = this.Sh * this.Sh;
     // sources dropped this pass; destroyed only after no shader references them
     const retired: BufferImageSource[] = [];
     const began = this.sparse ? performance.now() : 0;
@@ -519,7 +541,7 @@ export class RasterTileLayer {
           t.hasOwnRiver = needR;
           (this.tileUniforms.get(key)!.uniforms as Record<string, unknown>).uRiverOn = needR ? 1 : 0;
           for (const [name] of RasterTileLayer.RIVER_TEX) {
-            if (needR) t.own[name] = win ? this.makeSource('rgba32float', new Float32Array(win.n * win.n * 4), false, win.n) : this.makeSource('rgba32float', new Float32Array(n * 4), false);
+            if (needR) t.own[name] = this.makeTexture('rgba32float', false, win?.n);
             else {
               if (t.own[name]) retired.push(t.own[name]!);
               delete t.own[name];
@@ -527,14 +549,9 @@ export class RasterTileLayer {
           }
         }
         if (win) (this.tileUniforms.get(key)!.uniforms as Record<string, unknown>).uRivTex = new Float32Array([win.x, win.y, win.n]);
-        if (t.own.river && win) {
-          this.fillRiverWindow(t.tx, t.ty, t.own.river.resource as Float32Array, t.own.river2!.resource as Float32Array);
-          for (const [name] of RasterTileLayer.RIVER_TEX) t.own[name]!.update();
-        } else if (t.own.river) {
-          const segs = RasterTileLayer.RIVER_TEX.map(([name, ch]) => ({ out: t.own[name]!.resource as Float32Array, chFrom: ch, chCount: 4 }));
-          this.fill(this.rivers as TileGrid<RasterArray>, t.tx, t.ty, segs);
-          for (const [name] of RasterTileLayer.RIVER_TEX) t.own[name]!.update();
-        }
+        const riverTex = t.own.river ? [t.own.river, t.own.river2!] : null;
+        if (riverTex && win) this.gpu.put(riverTex, ([a, b]) => this.fillRiverWindow(t.tx, t.ty, a as Float32Array, b as Float32Array));
+        else if (riverTex) this.gpu.put(riverTex, (outs) => this.fill(this.rivers as TileGrid<RasterArray>, t.tx, t.ty, RasterTileLayer.RIVER_TEX.map(([, ch], i) => ({ out: outs[i], chFrom: ch, chCount: 4 }))));
       }
       if (!full) {
         if (rebuild) {
@@ -550,7 +567,7 @@ export class RasterTileLayer {
         if (needH !== t.hasOwnHeight) {
           rebuild = true;
           t.hasOwnHeight = needH;
-          if (needH) t.own.height = this.makeSource('r32float', new Float32Array(n), false);
+          if (needH) t.own.height = this.makeTexture('r32float', false);
           else {
             if (t.own.height) retired.push(t.own.height);
             delete t.own.height;
@@ -560,8 +577,8 @@ export class RasterTileLayer {
           rebuild = true;
           t.hasOwnBiome = needB;
           if (needB) {
-            t.own.biomeA = this.makeSource('rgba8unorm', new Uint8Array(nh * 4), true);
-            t.own.biomeB = this.makeSource('rgba8unorm', new Uint8Array(nh * 4), true);
+            t.own.biomeA = this.makeTexture('rgba8unorm', true);
+            t.own.biomeB = this.makeTexture('rgba8unorm', true);
           } else {
             if (t.own.biomeA) retired.push(t.own.biomeA);
             if (t.own.biomeB) retired.push(t.own.biomeB);
@@ -573,7 +590,7 @@ export class RasterTileLayer {
         if (needW !== t.hasOwnWater) {
           rebuild = true;
           t.hasOwnWater = needW;
-          if (needW) t.own.water = this.makeSource('r8unorm', new Uint8Array(this.Sw * this.Sw), true, this.Sw);
+          if (needW) t.own.water = this.makeTexture('r8unorm', true, this.Sw);
           else {
             if (t.own.water) retired.push(t.own.water);
             delete t.own.water;
@@ -584,48 +601,35 @@ export class RasterTileLayer {
           rebuild = true;
           t.hasOwnLake = needL;
           (this.tileUniforms.get(key)!.uniforms as Record<string, unknown>).uLakeOn = needL ? 1 : 0;
-          if (needL) t.own.lake = this.makeSource('r32float', new Float32Array(n), false);
+          if (needL) t.own.lake = this.makeTexture('r32float', false);
           else {
             if (t.own.lake) retired.push(t.own.lake);
             delete t.own.lake;
           }
         }
-        if (t.own.lake) {
-          this.fill(this.model.lake, t.tx, t.ty, [{ out: t.own.lake.resource as Float32Array, chFrom: 0, chCount: 1 }]);
-          t.own.lake.update();
-        }
-        if (t.own.height) {
-          this.fill(this.model.height, t.tx, t.ty, [{ out: t.own.height.resource as Float32Array, chFrom: 0, chCount: 1 }]);
-          t.own.height.update();
-        }
-        if (t.own.water) {
-          this.fill(this.model.water, t.tx, t.ty, [{ out: t.own.water.resource as Uint8Array, chFrom: 0, chCount: 1 }]);
-          t.own.water.update();
-        }
-        if (t.own.biomeA && t.own.biomeB) {
-          this.fill(this.model.biome, t.tx, t.ty, [
-            { out: t.own.biomeA.resource as Uint8Array, chFrom: 0, chCount: 4 },
-            { out: t.own.biomeB.resource as Uint8Array, chFrom: 4, chCount: 4 },
-          ]);
-          t.own.biomeA.update();
-          t.own.biomeB.update();
-        }
+        if (t.own.lake) this.gpu.put([t.own.lake], ([out]) => this.fill(this.model.lake, t.tx, t.ty, [{ out, chFrom: 0, chCount: 1 }]));
+        if (t.own.height) this.gpu.put([t.own.height], ([out]) => this.fill(this.model.height, t.tx, t.ty, [{ out, chFrom: 0, chCount: 1 }]));
+        if (t.own.water) this.gpu.put([t.own.water], ([out]) => this.fill(this.model.water, t.tx, t.ty, [{ out, chFrom: 0, chCount: 1 }]));
+        if (t.own.biomeA && t.own.biomeB)
+          this.gpu.put([t.own.biomeA, t.own.biomeB], ([a, b]) =>
+            this.fill(this.model.biome, t.tx, t.ty, [
+              { out: a, chFrom: 0, chCount: 4 },
+              { out: b, chFrom: 4, chCount: 4 },
+            ]),
+          );
       } else {
         const fog = this.model.fog;
         const needF = this.neighbourhoodAllocated(fog, t.tx, t.ty);
         if (needF !== t.hasOwnFog) {
           rebuild = true;
           t.hasOwnFog = needF;
-          if (needF) t.own.fog = this.makeSource('r8unorm', new Uint8Array(nh), true);
+          if (needF) t.own.fog = this.makeTexture('r8unorm', true);
           else {
             if (t.own.fog) retired.push(t.own.fog);
             delete t.own.fog;
           }
         }
-        if (t.own.fog) {
-          this.fill(fog, t.tx, t.ty, [{ out: t.own.fog.resource as Uint8Array, chFrom: 0, chCount: 1 }]);
-          t.own.fog.update();
-        }
+        if (t.own.fog) this.gpu.put([t.own.fog], ([out]) => this.fill(fog, t.tx, t.ty, [{ out, chFrom: 0, chCount: 1 }]));
       }
       if (rebuild) {
         const old = t.mesh.shader;
@@ -655,6 +659,7 @@ export class RasterTileLayer {
   }
 
   destroy() {
+    this.stopLost();
     // shaders first, so no bind group still references a texture being destroyed
     for (const t of this.tiles.values()) {
       t.mesh.shader?.destroy(false);

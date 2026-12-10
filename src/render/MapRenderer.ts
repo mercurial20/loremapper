@@ -6,6 +6,7 @@ import type { CellRect, TerrainModel } from '../terrain/TerrainModel';
 import type { TileGrid } from '../terrain/TileGrid';
 import type { MapDocument, ProjectMeta } from '../model/types';
 import { Camera } from './Camera';
+import { GpuUpload } from './gpuUpload';
 import { RasterTileLayer } from './RasterTileLayer';
 import type { ViewRect } from './vectorGeometry';
 import { RAMP_ROWS, RAMP_W, STYLE_PRESETS, buildRamp, hexToVec3, type StylePreset } from './styles';
@@ -59,6 +60,8 @@ export class MapRenderer {
   private destroyed = false;
 
   private model: TerrainModel;
+  /** Where the terrain's tile textures are sent (see GpuUpload). */
+  private gpu!: GpuUpload;
 
   constructor(model: TerrainModel) {
     this.model = model;
@@ -176,8 +179,9 @@ export class MapRenderer {
     this.ground = new BufferImageSource({ resource: new Uint8Array([128, 128, 0, 255]), width: 1, height: 1, format: 'rgba8unorm', scaleMode: 'linear', mipmapFilter: 'linear', addressMode: 'repeat', autoGenerateMipmaps: true, alphaMode: 'no-premultiply-alpha' });
     this.ground2 = new BufferImageSource({ resource: new Uint8Array([128, 128, 128, 255]), width: 1, height: 1, format: 'rgba8unorm', scaleMode: 'linear', mipmapFilter: 'linear', addressMode: 'repeat', autoGenerateMipmaps: true, alphaMode: 'no-premultiply-alpha' });
 
-    this.terrain = new RasterTileLayer(this.model, 'terrain', this.styleUniforms, this.ramp, this.picked, this.fine, this.ground, this.ground2);
-    this.fog = new RasterTileLayer(this.model, 'fog', this.styleUniforms, null);
+    this.gpu = new GpuUpload(this.renderer);
+    this.terrain = new RasterTileLayer(this.model, 'terrain', this.gpu, this.styleUniforms, this.ramp, this.picked, this.fine, this.ground, this.ground2);
+    this.fog = new RasterTileLayer(this.model, 'fog', this.gpu, this.styleUniforms, null);
     this.roots.push({ container: this.terrain.container, cull: (a, b, c, d) => this.terrain.cull(a, b, c, d) });
     this.unsub = this.model.subscribe((layer, rect) => {
       if (layer === 'height') this.relief?.changed();
@@ -204,7 +208,7 @@ export class MapRenderer {
       defs[k] = { value: val instanceof Float32Array ? val.slice() : val, type: v.type };
     }
     const uniforms = new UniformGroup(defs as never);
-    return { layer: new RasterTileLayer(model, 'terrain', uniforms, this.ramp, this.picked, null, this.ground, this.ground2), uniforms };
+    return { layer: new RasterTileLayer(model, 'terrain', this.gpu, uniforms, this.ramp, this.picked, null, this.ground, this.ground2), uniforms };
   }
 
   /** The world's rivers' field (see RiverField), drawn as water by the terrain; and those told when it is drawn again. */
