@@ -13,14 +13,14 @@ import { Modal } from './Modal';
 /**
  * What is new in this release, for those who used Loremapper before it: shown once after the
  * update (not on a first visit, not to viewers of a shared map), and from the top bar again.
- * For the next one: bump ANNOUNCEMENT, write its NEWS, and move this one's down to EARLIER.
- * A smaller release since has its cards in LATEST, at the head: the dialog is not opened for it,
- * a dot on the top bar's button says it is there (NEWS_SINCE in announcement.ts).
+ * For the next one: bump ANNOUNCEMENT and NEWS_SINCE, write its LATEST, and move this one's down to BEFORE.
+ * A smaller release bumps NEWS_SINCE alone: the dialog is not opened for it, a dot on the top bar's button
+ * says it is there (see announcement.ts).
  */
 
 interface News {
   /** What the card is about; "Try it" takes its user there (see `tryIt`). */
-  id: 'cities' | 'peopled' | 'shores' | 'marks' | 'straight' | 'places' | 'fields' | 'walls' | 'group' | 'ground' | 'snap' | 'secrets' | 'settle' | 'towns' | 'peoples' | 'steads' | 'land' | 'workspace' | 'realms' | 'areas' | 'roads';
+  id: 'real' | 'cities' | 'peopled' | 'shores' | 'marks' | 'straight' | 'places' | 'fields' | 'walls' | 'group' | 'ground' | 'snap' | 'secrets' | 'settle' | 'towns' | 'peoples' | 'steads' | 'land' | 'workspace' | 'realms' | 'areas' | 'roads';
   title: string;
   text: string;
   image: string;
@@ -29,52 +29,67 @@ interface News {
   chief?: boolean;
 }
 
-/** What a smaller release since has brought (NEWS_SINCE): told at the head of the dialog, with no announcement. */
+/** What the latest release has brought (NEWS_SINCE), at the head of the dialog. */
 const LATEST: News[] = [
   {
-    id: 'cities',
-    title: N_('Towns that grew where they stand'),
+    id: 'real',
+    title: N_('Maps of the real world'),
     text: N_(
-      'A town is built by its history: grown out of a village or founded at once, it keeps the walls of the stages it outgrew, standing within it or pulled down for a broad street. Its wall follows its hill or its ridge, a city by a broad river bridges it and has a quarter across, a hill town climbs in terraces, and about it lie churchyards, gardens, hamlets, farmsteads and barns. Its story is told on the place’s card.',
+      'Begin with a region of the real Earth: Europe, the Mediterranean, the Caucasus, the Levant, Central, East and Southeast Asia, India, Oceania, Africa or the Americas. Heights, seas, rivers and named summits are in their true places; there are no towns or borders, so the history is yours. New map → Real world.',
     ),
-    image: 'whats-new/cities.jpg',
-  },
-  {
-    id: 'peopled',
-    title: N_('A world with its peoples'),
-    text: N_(
-      'Generate a world with its settlements, and its people live where they would: realms parted by ranges, rivers and straits, a capital at the heart of each, towns by food, water and trade, castles on the heights by the borders. Each town has its history, and “Build it” on its mark builds it.',
-    ),
-    image: 'whats-new/peopled.jpg',
-  },
-  {
-    id: 'shores',
-    title: N_('Shores and rivers like the Earth’s'),
-    text: N_(
-      'Beaches along gentle shores, shingle and cliffs where the land falls steeply, and no islets coming and going with the zoom. A river you draw finds the valley between your clicks and joins the river it meets; a generated river is as wide as it truly is and winds over its floodplain to its mouth.',
-    ),
-    image: 'whats-new/shores.jpg',
-  },
-  {
-    id: 'marks',
-    title: N_('Mark where a town’s parts go'),
-    text: N_(
-      'Drawing a town’s ground, click where its centre, its citadel and its harbour should be, and draw the line of its wall: the town is laid out round them, and what you leave unmarked it places itself. A mark a little off the ground drawn is joined to it.',
-    ),
-    image: 'whats-new/marks.jpg',
-  },
-  {
-    id: 'straight',
-    title: N_('Straight streets, and a click to pick'),
-    text: N_(
-      'Lay a road straight: click corner after corner, and dashed guides lead it parallel or square to the roads near, or a block away from them, its length written by the pointer. Snapping to roads can be switched off. Select picks buildings and plots with the same click as roads.',
-    ),
-    image: 'whats-new/straight.jpg',
+    image: 'whats-new/real.jpg',
+    alpha: true,
+    chief: true,
   },
 ];
 
-/** The smaller releases before that one, the latest first: their cards stay, each release's under its own heading. */
+/** The releases before that one, the latest first: their cards stay, each release's under its own heading. */
 const BEFORE: { in: string; news: News[] }[] = [
+  {
+    in: '1.5.4',
+    news: [
+      {
+        id: 'cities',
+        title: N_('Towns that grew where they stand'),
+        text: N_(
+          'A town is built by its history: grown out of a village or founded at once, it keeps the walls of the stages it outgrew, standing within it or pulled down for a broad street. Its wall follows its hill or its ridge, a city by a broad river bridges it and has a quarter across, a hill town climbs in terraces, and about it lie churchyards, gardens, hamlets, farmsteads and barns. Its story is told on the place’s card.',
+        ),
+        image: 'whats-new/cities.jpg',
+      },
+      {
+        id: 'peopled',
+        title: N_('A world with its peoples'),
+        text: N_(
+          'Generate a world with its settlements, and its people live where they would: realms parted by ranges, rivers and straits, a capital at the heart of each, towns by food, water and trade, castles on the heights by the borders. Each town has its history, and “Build it” on its mark builds it.',
+        ),
+        image: 'whats-new/peopled.jpg',
+      },
+      {
+        id: 'shores',
+        title: N_('Shores and rivers like the Earth’s'),
+        text: N_(
+          'Beaches along gentle shores, shingle and cliffs where the land falls steeply, and no islets coming and going with the zoom. A river you draw finds the valley between your clicks and joins the river it meets; a generated river is as wide as it truly is and winds over its floodplain to its mouth.',
+        ),
+        image: 'whats-new/shores.jpg',
+      },
+      {
+        id: 'marks',
+        title: N_('Mark where a town’s parts go'),
+        text: N_(
+          'Drawing a town’s ground, click where its centre, its citadel and its harbour should be, and draw the line of its wall: the town is laid out round them, and what you leave unmarked it places itself. A mark a little off the ground drawn is joined to it.',
+        ),
+        image: 'whats-new/marks.jpg',
+      },
+      {
+        id: 'straight',
+        title: N_('Straight streets, and a click to pick'),
+        text: N_(
+          'Lay a road straight: click corner after corner, and dashed guides lead it parallel or square to the roads near, or a block away from them, its length written by the pointer. Snapping to roads can be switched off. Select picks buildings and plots with the same click as roads.',
+        ),
+        image: 'whats-new/straight.jpg',
+      },
+    ],
+  },
   {
     in: '1.5.3',
     news: [
@@ -141,7 +156,8 @@ const BEFORE: { in: string; news: News[] }[] = [
   },
 ];
 
-/** This release's news, the chief of it first. */
+/** The last great release, and its news, the chief of it first. */
+const NEWS_IN = '1.5.0';
 const NEWS: News[] = [
   {
     id: 'towns',
@@ -190,7 +206,7 @@ const NEWS: News[] = [
   },
 ];
 
-/** The release the earlier news came with, and that news as it was told then: kept below this release's. */
+/** The release the earlier news came with, and that news as it was told then: kept below that one's. */
 const EARLIER_IN = '1.4';
 const EARLIER: News[] = [
   {
@@ -248,8 +264,8 @@ export function WhatsNewDialog() {
     void setSetting(ANNOUNCEMENT_KEY, ANNOUNCEMENT);
     track('whats_new', { action: n.id });
     const st = useEditor.getState();
-    // (the real land is offered in the Generate dialog; the rest are a task's tools)
-    set({ dialog: n.id === 'land' || n.id === 'peopled' ? 'generate' : null });
+    // (a map of the real world begins in the New map dialog, the real land is offered in the Generate dialog; the rest are a task's tools)
+    set({ dialog: n.id === 'real' ? 'newProject' : n.id === 'land' || n.id === 'peopled' ? 'generate' : null });
     if (n.id === 'workspace') st.set({ task: 'world', taskPanelOpen: true });
     else if (n.id === 'realms') st.setTool('territory');
     else if (n.id === 'areas') {
@@ -339,7 +355,7 @@ export function WhatsNewDialog() {
   );
   return (
     <Modal
-      title={t("What's new in Loremapper {v}", { v: ANNOUNCEMENT })}
+      title={t("What's new in Loremapper {v}", { v: NEWS_SINCE })}
       onClose={close}
       wide
       footer={
@@ -366,7 +382,7 @@ export function WhatsNewDialog() {
             {b.news.map(card)}
           </Fragment>
         ))}
-        <h4 className="whats-new-earlier">{t('In {v}', { v: ANNOUNCEMENT })}</h4>
+        <h4 className="whats-new-earlier">{t('In {v}', { v: NEWS_IN })}</h4>
         {NEWS.map((n) => (
           <Fragment key={n.id}>
             {card(n)}

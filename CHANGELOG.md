@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.5-alpha.1] — 2026-12-11
+
+### Added
+
+- **Maps of the real world.** *New map → Real world* begins a map with a region of the real Earth: Europe, the Mediterranean, the Caucasus, the Levant, Central Asia, India and the Himalaya, East Asia, Southeast Asia, Australia and Oceania, Africa, North America, Central America and the Caribbean, South America. Heights, seas, lakes and rivers are as they are, and the great summits stand in their places at their true heights, named; forests, steppes and deserts are laid by the climate there. There are no towns, roads or borders. A region is 5 to 8 MB and is downloaded only when it is chosen; the map is then yours, as any other.
+
+### Fixed
+
+- **Summits are found some thirty times faster on a finely celled map.** A map with many cells to the kilometre could hold the page for over ten seconds as it was opened, or after its land was changed. The same summits are found.
+
 ## [1.5.4-alpha.2] — 2026-12-10
 
 ### Fixed
@@ -602,7 +612,8 @@ First public beta.
 - Export to PNG (current view or whole planet, complete map or revealed areas only), 16/8-bit heightmap PNG, and `.loremap` project archives with re-import.
 - Docker image (nginx) and `compose.yaml` for one-command self-hosting.
 
-[Unreleased]: https://github.com/mercurial20/loremapper/compare/v1.5.4-alpha.2...HEAD
+[Unreleased]: https://github.com/mercurial20/loremapper/compare/v1.5.5-alpha.1...HEAD
+[1.5.5-alpha.1]: https://github.com/mercurial20/loremapper/compare/v1.5.4-alpha.2...v1.5.5-alpha.1
 [1.5.4-alpha.2]: https://github.com/mercurial20/loremapper/compare/v1.5.4-alpha.1...v1.5.4-alpha.2
 [1.5.4-alpha.1]: https://github.com/mercurial20/loremapper/compare/v1.5.3-alpha.1...v1.5.4-alpha.1
 [1.5.3-alpha.1]: https://github.com/mercurial20/loremapper/compare/v1.5.2-alpha.1...v1.5.3-alpha.1
