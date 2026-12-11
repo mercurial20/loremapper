@@ -51,7 +51,7 @@ The fine relief drawn when you zoom in comes from small patches of real land, cu
 other public elevation sources; see [public/relief/ATTRIBUTION.md](public/relief/ATTRIBUTION.md)).
 
 The maps of the real world are made from the same heights, with seas, lakes and rivers by Natural Earth,
-summits by Wikidata and the climate by NASA POWER: see
+summits by Wikidata and the climate by NASA POWER and TerraClimate: see
 [public/real-world/ATTRIBUTION.md](public/real-world/ATTRIBUTION.md).
 
 > **Still in alpha.** Loremapper works and has been tested (see [Testing](#-testing-done-for-this-release)), but expect rough edges.

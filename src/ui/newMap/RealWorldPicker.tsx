@@ -35,7 +35,7 @@ export function RealWorldPicker({ onBack, onCreated }: { onBack: () => void; onC
       <div className="world-cards real">
         {REAL_REGIONS.map((r) => (
           <button key={r.id} className={'world-card' + (r.id === pick.id ? ' on' : '')} onClick={() => setPick(r)} aria-pressed={r.id === pick.id} disabled={working}>
-            <img className="real-thumb" src={`${import.meta.env.BASE_URL}real-world/${r.id}.jpg`} alt="" loading="lazy" />
+            <img className="real-thumb" src={`${import.meta.env.BASE_URL}real-world/${r.id}.jpg?v=2`} alt="" loading="lazy" />
             <b>{t(r.name)}</b>
             <small>{t(r.tagline)}</small>
           </button>

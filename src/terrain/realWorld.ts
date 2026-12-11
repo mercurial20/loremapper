@@ -1,3 +1,4 @@
+import { fbm } from '../core/math';
 import { BIOME_CHANNELS } from '../core/planet';
 import { biomeWeights } from './gen/climate';
 import { DRY_LAND, NO_WATER } from './TerrainModel';
@@ -54,6 +55,8 @@ export interface RealWorldHead {
   climate: Climate;
   rivers: RealRiver[];
   peaks: RealSummit[];
+  /** Land that rivers are led over by canals (the Nile's delta, Mesopotamia): its outlines, in cells. */
+  green?: [x: number, y: number][][];
 }
 
 export interface RealWorld {
@@ -113,8 +116,8 @@ function heights({ W, H }: RealWorldHead, planes: Uint8Array): Float32Array<Arra
   return out;
 }
 
-/** How near a great river each of the half grid's cells is, 0..1: the ground it waters, by which a valley is green in a desert. */
-function watered({ W, H, cellKm, rivers }: RealWorldHead): Float32Array {
+/** How near a great river each of the half grid's cells is, or how far within land watered by canals, 0..1: the ground by which a valley is green in a desert. */
+function watered({ W, H, cellKm, rivers, green }: RealWorldHead): Float32Array {
   const w = W / 2;
   const h = H / 2;
   const out = new Float32Array(w * h);
@@ -136,8 +139,35 @@ function watered({ W, H, cellKm, rivers }: RealWorldHead): Float32Array {
       }
     }
   }
+  // (canals' land thins out over the last 25 km, its edge wavering: no field ends along a straight line)
+  const fade = 25 / (2 * cellKm);
+  for (const ring of green ?? []) {
+    const pts = ring.map(([x, y]) => [x / 2, y / 2]);
+    const xs = pts.map((p) => p[0]);
+    const ys = pts.map((p) => p[1]);
+    for (let y = Math.max(0, Math.floor(Math.min(...ys))); y <= Math.min(h - 1, Math.max(...ys)); y++)
+      for (let x = Math.max(0, Math.floor(Math.min(...xs))); x <= Math.min(w - 1, Math.max(...xs)); x++) {
+        let within = false;
+        let edge = Infinity;
+        for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+          const [ax, ay] = pts[j];
+          const [bx, by] = pts[i];
+          if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) within = !within;
+          const along = Math.min(1, Math.max(0, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1)));
+          edge = Math.min(edge, Math.hypot(ax + along * (bx - ax) - x, ay + along * (by - ay) - y));
+        }
+        if (!within) continue;
+        const waver = fbm((1.6 * x) / fade, (1.6 * y) / fade, 7, 4);
+        out[y * w + x] = Math.max(out[y * w + x], smoothstep(0.15, 0.65, edge / fade + 0.9 * (waver - 0.5)));
+      }
+  }
   return out;
 }
+
+const smoothstep = (from: number, to: number, v: number) => {
+  const t = Math.min(1, Math.max(0, (v - from) / (to - from)));
+  return t * t * (3 - 2 * t);
+};
 
 /** The year's mean of what its temperatures are over freezing: they swing about their mean as a sine does. */
 const warmYear = (mean: number, swing: number) =>
@@ -151,6 +181,8 @@ function biomes(head: RealWorldHead, height: Float32Array, water: Uint8Array): U
   const h = H / 2;
   const out = new Uint8Array(w * h * BIOME_CHANNELS);
   const weights = new Float32Array(BIOME_CHANNELS);
+  // how warm the warmest month must be for woods, °C: no taiga on the tundra of the north; the south's beeches bear less
+  const woods = head.lat < 0 ? 9.5 : 12.2;
   const at = (field: number[], x: number, y: number) => {
     const gx = Math.min(climate.w - 1.001, (x / W) * (climate.w - 1));
     const gy = Math.min(climate.h - 1.001, (y / H) * (climate.h - 1));
@@ -177,15 +209,20 @@ function biomes(head: RealWorldHead, height: Float32Array, water: Uint8Array): U
       // Rain against what the summer's warmth would take up (Holdridge's 59 mm for each degree of the
       // months above freezing), as the generators' rules count moisture; a drought in summer tells more on high, cold ground,
       // whose trees have that season alone to grow in.
-      const summer = t + at(climate.swing, x, y);
-      const warmth = Math.max(0.5, warmYear(t, summer - t));
-      // (the woods' bound in the north is the summer's warmth, ten degrees of it, not the year's mean: the
-      // taiga stands where the year is far under freezing. Up a mountain the mean tells it well enough)
-      const cold = Math.max(t, Math.min(5, summer - 10));
+      const swing = at(climate.swing, x, y);
+      const summer = t + swing;
+      // (on high ground, under a thin air, the sun dries more than the warmth tells: the Altiplano, the Armenian highland)
+      const warmth = Math.max(0.5, warmYear(t, swing)) * (1 + (0.25 * Math.max(0, elev - 1000)) / 1000);
+      // (the woods' bound in the north is the summer's warmth, not the year's mean: the taiga stands where
+      // the year is far under freezing. Up a mountain the mean tells it well enough)
+      const over = summer - woods;
+      const bound = over > -1 ? Math.min(5, 2 * over - 1) : over > -6 ? -3 + 0.4 * (over + 1) : -5 + 1.3 * (over + 6);
+      const cold = over > 1 ? Math.max(t, bound) : bound;
       const felt = cold + (t - cold) * Math.min(1, Math.max(0, (elev - 800) / 700));
       const rain = at(climate.rain, x, y);
       const dry = at(climate.dry, x, y) * (1 + Math.min(1, Math.max(0, elev) / 2000));
-      const moist = Math.min(2, rain / (85 * warmth));
+      // (deep in a continent, of hot summers and hard winters, the steppe begins at rain that elsewhere grows woods)
+      const moist = Math.min(2, (rain / (85 * warmth)) * (1 - 0.3 * smoothstep(13, 18, swing) * smoothstep(-4, 0, t)));
       // (no fields in the rainforest of itself: where it is hot and wet, and no season is cool)
       const tilled = 1 - Math.min(1, Math.max(0, (t - 21) / 3)) * Math.min(1, Math.max(0, (moist - 0.6) / 0.15));
       biomeWeights({ t: felt, r: moist / (1.25 - 0.5 * Math.min(1, Math.max(0, felt / 30))), elev, slope, flow: 0, river: 0.45 * tilled, bigRiver: river[j * w + i], coast: 100 / Math.max(0.05, tilled), patch: 0.5, dry }, weights);

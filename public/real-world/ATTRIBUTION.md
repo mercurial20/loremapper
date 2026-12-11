@@ -11,7 +11,9 @@ The maps offered under *New map → Real world*, a file a region, built by
   [Natural Earth](https://www.naturalearthdata.com/), public domain. The rivers' courses are worked
   out from the heights.
 - **Summits** (places, heights and names): [Wikidata](https://www.wikidata.org/), CC0.
-- **Climate** (temperature and rain, by which forests, steppes and deserts are laid):
+- **Rain**: [TerraClimate](https://www.climatologylab.org/terraclimate.html) (Abatzoglou, Dobrowski,
+  Parks & Hegewisch, 2018, *Scientific Data* 5:170191), CC BY 4.0; held to NASA POWER's in mountains.
+- **Temperature** (with the rain, what forests, steppes and deserts are laid by):
   [NASA POWER](https://power.larc.nasa.gov/), the NASA Langley Research Center POWER Project.
 
 No towns, roads or borders are taken from any of them.

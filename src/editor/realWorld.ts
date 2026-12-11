@@ -16,7 +16,7 @@ import { editor } from './Editor';
  */
 
 /** The regions' files, where the app is served from. (The number changes with the files, so that none is kept from before.) */
-const address = (id: string) => `${import.meta.env.BASE_URL}real-world/${id}.bin?v=1`;
+const address = (id: string) => `${import.meta.env.BASE_URL}real-world/${id}.bin?v=2`;
 
 /** Fetch a region's file, told how much of it has come (0..1). */
 async function fetchRegion(id: string, onProgress: (share: number) => void): Promise<ArrayBuffer> {

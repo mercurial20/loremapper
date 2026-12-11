@@ -6,7 +6,9 @@
 //   summits     how many summits are named, at most
 //   must        summits it must have: an English name and the height it is known to have, metres;
 //               one the land does not bear out stops the build
+//   shallow     Natural Earth's lines are cut but a little into the land (where the heads of its rivers touch across the divides)
 //   sinks       where rivers end inland (salt lakes and pans; those Natural Earth calls salt lakes need no telling)
+//   arms        a delta's arms besides the one its river runs along: the river, and Natural Earth's name for the arm
 //   inflow      rivers that come in over the edge, or from ice and snow the rain does not tell of: a place on
 //               one near where it does, and its water, m³/s
 
@@ -34,6 +36,104 @@ export const EXTRA = [
   { q: 'Q216059', en: 'Mount Tai', ru: 'Тайшань', lon: 117.1006, lat: 36.2558, m: 1545 },
   { q: 'Q870063', en: 'Hkakabo Razi', ru: 'Хкакабо Рази', lon: 97.535, lat: 28.3283, m: 5881 },
 ];
+
+/** Straits between two sides of one land, narrower than a map's cells: the way through, longitude and latitude. */
+export const PASSES = [
+  { name: 'the Bosphorus', way: [[29.14, 41.28], [29.07, 41.17], [29.05, 41.1], [29.03, 41.04], [28.98, 41.0], [28.95, 40.93]] },
+  { name: 'the Dardanelles', way: [[27.0, 40.52], [26.7, 40.39], [26.5, 40.23], [26.38, 40.14], [26.3, 40.06], [26.15, 40.01], [26.0, 39.99]] },
+  { name: 'the Golden Gate', way: [[-122.7, 37.77], [-122.48, 37.82], [-122.4, 37.84], [-122.33, 37.7], [-122.15, 37.55]] },
+  { name: 'San Pablo Bay', way: [[-122.4, 37.84], [-122.42, 37.97], [-122.35, 38.07]] },
+  { name: 'the Pará', way: [[-51.3, -0.75], [-51.0, -1.15], [-50.75, -1.55], [-50.4, -1.8], [-49.9, -1.75], [-49.4, -1.65], [-48.9, -1.4], [-48.5, -1.0]] },
+  { name: 'the Strait of Magellan', way: [[-68.2, -52.42], [-69.0, -52.45], [-69.6, -52.5], [-70.0, -52.63], [-70.4, -52.75], [-70.6, -53.0], [-70.75, -53.5], [-70.95, -53.83], [-71.4, -53.85], [-71.9, -53.65], [-72.4, -53.45], [-73.0, -53.2], [-73.6, -52.92], [-74.3, -52.72], [-74.9, -52.6]] },
+];
+
+/** River mouths wide as a sea: where Natural Earth has the sea, what lies under a height is it (the tiles hold the tops of the woods on its banks, and the river's own level). */
+export const ESTUARIES = [{ name: 'the Amazon', at: [-50.6, -1.0], km: 330, under: 60 }, { name: 'the St. Lawrence', at: [-70.0, 47.6], km: 260, under: 250 }];
+
+/** Rivers whose way Natural Earth tells only in part: by the towns they pass, from their head down; or a part of its line that is to be held to. */
+export const COURSES = [
+  { name: 'the St. Clair and the Detroit', way: [[-82.4, 43.05], [-82.5, 42.6], [-82.7, 42.45], [-82.95, 42.35], [-83.12, 42.2], [-83.15, 42.0]] },
+  { name: 'the Niagara', way: [[-78.95, 42.8], [-78.9, 42.92], [-79.02, 43.05], [-79.05, 43.17], [-79.07, 43.35]] },
+  {
+    en: 'St. Lawrence',
+    ru: 'Святого Лаврентия',
+    way: [[-76.6, 44.15], [-76.2, 44.28], [-75.79, 44.5], [-75.3, 44.82], [-74.71, 45.0], [-74.3, 45.18], [-73.9, 45.38], [-73.55, 45.5], [-73.35, 45.8], [-73.1, 46.05], [-72.5, 46.35], [-71.9, 46.6], [-71.25, 46.75], [-70.85, 46.98], [-70.4, 47.3], [-69.9, 47.7], [-69.4, 48.05], [-68.8, 48.4]],
+  },
+  // (Natural Earth's own line, laid whatever the land says: in a plain of canals and dammed hollows the water finds other ways)
+  { line: 'Tigris', box: [43, 32.4, 46.2, 34.8] },
+  { line: 'Nile', box: [30, 26, 32, 30.5] },
+  { line: 'Rosetta Branch', box: [30, 30, 32, 32] },
+  // (through the gorges about Namcha Barwa)
+  { name: 'the Brahmaputra', way: [[94.36, 29.31], [94.65, 29.48], [94.9, 29.65], [95.0, 29.85], [95.1, 29.93], [95.2, 29.75], [95.3, 29.45], [95.25, 29.28], [95.0, 29.1], [94.8, 28.85], [94.98, 28.6], [95.05, 28.3], [95.3, 28.08]] },
+];
+
+/** Divides that Natural Earth's lines run together over: a place on each, and how far about it the land itself tells. */
+export const DIVIDES = [
+  { name: 'Lake Erie and the Ohio', at: [-81.45, 41.0], km: 25 },
+  { name: 'Lake Michigan and Lake Huron', at: [-84.75, 44.65], km: 30 },
+];
+
+/** Lands watered from rivers through all of history. */
+export const GREEN = [
+  { name: 'the Nile delta', about: [[29.95, 31.15], [29.95, 30.85], [30.5, 30.5], [31.05, 30.0], [31.3, 30.0], [31.75, 30.5], [32.2, 30.95], [32.0, 31.3], [31.4, 31.5], [30.8, 31.5], [30.35, 31.4]] },
+  { name: 'the Fayum', about: [[30.4, 29.45], [30.9, 29.5], [30.98, 29.25], [30.5, 29.12]] },
+  { name: 'Mesopotamia', about: [[43.6, 33.6], [44.1, 34.1], [44.9, 33.8], [45.4, 33.0], [46.3, 32.5], [47.2, 31.9], [47.9, 31.3], [48.5, 30.4], [48.0, 30.2], [47.3, 30.7], [46.2, 31.0], [45.2, 31.4], [44.4, 31.7], [44.0, 32.2], [43.6, 33.0]] },
+  { name: 'Susiana', about: [[48.1, 32.3], [49.0, 32.2], [49.0, 31.2], [48.3, 30.8], [48.0, 31.6]] },
+  { name: 'the Ghouta', about: [[36.1, 33.65], [36.6, 33.65], [36.55, 33.35], [36.15, 33.38]] },
+  { name: 'Ferghana', about: [[70.5, 40.9], [71.3, 41.15], [72.2, 41.05], [72.9, 40.85], [72.8, 40.45], [72.0, 40.25], [71.0, 40.25], [70.4, 40.45]] },
+  { name: 'the Zeravshan', about: [[64.1, 39.95], [64.7, 40.25], [65.6, 40.2], [66.9, 39.9], [67.4, 39.65], [66.8, 39.45], [65.5, 39.9], [64.6, 39.6], [64.1, 39.6]] },
+  { name: 'Khwarazm', about: [[58.8, 42.6], [59.6, 43.0], [60.3, 42.4], [61.0, 41.75], [61.2, 41.3], [60.4, 41.3], [59.6, 41.8], [58.7, 42.2]] },
+  { name: 'Merv', about: [[61.4, 37.7], [61.6, 38.0], [62.0, 38.15], [62.4, 37.95], [62.6, 37.6], [62.4, 37.3], [62.2, 36.9], [61.9, 37.1], [61.6, 37.4]] },
+  { name: 'Chach', about: [[68.5, 41.2], [69.2, 41.5], [69.6, 41.2], [69.3, 40.75], [68.6, 40.65]] },
+  { name: 'Kashgar', about: [[75.8, 39.65], [76.7, 39.65], [77.7, 38.6], [77.3, 38.1], [76.3, 38.8]] },
+  { name: 'the Punjab', about: [[71.0, 32.1], [71.8, 32.4], [72.9, 32.8], [74.1, 32.7], [75.2, 32.3], [76.1, 31.7], [76.9, 30.9], [76.6, 30.0], [75.7, 29.8], [74.8, 29.9], [73.8, 30.0], [73.0, 29.5], [72.2, 29.2], [71.5, 28.6], [70.6, 28.1], [69.8, 28.3], [70.3, 29.2], [70.7, 30.1], [70.8, 31.2]] },
+  { name: 'Sindh', about: [[68.2, 28.2], [68.9, 28.6], [69.6, 28.5], [69.5, 27.9], [69.0, 27.3], [69.1, 26.5], [69.2, 25.6], [69.3, 24.9], [68.6, 24.3], [67.8, 24.3], [67.5, 24.8], [68.0, 25.5], [67.9, 26.3], [67.4, 26.9], [67.6, 27.7]] },
+];
+
+/** Rivers Natural Earth names awkwardly, by the name it gives. */
+export const RIVER_NAMES = {
+  Balak: { en: 'Barak', ru: 'Барак' },
+  Masi: { en: 'Musi', ru: 'Муси' },
+  Hudi: { en: 'Huai', ru: 'Хуайхэ' },
+  Sane: { en: 'Saône', ru: 'Сона' },
+  Sapt: { en: 'Koshi', ru: 'Коси' },
+  Chubut: { en: 'Chubut', ru: 'Чубут' },
+  Peace: { en: 'Peace', ru: 'Пис' },
+  Yuan: { en: 'Yuan', ru: 'Юаньцзян' },
+  Zhem: { en: 'Emba', ru: 'Эмба' },
+  Vrbas: { en: 'Vrbas', ru: 'Врбас' },
+  Begna: { en: 'Begna', ru: 'Бегна' },
+  Vindel: { en: 'Vindel', ru: 'Виндельэльвен' },
+  Faxälven: { en: 'Faxälven', ru: 'Факсэльвен' },
+  Tornelven: { en: 'Torne', ru: 'Турнеэльвен' },
+  Çekerek: { en: 'Çekerek', ru: 'Чекерек' },
+  Karasu: { en: 'Karasu', ru: 'Карасу' },
+  Tohma: { en: 'Tohma', ru: 'Тохма' },
+  Carsamba: { en: 'Çarşamba', ru: 'Чаршамба' },
+  Filyos: { en: 'Filyos', ru: 'Фильос' },
+  Myittha: { en: 'Myittha', ru: 'Мьита' },
+  Pineios: { en: 'Pineios', ru: 'Пеней' },
+  Moisie: { en: 'Moisie', ru: 'Муази' },
+  Romaine: { en: 'Romaine', ru: 'Ромен' },
+  Outardes: { en: 'Outardes', ru: 'Утард' },
+  Patuca: { en: 'Patuca', ru: 'Патука' },
+  Mitchell: { en: 'Mitchell', ru: 'Митчелл' },
+  Candelaria: { en: 'Candelaria', ru: 'Канделария' },
+  Lacantún: { en: 'Lacantún', ru: 'Лакантун' },
+  Aguán: { en: 'Aguán', ru: 'Агуан' },
+  Polochic: { en: 'Polochic', ru: 'Полочик' },
+  Sixaola: { en: 'Sixaola', ru: 'Сиксаола' },
+  Pasión: { en: 'Pasión', ru: 'Пасьон' },
+  Culgoa: { en: 'Culgoa', ru: 'Калгоа' },
+  Mattagami: { en: 'Mattagami', ru: 'Маттагами' },
+  'Tonlé Sap': { en: 'Tonlé Sap', ru: 'Тонлесап' },
+  'Stora Lule lv': { en: 'Stora Lule', ru: 'Стура-Лулеэльвен' },
+  'Lilla Lule': { en: 'Lilla Lule', ru: 'Лилла-Лулеэльвен' },
+  'Sredny Ergolyk': { en: 'Sredny Yegorlyk', ru: 'Средний Егорлык' },
+  'Someșul Cald': { en: 'Someșul Cald', ru: 'Сомешул-Калд' },
+  'Santo Domingo': { en: 'Santo Domingo', ru: 'Санто-Доминго' },
+  'Derung-Nmai': { en: "N'Mai", ru: 'Нмай' },
+};
 
 export const REGIONS = {
   caucasus: {
@@ -64,6 +164,10 @@ export const REGIONS = {
     H: 2048,
     z: 7,
     summits: 34,
+    arms: [
+      { of: 'Nile', name: 'Damietta Branch', en: 'Damietta', ru: 'Думьят' },
+      { of: 'Nile', name: 'Rosetta Branch', en: 'Rosetta', ru: 'Рашид' },
+    ],
     must: [['Mont Blanc', 4806], ['Mount Etna', 3403], ['Mulhacén', 3479], ['Jbel Toubkal', 4167], ['Mount Olympus', 2918], ['Mount Vesuvius', 1281], ['Corno Grande', 2912], ['Triglav', 2864], ['Musala', 2925], ['Uludağ', 2542], ["Qurnat as Sawda'", 3088], ['Aneto', 3404]],
     sinks: [[8.4, 33.8], [35.5, 31.6], [33.4, 38.8]],
     inflow: [
@@ -81,6 +185,10 @@ export const REGIONS = {
     H: 3072,
     z: 9,
     summits: 24,
+    arms: [
+      { of: 'Nile', name: 'Damietta Branch', en: 'Damietta', ru: 'Думьят' },
+      { of: 'Nile', name: 'Rosetta Branch', en: 'Rosetta', ru: 'Рашид' },
+    ],
     must: [['Mount Hermon', 2814], ["Qurnat as Sawda'", 3088], ['Mount Catherine', 2637], ['Mount Olympus', 1952]],
     sinks: [[35.5, 31.6], [33.4, 38.8]],
     inflow: [
@@ -162,6 +270,10 @@ export const REGIONS = {
     H: 3584,
     z: 6,
     summits: 34,
+    arms: [
+      { of: 'Nile', name: 'Damietta Branch', en: 'Damietta', ru: 'Думьят' },
+      { of: 'Nile', name: 'Rosetta Branch', en: 'Rosetta', ru: 'Рашид' },
+    ],
     must: [['Mount Kilimanjaro', 5895], ['Mount Kenya', 5199], ['Jbel Toubkal', 4167], ['Ras Dashen', 4533], ['Mount Cameroon', 4040], ['Thabana Ntlenyana', 3482], ['Emi Koussi', 3445], ['Maromokotro', 2876], ['Mount Tahat', 3003], ['Mount Stanley', 5109]],
     sinks: [[14.3, 13.2], [23, -19.8], [25.4, -20.7], [16.2, -18.8], [36.1, 3.6], [36, -2.4], [35.1, -3.6], [32.2, -7.9], [35.7, -15.3], [41.8, 11.2], [8.4, 33.8], [35.5, 31.6], [33.4, 38.8]],
   },
@@ -173,6 +285,7 @@ export const REGIONS = {
     H: 3072,
     z: 6,
     summits: 36,
+    shallow: true,
     must: [['Denali', 6190], ['Mount Logan', 5959], ['Mount Whitney', 4421], ['Mount Rainier', 4389], ['Mount Elbert', 4401], ['Mount Robson', 3954], ['Pico de Orizaba', 5636], ['Mount Mitchell', 2037]],
     sinks: [[-112.5, 41.1], [-119.6, 40], [-118.7, 38.7], [-115.9, 33.3], [-118.5, 39.8], [-113, 39], [-104, 26.5]],
   },

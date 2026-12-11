@@ -8,7 +8,7 @@
 //   heights   Terrain Tiles on AWS Open Data (Terrarium; see public/relief/ATTRIBUTION.md)
 //   waters    Natural Earth, 1:10m (public domain): which waters there are, and their names
 //   summits   Wikidata (CC0): places, heights and names (of those over 700 m with articles in six Wikipedias)
-//   climate   NASA POWER (monthly temperature and rain, free of restrictions)
+//   climate   NASA POWER (monthly temperature, free of restrictions); TerraClimate (monthly rain, CC BY 4.0)
 //
 // What it needs is read from node_modules/.cache (the tiles it lacks are fetched; see `need` below
 // for where each other file comes from). Which regions there are: real-world-regions.mjs.
@@ -23,7 +23,7 @@
 // heights' low bytes, their high bytes, the waters'. See src/terrain/realWorld.ts, which reads it.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { deflateRawSync, inflateSync, zstdDecompressSync } from 'node:zlib';
-import { EXTRA, LEAVE, NAMES, REGIONS } from './real-world-regions.mjs';
+import { COURSES, DIVIDES, EXTRA, ESTUARIES, GREEN, LEAVE, NAMES, PASSES, REGIONS, RIVER_NAMES } from './real-world-regions.mjs';
 
 const EARTH_KM = 6371.0088;
 const TILES = 'node_modules/.cache/relief-tiles';
@@ -341,7 +341,14 @@ const INLAND = [{ name: 'Caspian Sea', at: [50.6, 42], level: -28, reach: 8 }]
   const reach = Math.max(4 / CELL, 3);
   const starts = [];
   for (let k = 0; k < N; k++) if (ocean[k] && h[k] < 0) starts.push(k);
-  const sea = flood(starts, (k) => (ocean[k] ? h[k] < 1 : h[k] < 0 && off[k] < reach));
+  // (in a great river's mouth the tiles hold the river's own level, some metres over the sea's)
+  const mouth = new Uint8Array(N);
+  for (const e of ESTUARIES) {
+    const [ex, ey] = toMap(...e.at);
+    const r = e.km / CELL;
+    for (let y = Math.max(0, Math.ceil(ey - r)); y <= Math.min(H - 1, ey + r); y++) for (let x = Math.max(0, Math.ceil(ex - r)); x <= Math.min(W - 1, ex + r); x++) if (Math.hypot(x - ex, y - ey) < r) mouth[y * W + x] = e.under;
+  }
+  const sea = flood(starts, (k) => (ocean[k] ? h[k] < Math.max(1, mouth[k]) : h[k] < 0 && off[k] < reach));
   for (let k = 0; k < N; k++)
     if (sea[k]) {
       water[k] = 1;
@@ -358,6 +365,84 @@ const INLAND = [{ name: 'Caspian Sea', at: [50.6, 42], level: -28, reach: 8 }]
     const bed = coarse(...toEarth((k % W) + 0.5, Math.floor(k / W) + 0.5));
     if (bed < -8) h[k] = Math.max(bed, -1 - shore[k] * CELL * 25);
   }
+}
+
+// The straits. A cell is a kilometre or two wide, and a narrower strait is lost between the land on
+// its sides: an island grown fast to the mainland, the Bosphorus shut. So a channel two cells wide is
+// laid wherever two lands that are two in Natural Earth come together, along the line as far from one as
+// from the other; and along PASSES, which part two sides of one land.
+{
+  const LEAST = 60;
+  const of = new Uint16Array(N);
+  let lands = 0;
+  const rings = land10.filter((p) => onMap(boxOf(p)) && !INLAND.some((s) => s.ring === p));
+  for (const ring of rings) {
+    const b = boxOf(ring.map((p) => toMap(...p)));
+    const x0 = Math.max(0, Math.floor(b[0]) - 1);
+    const y0 = Math.max(0, Math.floor(b[1]) - 1);
+    const win = { x0, y0, w: Math.min(W, Math.ceil(b[2]) + 1) - x0, h: Math.min(H, Math.ceil(b[3]) + 1) - y0 };
+    if (win.w <= 0 || win.h <= 0) continue;
+    const mask = inside([ring], win);
+    const cells = [];
+    for (let k = 0; k < mask.length; k++) if (mask[k]) cells.push((win.y0 + Math.floor(k / win.w)) * W + win.x0 + (k % win.w));
+    // (the islands of a sea with a level of its own are that sea's matter)
+    if (cells.length < LEAST || INLAND.some((s) => s.mask[cells[cells.length >> 1]])) continue;
+    lands++;
+    for (const k of cells) of[k] = lands;
+  }
+  // whose land is nearest, out to three cells from it
+  const steps = new Uint8Array(N);
+  let edge = [];
+  for (let k = 0; k < N; k++) if (of[k]) edge.push(k);
+  for (let d = 1; d <= 3; d++) {
+    const next = [];
+    for (const k of edge) {
+      const x = k % W;
+      for (const n of [x ? k - 1 : -1, x < W - 1 ? k + 1 : -1, k - W, k + W])
+        if (n >= 0 && n < N && !of[n]) {
+          of[n] = of[k];
+          steps[n] = d;
+          next.push(n);
+        }
+    }
+    edge = next;
+  }
+  const channel = new Set();
+  for (let k = 0; k < N; k++) {
+    if (!of[k]) continue;
+    for (const n of [k % W < W - 1 ? k + 1 : -1, k + W < N ? k + W : -1]) if (n >= 0 && of[n] && of[n] !== of[k]) channel.add(k).add(n);
+  }
+  for (const pass of PASSES) {
+    const pts = pass.way.map((p) => toMap(...p));
+    const r = Math.max(1.3, 0.5 / CELL);
+    for (let i = 1; i < pts.length; i++) {
+      const n = Math.ceil(2 * Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])) || 1;
+      for (let s = 0; s <= n; s++) {
+        const px = pts[i - 1][0] + ((pts[i][0] - pts[i - 1][0]) * s) / n;
+        const py = pts[i - 1][1] + ((pts[i][1] - pts[i - 1][1]) * s) / n;
+        for (let y = Math.max(0, Math.ceil(py - r - 0.5)); y <= Math.min(H - 1, py + r - 0.5); y++)
+          for (let x = Math.max(0, Math.ceil(px - r - 0.5)); x <= Math.min(W - 1, px + r - 0.5); x++) if (Math.hypot(x + 0.5 - px, y + 0.5 - py) <= r) channel.add(y * W + x);
+      }
+    }
+  }
+  // (only those the sea comes into: an island in a river is the river's)
+  const joined = flood([...Array(N).keys()].filter((k) => water[k] === 1), (k) => water[k] === 1 || channel.has(k));
+  for (const k of channel) if (!joined[k]) channel.delete(k);
+  // (deep enough that the map, which draws a smooth surface through the cells, shows water between its banks)
+  const bed = new Map();
+  let opened = 0;
+  for (const k of channel) {
+    const x = k % W;
+    let bank = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (x + dx >= 0 && x + dx < W && k + dy * W >= 0 && k + dy * W < N) bank = Math.max(bank, h[k + dy * W + dx]);
+    bed.set(k, Math.min(h[k], -5 - 0.6 * bank));
+    if (water[k] !== 1) opened++;
+  }
+  for (const [k, v] of bed) {
+    water[k] = 1;
+    h[k] = v;
+  }
+  console.log(`  straits: ${lands} lands, ${channel.size} cells of channels between them, ${opened} of which were land`);
 }
 
 // the seas with a level of their own
@@ -532,6 +617,38 @@ const climate = (() => {
   const read = (name) => Array.from({ length: 13 }, (_, i) => chunk(need(`power/${name}.${i}`, `https://nasa-power.s3.us-west-2.amazonaws.com/merra2/spatial/power_merra2_climatology_spatial_lst.zarr/${name}/${i}.0.0`)));
   const T = read('T2M');
   const P = read('PRECTOTCORR');
+  // the rain, tenths of a mm a month: TerraClimate, the mean of ten years (1991 to 2009, every other), every tenth of its cells (some 37 km), over land alone
+  const RW = 1080;
+  const RH = 415;
+  const fell = Array.from({ length: 12 }, () => new Float32Array(RW * RH));
+  for (let year = 1991; year <= 2009; year += 2) {
+    const b = need(`terraclimate/ppt.${year}.dods`, `https://thredds.northwestknowledge.net/thredds/dodsC/TERRACLIMATE_ALL/data/TerraClimate_ppt_${year}.nc.dods?ppt.ppt[0:1:11][0:10:4142][0:10:10799]`);
+    const at = b.indexOf('Data:\n') + 6 + 8;
+    for (let m = 0; m < 12; m++) for (let k = 0; k < RW * RH; k++) fell[m][k] += b.readInt32BE(at + 4 * (m * RW * RH + k)) / 10;
+  }
+  /** The rain of each month about a place, mm (null where there is no land near). */
+  const rainAt = (lon, lat, reach) => {
+    const gx = (lon + 179.98347) * 3;
+    const gy = (81.51653 - lat) * 3;
+    const ry = reach * 3;
+    for (const r of [ry, Math.max(5, 2 * ry)]) {
+      const rx = r / Math.max(0.15, Math.cos(lat * RAD));
+      const sum = new Float64Array(12);
+      let w = 0;
+      for (let y = Math.max(0, Math.ceil(gy - r)); y <= Math.min(RH - 1, gy + r); y++)
+        for (let x = Math.ceil(gx - rx); x <= gx + rx; x++) {
+          const k = y * RW + (((x % RW) + RW) % RW);
+          if (fell[0][k] < 0) continue; // (the sea)
+          const d = Math.hypot((x - gx) / rx, (y - gy) / r);
+          if (d >= 1) continue;
+          const u = 1 - d;
+          w += u;
+          for (let m = 0; m < 12; m++) sum[m] += (u * fell[m][k]) / 10;
+        }
+      if (w > 0) return sum.map((v) => v / w);
+    }
+    return null;
+  };
   const ground = tiles(6);
   const known = new Map();
   const value = (i, j) => {
@@ -552,16 +669,12 @@ const climate = (() => {
         }
       }
     // temperatures as they would be at the sea's level (6.5 °C a km), so that the map's own heights can cool them
-    const t = months.map((m) => T[m][key] + (6.5 * elev) / 1000);
-    const mean = t.reduce((a, b) => a + b, 0) / 12;
-    // how dry the summer is, 0..1: its three warmest months' share of the year's rain (a quarter of it and more is no drought)
-    const warm = months.map((m) => [t[m], P[m][key]]).sort((a, b) => b[0] - a[0]).slice(0, 3);
-    const share = warm.reduce((a, b) => a + b[1], 0) / 3 / Math.max(0.01, P[12][key]);
-    const out = [mean, Math.max(...t) - mean, P[12][key] * 365.25, Math.min(1, Math.max(0, 1.15 - share))];
+    const out = [...months.map((m) => T[m][key] + (6.5 * elev) / 1000), ...months.map((m) => P[m][key] * 30.44), elev];
     known.set(key, out);
     return out;
   };
-  const GW = R.widthKm > 2000 ? 97 : 49;
+  const GW = R.widthKm > 2000 ? 129 : 49;
+  const spacing = R.widthKm / (GW - 1) / 111.2;
   const GH = Math.round(((GW - 1) * H) / W) + 1;
   const out = [[], [], [], []];
   for (let j = 0; j < GH; j++)
@@ -574,7 +687,22 @@ const climate = (() => {
       const u = gx - a;
       const v = gy - b;
       const c = [value(a, b), value(a + 1, b), value(a, b + 1), value(a + 1, b + 1)];
-      for (let q = 0; q < 4; q++) out[q].push(Math.round(100 * ((c[0][q] * (1 - u) + c[1][q] * u) * (1 - v) + (c[2][q] * (1 - u) + c[3][q] * u) * v)) / 100);
+      const here = c[0].map((_, q) => (c[0][q] * (1 - u) + c[1][q] * u) * (1 - v) + (c[2][q] * (1 - u) + c[3][q] * u) * v);
+      const t = here.slice(0, 12);
+      const p = rainAt(lon, lat, Math.max(0.35, spacing)) ?? here.slice(12, 24);
+      // (TerraClimate is near the truth on plains, but in mountains counts half as much again and twice: there no
+      // more than NASA POWER has, and a tenth. Not in Burma, whose monsoon POWER hardly knows of)
+      const most = 1.1 * here.slice(12, 24).reduce((s, x) => s + x, 0);
+      const all = p.reduce((s, x) => s + x, 0);
+      const high = lon > 91 && lon < 106 && lat > 8 && lat < 27 ? 0 : Math.min(1, Math.max(0, (here[24] - 200) / 400));
+      const held = all > most ? 1 - high * (1 - most / all) : 1;
+      for (let m = 0; m < 12; m++) p[m] *= held;
+      const mean = t.reduce((s, x) => s + x, 0) / 12;
+      const rain = p.reduce((s, x) => s + x, 0);
+      // how dry the summer is, 0..1: its three warmest months' share of the year's rain (a quarter of it and more is no drought)
+      const warm = t.map((x, m) => [x, p[m]]).sort((x, y) => y[0] - x[0]).slice(0, 3);
+      const share = warm.reduce((s, x) => s + x[1], 0) / 3 / Math.max(0.3, rain / 12);
+      [mean, Math.max(...t) - mean, rain, Math.min(1, Math.max(0, 1.15 - share))].forEach((x, q) => out[q].push(Math.round(100 * x) / 100));
     }
   return { w: GW, h: GH, mean: out[0].map((v) => Math.round(v * 10) / 10), swing: out[1].map((v) => Math.round(v * 10) / 10), rain: out[2].map(Math.round), dry: out[3] };
 })();
@@ -595,6 +723,10 @@ const climateAt = (f, x, y) => {
 // a valley's floor. So the land's own drainage is worked out, and takes Natural Earth's names.
 const rivers = (() => {
   const named = ['ne_10m_rivers_lake_centerlines', 'ne_10m_rivers_europe', 'ne_10m_rivers_north_america', 'ne_10m_rivers_australia'].flatMap((n) => shapes(n)).filter((r) => onMap(r.box) && !/canal/i.test(`${r.featurecla} ${r.name} ${r.name_en}`));
+  // (and those told by hand, where Natural Earth's line has gaps: its way is laid whatever the land says)
+  const within = ([lon, lat], [x0, y0, x1, y1]) => lon >= x0 && lon <= x1 && lat >= y0 && lat <= y1;
+  const courses = COURSES.flatMap((c) => (c.way ? [c] : named.filter((r) => (r.name_en || r.name).replace(/ River$/, '') === c.line).flatMap((r) => r.parts.map((p) => ({ ...c, way: p.filter((v) => within(v, c.box)) })).filter((v) => v.way.length > 1)))).filter((c) => onMap(boxOf(c.way)));
+  for (const c of courses) named.push({ name: c.en ?? '', name_en: c.en ?? '', name_ru: c.ru ?? '', parts: [c.way], featurecla: 'River' });
   const g = Float32Array.from(h);
   // how much the land rises and falls about a place (on level ground its drainage is led along the known rivers)
   const B = 12;
@@ -630,9 +762,29 @@ const rivers = (() => {
         if (CELL > 0.6) {
           let floor = h[k];
           for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (x + dx >= 0 && x + dx < W && y + dy >= 0 && y + dy < H) floor = Math.min(floor, h[k + dy * W + dx]);
-          g[k] = floor - 200;
+          // (the deeper the more broken the land: a line a little off a gorge's floor lies far over it)
+          g[k] = floor - 200 - (R.shallow ? 0 : 2.5 * (hi[b] - lo[b]));
         } else if (hi[b] - lo[b] < 40) g[k] -= 20;
       });
+  const laid = new Uint8Array(N);
+  for (const [i, c] of courses.entries()) {
+    let floor = 1e9;
+    line(c.way.map((p) => toMap(...p)), (x, y) => {
+      const k = y * W + x;
+      if (water[k] && water[k] < 255) return;
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (x + dx >= 0 && x + dx < W && y + dy >= 0 && y + dy < H && !water[k + dy * W + dx]) floor = Math.min(floor, h[k + dy * W + dx]);
+      g[k] = Math.min(g[k], (c.line ? h[k] : floor) - 1500);
+      burnt[k] = 1;
+      laid[k] = i + 1;
+    });
+  }
+  // (where the heads of two rivers touch, and the one would run over into the other: the divide, as it stands)
+  for (const d of DIVIDES) {
+    const [x0, y0] = toMap(...d.at);
+    const r = Math.max(3, d.km / CELL);
+    for (let y = Math.max(0, Math.ceil(y0 - r)); y <= Math.min(H - 1, y0 + r); y++)
+      for (let x = Math.max(0, Math.ceil(x0 - r)); x <= Math.min(W - 1, x0 + r); x++) if (Math.hypot(x - x0, y - y0) < r) (g[y * W + x] = h[y * W + x] + 100), (burnt[y * W + x] = 0);
+  }
   // where the rivers from beyond the map come in
   const inflow = [];
   for (const { name, at, q } of R.inflow ?? []) {
@@ -808,23 +960,29 @@ const rivers = (() => {
     const name = (r.name_en || r.name).replace(/ River$| \(.*\)$/, '').replace(/^Syr Dar$/, 'Syr Darya');
     if (!name) continue;
     const near = new Uint8Array(N);
-    const reach = Math.max(2, Math.round(2.5 / CELL));
+    const reach = Math.max(2, Math.round(4 / CELL));
     for (const part of r.parts)
       line(part.map((p) => toMap(...p)), (x, y) => {
         for (let dy = -reach; dy <= reach; dy += 2) for (let dx = -reach; dx <= reach; dx++) if (x + dx >= 0 && x + dx < W && y + dy >= 0 && y + dy < H) near[(y + dy) * W + x + dx] = 1;
       });
-    const key = name;
-    const e = along.get(key) ?? { en: name, ru: r.name_ru || '', hits: new Map() };
+    const proper = RIVER_NAMES[name] ?? { en: name, ru: (r.name_ru || '').normalize('NFD').replace(/\u0301/g, '').normalize('NFC').replace(/^(река|озеро) | (река|озеро)$/gi, '') };
+    const key = `${proper.en}|${proper.ru}`;
+    const e = along.get(key) ?? { ...proper, hits: new Map(), spots: new Map() };
     out.forEach((v, i) => {
       // (by the water there: a river goes by the name of its lower course)
       let c = 0;
       let much = 0;
-      for (const k of v.cells)
+      const spots = e.spots.get(i) ?? [];
+      for (const [at, k] of v.cells.entries())
         if (near[k] || near[Math.max(0, k - W)]) {
           c++;
           much += flow[k];
+          spots.push(at);
         }
-      if (c > 50) e.hits.set(i, (e.hits.get(i) ?? 0) + much);
+      if (c > 50) {
+        e.hits.set(i, (e.hits.get(i) ?? 0) + much);
+        e.spots.set(i, spots);
+      }
     });
     along.set(key, e);
   }
@@ -834,6 +992,24 @@ const rivers = (() => {
     const r = out[c.i];
     if (r.name || used.has(c.e) || c.part < 0.3) continue;
     r.name = { en: c.e.en, ru: c.e.ru || c.e.en };
+    r.by = c.e;
+    used.add(c.e);
+  }
+  // a river that bears the name of its lower course and runs on up a greater branch of another name (the
+  // Mississippi up the Missouri) is two: the branch, with its own name, from where the one's own line leaves it
+  for (const c of claims) {
+    const r = out[c.i];
+    if (used.has(c.e) || !r.by || r.by === c.e) continue;
+    const own = r.by.spots.get(c.i).slice().sort((a, b) => a - b);
+    const head = own[Math.floor(own.length * 0.02)];
+    const above = c.e.spots.get(c.i).filter((at) => at < head);
+    if (above.length < 120 || above.length < 0.4 * head) continue;
+    const me = out.length;
+    out.push({ cells: r.cells.slice(0, head), into: { river: c.i, cell: r.cells[head] }, q: flow[r.cells[head - 1]], name: { en: c.e.en, ru: c.e.ru || c.e.en } });
+    const moved = new Set(out[me].cells);
+    r.cells = r.cells.slice(head);
+    r.by = null;
+    for (const v of out) if (v.into?.river === c.i && moved.has(v.into.cell) && v !== out[me]) v.into = { river: me, cell: v.into.cell };
     used.add(c.e);
   }
   // as lines, smoothed; a lake on the way parts a river in two
@@ -890,7 +1066,7 @@ const rivers = (() => {
     }
     const ids = [];
     for (const { run: c, end } of runs) {
-      if (c.length < 27) continue;
+      if (c.length < (c.some((k) => laid[k]) ? 6 : 27)) continue;
       ids.push(lines.length);
       lines.push({ cells: new Set(c), points: smooth(c).map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100]), q: Math.round(flow[c[c.length - 2]] * 10) / 10, end, ...(r.name ? { name: r.name } : {}) });
     }
@@ -904,10 +1080,43 @@ const rivers = (() => {
     const to = (index.get(l.end) ?? []).find((t) => lines[t].cells.has(k));
     l.end = to === undefined ? 'water' : to;
   }
+  // (a river whose way was told by hand has its name whatever Natural Earth's line covers of it)
+  for (const [i, c] of courses.entries()) {
+    if (!c.en) continue;
+    const share = (l) => [...l.cells].filter((k) => laid[k] === i + 1).length;
+    const l = lines.reduce((a, b) => (share(b) > share(a) ? b : a));
+    if (share(l) > 20) l.name = { en: c.en, ru: c.ru };
+  }
   // (a name is written once: on the longest stretch)
   const longest = new Map();
   for (const l of lines) if (l.name && (longest.get(l.name.en)?.cells.size ?? 0) < l.cells.size) longest.set(l.name.en, l);
   for (const l of lines) if (l.name && longest.get(l.name.en) !== l) delete l.name;
+  // a delta's other arms: the drainage, which runs together and never parts, has but one
+  for (const arm of R.arms ?? []) {
+    const from = lines.findIndex((l) => l.name?.en === arm.of);
+    const parts = named.filter((r) => (r.name_en || r.name).startsWith(arm.name)).flatMap((r) => r.parts);
+    if (from < 0 || !parts.length) throw new Error(`no arm ${arm.name} of ${arm.of}`);
+    let p = parts.flat().map((v) => toMap(...v));
+    const trunk = lines[from].points;
+    const gap = (v) => Math.min(...trunk.map((t) => Math.hypot(t[0] - v[0], t[1] - v[1])));
+    if (gap(p[0]) > gap(p[p.length - 1])) p = p.reverse();
+    // (the trunk may already run along it; only what parts from it)
+    const off = p.filter((v) => gap(v) * CELL > 4).length / p.length;
+    if (off < 0.5) {
+      console.log(`  ${arm.name}: the ${arm.of} runs along it`);
+      continue;
+    }
+    const start = trunk.reduce((a, t) => (Math.hypot(t[0] - p[0][0], t[1] - p[0][1]) < Math.hypot(a[0] - p[0][0], a[1] - p[0][1]) ? t : a));
+    const way = [start];
+    for (const v of p) {
+      if (v[0] < 1 || v[1] < 1 || v[0] >= W - 1 || v[1] >= H - 1) break;
+      const c = Math.floor(v[1]) * W + Math.floor(v[0]);
+      way.push(v);
+      if (water[c] === 1) break;
+    }
+    lines.push({ points: thin(way, 0.45).map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100]), q: Math.round(lines[from].q * 0.45), end: 'water', name: { en: arm.en, ru: arm.ru } });
+    console.log(`  ${arm.name}: laid, ${way.length} points`);
+  }
   return lines.map(({ cells: _cells, ...l }) => l);
 })();
 console.log(`  rivers ${rivers.length}, ${rivers.reduce((a, r) => a + r.points.length, 0)} points; named: ${rivers.filter((r) => r.name).map((r) => `${r.name.en} ${r.q}`).join(', ')}`);
@@ -993,6 +1202,11 @@ const peaks = await (async () => {
   return sorted.map((p) => ({ x: p.k % W, y: Math.floor(p.k / W), m: p.high, en: p.name.en, ru: p.name.ru ?? p.name.en }));
 })();
 
+// ---------------------------------------------------------------- the watered lands
+
+// Land that rivers have been led over since the first cities: green, though no rain tells of it.
+const green = GREEN.map((g) => g.about.map((p) => toMap(...p).map((v) => Math.round(v * 10) / 10))).filter((ring) => ring.some(([x, y]) => x > 0 && y > 0 && x < W && y < H));
+
 // ---------------------------------------------------------------- the file
 
 // Heights in steps: a metre on low ground and shoals, 3 m up the mountains, 10 m in the deep.
@@ -1016,7 +1230,7 @@ for (let k = 0; k < N; k++) {
   high[k] = z >> 8;
 }
 const packed = deflateRawSync(Buffer.concat([low, high, Buffer.from(water)]), { level: 9 });
-const head = Buffer.from(JSON.stringify({ version: 1, W, H, cellKm: CELL, lat: R.lat, packed: packed.length, lakes: lakes.map(({ name, level }) => ({ name, level })), climate, rivers, peaks }));
+const head = Buffer.from(JSON.stringify({ version: 1, W, H, cellKm: CELL, lat: R.lat, packed: packed.length, lakes: lakes.map(({ name, level }) => ({ name, level })), climate, rivers, peaks, ...(green.length ? { green } : {}) }));
 const size = Buffer.alloc(4);
 size.writeUInt32LE(head.length);
 mkdirSync('public/real-world', { recursive: true });

@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.5-alpha.2] — 2026-12-11
+
+### Fixed
+
+- **Straits are open, and islands stand apart, on the maps of the real world.** The Bosphorus, the Dardanelles, the Little Belt, the Kanmon Strait, the straits by Bali and Madura, the Golden Gate and the Strait of Canso were closed, so Istanbul joined Europe to Asia; Marajó, Kyushu, Vancouver Island, Chiloé, Bali and Funen had grown together with the land beside them.
+- **Great rivers that were lost run again.** The Saint Lawrence and its mouth, the Niagara, the Tigris past Baghdad, the Brahmaputra through Tibet, and the Nile’s two arms over its delta. Rivers named wrongly have their own names: the Missouri was the Mississippi.
+- **What grows where is nearer the truth.** Iceland, Lapland, the north of Alaska and of Labrador are open tundra, not forest; the Altiplano and the north of Kazakhstan grass and steppe. The Nile’s delta, Mesopotamia, the Ferghana valley, the oases of Central Asia, the Punjab and Sindh, led over by canals, are green, where they came out desert. Rain is taken from a finer source, so the valley of the Irrawaddy is no desert either.
+
 ## [1.5.5-alpha.1] — 2026-12-11
 
 ### Added
