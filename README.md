@@ -50,6 +50,10 @@ The fine relief drawn when you zoom in comes from small patches of real land, cu
 [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) dataset (SRTM, GMTED2010, ETOPO1 and
 other public elevation sources; see [public/relief/ATTRIBUTION.md](public/relief/ATTRIBUTION.md)).
 
+The maps of the real world are made from the same heights, with seas, lakes and rivers by Natural Earth,
+summits by Wikidata and the climate by NASA POWER: see
+[public/real-world/ATTRIBUTION.md](public/real-world/ATTRIBUTION.md).
+
 > **Still in alpha.** Loremapper works and has been tested (see [Testing](#-testing-done-for-this-release)), but expect rough edges.
 > Please [back up](#-saving-backups-and-export) maps you care about and [tell us](#-reporting-bugs-and-contributing) what breaks.
 
@@ -420,7 +424,7 @@ uses two small analytics services and a counter, only so we can see whether the 
 
   | Event | Labels (always from a fixed list) |
   |---|---|
-  | a map was created | planet or flat; generated, built-in world or empty |
+  | a map was created | planet or flat; generated, built-in world, real world or empty |
   | a world was generated | the kind of world (e.g. continents, sand planet, built-in world), the realism level and which generator made it (procedural or real land) |
   | a map was edited, a saved map reopened (once per visit each) | — |
   | a map was exported | image, heightmap or project; the image's projection; whether it was made for the master or for the players, and whether the map had anything marked secret (yes or no) |
@@ -438,6 +442,7 @@ uses two small analytics services and a counter, only so we can see whether the 
   | a river was drawn | whether it followed the land, whether it cut a valley, and where it ended (the sea or a lake, another river, on land) |
   | a generated world was peopled | how many realms (0, 1, 2–4, 5 or more) |
   | a town the generator marked was built | its size (village, town, city, great city), and whether it was built |
+  | a map of the real world was made | which region |
   | a land was settled | how many places (1–9, 10–29, 30 or more), how densely, its people and faith, whether the work was stopped |
   | a thing was marked secret or no longer, or covered with fog | what kind of thing (realm, line, map symbol, name, or several) |
   | the lists of hidden and secret things were used (once per visit for each) | which: show, show all, go to |

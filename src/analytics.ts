@@ -27,7 +27,9 @@
  * from a map's contents; anything else becomes 'other'.
  */
 const SCHEMA = {
-  map_created: { kind: ['planet', 'flat'], start: ['generate', 'builtin', 'empty'] },
+  map_created: { kind: ['planet', 'flat'], start: ['generate', 'builtin', 'real', 'empty'] },
+  // (a map of a region of the real Earth made: which region, by its id in presets/realWorld.ts)
+  real_world: { region: ['europe', 'mediterranean', 'caucasus', 'levant', 'central-asia', 'india', 'east-asia', 'southeast-asia', 'oceania', 'africa', 'north-america', 'central-america', 'south-america'] },
   world_generated: {
     preset: ['continents', 'pangaea', 'twoWorlds', 'innerSea', 'polar', 'shattered', 'mainland', 'oceanWorld', 'part', 'coast', 'peninsula', 'inland', 'isle', 'crater', 'island', 'archipelago', 'sand', 'snow', 'builtin'],
     realism: ['easy', 'medium', 'high', 'ultra'],
@@ -95,7 +97,7 @@ const SCHEMA = {
   secret_marked: { kind: ['territory', 'path', 'object', 'label', 'several'], action: ['keep', 'end'] },
   fog_cover: { kind: ['territory', 'path', 'object', 'label', 'several'] },
   set_aside: { action: ['show', 'show_all', 'go'] },
-  whats_new: { action: ['shown', 'close', 'ideas', 'cities', 'peopled', 'shores', 'marks', 'straight', 'places', 'fields', 'walls', 'group', 'ground', 'snap', 'secrets', 'settle', 'towns', 'peoples', 'steads', 'land', 'workspace', 'realms', 'areas', 'roads'] },
+  whats_new: { action: ['shown', 'close', 'ideas', 'real', 'cities', 'peopled', 'shores', 'marks', 'straight', 'places', 'fields', 'walls', 'group', 'ground', 'snap', 'secrets', 'settle', 'towns', 'peoples', 'steads', 'land', 'workspace', 'realms', 'areas', 'roads'] },
 } as const;
 
 type Schema = typeof SCHEMA;

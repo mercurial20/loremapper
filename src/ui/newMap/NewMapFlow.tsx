@@ -9,12 +9,14 @@ import { MeasureField, Select, TextField } from '../controls/controls';
 import { WorldPicker } from '../WorldPicker';
 import { useTranslation } from 'react-i18next';
 import { Card } from './Card';
+import { RealWorldBanner } from './RealWorldBanner';
+import { RealWorldPicker } from './RealWorldPicker';
 
-type Start = 'generate' | 'world' | 'empty';
+type Start = 'real' | 'generate' | 'world' | 'empty';
 type Kind = 'planet' | 'flat';
 
 /**
- * How to begin a new map: generate one, start from a built-in world, or start
+ * How to begin a new map: take a region of the real Earth, generate one, start from a built-in world, or start
  * empty — as a planet or a flat map. Used on first launch and for New map.
  */
 export function NewMapFlow({ onCancel, onCreated }: { onCancel?: () => void; onCreated?: () => void }) {
@@ -55,6 +57,7 @@ export function NewMapFlow({ onCancel, onCreated }: { onCancel?: () => void; onC
   if (!start)
     return (
       <div className="new-map">
+        <RealWorldBanner onClick={() => setStart('real')} />
         <div className="start-cards">
           <Card icon={<WandSparkles size={22} />} title={t('Generate a world')} onClick={() => setStart('generate')}>
             {t('Continents, climates and rivers from a seed, as a planet or a flat map. Then edit everything.')}
@@ -97,6 +100,7 @@ export function NewMapFlow({ onCancel, onCreated }: { onCancel?: () => void; onC
       </div>
     );
 
+  if (start === 'real') return <RealWorldPicker onBack={() => setStart(null)} onCreated={onCreated} />;
   if (start === 'world') return <WorldPicker onBack={() => setStart(null)} onCreated={onCreated} />;
 
   const back = (

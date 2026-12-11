@@ -16,6 +16,21 @@ export interface ResolvedPeak extends DetectedPeak {
   designated: boolean;
 }
 
+/** No cell within an ellipse about a cell stands higher than it (or as high, and before it in scan order). */
+function highest(g: TerrainModel['height'], x: number, y: number, h: number, rx: number, ry: number, H: number): boolean {
+  for (let oy = -ry; oy <= ry; oy++) {
+    const yy = y + oy;
+    if (yy < 0 || yy >= H) continue;
+    const span = ry ? Math.round(rx * Math.sqrt(1 - (oy * oy) / (ry * ry))) : 0;
+    for (let ox = -span; ox <= span; ox++) {
+      if (!ox && !oy) continue;
+      const v = g.get(x + ox, yy);
+      if (v > h || (v === h && (oy < 0 || (oy === 0 && ox < 0)))) return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Find mountain peaks as local elevation maxima: cells that are the highest
  * point within `radiusKm` and rise at least `minElevation` above sea level.
@@ -46,7 +61,8 @@ export function detectPeaks(model: TerrainModel, minElevation = 400, radiusKm = 
             const ix = lx + ox;
             const iy = ly + oy;
             const v = ix >= 0 && iy >= 0 && ix < TS && iy < TS ? tile[iy * TS + ix] : g.get(x + ox, y + oy);
-            if (v > h) {
+            // (ties: the first cell in scan order wins)
+            if (v > h || (v === h && (oy < 0 || (oy === 0 && ox < 0)))) {
               isMax = false;
               break;
             }
@@ -55,20 +71,11 @@ export function detectPeaks(model: TerrainModel, minElevation = 400, radiusKm = 
         // radius test, ellipse widened with latitude
         const stretch = Math.min(20, geo.kmPerCellY / Math.max(1e-9, geo.kmPerCellX(y + 0.5)));
         const rx = Math.min(model.W / 4, Math.round(ry * stretch));
+        // (close about it first: on a plain most are beaten by a neighbour)
         let ok = true;
-        for (let oy = -ry; oy <= ry && ok; oy++) {
-          const yy = y + oy;
-          if (yy < 0 || yy >= model.H) continue;
-          const span = Math.round(rx * Math.sqrt(1 - (oy * oy) / (ry * ry)));
-          for (let ox = -span; ox <= span; ox++) {
-            if (!ox && !oy) continue;
-            const v = g.get(x + ox, yy);
-            // ties: the first cell in scan order wins
-            if (v > h || (v === h && (oy < 0 || (oy === 0 && ox < 0)))) {
-              ok = false;
-              break;
-            }
-          }
+        for (const part of [0.06, 0.25, 1]) {
+          ok = highest(g, x, y, h, Math.round(rx * part), Math.round(ry * part), model.H);
+          if (!ok) break;
         }
         if (ok) out.push({ x: x + 0.5, y: y + 0.5, elevation: h - sea });
       }

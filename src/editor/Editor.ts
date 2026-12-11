@@ -22,7 +22,7 @@ import { useDrawProbes, useViewInfo } from '../store/viewInfo';
 import type { ProjectionParams } from '../core/projections';
 import { ProjectedView } from './projectedView';
 import { track } from '../analytics';
-import { TerrainModel } from '../terrain/TerrainModel';
+import { TerrainModel, type RasterLayer } from '../terrain/TerrainModel';
 import { i18n, t } from '../i18n';
 import { selectedLake } from './lakes';
 import { areaLands } from './areaLands';
@@ -107,11 +107,10 @@ class Editor {
   // ------------------------------------------------------------ projects
 
   /**
-   * Create and open a new map with the given settings. `heights` (full
-   * resolution, metres) fills the terrain. Never touches
-   * other maps.
+   * Create and open a new map with the given settings. `land` fills its layers (each whole, in the
+   * layer's own cells), `doc` is what is drawn on it (default: nothing). Never touches other maps.
    */
-  async createMap(name: string, planet: ProjectMeta['planet'], opts: { heights?: Float32Array; source?: string; start?: 'generate' | 'builtin' | 'empty' } = {}) {
+  async createMap(name: string, planet: ProjectMeta['planet'], opts: { land?: Partial<Record<RasterLayer, ArrayLike<number>>>; doc?: MapDocument; source?: string; start?: 'generate' | 'builtin' | 'real' | 'empty' } = {}) {
     await this.saveNow();
     const now = Date.now();
     const meta: ProjectMeta = normalizeMeta({
@@ -124,12 +123,19 @@ class Editor {
       source: opts.source,
     });
     const model = new TerrainModel(meta.planet);
-    if (opts.heights) model.height.loadFull(opts.heights);
-    const doc = emptyDocument();
+    for (const [name, full] of Object.entries(opts.land ?? {})) {
+      const layer = name as RasterLayer;
+      if (!full) continue;
+      model.grid(layer).loadFull(full);
+      model.persistReset.add(layer);
+    }
+    const doc = opts.doc ?? emptyDocument();
     await putProjectRecord(meta, doc, model);
     useEditor.getState().set({ welcome: false });
     await this.mount(model, meta, doc);
     await setSetting('lastProject', meta.id);
+    // (land given is kept at once: it is not the map maker's edits, which are saved as they are made)
+    if (opts.land) void this.saveNow();
     track('map_created', { kind: planet.mapType === 'flat' ? 'flat' : 'planet', start: opts.start ?? 'empty' });
     return meta.id;
   }

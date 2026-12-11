@@ -2706,6 +2706,100 @@ input[type='range']::-moz-range-thumb {
 .start-cards.two {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+/* the maps of the real world: over the other ways to begin, in a frame that glows until first taken */
+.real-banner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 108px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  border: 1px solid var(--accent);
+  background-color: #2b2419;
+  background-size: cover;
+  background-position: center;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  isolation: isolate;
+}
+.real-banner::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 11px;
+  background: linear-gradient(90deg, rgba(18, 14, 8, 0.9), rgba(18, 14, 8, 0.66) 55%, rgba(18, 14, 8, 0.25));
+}
+.real-banner:hover::before {
+  background: linear-gradient(90deg, rgba(18, 14, 8, 0.82), rgba(18, 14, 8, 0.5) 55%, rgba(18, 14, 8, 0.1));
+}
+.real-banner-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 520px;
+}
+.real-banner b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 17px;
+  color: var(--accent-2);
+}
+.real-banner em {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-style: normal;
+}
+.real-banner small {
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.real-banner.glow {
+  animation: real-glow 2.4s ease-in-out infinite;
+}
+@keyframes real-glow {
+  0%,
+  100% {
+    border-color: var(--accent);
+    box-shadow:
+      0 0 0 1px rgba(230, 169, 79, 0.5),
+      0 0 10px rgba(230, 169, 79, 0.25);
+  }
+  50% {
+    border-color: var(--accent-2);
+    box-shadow:
+      0 0 0 2px rgba(243, 201, 135, 0.9),
+      0 0 28px rgba(230, 169, 79, 0.7);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .real-banner.glow {
+    animation: none;
+    box-shadow:
+      0 0 0 2px rgba(243, 201, 135, 0.9),
+      0 0 22px rgba(230, 169, 79, 0.55);
+  }
+}
+.world-cards.real {
+  /* (a list of its own to scroll: what is said of the one picked stays in view under it) */
+  max-height: min(50vh, 440px);
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.real-thumb {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 6px;
+  background: #2c4a63;
+}
 .start-card {
   display: flex;
   flex-direction: column;
