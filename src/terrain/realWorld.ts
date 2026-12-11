@@ -218,7 +218,9 @@ function biomes(head: RealWorldHead, height: Float32Array, water: Uint8Array): U
       const over = summer - woods;
       const bound = over > -1 ? Math.min(5, 2 * over - 1) : over > -6 ? -3 + 0.4 * (over + 1) : -5 + 1.3 * (over + 6);
       const cold = over > 1 ? Math.max(t, bound) : bound;
-      const felt = cold + (t - cold) * Math.min(1, Math.max(0, (elev - 800) / 700));
+      // (nor is there ice on the bare ranges of Yakutia, whose short summer melts all the little snow of its winter)
+      const heights = Math.max(t, Math.min(-4, bound));
+      const felt = cold + (heights - cold) * Math.min(1, Math.max(0, (elev - 800) / 700));
       const rain = at(climate.rain, x, y);
       const dry = at(climate.dry, x, y) * (1 + Math.min(1, Math.max(0, elev) / 2000));
       // (deep in a continent, of hot summers and hard winters, the steppe begins at rain that elsewhere grows woods)

@@ -21,6 +21,7 @@ export const REAL_REGIONS: RealRegion[] = [
   { id: 'caucasus', name: N_('The Caucasus'), tagline: N_('Elbrus, Ararat and Kazbek between the Black Sea and the Caspian'), widthKm: 1200, heightKm: 900, megabytes: 5.7 },
   { id: 'levant', name: N_('The Levant'), tagline: N_('From the Nile to the Euphrates, with Cyprus and the Dead Sea'), widthKm: 1600, heightKm: 1200, megabytes: 5.6 },
   { id: 'central-asia', name: N_('Central Asia'), tagline: N_('Steppes and deserts from the Caspian to the Tian Shan and the Pamirs'), widthKm: 3000, heightKm: 2250, megabytes: 7.6 },
+  { id: 'cis', name: N_('Russia and the CIS'), tagline: N_('From the Carpathians to Chukotka: the Volga, the Urals, Siberia and Baikal'), widthKm: 9400, heightKm: 5875, megabytes: 6.7 },
   { id: 'india', name: N_('India and the Himalaya'), tagline: N_('Everest, K2 and the Ganges, down to Sri Lanka'), widthKm: 3600, heightKm: 3600, megabytes: 7.3 },
   { id: 'east-asia', name: N_('East Asia'), tagline: N_('China, Korea and Japan, with Tibet and the Gobi'), widthKm: 6000, heightKm: 4500, megabytes: 8.5 },
   { id: 'southeast-asia', name: N_('Southeast Asia'), tagline: N_('Indochina and the islands from Sumatra to New Guinea'), widthKm: 5600, heightKm: 4200, megabytes: 6.5 },

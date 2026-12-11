@@ -118,7 +118,8 @@ const tileFile = (z, x, y) => `${TILES}/${z}_${x}_${y}.png`;
 /** Where a place lies among a zoom's pixels. */
 function pixel(z, lon, lat) {
   const size = 256 * 2 ** z;
-  const r = lat * RAD;
+  // (the tiles end at 85 degrees; past them is the Arctic Ocean's bed alone)
+  const r = Math.max(-84.9, Math.min(84.9, lat)) * RAD;
   return [((lon + 180) / 360) * size - 0.5, ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * size - 0.5];
 }
 
@@ -376,6 +377,9 @@ const INLAND = [{ name: 'Caspian Sea', at: [50.6, 42], level: -28, reach: 8 }]
   const of = new Uint16Array(N);
   let lands = 0;
   const rings = land10.filter((p) => onMap(boxOf(p)) && !INLAND.some((s) => s.ring === p));
+  // (Natural Earth cuts a land in two where longitudes turn: Chukotka, Wrangel Island. They are one)
+  const turning = (ring) => ring.some(([lon]) => Math.abs(lon) > 179.99);
+  let turned = 0;
   for (const ring of rings) {
     const b = boxOf(ring.map((p) => toMap(...p)));
     const x0 = Math.max(0, Math.floor(b[0]) - 1);
@@ -387,8 +391,8 @@ const INLAND = [{ name: 'Caspian Sea', at: [50.6, 42], level: -28, reach: 8 }]
     for (let k = 0; k < mask.length; k++) if (mask[k]) cells.push((win.y0 + Math.floor(k / win.w)) * W + win.x0 + (k % win.w));
     // (the islands of a sea with a level of its own are that sea's matter)
     if (cells.length < LEAST || INLAND.some((s) => s.mask[cells[cells.length >> 1]])) continue;
-    lands++;
-    for (const k of cells) of[k] = lands;
+    const me = turning(ring) ? (turned ||= ++lands) : ++lands;
+    for (const k of cells) of[k] = me;
   }
   // whose land is nearest, out to three cells from it
   const steps = new Uint8Array(N);
@@ -725,7 +729,7 @@ const rivers = (() => {
   const named = ['ne_10m_rivers_lake_centerlines', 'ne_10m_rivers_europe', 'ne_10m_rivers_north_america', 'ne_10m_rivers_australia'].flatMap((n) => shapes(n)).filter((r) => onMap(r.box) && !/canal/i.test(`${r.featurecla} ${r.name} ${r.name_en}`));
   // (and those told by hand, where Natural Earth's line has gaps: its way is laid whatever the land says)
   const within = ([lon, lat], [x0, y0, x1, y1]) => lon >= x0 && lon <= x1 && lat >= y0 && lat <= y1;
-  const courses = COURSES.flatMap((c) => (c.way ? [c] : named.filter((r) => (r.name_en || r.name).replace(/ River$/, '') === c.line).flatMap((r) => r.parts.map((p) => ({ ...c, way: p.filter((v) => within(v, c.box)) })).filter((v) => v.way.length > 1)))).filter((c) => onMap(boxOf(c.way)));
+  const courses = [...COURSES, ...(R.courses ?? [])].flatMap((c) => (c.way ? [c] : named.filter((r) => (r.name_en || r.name).replace(/ River$/, '') === c.line).flatMap((r) => r.parts.map((p) => ({ ...c, way: p.filter((v) => within(v, c.box)) })).filter((v) => v.way.length > 1)))).filter((c) => onMap(boxOf(c.way)));
   for (const c of courses) named.push({ name: c.en ?? '', name_en: c.en ?? '', name_ru: c.ru ?? '', parts: [c.way], featurecla: 'River' });
   const g = Float32Array.from(h);
   // how much the land rises and falls about a place (on level ground its drainage is led along the known rivers)
@@ -1130,7 +1134,8 @@ const peaks = await (async () => {
   const plain = (name) => name.replace(/ \(.*\)$/, '').replace(/^./, (c) => c.toUpperCase());
   for (const r of rows) {
     const q = r.m.value.split('/').pop();
-    if (leave.has(q)) continue;
+    // (those with a globe of their own named are on other planets)
+    if (leave.has(q) || !r.c.value.startsWith('P')) continue;
     const [lon, lat] = r.c.value.match(/-?[\d.]+/g).map(Number);
     if (!records.has(q)) records.set(q, { q, name: NAMES[q] ?? { en: plain(r.en.value), ru: plain(r.ru.value) }, high: Math.round(Number(r.e.value)), at: [] });
     records.get(q).at.push([lon, lat]);

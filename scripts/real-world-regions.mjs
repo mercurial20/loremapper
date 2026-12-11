@@ -8,6 +8,7 @@
 //               one the land does not bear out stops the build
 //   shallow     Natural Earth's lines are cut but a little into the land (where the heads of its rivers touch across the divides)
 //   sinks       where rivers end inland (salt lakes and pans; those Natural Earth calls salt lakes need no telling)
+//   courses     rivers to be held to Natural Earth's line on this map alone (as COURSES are on all)
 //   arms        a delta's arms besides the one its river runs along: the river, and Natural Earth's name for the arm
 //   inflow      rivers that come in over the edge, or from ice and snow the rain does not tell of: a place on
 //               one near where it does, and its water, m³/s
@@ -34,6 +35,7 @@ export const EXTRA = [
   { q: 'Q818467', en: 'Volcán Tajumulco', ru: 'Тахумулько', lon: -91.9033, lat: 15.0439, m: 4203 },
   { q: 'Q494645', en: 'Hallasan', ru: 'Халласан', lon: 126.5292, lat: 33.3617, m: 1947 },
   { q: 'Q216059', en: 'Mount Tai', ru: 'Тайшань', lon: 117.1006, lat: 36.2558, m: 1545 },
+  { q: 'Q210252', en: 'Klyuchevskaya Sopka', ru: 'Ключевская Сопка', lon: 160.6436, lat: 56.0556, m: 4754 },
   { q: 'Q870063', en: 'Hkakabo Razi', ru: 'Хкакабо Рази', lon: 97.535, lat: 28.3283, m: 5881 },
 ];
 
@@ -41,6 +43,7 @@ export const EXTRA = [
 export const PASSES = [
   { name: 'the Bosphorus', way: [[29.14, 41.28], [29.07, 41.17], [29.05, 41.1], [29.03, 41.04], [28.98, 41.0], [28.95, 40.93]] },
   { name: 'the Dardanelles', way: [[27.0, 40.52], [26.7, 40.39], [26.5, 40.23], [26.38, 40.14], [26.3, 40.06], [26.15, 40.01], [26.0, 39.99]] },
+  { name: 'the Kerch Strait', way: [[36.5, 45.6], [36.65, 45.4], [36.55, 45.25], [36.45, 45.05]] },
   { name: 'the Golden Gate', way: [[-122.7, 37.77], [-122.48, 37.82], [-122.4, 37.84], [-122.33, 37.7], [-122.15, 37.55]] },
   { name: 'San Pablo Bay', way: [[-122.4, 37.84], [-122.42, 37.97], [-122.35, 38.07]] },
   { name: 'the Pará', way: [[-51.3, -0.75], [-51.0, -1.15], [-50.75, -1.55], [-50.4, -1.8], [-49.9, -1.75], [-49.4, -1.65], [-48.9, -1.4], [-48.5, -1.0]] },
@@ -211,6 +214,30 @@ export const REGIONS = {
       { name: 'the Amu Darya', at: [67, 37.25], q: 1400 },
       { name: 'the Syr Darya', at: [71.2, 40.85], q: 600 },
       { name: 'the Ili', at: [79.5, 43.85], q: 350 },
+    ],
+  },
+  cis: {
+    lon: 100,
+    lat: 63,
+    widthKm: 9400,
+    W: 4096,
+    H: 2560,
+    z: 6,
+    summits: 40,
+    must: [['Mount Elbrus', 5642], ['Mount Kazbek', 5033], ['Mount Ararat', 5137], ['Mount Bazardüzü', 4466], ['Ismoil Somoni Peak', 7495], ['Lenin Peak', 7134], ['Jengish Chokusu', 7439], ['Talgar peak', 4979], ['Belukha Mountain', 4506], ['Monkh Saridag', 3491], ['Klyuchevskaya Sopka', 4754], ['Avachinsky', 2741], ['Peak Pobeda, Sakha', 3003], ['Pik BAM', 3073], ['Mount Kamen', 1701], ['Mount Narodnaya', 1895], ['Mount Yamantau', 1640], ['Hoverla', 2061], ['Roman-Kosh', 1545], ['Mount Lopatin', 1609], ['Tordoki Yani', 2090], ['Iskhodnaya', 1843], ['Gora Payer', 1472]],
+    sinks: [[59.5, 45.3], [60.5, 46.4], [75, 46.2], [77.2, 42.4], [69, 50.4], [81.7, 46.1], [57.4, 41.9], [61.9, 38.7], [60.3, 38.5], [67.6, 45.1], [70, 44.3], [66.6, 45.3], [63.8, 39.4], [64.2, 49], [77.4, 54.8], [79.6, 52.9], [45.4, 37.6], [42.9, 38.6], [93, 50.3], [92.2, 48], [93.4, 49.2], [90.5, 40.2], [101.2, 42.3], [115.5, 46.8]],
+    inflow: [
+      { name: 'the Danube', at: [28.6, 45.35], q: 6400 },
+      { name: 'the Huang He', at: [105.2, 37.5], q: 1000 },
+      { name: 'the Amu Darya', at: [67, 37.25], q: 1400 },
+      { name: 'the Syr Darya', at: [71.2, 40.85], q: 500 },
+      { name: 'the Ili', at: [79.5, 43.85], q: 350 },
+    ],
+    courses: [
+      { en: 'Kuban', ru: 'Кубань', line: 'Kuban', box: [37, 44.5, 42.2, 45.6] },
+      // (Natural Earth's ends short of the sea, the sea here being lower)
+      { name: 'the Ural', way: [[51.64, 47.93], [51.69, 47.53], [51.9, 47.29], [51.72, 46.94], [51.65, 46.7], [51.55, 46.4], [51.5, 46.1]] },
+      { en: 'Selenga', ru: 'Селенга', line: 'Selenga', box: [101, 48.5, 108, 52.5] },
     ],
   },
   india: {

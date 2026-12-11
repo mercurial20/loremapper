@@ -29,7 +29,7 @@
 const SCHEMA = {
   map_created: { kind: ['planet', 'flat'], start: ['generate', 'builtin', 'real', 'empty'] },
   // (a map of a region of the real Earth made: which region, by its id in presets/realWorld.ts)
-  real_world: { region: ['europe', 'mediterranean', 'caucasus', 'levant', 'central-asia', 'india', 'east-asia', 'southeast-asia', 'oceania', 'africa', 'north-america', 'central-america', 'south-america'] },
+  real_world: { region: ['europe', 'mediterranean', 'caucasus', 'levant', 'central-asia', 'cis', 'india', 'east-asia', 'southeast-asia', 'oceania', 'africa', 'north-america', 'central-america', 'south-america'] },
   world_generated: {
     preset: ['continents', 'pangaea', 'twoWorlds', 'innerSea', 'polar', 'shattered', 'mainland', 'oceanWorld', 'part', 'coast', 'peninsula', 'inland', 'isle', 'crater', 'island', 'archipelago', 'sand', 'snow', 'builtin'],
     realism: ['easy', 'medium', 'high', 'ultra'],

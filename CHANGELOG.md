@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.5-alpha.3] — 2026-12-11
+
+### Added
+
+- **A map of Russia and the CIS** among the maps of the real world, after Central Asia: from the Carpathians to Chukotka and from the Arctic to the Pamirs, 9,400 by 5,875 km. The Volga, the Ob, the Yenisei, the Lena and the Amur run as they do, and forty summits stand in their places, Elbrus, Belukha and Klyuchevskaya Sopka among them. The file is 6.7 MB, downloaded only when the map is chosen.
+
+### Fixed
+
+- **No ice where there is none.** On the maps of the real world the cold, dry ranges of Siberia and their like were white with snow the year round; they are tundra and bare rock. The glaciers of the Himalaya, Alaska and Greenland stay.
+
 ## [1.5.5-alpha.2] — 2026-12-11
 
 ### Fixed

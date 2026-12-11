@@ -25,6 +25,7 @@ const KNOWN: Record<string, [name: string, metres: number][]> = {
   mediterranean: [['Mont Blanc', 4806], ['Mount Vesuvius', 1281], ['Mount Olympus', 2918]],
   levant: [['Mount Hermon', 2814], ['Mount Olympus', 1952]],
   'central-asia': [['Jengish Chokusu', 7439], ['Khan Tengri', 7010]],
+  cis: [['Mount Elbrus', 5642], ['Belukha Mountain', 4506], ['Klyuchevskaya Sopka', 4754], ['Peak Pobeda, Sakha', 3003]],
   india: [['Mount Everest', 8849], ['K2', 8611], ['Kangchenjunga', 8586]],
   'east-asia': [['Mount Fuji', 3777], ['Mount Everest', 8849]],
   'southeast-asia': [['Mount Kinabalu', 4095], ['Puncak Jaya', 4884]],
