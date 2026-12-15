@@ -1,0 +1,409 @@
+{
+ "name": "The chronicle",
+ "light": "upper left",
+ "roles": {
+  "mountain": {
+   "group": "land",
+   "heightM": 1800,
+   "foot": 0.947,
+   "files": [
+    "mountain-1.svg",
+    "mountain-2.svg",
+    "mountain-3.svg",
+    "mountain-4.svg",
+    "mountain-5.svg",
+    "mountain-6.svg",
+    "mountain-7.svg",
+    "mountain-8.svg"
+   ]
+  },
+  "peak": {
+   "group": "land",
+   "heightM": 3200,
+   "foot": 0.947,
+   "files": [
+    "peak-1.svg",
+    "peak-2.svg",
+    "peak-3.svg",
+    "peak-4.svg",
+    "peak-5.svg"
+   ]
+  },
+  "hill": {
+   "group": "land",
+   "heightM": 260,
+   "foot": 0.9,
+   "files": [
+    "hill-1.svg",
+    "hill-2.svg",
+    "hill-3.svg",
+    "hill-4.svg",
+    "hill-5.svg"
+   ]
+  },
+  "volcano": {
+   "group": "land",
+   "heightM": 2600,
+   "foot": 0.947,
+   "files": [
+    "volcano-1.svg"
+   ]
+  },
+  "rock": {
+   "group": "land",
+   "heightM": 4,
+   "foot": 0.914,
+   "files": [
+    "rock-1.svg",
+    "rock-2.svg",
+    "rock-3.svg",
+    "rock-4.svg"
+   ]
+  },
+  "conifer": {
+   "group": "plants",
+   "heightM": 17,
+   "foot": 0.944,
+   "files": [
+    "conifer-1.svg",
+    "conifer-2.svg",
+    "conifer-3.svg",
+    "conifer-4.svg",
+    "conifer-5.svg",
+    "conifer-6.svg"
+   ]
+  },
+  "conifer-snow": {
+   "group": "plants",
+   "heightM": 17,
+   "foot": 0.944,
+   "files": [
+    "conifer-snow-1.svg",
+    "conifer-snow-2.svg",
+    "conifer-snow-3.svg",
+    "conifer-snow-4.svg"
+   ]
+  },
+  "conifer-autumn": {
+   "group": "plants",
+   "heightM": 17,
+   "foot": 0.944,
+   "files": [
+    "conifer-autumn-1.svg",
+    "conifer-autumn-2.svg",
+    "conifer-autumn-3.svg",
+    "conifer-autumn-4.svg"
+   ]
+  },
+  "broadleaf": {
+   "group": "plants",
+   "heightM": 14,
+   "foot": 0.94,
+   "files": [
+    "broadleaf-1.svg",
+    "broadleaf-2.svg",
+    "broadleaf-3.svg",
+    "broadleaf-4.svg",
+    "broadleaf-5.svg",
+    "broadleaf-6.svg"
+   ]
+  },
+  "broadleaf-dark": {
+   "group": "plants",
+   "heightM": 15,
+   "foot": 0.94,
+   "files": [
+    "broadleaf-dark-1.svg",
+    "broadleaf-dark-2.svg",
+    "broadleaf-dark-3.svg",
+    "broadleaf-dark-4.svg"
+   ]
+  },
+  "broadleaf-autumn": {
+   "group": "plants",
+   "heightM": 14,
+   "foot": 0.94,
+   "files": [
+    "broadleaf-autumn-1.svg",
+    "broadleaf-autumn-2.svg",
+    "broadleaf-autumn-3.svg",
+    "broadleaf-autumn-4.svg"
+   ]
+  },
+  "palm": {
+   "group": "plants",
+   "heightM": 12,
+   "foot": 0.949,
+   "files": [
+    "palm-1.svg",
+    "palm-2.svg",
+    "palm-3.svg"
+   ]
+  },
+  "dead": {
+   "group": "plants",
+   "heightM": 9,
+   "foot": 0.945,
+   "files": [
+    "dead-1.svg",
+    "dead-2.svg",
+    "dead-3.svg"
+   ]
+  },
+  "bush": {
+   "group": "plants",
+   "heightM": 2.2,
+   "foot": 0.926,
+   "files": [
+    "bush-1.svg",
+    "bush-2.svg",
+    "bush-3.svg",
+    "bush-4.svg"
+   ]
+  },
+  "bush-dry": {
+   "group": "plants",
+   "heightM": 1.8,
+   "foot": 0.926,
+   "files": [
+    "bush-dry-1.svg",
+    "bush-dry-2.svg",
+    "bush-dry-3.svg"
+   ]
+  },
+  "cactus": {
+   "group": "plants",
+   "heightM": 4,
+   "foot": 0.933,
+   "files": [
+    "cactus-1.svg",
+    "cactus-2.svg"
+   ]
+  },
+  "grass": {
+   "group": "plants",
+   "heightM": 0.9,
+   "foot": 0.917,
+   "files": [
+    "grass-1.svg",
+    "grass-2.svg",
+    "grass-3.svg",
+    "grass-4.svg"
+   ]
+  },
+  "grass-dry": {
+   "group": "plants",
+   "heightM": 0.9,
+   "foot": 0.917,
+   "files": [
+    "grass-dry-1.svg",
+    "grass-dry-2.svg",
+    "grass-dry-3.svg",
+    "grass-dry-4.svg"
+   ]
+  },
+  "reed": {
+   "group": "plants",
+   "heightM": 2,
+   "foot": 0.917,
+   "files": [
+    "reed-1.svg",
+    "reed-2.svg",
+    "reed-3.svg"
+   ]
+  },
+  "village": {
+   "group": "places",
+   "heightM": 40,
+   "foot": 0.913,
+   "files": [
+    "village-1.svg",
+    "village-2.svg",
+    "village-3.svg"
+   ]
+  },
+  "town": {
+   "group": "places",
+   "heightM": 60,
+   "foot": 0.933,
+   "files": [
+    "town-1.svg",
+    "town-2.svg"
+   ]
+  },
+  "capital": {
+   "group": "places",
+   "heightM": 80,
+   "foot": 0.947,
+   "files": [
+    "capital-1.svg",
+    "capital-2.svg"
+   ]
+  },
+  "castle": {
+   "group": "places",
+   "heightM": 50,
+   "foot": 0.947,
+   "files": [
+    "castle-1.svg",
+    "castle-2.svg"
+   ]
+  },
+  "fort": {
+   "group": "places",
+   "heightM": 30,
+   "foot": 0.915,
+   "files": [
+    "fort-1.svg"
+   ]
+  },
+  "monastery": {
+   "group": "places",
+   "heightM": 40,
+   "foot": 0.929,
+   "files": [
+    "monastery-1.svg"
+   ]
+  },
+  "farm": {
+   "group": "places",
+   "heightM": 20,
+   "foot": 0.905,
+   "files": [
+    "farm-1.svg",
+    "farm-2.svg"
+   ]
+  },
+  "port": {
+   "group": "places",
+   "heightM": 40,
+   "foot": 0.875,
+   "files": [
+    "port-1.svg"
+   ]
+  },
+  "ruins": {
+   "group": "places",
+   "heightM": 20,
+   "foot": 0.913,
+   "files": [
+    "ruins-1.svg",
+    "ruins-2.svg"
+   ]
+  },
+  "camp": {
+   "group": "places",
+   "heightM": 12,
+   "foot": 0.9,
+   "files": [
+    "camp-1.svg"
+   ]
+  },
+  "tower": {
+   "group": "places",
+   "heightM": 30,
+   "foot": 0.927,
+   "files": [
+    "tower-1.svg"
+   ]
+  },
+  "watch": {
+   "group": "places",
+   "heightM": 30,
+   "foot": 0.923,
+   "files": [
+    "watch-1.svg"
+   ]
+  },
+  "lighthouse": {
+   "group": "places",
+   "heightM": 35,
+   "foot": 0.919,
+   "files": [
+    "lighthouse-1.svg"
+   ]
+  },
+  "windmill": {
+   "group": "places",
+   "heightM": 22,
+   "foot": 0.911,
+   "files": [
+    "windmill-1.svg"
+   ]
+  },
+  "mine": {
+   "group": "places",
+   "heightM": 15,
+   "foot": 0.897,
+   "files": [
+    "mine-1.svg"
+   ]
+  },
+  "stones": {
+   "group": "places",
+   "heightM": 8,
+   "foot": 0.892,
+   "files": [
+    "stones-1.svg"
+   ]
+  },
+  "ship": {
+   "group": "marks",
+   "heightM": 35,
+   "foot": 0.9,
+   "flat": true,
+   "files": [
+    "ship-1.svg"
+   ]
+  },
+  "serpent": {
+   "group": "marks",
+   "heightM": 40,
+   "foot": 0.875,
+   "flat": true,
+   "files": [
+    "serpent-1.svg"
+   ]
+  },
+  "compass": {
+   "group": "marks",
+   "heightM": 1000,
+   "foot": 0.5,
+   "flat": true,
+   "files": [
+    "compass-1.svg"
+   ]
+  },
+  "battle": {
+   "group": "marks",
+   "heightM": 100,
+   "foot": 0.9,
+   "flat": true,
+   "files": [
+    "battle-1.svg"
+   ]
+  },
+  "anchor": {
+   "group": "marks",
+   "heightM": 100,
+   "foot": 0.5,
+   "flat": true,
+   "files": [
+    "anchor-1.svg"
+   ]
+  }
+ },
+ "textures": {
+  "paper": "textures/paper.jpg",
+  "sea": "textures/sea.jpg",
+  "grass": "textures/grass.jpg",
+  "forest": "textures/forest.jpg",
+  "sand": "textures/sand.jpg",
+  "swamp": "textures/swamp.jpg",
+  "rock": "textures/rock.jpg",
+  "snow": "textures/snow.jpg",
+  "soil": "textures/soil.jpg",
+  "steppe": "textures/steppe.jpg",
+  "wasteland": "textures/wasteland.jpg"
+ }
+}

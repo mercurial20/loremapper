@@ -1,0 +1,259 @@
+import { say } from '../../i18n/drawn';
+import { deleteDrawn, loadDrawn, putDrawnAsset, saveDrawn, type DrawnAsset } from '../../persistence/drawnMaps';
+import type { DrawnDoc, DrawnPlace, Underlay } from '../../model/drawn/types';
+import { Pack } from '../../render/drawn/pack';
+import { paintNames } from '../../render/drawn/names';
+import { Stage } from '../../render/drawn/Stage';
+import { DRAWN_STYLES } from '../../render/drawn/styles';
+import { useDrawn } from '../../store/drawn';
+import type { PlanAnswer, PlanAsk } from './plan.worker';
+
+/*
+ * The open drawn map: it is read from the browser, shown, kept as it changes, and let go. One map
+ * is open at a time; the interface and the tools reach it and its stage through here.
+ */
+
+const SAVE_DELAY = 700;
+
+class DrawnSession {
+  readonly pack = new Pack();
+  stage: Stage | null = null;
+  /** The map's own pictures. */
+  assets = new Map<string, DrawnAsset>();
+  private timer = 0;
+  private thumbAt = 0;
+  private planner: Worker | null = null;
+  private asks = new Map<number, (a: PlanAnswer) => void>();
+  private asked = 0;
+  private urls = new Map<string, string>();
+
+  /** Opens a map on a canvas. False: there is no such map. */
+  async open(id: string, canvas: HTMLCanvasElement): Promise<boolean> {
+    const had = await loadDrawn(id);
+    if (!had) return false;
+    const stage = new Stage(canvas, this.pack);
+    this.stage = stage;
+    useDrawn.getState().open(had.doc);
+    await this.pack.load(had.doc.view.style);
+    for (const a of had.assets) await this.take(a);
+    if (this.stage !== stage) return true;
+    stage.tiles.dress();
+    stage.fit();
+    useDrawn.setState((s) => ({ packs: s.packs + 1 }));
+    let last = had.doc;
+    this.off = useDrawn.subscribe((s) => {
+      if (!s.doc || s.doc === last) return;
+      const before = last;
+      last = s.doc;
+      if (before.view.style !== s.doc.view.style) void this.pack.dress(s.doc.view.style).then(() => this.stage?.tiles.dress());
+      if (before.underlay?.asset !== s.doc.underlay?.asset) void this.readUnderlay();
+      if (!s.before) this.schedule();
+    });
+    window.addEventListener('beforeunload', this.leaving);
+    document.addEventListener('visibilitychange', this.leaving);
+    return true;
+  }
+  private off: (() => void) | null = null;
+
+  close() {
+    this.off?.();
+    this.off = null;
+    void this.save();
+    window.removeEventListener('beforeunload', this.leaving);
+    document.removeEventListener('visibilitychange', this.leaving);
+    this.stage?.destroy();
+    this.stage = null;
+  }
+
+  private leaving = () => {
+    if (document.visibilityState === 'hidden' || !useDrawn.getState().saved) void this.save();
+  };
+
+  // ---------------------------------------------------------------- keeping it
+
+  private schedule() {
+    clearTimeout(this.timer);
+    this.timer = window.setTimeout(() => void this.save(), SAVE_DELAY);
+  }
+
+  async save(withThumb = false) {
+    clearTimeout(this.timer);
+    const { doc, saved } = useDrawn.getState();
+    if (!doc || (saved && !withThumb)) return;
+    try {
+      let thumb: Blob | undefined;
+      if (withThumb || Date.now() - this.thumbAt > 15000) {
+        this.thumbAt = Date.now();
+        thumb = (await this.picture({ w: 480 }).catch(() => null)) ?? undefined;
+      }
+      await saveDrawn(doc, thumb);
+      if (useDrawn.getState().doc === doc) useDrawn.setState({ saved: true });
+    } catch (e) {
+      console.error(e);
+      useDrawn.getState().notify(say('Saving failed: {error}', { error: e instanceof Error ? e.message : String(e) }), 'error');
+    }
+  }
+
+  async remove(id: string) {
+    if (useDrawn.getState().doc?.id === id) {
+      clearTimeout(this.timer);
+      this.off?.();
+      this.off = null;
+      useDrawn.setState({ doc: null, saved: true });
+    }
+    await deleteDrawn(id);
+  }
+
+  // ---------------------------------------------------------------- its pictures
+
+  private async take(a: DrawnAsset) {
+    this.assets.set(a.id, a);
+    if (a.kind === 'underlay') {
+      if (useDrawn.getState().doc?.underlay?.asset === a.id) await this.readUnderlay();
+    } else await this.pack.own({ ...a, kind: a.kind });
+  }
+
+  private async readUnderlay() {
+    const id = useDrawn.getState().doc?.underlay?.asset;
+    const a = id ? this.assets.get(id) : undefined;
+    const img = a ? await createImageBitmap(a.blob).catch(() => null) : null;
+    if (!this.stage) return;
+    this.stage.underlay?.close();
+    this.stage.underlay = img;
+    this.stage.invalidate();
+  }
+
+  /** Brings a picture into the map: a drawing to set down, a ground's texture, or one to trace from. */
+  async bring(file: Blob, kind: DrawnAsset['kind'], name: string, flat = false): Promise<DrawnAsset> {
+    const { doc } = useDrawn.getState();
+    if (!doc) throw new Error('no map');
+    const blob = kind === 'texture' ? await shrunk(file, 1024, 'image/jpeg') : kind === 'drawing' && file.type !== 'image/svg+xml' ? await shrunk(file, 1024, 'image/png') : file;
+    const size = await sizeOf(blob);
+    const a: DrawnAsset = { id: crypto.randomUUID(), map: doc.id, kind, name, blob, aspect: size.w / size.h, flat };
+    await putDrawnAsset(a);
+    await this.take(a);
+    if (kind !== 'underlay') {
+      this.stage?.tiles.dress([`user:${a.id}`]);
+      useDrawn.setState((s) => ({ packs: s.packs + 1 }));
+    }
+    return a;
+  }
+
+  /** The address of one of the map's own pictures. */
+  assetUrl(id: string): string | null {
+    const a = this.assets.get(id);
+    if (!a) return null;
+    let u = this.urls.get(id);
+    if (!u) this.urls.set(id, (u = URL.createObjectURL(a.blob)));
+    return u;
+  }
+
+  /** The address of any drawing or texture, the pack's or the user's, for the interface. */
+  artUrl(art: string, variant = 0): string | null {
+    return art.startsWith('user:') ? this.assetUrl(art.slice(5)) : this.pack.url(art, variant);
+  }
+  textureUrl(id: string): string | null {
+    return id.startsWith('user:') ? this.assetUrl(id.slice(5)) : this.pack.textureUrl(id);
+  }
+
+  /** Lays a picture under the hand, over the whole map and in its own proportions. */
+  async setUnderlay(file: Blob, name: string) {
+    const a = await this.bring(file, 'underlay', name);
+    const doc = useDrawn.getState().doc!;
+    const k = Math.min(doc.w, doc.h * a.aspect);
+    const lay: Underlay = { asset: a.id, w: k, h: k / a.aspect, x: (doc.w - k) / 2, y: (doc.h - k / a.aspect) / 2, opacity: 0.5, visible: true, locked: true, inExport: false };
+    useDrawn.getState().apply(say('Picture to trace from'), (d) => ({ ...d, underlay: lay }));
+    await this.readUnderlay();
+  }
+
+  // ---------------------------------------------------------------- settlements
+
+  /** Lays a settlement out in its frame. Null: there is no dry ground for it. */
+  plan(doc: DrawnDoc, place: DrawnPlace): Promise<PlanAnswer['plan']> {
+    if (!this.planner) {
+      this.planner = new Worker(new URL('./plan.worker.ts', import.meta.url), { type: 'module' });
+      this.planner.onmessage = (e: MessageEvent<PlanAnswer>) => {
+        this.asks.get(e.data.id)?.(e.data);
+        this.asks.delete(e.data.id);
+      };
+    }
+    const id = ++this.asked;
+    const ask: PlanAsk = { id, doc, place };
+    this.planner.postMessage(ask);
+    return new Promise((done) =>
+      this.asks.set(id, (a) => {
+        if (a.error) console.error('settlement', a.error);
+        done(a.plan);
+      }),
+    );
+  }
+
+  // ---------------------------------------------------------------- pictures of it
+
+  /** The map, or a part of it, as a picture `w` pixels wide. */
+  async picture(o: { w: number; box?: { x0: number; y0: number; x1: number; y1: number }; type?: string; u?: number; onProgress?: (f: number) => void }): Promise<Blob | null> {
+    const { doc } = useDrawn.getState();
+    const stage = this.stage;
+    if (!doc || !stage) return null;
+    const b = o.box ?? { x0: 0, y0: 0, x1: doc.w, y1: doc.h };
+    const mpp = (b.x1 - b.x0) / o.w;
+    const h = Math.max(1, Math.round((b.y1 - b.y0) / mpp));
+    const u = o.u ?? Math.max(0.5, o.w / 1600);
+    const canvas = document.createElement('canvas');
+    canvas.width = o.w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d')!;
+    // (asked for twice: the first time it may lack the greater pictures of the drawings)
+    stage.tiles.show(doc);
+    const side = 1024;
+    const jobs: Promise<void>[] = [];
+    const all = Math.ceil(o.w / side) * Math.ceil(h / side);
+    let done = 0;
+    for (let y = 0; y < h; y += side)
+      for (let x = 0; x < o.w; x += side)
+        jobs.push(
+          stage.tiles.paint({ x0: b.x0 + x * mpp, y0: b.y0 + y * mpp, mpp, w: Math.min(side, o.w - x), h: Math.min(side, h - y), u }).then((img) => {
+            if (img) ctx.drawImage(img, x, y);
+            img?.close();
+            o.onProgress?.(++done / all);
+          }),
+        );
+    await Promise.all(jobs);
+    const lay = doc.underlay;
+    if (lay?.visible && lay.inExport && stage.underlay) {
+      ctx.globalAlpha = lay.opacity;
+      ctx.drawImage(stage.underlay, (lay.x - b.x0) / mpp, (lay.y - b.y0) / mpp, lay.w / mpp, lay.h / mpp);
+      ctx.globalAlpha = 1;
+    }
+    paintNames({ ctx, x0: b.x0, y0: b.y0, mpp, u, w: o.w, h }, doc, this.pack.art, DRAWN_STYLES[doc.view.style]);
+    return new Promise((r) => canvas.toBlob(r, o.type ?? 'image/jpeg', 0.88));
+  }
+}
+
+async function sizeOf(blob: Blob): Promise<{ w: number; h: number }> {
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return { w: img.naturalWidth || 512, h: img.naturalHeight || 512 };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** A picture no larger than it need be. */
+async function shrunk(blob: Blob, most: number, type: string): Promise<Blob> {
+  const img = await createImageBitmap(blob);
+  const k = Math.min(1, most / Math.max(img.width, img.height));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(img.width * k));
+  c.height = Math.max(1, Math.round(img.height * k));
+  const ctx = c.getContext('2d')!;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, c.width, c.height);
+  img.close();
+  return new Promise((done, fail) => c.toBlob((b) => (b ? done(b) : fail(new Error('picture'))), type, 0.9));
+}
+
+export const session = new DrawnSession();

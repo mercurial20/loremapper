@@ -221,23 +221,17 @@ export async function renderWorldPixels(outW: number, outH: number, what: 'terra
   }
 }
 
-export async function exportImage(o: ImageExportOptions) {
+/** The rectangle of the world a picture shows, in its cells. */
+function exportRect(region: ImageExportOptions['region']): { x0: number; y0: number; x1: number; y1: number } {
   const m = editor.model!;
-  const r = editor.renderer!;
+  if (region === 'world') return { x0: 0, y0: 0, x1: m.W, y1: m.H };
+  const v = editor.renderer!.camera.visible;
+  return { x0: v.x0, y0: Math.max(0, v.y0), x1: v.x1, y1: Math.min(m.H, v.y1) };
+}
+
+export async function exportImage(o: ImageExportOptions) {
   const { width, height } = exportSize(o);
-  let x0: number, x1: number, y0: number, y1: number;
-  if (o.region === 'world') {
-    x0 = 0;
-    x1 = m.W;
-    y0 = 0;
-    y1 = m.H;
-  } else {
-    const v = r.camera.visible;
-    x0 = v.x0;
-    x1 = v.x1;
-    y0 = Math.max(0, v.y0);
-    y1 = Math.min(m.H, v.y1);
-  }
+  const { x0, y0, x1, y1 } = exportRect(o.region);
   const meta = useDoc.getState().meta!;
   useEditor.getState().set({ busy: t('Rendering…') });
   try {
@@ -248,6 +242,30 @@ export async function exportImage(o: ImageExportOptions) {
     });
     downloadBlob(blob, `${safeFileName(meta.name)}${o.fog === 'revealed' ? '-player' : ''}-${width}x${height}.png`);
   } finally {
+    useEditor.getState().set({ busy: null });
+  }
+}
+
+/** The open map as a picture to trace from on a drawn one: with its names or without, and how broad and high the ground on it is, metres. */
+export async function snapshot(o: { region: 'world' | 'view'; names: boolean }): Promise<{ blob: Blob; w: number; h: number }> {
+  const L = editor.layers!;
+  const { x0, y0, x1, y1 } = exportRect(o.region);
+  const width = x1 - x0 >= y1 - y0 ? 3072 : Math.round((3072 * (x1 - x0)) / (y1 - y0));
+  const named = [L.names, L.labels].map((l) => l.container);
+  const shown = named.map((c) => c.visible);
+  if (!o.names) {
+    for (const c of named) c.visible = false;
+    L.territories.setLabelsVisible(false);
+    L.settlements.namesShown = false;
+  }
+  try {
+    const blob = await renderToPng(x0, y0, x1, y1, width, Math.round((width * (y1 - y0)) / (x1 - x0)), { region: o.region, width, fog: 'none', includePeaks: o.names, shrinkNames: false });
+    const cell = editor.model!.geo.kmPerCellY * 1000;
+    return { blob, w: (x1 - x0) * cell, h: (y1 - y0) * cell };
+  } finally {
+    named.forEach((c, i) => (c.visible = shown[i]));
+    L.territories.setLabelsVisible(true);
+    L.settlements.namesShown = true;
     useEditor.getState().set({ busy: null });
   }
 }

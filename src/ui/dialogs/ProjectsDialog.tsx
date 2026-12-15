@@ -8,6 +8,7 @@ import { useEditor } from '../../store/editorStore';
 import { Modal } from './Modal';
 import { useTranslation } from 'react-i18next';
 import { formatNumber, getLocale } from '../../i18n';
+import { DrawnMapCards } from '../drawn/MapCards';
 
 function Thumb({ blob }: { blob?: Blob }) {
   const url = useMemo(() => (blob ? URL.createObjectURL(blob) : null), [blob]);
@@ -86,6 +87,7 @@ export function ProjectsDialog() {
         )}
       </div>
       <div className="project-grid">
+        {!readOnly && <DrawnMapCards />}
         {projects.map((p) => (
           <div key={p.id} className={'project-card' + (p.id === current ? ' current' : '')}>
             <button

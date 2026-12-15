@@ -1,0 +1,421 @@
+/* The drawn maps' page: what it has beside the app's own (app.css). */
+.dm-mode {
+  font: 600 11px/1 var(--font-ui, inherit);
+  font-style: normal;
+  letter-spacing: 0.02em;
+  padding: 4px 8px;
+  border-radius: 99px;
+  color: #f1d9a0;
+  background: rgba(226, 182, 92, 0.16);
+  border: 1px solid rgba(226, 182, 92, 0.4);
+  white-space: nowrap;
+}
+.dm-saved {
+  font-size: 12px;
+  opacity: 0.6;
+  white-space: nowrap;
+}
+.dm-style label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  opacity: 0.95;
+}
+.dm-style select {
+  font: inherit;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  padding: 5px 8px;
+}
+.dm-style select option {
+  color: #222;
+}
+/* a narrow window: the least needed goes first (see useHeaderFit) */
+.drawn .topbar:is([data-fit='1'], [data-fit='2'], [data-fit='3'], [data-fit='4'], [data-fit='5']) .dm-style label span,
+.drawn .topbar:is([data-fit='3'], [data-fit='4'], [data-fit='5']) .dm-saved,
+.drawn .topbar:is([data-fit='4'], [data-fit='5']) .dm-mode,
+.drawn .topbar[data-fit='5'] .btn.primary span {
+  display: none;
+}
+.drawn .project-name input {
+  text-overflow: ellipsis;
+}
+.app.drawn .task-btn span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dm-options {
+  display: grid;
+  gap: 10px;
+}
+.dm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.dm-file {
+  position: relative;
+  cursor: pointer;
+  overflow: hidden;
+}
+.dm-file input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  font-size: 0;
+  cursor: pointer;
+}
+.dm-file:focus-within {
+  outline: 2px solid rgba(226, 182, 92, 0.8);
+}
+
+/* drawings to choose from: on the map's own paper, as they will look */
+.dm-art {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(58px, 1fr));
+  gap: 6px;
+}
+.dm-art.small {
+  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+  margin-top: 8px;
+}
+.dm-art button {
+  position: relative;
+  height: 56px;
+  padding: 4px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #e9d8ad;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.dm-art.small button {
+  height: 40px;
+}
+.dm-art.small button svg {
+  position: absolute;
+  right: 2px;
+  top: 2px;
+  color: #5a3d20;
+}
+.dm-art img {
+  max-width: 100%;
+  max-height: 46px;
+  object-fit: contain;
+}
+.dm-art.small img {
+  max-height: 30px;
+}
+.dm-art button:hover {
+  background: #f4e6c2;
+}
+.dm-art button.on {
+  outline: 2px solid #e2b65c;
+  outline-offset: 1px;
+}
+
+.dm-biomes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.dm-biome {
+  position: relative;
+}
+.dm-biome > button {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: center;
+}
+.dm-biome i {
+  position: relative;
+  display: grid;
+  place-items: end center;
+  height: 58px;
+  border-radius: 8px;
+  background-size: 130px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.dm-biome i em {
+  position: absolute;
+  inset: 0;
+  mix-blend-mode: multiply;
+}
+.dm-biome i img {
+  position: relative;
+  height: 40px;
+  max-width: 80%;
+  object-fit: contain;
+  margin-bottom: 5px;
+}
+.dm-biome span {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.dm-biome.on i {
+  outline: 2px solid #e2b65c;
+  outline-offset: 1px;
+}
+.dm-biome-do {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: none;
+  gap: 2px;
+}
+.dm-biome-do .icon-btn {
+  background: rgba(20, 16, 12, 0.8);
+}
+.dm-biome:hover .dm-biome-do,
+.dm-biome:focus-within .dm-biome-do {
+  display: flex;
+}
+
+.dm-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.dm-list button {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+}
+.dm-list button:hover,
+.dm-list button.on {
+  background: rgba(255, 255, 255, 0.07);
+}
+.dm-list small {
+  opacity: 0.6;
+}
+
+.dm-styles {
+  display: grid;
+  gap: 8px;
+}
+.dm-styles button {
+  display: grid;
+  grid-template-columns: 54px 1fr;
+  column-gap: 10px;
+  padding: 7px;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.dm-styles button.on {
+  border-color: #e2b65c;
+  background: rgba(226, 182, 92, 0.1);
+}
+.dm-styles i {
+  grid-row: span 2;
+  border-radius: 6px;
+  position: relative;
+  overflow: hidden;
+  min-height: 40px;
+}
+.dm-styles em {
+  position: absolute;
+  inset: 30% -10% -20% 30%;
+  border: 1.5px solid;
+  border-radius: 46% 54% 40% 60%;
+}
+.dm-styles b {
+  font-size: 13px;
+}
+.dm-styles small {
+  font-size: 11.5px;
+  opacity: 0.65;
+  line-height: 1.3;
+}
+
+.dm-zoom {
+  position: absolute;
+  left: 14px;
+  top: 14px;
+  display: grid;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: rgba(24, 19, 14, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.dm-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.dm-preview img {
+  height: 64px;
+  max-width: 110px;
+  object-fit: contain;
+  background: #e9d8ad;
+  border-radius: 8px;
+  padding: 6px;
+}
+.dm-badge {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  padding: 3px 7px;
+  border-radius: 99px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #2c1c0c;
+  background: #ecc877;
+}
+.dm-badge.world {
+  background: #a9cbd3;
+}
+.project-thumb:has(.dm-badge) {
+  position: relative;
+}
+
+.dm-biome-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 22px;
+}
+.dm-biome-form > div {
+  display: grid;
+  gap: 11px;
+  align-content: start;
+}
+.dm-biome-form h4 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 4px 0 0;
+}
+.dm-sample {
+  position: relative;
+}
+.dm-sample canvas {
+  width: 100%;
+  display: block;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.dm-sample .segmented-ctl {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  background: rgba(24, 19, 14, 0.85);
+  border-radius: 8px;
+}
+.dm-textures {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 7px;
+}
+.dm-textures button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 10.5px;
+  line-height: 1.15;
+  cursor: pointer;
+  min-width: 0;
+}
+.dm-textures i {
+  display: block;
+  height: 46px;
+  border-radius: 7px;
+  background-size: 120px;
+  margin-bottom: 3px;
+}
+.dm-textures span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dm-textures button.on i {
+  outline: 2px solid #e2b65c;
+  outline-offset: 1px;
+}
+.dm-plants {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.dm-plants li {
+  display: grid;
+  grid-template-columns: 44px 1fr auto;
+  gap: 10px;
+  align-items: center;
+}
+.dm-plants li > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.dm-plants img {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  background: #e9d8ad;
+  border-radius: 7px;
+  padding: 3px;
+}
+.dm-keys {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+.dm-keys div {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  align-items: baseline;
+}
+.dm-keys dd {
+  margin: 0;
+}
+.dm-new {
+  display: grid;
+  gap: 12px;
+}
+@media (max-width: 760px) {
+  .dm-biome-form {
+    grid-template-columns: 1fr;
+  }
+}
+.dm-h {
+  margin: 8px 0 -4px;
+}
+.dm-h + .hint {
+  margin: 0;
+}

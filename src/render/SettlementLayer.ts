@@ -57,6 +57,8 @@ export class SettlementLayer implements WorldLayer {
   /** Temporary camera used while exporting images; and how many of the picture's pixels one pixel of the screen is (see PeakLayer). */
   cameraOverride: Camera | null = null;
   screenScale = 1;
+  /** Whether the names stand under the marks (a picture may be asked for without them). */
+  namesShown = true;
 
   constructor(camera: Camera, worldW: number, scale: (y: number) => Scale) {
     this.camera = camera;
@@ -205,7 +207,7 @@ export class SettlementLayer implements WorldLayer {
         }
         m.text.scale.set(f / scale);
         m.text.position.set(0, half / scale + 2);
-        m.text.visible = !!s.name;
+        m.text.visible = this.namesShown && !!s.name;
         m.node.position.set(wx, s.y);
         m.node.scale.set(scale / zoom);
         m.node.alpha = alpha;

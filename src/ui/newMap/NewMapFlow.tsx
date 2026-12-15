@@ -1,4 +1,4 @@
-import { ArrowLeft, Castle, Globe2, Map as MapIcon, Square, Upload, WandSparkles } from 'lucide-react';
+import { ArrowLeft, Brush, Castle, Globe2, Map as MapIcon, Square, Upload, WandSparkles } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { defaultPlanet, flatMap, FLAT_PRESETS, GRID_PRESETS, surfaceAreaKm2, type GridPreset } from '../../core/planet';
 import { formatArea, formatLength, KM_PER_MI } from '../../core/units';
@@ -8,11 +8,17 @@ import { useEditor } from '../../store/editorStore';
 import { MeasureField, Select, TextField } from '../controls/controls';
 import { WorldPicker } from '../WorldPicker';
 import { useTranslation } from 'react-i18next';
+import { importDrawnFile } from '../../editor/drawn/create';
+import { goToDrawn } from '../../editor/drawn/address';
+import { snapshot } from '../../editor/export/image';
+import { useSay } from '../../i18n/drawn';
+import { useDoc } from '../../store/docStore';
+import { NewDrawn } from '../drawn/NewDrawn';
 import { Card } from './Card';
 import { RealWorldBanner } from './RealWorldBanner';
 import { RealWorldPicker } from './RealWorldPicker';
 
-type Start = 'real' | 'generate' | 'world' | 'empty';
+type Start = 'real' | 'generate' | 'world' | 'empty' | 'drawn';
 type Kind = 'planet' | 'flat';
 
 /**
@@ -21,6 +27,8 @@ type Kind = 'planet' | 'flat';
  */
 export function NewMapFlow({ onCancel, onCreated }: { onCancel?: () => void; onCreated?: () => void }) {
   const { t } = useTranslation();
+  const say = useSay();
+  const meta = useDoc((s) => s.meta);
   const units = useEditor((s) => s.units);
   const set = useEditor((s) => s.set);
   const notify = useEditor((s) => s.notify);
@@ -58,7 +66,7 @@ export function NewMapFlow({ onCancel, onCreated }: { onCancel?: () => void; onC
     return (
       <div className="new-map">
         <RealWorldBanner onClick={() => setStart('real')} />
-        <div className="start-cards">
+        <div className="start-cards two">
           <Card icon={<WandSparkles size={22} />} title={t('Generate a world')} onClick={() => setStart('generate')}>
             {t('Continents, climates and rivers from a seed, as a planet or a flat map. Then edit everything.')}
           </Card>
@@ -67,6 +75,9 @@ export function NewMapFlow({ onCancel, onCreated }: { onCancel?: () => void; onC
           </Card>
           <Card icon={<MapIcon size={22} />} title={t('Empty map')} onClick={() => setStart('empty')}>
             {t('An ocean planet or a blank flat canvas. Raise the land yourself.')}
+          </Card>
+          <Card icon={<Brush size={22} />} title={say('Drawn map')} onClick={() => setStart('drawn')}>
+            {say('A sheet to paint on: land, forests, mountains and towns as drawings, with no heights and no calculations.')}
           </Card>
         </div>
         <div className="new-map-foot">
@@ -82,12 +93,13 @@ export function NewMapFlow({ onCancel, onCreated }: { onCancel?: () => void; onC
             ref={fileRef}
             type="file"
             hidden
-            accept=".loremap,.fantasymap,.zip"
+            accept=".loremap,.loredraw,.fantasymap,.zip"
             onChange={async (e) => {
               const f = e.target.files?.[0];
               e.target.value = '';
               if (!f) return;
               try {
+                if (f.name.endsWith('.loredraw')) return goToDrawn(await importDrawnFile(f));
                 await importProject(f);
                 set({ welcome: false });
                 onCreated?.();
@@ -100,6 +112,7 @@ export function NewMapFlow({ onCancel, onCreated }: { onCancel?: () => void; onC
       </div>
     );
 
+  if (start === 'drawn') return <NewDrawn onBack={() => setStart(null)} tracing={meta && editor.renderer ? { name: meta.name, take: snapshot } : undefined} />;
   if (start === 'real') return <RealWorldPicker onBack={() => setStart(null)} onCreated={onCreated} />;
   if (start === 'world') return <WorldPicker onBack={() => setStart(null)} onCreated={onCreated} />;
 
