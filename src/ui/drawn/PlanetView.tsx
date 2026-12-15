@@ -4,10 +4,10 @@ import { session } from '../../editor/drawn/session';
 import { downloadBlob, safeFileName } from '../../editor/png';
 import { useSay } from '../../i18n/drawn';
 import type { Pt } from '../../model/drawn/types';
-import { aroundAll, Globe, onEarth, type GlobeView } from '../../render/drawn/globe';
+import { Globe, type GlobeView } from '../../render/drawn/globe';
 import { DRAWN_STYLES, type Rgb } from '../../render/drawn/styles';
 import { useDrawn } from '../../store/drawn';
-import { Segmented, Toggle } from '../controls/controls';
+import { Toggle } from '../controls/controls';
 
 const hex = (c: string): Rgb => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) as Rgb;
 /** The ball's breadth to the view's shorter side: at first, the least, and how near one comes before the map itself opens there. */
@@ -18,7 +18,7 @@ const TURN = 5;
 const WIDTHS = [1024, 4096];
 
 /**
- * The drawn map as a planet, in the place of the sheet: it is turned by dragging, scaled by the
+ * A planet's map as the planet it is, in the place of the sheet: it is turned by dragging, scaled by the
  * wheel, and a double click, or coming near enough, opens the map at that very place.
  */
 export function PlanetView() {
@@ -30,7 +30,6 @@ export function PlanetView() {
   const [turning, setTurning] = useState(true);
   const [names, setNames] = useState(true);
   const [net, setNet] = useState(false);
-  const [size, setSize] = useState<'all' | 'true'>('all');
   const [loading, setLoading] = useState(true);
   const how = useRef({ turning, net });
   how.current = { turning, net };
@@ -39,7 +38,7 @@ export function PlanetView() {
 
   useEffect(() => {
     const canvas = ref.current!;
-    const own = new Globe(canvas, doc.w, doc.h);
+    const own = new Globe(canvas, doc.w, doc.h, true);
     globe.current = own;
     const style = DRAWN_STYLES[doc.view.style];
     const look = { desk: [13, 14, 24] as Rgb, glow: style.water.color, ink: hex(style.ink) };
@@ -176,19 +175,8 @@ export function PlanetView() {
     return () => void (on = false);
   }, [doc, names]);
 
-  useEffect(() => {
-    if (globe.current) {
-      const g = globe.current;
-      const mid = g.k;
-      g.k = size === 'all' ? aroundAll(doc.w, doc.h) : onEarth(doc.w, doc.h);
-      // (what was looked at stays before the eyes)
-      view.current.lon *= g.k / mid;
-      view.current.lat *= g.k / mid;
-    }
-    again.current();
-  }, [size, doc.w, doc.h, turning, net]);
+  useEffect(() => again.current(), [turning, net]);
 
-  const small = onEarth(doc.w, doc.h) * Math.max(doc.w, doc.h);
   const save = () => ref.current?.toBlob((b) => b && downloadBlob(b, `${safeFileName(doc.name)}-${say('planet')}.png`), 'image/png');
   return (
     <div className="dm-planet">
@@ -198,16 +186,6 @@ export function PlanetView() {
           <Globe2 size={15} /> {say('Planet')}
           {loading && <LoaderCircle size={14} className="spin" />}
         </b>
-        {small > 12 && small < aroundAll(doc.w, doc.h) * Math.max(doc.w, doc.h) * 0.85 && (
-          <Segmented
-            value={size}
-            options={[
-              { value: 'all', label: say('About the whole planet') },
-              { value: 'true', label: say('As large as on the Earth') },
-            ]}
-            onChange={setSize}
-          />
-        )}
         <Toggle label={say('Names')} checked={names} onChange={setNames} />
         <Toggle label={say('Meridians')} checked={net} onChange={setNet} />
         <button className="icon-btn" onClick={() => setTurning(!turning)} title={turning ? say('Stop') : say('Let it turn')} aria-label={turning ? say('Stop') : say('Let it turn')}>
@@ -217,7 +195,7 @@ export function PlanetView() {
           <ImageDown size={16} />
         </button>
         <button className="btn primary" onClick={close}>
-          <MapIcon size={14} /> {say('Back to the sheet')}
+          <MapIcon size={14} /> {say('To its map')}
         </button>
       </div>
       <p className="dm-planet-hint">{say('Drag to turn it, the wheel brings it nearer. A double click opens the map at that place.')}</p>

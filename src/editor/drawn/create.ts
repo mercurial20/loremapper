@@ -21,8 +21,8 @@ import { session } from './session';
  */
 
 /** A new drawn map, with a picture to trace from where one is given. */
-export async function createDrawn(o: { name: string; w: number; h: number; base: 'water' | 'land'; picture?: Blob }): Promise<string> {
-  const doc = emptyDrawn(o.name, o.w, o.h, o.base);
+export async function createDrawn(o: { name: string; w: number; h: number; planet?: boolean; base: 'water' | 'land'; picture?: Blob }): Promise<string> {
+  const doc: DrawnDoc = { ...emptyDrawn(o.name, o.w, o.h, o.base), ...(o.planet ? { kind: 'planet' } : {}) };
   if (o.picture) {
     const img = await createImageBitmap(o.picture);
     const a: DrawnAsset = { id: crypto.randomUUID(), map: doc.id, kind: 'underlay', name: o.name, blob: o.picture, aspect: img.width / img.height, flat: true };

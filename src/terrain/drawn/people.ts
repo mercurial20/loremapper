@@ -2,16 +2,16 @@ import { CostHeap } from '../../core/heap';
 import { fbm, hash2, smoothstep } from '../../core/math';
 import { BIOME_PACK, worldBiome } from '../../model/drawn/biomes';
 import type { DrawnLine, PlaceWish, Pt } from '../../model/drawn/types';
-import { ringsOf, smoothed, wayThrough, type Grid } from './grid';
+import { ringsOf, smoothed, type Grid } from './grid';
 import type { Land } from './land';
 import type { Climate, Clothing } from './nature';
 import type { Water } from './water';
+import type { Scale } from './scale';
 import type { SketchWish } from './wish';
 
 /*
  * Who lives on a generated map: towns by the mouths of rivers and in the bays, villages between
- * them, castles by the mountains; roads that join them, each going by the one before where it
- * can; and the realms, whose borders keep to the mountains and the great rivers.
+ * them, castles by the mountains; and the realms, whose borders keep to the mountains and the great rivers.
  */
 
 export interface Site {
@@ -29,10 +29,10 @@ const STEPPE = new Set(BIOME_PACK.filter((b) => worldBiome(b) === 'steppe').map(
 /** Ground nobody builds on gladly, and ground that feeds. */
 const HARSH: Record<string, number> = { lava: -3, ice: -0.5, dunes: -0.5, salt: -0.5, ash: -0.35, waste: -0.3, snow: -0.2, dust: -0.1, swamp: -0.35, mangrove: -0.4, desert: -0.25, cliffs: -0.2, basalt: -0.3, jungle: -0.15, fertile: 0.35, meadow: 0.2, geysers: 0.1, palmbeach: 0.15 };
 
-export function sitesOf(g: Grid, wish: SketchWish, land: Land, climate: Climate, water: Water, clothes: Clothing, taken: Uint8Array, steep: Uint8Array): Site[] {
+export function sitesOf(g: Grid, wish: SketchWish, scale: Scale, land: Land, climate: Climate, water: Water, clothes: Clothing, taken: Uint8Array, steep: Uint8Array): Site[] {
   const { nx, ny } = g;
   const long = Math.max(nx, ny);
-  const count = wish.towns > 0 ? Math.round(3 + 44 * Math.pow(wish.towns, 1.35)) : 0;
+  const count = wish.towns > 0 ? Math.round((3 + 44 * Math.pow(wish.towns, 1.35)) * scale.towns) : 0;
   if (!count) return [];
   const score = new Float32Array(nx * ny).fill(-9);
   const cells: number[] = [];
@@ -60,12 +60,13 @@ export function sitesOf(g: Grid, wish: SketchWish, land: Land, climate: Climate,
     }
   };
   const roomy = Math.sqrt(cells.length / count);
-  const great = Math.max(1, Math.round(count * 0.18));
-  add(great, Math.min(long * 0.16, roomy * 1.7), (i) => ({ what: 'town', size: i || count < 12 ? 'city' : 'metropolis' }));
+  const [cities, towns, castles] = scale.kinds;
+  const great = Math.max(1, Math.round(count * cities));
+  add(great, Math.min(long * 0.16, roomy * 1.7), (i) => ({ what: 'town', size: i ? 'city' : scale.first === 'metropolis' && count < 12 ? 'city' : scale.first }));
   // (castles on the high ground's edge, before the towns take it)
   const hilly = cells.filter((k) => land.ridge[k] > 0.004 && land.ridge[k] < 0.2).sort((a, b) => hash2(a, wish.seed + 3) - hash2(b, wish.seed + 3));
-  add(Math.round(count * 0.13), roomy * 0.9, () => ({ what: 'castle', size: 'town' }), hilly);
-  add(Math.round(count * 0.32), roomy * 0.85, () => ({ what: 'town', size: 'town' }));
+  add(Math.round(count * castles), roomy * 0.9, () => ({ what: 'castle', size: 'town' }), hilly);
+  add(Math.round(count * towns), roomy * 0.85, () => ({ what: 'town', size: 'town' }));
   const anywhere = cells.filter((k) => score[k] > 0).sort((a, b) => score[b] + hash2(b, 9) - score[a] - hash2(a, 9));
   // (the herders of the steppe pitch camps, not cities: one of those was built by a settled people)
   for (const s of had) {
@@ -77,13 +78,13 @@ export function sitesOf(g: Grid, wish: SketchWish, land: Land, climate: Climate,
 }
 
 /** What a step over a cell costs one who walks: much over mountains, something over a river; no way over the sea. */
-function stepCost(land: Land, water: Water, k: number): number {
+export function stepCost(land: Land, water: Water, k: number): number {
   // (a little by chance, that no road runs as straight as the lattice)
   return land.level[k] <= 0 || water.lake[k] ? Infinity : 0.6 + 1.1 * hash2(k >> 1, 17) + 16 * land.ridge[k] + (water.stream[k] > 0 ? 1.2 + 3 * water.stream[k] : 0);
 }
 
 /** Spreads from some cells over the lattice, the nearest first, until `to` says it has come; the cell it came to, and each one's way back. */
-function spread({ nx, ny }: Grid, from: number[], cost: (k: number) => number, to: (k: number, d: number) => boolean) {
+export function spread({ nx, ny }: Grid, from: number[], cost: (k: number) => number, to: (k: number, d: number) => boolean) {
   const d = new Float32Array(nx * ny).fill(Infinity);
   const back = new Int32Array(nx * ny).fill(-1);
   const heap = new CostHeap();
@@ -112,27 +113,6 @@ function spread({ nx, ny }: Grid, from: number[], cost: (k: number) => number, t
       }
   }
   return { end: -1, back, d };
-}
-
-/** Roads from each place to the nearest of those there are already, or to the place before. `at`: where each place stands. */
-export function roadsOf(g: Grid, sites: Site[], land: Land, water: Water, at: Map<number, Pt>): DrawnLine[] {
-  const on = new Uint8Array(g.nx * g.ny);
-  const ways: number[][] = [];
-  const joints = new Set<number>(sites.map((s) => s.k));
-  const far = Math.max(g.nx, g.ny) * 0.55;
-  for (const s of sites) {
-    if (on[s.k]) continue;
-    const { end, back } = spread(g, [s.k], (k) => stepCost(land, water, k), (k, d) => (on[k] > 0 && k !== s.k) || d > far);
-    if (end >= 0 && on[end]) {
-      const cells: number[] = [];
-      for (let k = end; k >= 0; k = back[k]) cells.push(k);
-      for (const k of cells) on[k] = 1;
-      joints.add(end);
-      if (cells.length > 1) ways.push(cells.reverse());
-    }
-    on[s.k] = 1;
-  }
-  return ways.map((cells, i) => ({ id: `w${i}`, kind: 'road' as const, pts: wayThrough(g, cells, joints, at), width: 9, wind: 0.35 }));
 }
 
 export interface Realm {

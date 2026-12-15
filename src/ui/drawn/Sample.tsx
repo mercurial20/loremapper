@@ -2,6 +2,7 @@ import { LoaderCircle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { session } from '../../editor/drawn/session';
 import { useSay } from '../../i18n/drawn';
+import { aroundDoc } from '../../model/drawn/around';
 import type { DrawnDoc } from '../../model/drawn/types';
 import { paintNames } from '../../render/drawn/names';
 import { Scene } from '../../render/drawn/scene/Scene';
@@ -21,8 +22,8 @@ export function usePack(): boolean {
   return there || packs > 0;
 }
 
-/** A drawn map painted small by the map's own painter, all of it in view. `names`: with its names written. */
-export function Sample({ doc, w, h, names = false }: { doc: DrawnDoc | null; w: number; h: number; names?: boolean }) {
+/** A drawn map painted small by the map's own painter, all of it in view. `names`: with its names written; `onPainted`: is given the picture each time all of it is there. */
+export function Sample({ doc, w, h, names = false, onPainted }: { doc: DrawnDoc | null; w: number; h: number; names?: boolean; onPainted?: (picture: HTMLCanvasElement) => void }) {
   const say = useSay();
   const ready = usePack();
   const packs = useDrawn((s) => s.packs);
@@ -31,6 +32,12 @@ export function Sample({ doc, w, h, names = false }: { doc: DrawnDoc | null; w: 
   const box = useRef<HTMLDivElement>(null);
   const scene = useRef<Scene | null>(null);
   const now = useRef(doc);
+  const told = useRef(onPainted);
+  told.current = onPainted;
+  /** The map whose picture was given away last. */
+  const given = useRef<DrawnDoc | null>(null);
+  /** The map the painter has been given. */
+  const shown = useRef<DrawnDoc | null>(null);
   useEffect(() => {
     // (a picture of its own: the map's keeps the map)
     let raf = 0;
@@ -46,6 +53,16 @@ export function Sample({ doc, w, h, names = false }: { doc: DrawnDoc | null; w: 
       const ctx = over.getContext('2d')!;
       ctx.clearRect(0, 0, over.width, over.height);
       if (names) paintNames({ ctx, ...at }, d, session.pack.art, DRAWN_STYLES[d.view.style]);
+      if (told.current && own.settled && shown.current === d && given.current !== d) {
+        given.current = d;
+        const picture = document.createElement('canvas');
+        picture.width = canvas.width;
+        picture.height = canvas.height;
+        const all = picture.getContext('2d')!;
+        all.drawImage(canvas, 0, 0);
+        all.drawImage(over, 0, 0);
+        told.current(picture);
+      }
     };
     const again = () => (raf ||= requestAnimationFrame(draw));
     const canvas = document.createElement('canvas');
@@ -57,7 +74,7 @@ export function Sample({ doc, w, h, names = false }: { doc: DrawnDoc | null; w: 
     const own = new Scene(canvas, session.pack, again, 2);
     scene.current = own;
     if (session.pack.art.roles.size) own.dress();
-    if (now.current) own.show(now.current);
+    if (now.current) own.show((shown.current = now.current));
     return () => {
       cancelAnimationFrame(raf);
       own.destroy();
@@ -67,8 +84,8 @@ export function Sample({ doc, w, h, names = false }: { doc: DrawnDoc | null; w: 
     };
   }, [w, h, names]);
   useEffect(() => {
-    now.current = doc;
-    const t = setTimeout(() => doc && scene.current?.show(doc), 60);
+    now.current = doc && aroundDoc(doc);
+    const t = setTimeout(() => now.current && scene.current?.show((shown.current = now.current)), 60);
     return () => clearTimeout(t);
   }, [doc]);
   useEffect(() => {

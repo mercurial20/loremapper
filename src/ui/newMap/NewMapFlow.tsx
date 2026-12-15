@@ -1,4 +1,4 @@
-import { ArrowLeft, Brush, Castle, Globe2, Map as MapIcon, Square, Upload, WandSparkles } from 'lucide-react';
+import { ArrowLeft, Castle, Globe2, Map as MapIcon, Mountain, Square, Upload, WandSparkles } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { defaultPlanet, flatMap, FLAT_PRESETS, GRID_PRESETS, surfaceAreaKm2, type GridPreset } from '../../core/planet';
 import { formatArea, formatLength, KM_PER_MI } from '../../core/units';
@@ -9,23 +9,21 @@ import { MeasureField, Select, TextField } from '../controls/controls';
 import { WorldPicker } from '../WorldPicker';
 import { useTranslation } from 'react-i18next';
 import { snapshot } from '../../editor/export/image';
-import { useSay } from '../../i18n/drawn';
 import { useDoc } from '../../store/docStore';
 import { NewDrawn } from '../drawn/NewDrawn';
 import { Card } from './Card';
-import { RealWorldBanner } from './RealWorldBanner';
+import { DrawnMapBanner } from './DrawnMapBanner';
 import { RealWorldPicker } from './RealWorldPicker';
 
 type Start = 'real' | 'generate' | 'world' | 'empty' | 'drawn';
 type Kind = 'planet' | 'flat';
 
 /**
- * How to begin a new map: take a region of the real Earth, generate one, start from a built-in world, or start
- * empty — as a planet or a flat map. Used on first launch and for New map.
+ * How to begin a new map: draw one, generate a world, take a region of the real Earth, start from a built-in world,
+ * or start empty — as a planet or a flat map. Used on first launch and for New map.
  */
 export function NewMapFlow({ onCancel, onCreated }: { onCancel?: () => void; onCreated?: () => void }) {
   const { t } = useTranslation();
-  const say = useSay();
   const meta = useDoc((s) => s.meta);
   const units = useEditor((s) => s.units);
   const set = useEditor((s) => s.set);
@@ -62,19 +60,19 @@ export function NewMapFlow({ onCancel, onCreated }: { onCancel?: () => void; onC
   if (!start)
     return (
       <div className="new-map">
-        <RealWorldBanner onClick={() => setStart('real')} />
+        <DrawnMapBanner onClick={() => setStart('drawn')} />
         <div className="start-cards two">
           <Card icon={<WandSparkles size={22} />} title={t('Generate a world')} onClick={() => setStart('generate')}>
             {t('Continents, climates and rivers from a seed, as a planet or a flat map. Then edit everything.')}
+          </Card>
+          <Card icon={<Mountain size={22} />} title={t('Real world')} onClick={() => setStart('real')}>
+            {t('Begin with a region of the real Earth: true heights, seas, rivers and named summits. No towns or borders: the history is yours.')}
           </Card>
           <Card icon={<Castle size={22} />} title={t('Built-in world')} onClick={() => setStart('world')}>
             {t('Ready-made settings such as an inland sea or an island walled by mountains, generated fresh for you.')}
           </Card>
           <Card icon={<MapIcon size={22} />} title={t('Empty map')} onClick={() => setStart('empty')}>
             {t('An ocean planet or a blank flat canvas. Raise the land yourself.')}
-          </Card>
-          <Card icon={<Brush size={22} />} title={say('Drawn map')} onClick={() => setStart('drawn')}>
-            {say('A sheet to paint on: land, forests, mountains and towns as drawings, with no heights and no calculations.')}
           </Card>
         </div>
         <div className="new-map-foot">

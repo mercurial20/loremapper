@@ -212,6 +212,6 @@ export function useThingName() {
     if (p.kind === 'stamp') return art(doc.stamps[p.id]?.art ?? '');
     const l = doc.lines[p.id];
     if (!l) return '';
-    return l.name || (l.closed ? say('A realm with no name') : { river: say('River'), road: say('Road'), border: say('Border'), route: say('Route') }[l.kind]);
+    return l.name || (l.closed && l.kind === 'border' ? say('A realm with no name') : { river: say('River'), road: say('Road'), border: say('Border'), route: say('Route'), slope: say('Slope') }[l.kind]);
   };
 }

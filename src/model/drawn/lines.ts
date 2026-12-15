@@ -16,22 +16,55 @@ export interface Run {
 const boxes = new WeakMap<DrawnLine, Box>();
 export function lineBox(l: DrawnLine): Box {
   let b = boxes.get(l);
-  // (a curve swings past its points by a part of their distance, and winds by a part of its breadth)
+  // (a curve swings past its points, farther the less evenly they lie; and winds by a part of its breadth)
   if (!b) {
-    const raw = boxOf(l.pts);
-    const over = Math.max(raw.x1 - raw.x0, raw.y1 - raw.y0) * 0.12;
-    boxes.set(l, (b = boxOf(l.pts, over + l.width * (1 + WIND_WIDTHS * 0.8 * l.wind))));
+    const all = [...l.pts];
+    for (let i = 0, n = l.pts.length < 2 ? 0 : spansOf(l); i < n; i++) all.push(...reins(l, i));
+    boxes.set(l, (b = boxOf(all, l.width * (1 + WIND_WIDTHS * 0.8 * l.wind))));
   }
   return b;
 }
 
-/** A point of the curve between points `i` and `i + 1` (Catmull–Rom). */
-function curve(p: Pt[], i: number, t: number, closed = false): Pt {
+type Pointed = Pick<DrawnLine, 'pts' | 'closed' | 'sharp'>;
+
+/**
+ * The four points a span of the curve is led by: the one before it, its two ends, the one after.
+ * The two beyond it are taken as no nearer and no farther than the span is long, so through each
+ * point the line goes by the middle of the bend there, however unevenly the points lie: a short
+ * span beside a long one was thrown into a loop by it. A sharp line goes straight from point to point.
+ */
+function around({ pts: p, closed, sharp }: Pointed, i: number): [Pt, Pt, Pt, Pt] {
   const n = p.length;
   const b = p[i];
   const c = p[(i + 1) % n];
-  const a = p[i - 1] ?? (closed ? p[n - 1] : [2 * b[0] - c[0], 2 * b[1] - c[1]]);
-  const d = p[i + 2] ?? (closed ? p[(i + 2) % n] : [2 * c[0] - b[0], 2 * c[1] - b[1]]);
+  if (sharp) return [[2 * b[0] - c[0], 2 * b[1] - c[1]], b, c, [2 * c[0] - b[0], 2 * c[1] - b[1]]];
+  const long = Math.hypot(c[0] - b[0], c[1] - b[1]);
+  const held = (at: Pt, q: Pt | undefined, other: Pt): Pt => {
+    const l = q ? Math.hypot(q[0] - at[0], q[1] - at[1]) : 0;
+    return q && l > 0 ? [at[0] + ((q[0] - at[0]) * long) / l, at[1] + ((q[1] - at[1]) * long) / l] : [2 * at[0] - other[0], 2 * at[1] - other[1]];
+  };
+  return [held(b, p[i - 1] ?? (closed ? p[n - 1] : undefined), c), b, c, held(c, p[i + 2] ?? (closed ? p[(i + 2) % n] : undefined), b)];
+}
+
+/** The two points that with a span's ends hold all of the curve between them (as a Bézier curve's do). */
+function reins(l: Pointed, i: number): [Pt, Pt] {
+  const [a, b, c, d] = around(l, i);
+  return [[b[0] + (c[0] - a[0]) / 6, b[1] + (c[1] - a[1]) / 6], [c[0] - (d[0] - b[0]) / 6, c[1] - (d[1] - b[1]) / 6]];
+}
+
+/** How sharply a span bends at the most: a piece of it, a share `q` of the span long, leaves the straight way between its ends by no more than `q * q` of this. */
+function bendOf(l: Pointed, i: number): number {
+  const [a, b, c, d] = around(l, i);
+  const at = (t: number) => {
+    const f = (n: 0 | 1) => 2 * a[n] - 5 * b[n] + 4 * c[n] - d[n] + 3 * t * (3 * b[n] - a[n] - 3 * c[n] + d[n]);
+    return Math.hypot(f(0), f(1));
+  };
+  return Math.max(at(0), at(1)) / 8;
+}
+
+/** A point of the curve between points `i` and `i + 1` (Catmull–Rom). */
+function curve(l: Pointed, i: number, t: number): Pt {
+  const [a, b, c, d] = around(l, i);
   const t2 = t * t;
   const t3 = t2 * t;
   const f = (n: 0 | 1) => 0.5 * (2 * b[n] + (c[n] - a[n]) * t + (2 * a[n] - 5 * b[n] + 4 * c[n] - d[n]) * t2 + (3 * b[n] - a[n] - 3 * c[n] + d[n]) * t3);
@@ -42,7 +75,7 @@ function curve(p: Pt[], i: number, t: number, closed = false): Pt {
 const WIND_WIDTHS = 9;
 /** How far a point of a line's way lies aside for its winding. Its ends stay where they were set: a road comes to its gate, a river to its spring. `gap`: how finely the line is told. */
 export function windOf(l: DrawnLine, p: Pt, t: number, gap: number): Pt {
-  const [dx, dy] = swingAt(p[0], p[1], l.width * WIND_WIDTHS, gap);
+  const [dx, dy] = swingAt(p[0] - (l.east ?? 0), p[1], l.width * WIND_WIDTHS, gap);
   let k = l.wind;
   if (!l.closed) {
     const along = alongOf(l);
@@ -55,14 +88,14 @@ export function windOf(l: DrawnLine, p: Pt, t: number, gap: number): Pt {
 
 /** The way of one span between two of a line's points, from one share of it to another, with its winding: points about `gap` apart, each with its share of the whole way. */
 export function spanWay(l: DrawnLine, i: number, from: number, to: number, gap: number): Run {
-  const a = curve(l.pts, i, from, l.closed);
-  const b = curve(l.pts, i, to, l.closed);
-  const m = curve(l.pts, i, (from + to) / 2, l.closed);
+  const a = curve(l, i, from);
+  const b = curve(l, i, to);
+  const m = curve(l, i, (from + to) / 2);
   const n = Math.max(2, Math.ceil((Math.hypot(m[0] - a[0], m[1] - a[1]) + Math.hypot(b[0] - m[0], b[1] - m[1])) / gap));
   const run: Run = { pts: [], t: [] };
   for (let k = 0; k <= n; k++) {
     const u = from + ((to - from) * k) / n;
-    const p = curve(l.pts, i, u, l.closed);
+    const p = curve(l, i, u);
     const t = (i + u) / spansOf(l);
     const [dx, dy] = l.wind > 0 ? windOf(l, p, t, gap) : [0, 0];
     run.pts.push([p[0] + dx, p[1] + dy]);
@@ -96,25 +129,30 @@ export function wayOf(l: DrawnLine, win: Box, gap: number, whole = false): Run[]
     run.t.push(t);
   };
   const sway = l.width * WIND_WIDTHS * l.wind * 0.8;
+  let bend = 0;
   const piece = (i: number, t0: number, t1: number, a: Pt, b: Pt, deep: number) => {
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const over = len * 0.5 + sway;
+    const aside = bend * (t1 - t0) ** 2;
+    const over = aside + sway;
     if (Math.max(a[0], b[0]) + over < w.x0 || Math.min(a[0], b[0]) - over > w.x1 || Math.max(a[1], b[1]) + over < w.y0 || Math.min(a[1], b[1]) - over > w.y1) {
       if (whole) put(b, (i + t1) / spans);
       else run = null;
       return;
     }
-    if (len <= gap || deep > 22) {
+    if ((len <= gap && aside <= gap) || deep > 22) {
       if (!run) put(a, (i + t0) / spans);
       put(b, (i + t1) / spans);
       return;
     }
     const tm = (t0 + t1) / 2;
-    const m = curve(l.pts, i, tm, l.closed);
+    const m = curve(l, i, tm);
     piece(i, t0, tm, a, m, deep + 1);
     piece(i, tm, t1, m, b, deep + 1);
   };
-  for (let i = 0; i < spans; i++) piece(i, 0, 1, l.pts[i], l.pts[(i + 1) % n], 0);
+  for (let i = 0; i < spans; i++) {
+    bend = bendOf(l, i);
+    piece(i, 0, 1, l.pts[i], l.pts[(i + 1) % n], 0);
+  }
   return runs.length ? runs : null;
 }
 
@@ -154,7 +192,7 @@ export function alongOf(l: DrawnLine): (t: number) => number {
     let last = l.pts[0];
     for (let i = 0, k = 1; i < spans; i++)
       for (let q = 1; q <= MARKS; q++, k++) {
-        const p = curve(l.pts, i, q / MARKS, l.closed);
+        const p = curve(l, i, q / MARKS);
         m[k] = m[k - 1] + Math.hypot(p[0] - last[0], p[1] - last[1]);
         last = p;
       }
@@ -168,10 +206,32 @@ export function alongOf(l: DrawnLine): (t: number) => number {
   };
 }
 
-/** The nearest point of a line to a point: how far, and between which of its points. */
-export function nearestOn(l: DrawnLine, x: number, y: number, gap: number, within: number): { d: number; i: number } | null {
+/** A line's point at a share of its way, its winding told `gap` finely. */
+export function pointOn(l: DrawnLine, t: number, gap: number): Pt {
+  const u = Math.max(0, Math.min(1, t)) * spansOf(l);
+  const i = Math.min(spansOf(l) - 1, Math.floor(u));
+  const p = curve(l, i, u - i);
+  const [dx, dy] = l.wind > 0 ? windOf(l, p, t, gap) : [0, 0];
+  return [p[0] + dx, p[1] + dy];
+}
+
+/** A line's point near another point. */
+export interface OnLine {
+  /** How far it is. */
+  d: number;
+  /** Between which of the line's points it lies. */
+  i: number;
+  /** Its share of the whole way. */
+  t: number;
+  at: Pt;
+  /** Which way the line goes there. */
+  dir: Pt;
+}
+
+/** The nearest point of a line to a point. */
+export function nearestOn(l: DrawnLine, x: number, y: number, gap: number, within: number): OnLine | null {
   const runs = wayOf(l, { x0: x - within, y0: y - within, x1: x + within, y1: y + within }, gap);
-  let best: { d: number; i: number } | null = null;
+  let best: OnLine | null = null;
   for (const run of runs ?? [])
     for (let k = 0; k < run.pts.length - 1; k++) {
       const [ax, ay] = run.pts[k];
@@ -181,7 +241,7 @@ export function nearestOn(l: DrawnLine, x: number, y: number, gap: number, withi
       const ll = ex * ex + ey * ey || 1;
       const t = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / ll));
       const d = Math.hypot(x - ax - ex * t, y - ay - ey * t);
-      if (d <= within && (!best || d < best.d)) best = { d, i: Math.min(spansOf(l) - 1, Math.floor(run.t[k] * spansOf(l) + 1e-9)) };
+      if (d <= within && (!best || d < best.d)) best = { d, i: Math.min(spansOf(l) - 1, Math.floor(run.t[k] * spansOf(l) + 1e-9)), t: run.t[k] + (run.t[k + 1] - run.t[k]) * t, at: [ax + ex * t, ay + ey * t], dir: [ex / Math.sqrt(ll), ey / Math.sqrt(ll)] };
     }
   return best;
 }

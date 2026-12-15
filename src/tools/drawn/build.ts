@@ -102,13 +102,15 @@ export function carry(a: At): boolean {
   return true;
 }
 
-export function letGo(): boolean {
+/** What was held is put down. `toggle`: a click on the one picked lets it go, as Select does. */
+export function letGo(toggle = false): boolean {
   if (!held) return false;
   const h = held;
   held = null;
   if (h.moved) S().commit(say('Move'));
   // (a click on one of several: it alone stays picked)
   else if (h.kind === 'houses' && h.mine && h.group.length > 1) S().setBuild({ picked: [refOf(h.hit)] });
+  else if (toggle && h.mine) S().setBuild({ picked: [], plot: null });
   return true;
 }
 

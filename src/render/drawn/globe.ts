@@ -8,12 +8,8 @@ import type { Rgb } from './styles';
  * degrees to a metre each way. What it does not reach is open water, or bare land, as its edges are.
  */
 
-/** Earth's radius, metres: what a sheet of a true size is laid on. */
-const EARTH_M = 6371e3;
-
-/** Degrees to a metre: the sheet about the whole planet, or of its true size on one like the Earth. */
-export const aroundAll = (w: number, h: number) => Math.min(360 / w, 180 / h);
-export const onEarth = (w: number, h: number) => Math.min(aroundAll(w, h), 180 / Math.PI / EARTH_M);
+/** Degrees to a metre: the sheet about the whole planet. */
+const aroundAll = (w: number, h: number) => Math.min(360 / w, 180 / h);
 
 const VERTEX = `
 void main() {
@@ -31,6 +27,8 @@ uniform vec2 uSpan;
 uniform float uFade;
 uniform sampler2D uMap;
 uniform bool uHas;
+// the sheet is a planet's own: it meets itself, and reaches both poles
+uniform bool uRound;
 uniform vec3 uBare;
 uniform vec3 uDesk;
 uniform vec3 uGlow;
@@ -77,9 +75,9 @@ void main() {
   gy -= whole * round(gy / whole);
   vec3 c = uBare;
   vec2 in2 = (.5 - abs(uv - .5)) * uSpan;
-  float there = smoothstep(0., uFade, min(in2.x, in2.y));
+  float there = uRound ? 1. : smoothstep(0., uFade, min(in2.x, in2.y));
   // (about the very poles all meridians are one)
-  there *= smoothstep(90., 84., abs(deg.y));
+  if (!uRound) there *= smoothstep(90., 84., abs(deg.y));
   if (uHas && there > 0.) c = mix(c, textureGrad(uMap, uv, gx, gy).rgb, there);
   if (uNet) {
     vec2 g = abs(fract(deg / 15. + .5) - .5) * 15.;
@@ -124,9 +122,11 @@ export class Globe {
   private bare: Rgb = [140, 170, 165];
   private w: number;
   private h: number;
+  private round: boolean;
 
-  /** `w`, `h`: the map's sides, metres. */
-  constructor(canvas: HTMLCanvasElement, w: number, h: number) {
+  /** `w`, `h`: the map's sides, metres; `round`: it is a planet's own sheet. */
+  constructor(canvas: HTMLCanvasElement, w: number, h: number, round = false) {
+    this.round = round;
     this.canvas = canvas;
     this.w = w;
     this.h = h;
@@ -146,7 +146,7 @@ export class Globe {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, picture);
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, this.round ? gl.REPEAT : gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     const many = gl.getExtension('EXT_texture_filter_anisotropic');
     if (many) gl.texParameterf(gl.TEXTURE_2D, many.TEXTURE_MAX_ANISOTROPY_EXT, 8);
@@ -173,6 +173,7 @@ export class Globe {
     gl.uniform3f(p.at('uGlow'), ...c(look.glow));
     gl.uniform3f(p.at('uInk'), ...c(look.ink));
     gl.uniform1f(p.at('uPx'), u);
+    gl.uniform1i(p.at('uRound'), this.round ? 1 : 0);
     gl.uniform1i(p.at('uNet'), look.net ? 1 : 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }

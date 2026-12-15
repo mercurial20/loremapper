@@ -2,7 +2,7 @@ import { mulberry32 } from '../../core/math';
 import { say } from '../../i18n/drawn';
 import { emptyDrawn, PLAIN_WISH, type DrawnDoc, type DrawnPlace, type LabelLook } from '../../model/drawn/types';
 import { saveDrawn } from '../../persistence/drawnMaps';
-import { withPlan } from '../../store/drawn';
+import { useDrawn, withPlan } from '../../store/drawn';
 import type { Nameable, Sketch } from '../../terrain/drawn/sketch';
 import type { SketchWish } from '../../terrain/drawn/wish';
 import { makeName } from '../generation/placeNames';
@@ -34,7 +34,7 @@ export function sketch(wish: SketchWish): Promise<Sketch> {
   return new Promise((done, fail) => waiting.set(ask.id, { done, fail }));
 }
 
-const LOOKS: Record<Nameable['what'], LabelLook> = { sea: 'water', land: 'land', isle: 'land', realm: 'land', range: 'note' };
+const LOOKS: Record<Nameable['what'], LabelLook> = { ocean: 'water', sea: 'water', bay: 'water', lake: 'water', land: 'land', isle: 'land', realm: 'land', range: 'note' };
 
 /** The map of a sketch: the same wish and name give the same map, but for its id. */
 export function mapOf(name: string, wish: SketchWish, s: Sketch): DrawnDoc {
@@ -49,7 +49,15 @@ export function mapOf(name: string, wish: SketchWish, s: Sketch): DrawnDoc {
     }
   };
   const called = (what: Nameable['what']): string =>
-    what === 'sea' ? say('{name} Sea', { name: fresh('realm') }) : what === 'range' ? say('{name} Mountains', { name: fresh('castle').replace(/ .*/, '') }) : fresh(what === 'isle' ? 'town' : 'realm');
+    what === 'ocean'
+      ? say('{name} Ocean', { name: fresh('realm') })
+      : what === 'sea'
+        ? say('{name} Sea', { name: fresh('realm') })
+        : what === 'bay'
+          ? say('{name} Bay', { name: fresh('town') })
+          : what === 'lake'
+            ? say('Lake {name}', { name: fresh('town') })
+            : what === 'range' ? say('{name} Mountains', { name: fresh('castle').replace(/ .*/, '') }) : fresh(what === 'isle' ? 'town' : 'realm');
   const byId = <T extends { id: string }>(list: T[]) => Object.fromEntries(list.map((t) => [t.id, t]));
   const places = s.places.map(({ wish: w, at }, i): DrawnPlace => {
     const side = placeSide(w);
@@ -57,7 +65,9 @@ export function mapOf(name: string, wish: SketchWish, s: Sketch): DrawnDoc {
   });
   return {
     ...emptyDrawn(name, wish.w, wish.h, s.base),
+    ...(wish.round ? { kind: 'planet' as const } : {}),
     seed: wish.seed,
+    wish: askedOf(wish),
     ground: s.ground,
     cover: s.cover,
     stamps: byId(s.stamps),
@@ -65,6 +75,11 @@ export function mapOf(name: string, wish: SketchWish, s: Sketch): DrawnDoc {
     labels: byId(s.names.map((n, i) => ({ id: `n${i}`, text: called(n.what), x: n.at[0], y: n.at[1], look: LOOKS[n.what], size: n.size, rot: n.rot, arc: n.arc }))),
     places: byId(places),
   };
+}
+
+/** What a map was asked to be, without its sides: kept with it, so that the next one may be asked for from there. */
+function askedOf({ w: _w, h: _h, round: _round, ...asked }: SketchWish): DrawnDoc['wish'] {
+  return asked;
 }
 
 /** Every place of a map that has nothing in it yet laid out and built; one that its ground has no room for stays a frame with a name. */
@@ -93,4 +108,15 @@ export async function generateDrawn(o: { name: string; wish: SketchWish; build: 
   if (o.build) doc = await builtUp(doc, o.onProgress);
   await saveDrawn(doc);
   return doc.id;
+}
+
+/** The open map made anew by a wish: its name, biomes, looks and the picture under it stay. One step, that can be undone. */
+export async function regenerate(o: { wish: SketchWish; build: boolean; made?: Sketch; onProgress?: (done: number, of: number) => void }): Promise<void> {
+  const open = useDrawn.getState().doc!;
+  let doc = mapOf(open.name, o.wish, o.made ?? (await sketch(o.wish)));
+  if (o.build) doc = await builtUp(doc, o.onProgress);
+  // (the map may have been closed or changed meanwhile)
+  if (useDrawn.getState().doc?.id !== open.id) return;
+  const { seed, wish, base, ground, cover, stamps, lines, labels, places } = doc;
+  useDrawn.getState().apply(say('Generation'), (d) => ({ ...d, seed, wish, base, ground, cover, stamps, lines, labels, places }));
 }

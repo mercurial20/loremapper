@@ -1,4 +1,4 @@
-import { hash2, simplifyPath } from '../../core/math';
+import { hash2, smoothstep } from '../../core/math';
 import { outlines } from '../../model/drawn/outlines';
 import type { Pt } from '../../model/drawn/types';
 
@@ -12,13 +12,19 @@ export interface Grid {
   ny: number;
   /** Metres to a step. */
   step: number;
+  /** A planet's lattice: so many columns go all round it, and those past them are the first ones once more, so that what is drawn of them reaches over the seam. */
+  round?: number;
 }
 
-/** Cells along the map's longer side. */
+/** Cells along the map's longer side; a planet's, all round it. */
 const ACROSS = 360;
+const ROUND = 480;
+/** Columns of a planet told twice. */
+const OVER = 8;
 
-export function gridOf(w: number, h: number): Grid {
-  const step = Math.max(w, h) / ACROSS;
+export function gridOf(w: number, h: number, round = false): Grid {
+  const step = Math.max(w, h) / (round ? ROUND : ACROSS);
+  if (round) return { nx: ROUND + OVER, ny: Math.ceil(h / step) + 1, step, round: ROUND };
   return { nx: Math.ceil(w / step) + 1, ny: Math.ceil(h / step) + 1, step };
 }
 
@@ -27,6 +33,20 @@ export function placeOf({ nx, step }: Grid, k: number, loose = 0.7): Pt {
   const i = k % nx;
   const j = (k - i) / nx;
   return [(i + (hash2(i * 3 + 1, j * 5 + 2) - 0.5) * loose) * step, (j + (hash2(i * 7 + 5, j * 3 + 8) - 0.5) * loose) * step];
+}
+
+/** A field told by a formula, made to meet itself after a turn of a planet (`x` from 0 to 1 goes round it once): near the seam it goes over into what lies a turn farther. `mean`: what it swings about. */
+export function allRound(g: Grid, f: (x: number, y: number) => number, mean = 0.5): (x: number, y: number) => number {
+  if (!g.round) return f;
+  const over = 0.16;
+  return (x, y) => {
+    const u = ((x % 1) + 1) % 1;
+    if (u >= over) return f(u, y);
+    const t = smoothstep(0, over, u);
+    // (the mean of two unlike fields is flatter than either: its swing is given back)
+    const [a, b] = [f(u, y), f(u + 1, y)];
+    return (a * t + b * (1 - t) - mean) / Math.sqrt(t * t + (1 - t) * (1 - t)) + mean;
+  };
 }
 
 /** Steps to the nearest cell where `is` holds, along the lattice and aslant, for every cell. */
@@ -117,20 +137,4 @@ function spanOf(r: Pt[]): number {
     y1 = Math.max(y1, y);
   }
   return Math.min(x1 - x0, y1 - y0);
-}
-
-/** A way along cells as points of the map, straightened a little but for the cells where another way meets it; `at`: where a cell's point is, if not where the lattice has it. */
-export function wayThrough(g: Grid, cells: number[], joints: Set<number>, at?: Map<number, Pt>): Pt[] {
-  const out: Pt[] = [];
-  let since: Pt[] = [];
-  const flush = () => {
-    if (since.length > 1) out.push(...simplifyPath(since, g.step * 0.45).slice(out.length ? 1 : 0));
-    since = since.slice(-1);
-  };
-  for (const k of cells) {
-    since.push(at?.get(k) ?? placeOf(g, k));
-    if (joints.has(k)) flush();
-  }
-  flush();
-  return out;
 }

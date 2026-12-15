@@ -4,7 +4,7 @@ import { clearField, noise, paintedFields, readField, riverHalf, type CoverField
 import { bridgesOf } from '../../model/drawn/bridges';
 import { wayOf } from '../../model/drawn/lines';
 import { meets, type BiomePlant, type Box, type DrawnBiome, type DrawnDoc } from '../../model/drawn/types';
-import { gladeOf, placesIn, softly, thinWoods, yardsOf } from './field';
+import { footed, gladeOf, placesIn, RIVER_CUT, softly, thinWoods, yardsOf } from './field';
 import type { Bound } from './plots';
 
 /*
@@ -136,14 +136,14 @@ function soilOf(doc: DrawnDoc, s: Sort, level: number, box: Box): Soil {
   const y0 = Math.floor(box.y0 / step) * step;
   const g: Lattice = { x0, y0, step, nx: Math.ceil((box.x1 - x0) / step) + 2, ny: Math.ceil((box.y1 - y0) / step) + 2 };
   const soft = softly(doc);
-  const { ground, cover } = paintedFields(doc, g, { reach: Math.max(30 * css, 6), riverFrom: 5 * css }, soft.of);
+  const { ground, cover } = paintedFields(footed(doc, css, box), g, { reach: Math.max(30 * css, 6), riverFrom: RIVER_CUT * css }, soft.of);
   const glade = gladeOf(css);
   const wide: Box = { x0: box.x0 - glade, y0: box.y0 - glade, x1: box.x1 + glade, y1: box.y1 + glade };
   const taken: Bound[] = [];
   for (const id in doc.lines) {
     const l = doc.lines[id];
     if (l.kind === 'border' || l.kind === 'route' || (l.place && l.width / css < 0.35)) continue;
-    for (const r of wayOf(l, wide, 3 * css) ?? []) taken.push({ pts: r.pts, half: l.kind === 'river' ? (i) => Math.max(riverHalf(l, r.t[i]), 0.8 * css) + 3 * css : () => Math.max(l.width / 2 + 2, (l.place ? 1 : 4) * css) });
+    for (const r of wayOf(l, wide, 3 * css) ?? []) taken.push({ pts: r.pts, half: l.kind === 'slope' ? () => Math.min(l.width * 0.35, 40 * css) : l.kind === 'river' ? (i) => Math.max(riverHalf(l, r.t[i]), 0.8 * css) + 3 * css : () => Math.max(l.width / 2 + 2, (l.place ? 1 : 4) * css) });
   }
   for (const id in doc.stamps) {
     const t = doc.stamps[id];

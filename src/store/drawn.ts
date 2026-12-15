@@ -13,7 +13,7 @@ import type { DrawKind, Territory } from '../model/territory';
  * one before is kept, which is all there is to undo.
  */
 
-export type DrawnTool = 'select' | 'pan' | 'erase' | 'measure' | 'land' | 'water' | 'mountains' | 'river' | 'biome' | 'road' | 'route' | 'border' | 'place' | 'build' | 'stamp' | 'label';
+export type DrawnTool = 'select' | 'pan' | 'erase' | 'measure' | 'land' | 'water' | 'mountains' | 'river' | 'slope' | 'biome' | 'road' | 'route' | 'border' | 'place' | 'build' | 'stamp' | 'label';
 export type DrawnTask = 'land' | 'water' | 'biomes' | 'realms' | 'places' | 'drawings' | 'names' | 'show';
 export interface Pick {
   kind: PickKind;
@@ -22,7 +22,7 @@ export interface Pick {
 
 /** The tools of each task, the first of them taken up with it. */
 export const DRAWN_TASK_TOOLS: Record<DrawnTask, DrawnTool[]> = {
-  land: ['land', 'water', 'mountains'],
+  land: ['land', 'water', 'mountains', 'slope'],
   water: ['river', 'water'],
   biomes: ['biome'],
   realms: ['border', 'road', 'route'],
@@ -32,7 +32,7 @@ export const DRAWN_TASK_TOOLS: Record<DrawnTask, DrawnTool[]> = {
   show: [],
 };
 
-export type DrawnDialog = 'maps' | 'new' | 'export' | 'biome' | 'shortcuts' | 'place' | null;
+export type DrawnDialog = 'maps' | 'new' | 'generate' | 'export' | 'biome' | 'shortcuts' | 'place' | null;
 
 /** Tasks whose first tool is not taken up with them: a click with it would make something at once. */
 const QUIET: DrawnTask[] = ['places', 'realms', 'names'];
@@ -54,10 +54,17 @@ export interface Hand extends HandSizes {
   riverM: number | null;
   riverWind: number;
   riverEven: boolean;
+  /** A slope falls away on both sides of its line. */
+  slopeBoth: boolean;
   roadWind: number;
   /** A road's breadth, metres. */
   roadM: number;
   roadRank: RoadRank;
+  /** Roads are drawn to gates and to other roads; and one begun on another is of its kind. */
+  roadSnap: boolean;
+  roadInherit: boolean;
+  /** Roads go straight from click to click, with a corner at each. */
+  roadStraight: boolean;
   routeColor: string;
   borderColor: string;
   borderDash: BorderDash;
@@ -146,8 +153,11 @@ interface DrawnState {
   tool: DrawnTool;
   task: DrawnTask;
   panelOpen: boolean;
-  /** Where the road being laid would be drawn to: a gate, another road. */
+  /** Where the line being laid would be drawn to: a gate or another road, the shore or another river. */
   magnet: Pt | null;
+  /** What the free pointer is over, and what it looks like there; none: as the tool has it. */
+  over: Pick | null;
+  look: string | null;
   pick: Pick | null;
   /** What is picked beside it, as long as it is the one picked (see picksOf). */
   group: { chief: string; more: Pick[] } | null;
@@ -247,10 +257,12 @@ export const useDrawn = create<DrawnState>()((set, get) => ({
   future: [],
   before: null,
   saved: true,
-  tool: 'land',
+  tool: 'select',
   task: 'land',
   panelOpen: true,
   magnet: null,
+  over: null,
+  look: null,
   pick: null,
   group: null,
   region: null,
@@ -259,6 +271,7 @@ export const useDrawn = create<DrawnState>()((set, get) => ({
     mountainM: 1e4,
     stampM: 1e4,
     labelM: 1e4,
+    slopeM: 1e4,
     rough: 0.45,
     biome: 'pine',
     density: 1,
@@ -271,9 +284,13 @@ export const useDrawn = create<DrawnState>()((set, get) => ({
     riverM: null,
     riverWind: 0.5,
     riverEven: false,
+    slopeBoth: false,
     roadWind: 0.15,
     roadM: 6,
     roadRank: 'road',
+    roadSnap: true,
+    roadInherit: true,
+    roadStraight: false,
     routeColor: '#33312e',
     borderColor: '#8c2f24',
     borderDash: 'mixed',
@@ -327,7 +344,7 @@ export const useDrawn = create<DrawnState>()((set, get) => ({
     // (what is picked stays so between Select and Build; what was in hand, or only looked at, is put down)
     const builds = tool === 'select' || tool === 'build';
     const build: Builder = { ...s.build, ghost: null, net: null, ...(builds ? {} : { picked: [], plot: null }), ...(tool === 'build' ? {} : { inHand: false, plotInHand: false }) };
-    set({ tool, task, magnet: null, line: null, frame: null, measure: null, pick: tool === 'select' ? s.pick : null, region: tool === 'select' ? s.region : null, build, trial: null, sketch: null, sites: null, anew: null });
+    set({ tool, task, magnet: null, over: null, look: null, line: null, frame: null, measure: null, pick: tool === 'select' ? s.pick : null, region: tool === 'select' ? s.region : null, build, trial: null, sketch: null, sites: null, anew: null });
   },
   setTask: (task) => {
     const s = get();

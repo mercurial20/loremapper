@@ -1,5 +1,6 @@
 import { biomeOf, SOFTNESS } from '../../model/drawn/biomes';
 import { clearField, paintedFields, type CoverField, type Lattice } from '../../model/drawn/fields';
+import { footings } from '../../model/drawn/landforms';
 import { builtBox } from '../../model/drawn/places';
 import { meets, type Box, type DrawnBiome, type DrawnDoc, type DrawnPlace } from '../../model/drawn/types';
 import { tallM } from './house';
@@ -19,6 +20,8 @@ export const FIELD_SIDE = 256;
 const REACH = 76;
 /** And at the least, metres, once one is near enough to see a beach. */
 const SHORE_M = 16;
+/** From how many css pixels of a piece's own scale a river is cut into its ground; a lesser one is a line alone. */
+export const RIVER_CUT = 5;
 /** A settlement's ground is clear of woods this far out: metres, and css pixels. */
 export const gladeOf = (css: number) => Math.max(14, 10 * css);
 /** Biomes told of in one piece: four to a stack of the card's. */
@@ -91,6 +94,12 @@ export function softly(doc: DrawnDoc): { of: (id: string) => number; met: Map<st
   };
 }
 
+/** A map with the stone under its mountains laid as a biome, at a scale where their drawings are about to grow past the view. */
+export function footed(doc: DrawnDoc, css: number, win: Box): DrawnDoc {
+  const under = footings(doc, css, win);
+  return under.length ? { ...doc, cover: [...doc.cover, ...under] } : doc;
+}
+
 export function fieldPiece(doc: DrawnDoc, level: number, i: number, j: number): FieldMade {
   const css = 2 ** level;
   const side = FIELD_SIDE * css;
@@ -98,7 +107,7 @@ export function fieldPiece(doc: DrawnDoc, level: number, i: number, j: number): 
   const g: Lattice = { x0: i * side, y0: j * side, step, nx: FIELD_POINTS, ny: FIELD_POINTS };
   const reach = Math.max(REACH * css, css < 1 ? SHORE_M : 0);
   const soft = softly(doc);
-  const { ground, cover } = paintedFields(doc, g, { reach, riverFrom: 5 * css }, soft.of);
+  const { ground, cover } = paintedFields(footed(doc, css, { x0: g.x0, y0: g.y0, x1: g.x0 + side, y1: g.y0 + side }), g, { reach, riverFrom: RIVER_CUT * css }, soft.of);
   const glade = gladeOf(css);
   const wide: Box = { x0: g.x0 - glade, y0: g.y0 - glade, x1: g.x0 + side + glade, y1: g.y0 + side + glade };
   if (cover.ids.length) {

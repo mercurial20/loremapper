@@ -1,3 +1,4 @@
+import { aroundDoc } from './around';
 import { groundField, type Lattice } from './fields';
 import { outlines, ringArea } from './outlines';
 import { boxOf, type Box, type DrawnDoc, type Pt } from './types';
@@ -30,15 +31,17 @@ export interface Region {
 const POINTS = 220;
 
 export function regionAt(doc: DrawnDoc, x: number, y: number, step: number): Region | null {
-  if (x < 0 || y < 0 || x > doc.w || y > doc.h) return null;
-  const bare: DrawnDoc = { ...doc, lines: {} };
+  // (a planet has no west and east side: what goes over the seam is one)
+  const round = doc.kind === 'planet';
+  if ((!round && (x < 0 || x > doc.w)) || y < 0 || y > doc.h) return null;
+  const bare: DrawnDoc = { ...aroundDoc(doc), lines: {} };
   const whole = Math.max(doc.w, doc.h) / (POINTS - 4);
   // ---- how far it goes: a window about the point, twice as broad each time until all of it is inside
   let s = Math.min(whole, step);
   let found: Spread | null = null;
   for (;;) {
     const all = s >= whole;
-    const g: Lattice = all ? { x0: -whole, y0: -whole, step: whole, nx: Math.ceil(doc.w / whole) + 3, ny: Math.ceil(doc.h / whole) + 3 } : { x0: x - (POINTS / 2) * s, y0: y - (POINTS / 2) * s, step: s, nx: POINTS, ny: POINTS };
+    const g: Lattice = all && round ? { x0: x - doc.w / 2, y0: -whole, step: whole, nx: Math.ceil(doc.w / whole) + 1, ny: Math.ceil(doc.h / whole) + 3 } : all ? { x0: -whole, y0: -whole, step: whole, nx: Math.ceil(doc.w / whole) + 3, ny: Math.ceil(doc.h / whole) + 3 } : { x0: x - (POINTS / 2) * s, y0: y - (POINTS / 2) * s, step: s, nx: POINTS, ny: POINTS };
     const had = spread(bare, g, x, y);
     // (too small to be seen so coarsely: what the finer look saw of it stands)
     if (!had) break;
@@ -57,7 +60,9 @@ export function regionAt(doc: DrawnDoc, x: number, y: number, step: number): Reg
   }
   const rings = shores(found).sort((a, c) => Math.abs(ringArea(c)) - Math.abs(ringArea(a)));
   if (!rings.length) return null;
-  const { water, edge, g } = found;
+  const { water, g } = found;
+  // (what goes all the way round a planet is its ocean, or its one land)
+  const edge = found.edge || (round && found.open);
   return {
     kind: water ? (edge ? 'sea' : 'lake') : edge ? 'land' : 'island',
     at: [x, y],
@@ -81,9 +86,27 @@ interface Spread {
   box: Box;
 }
 
+/** The ground of a window that may reach over a planet's seam: each turn of it is asked for the columns that lie in it. */
+function groundRound(doc: DrawnDoc, g: Lattice, reach: number): Float32Array {
+  const needs = { reach, riverFrom: Infinity };
+  if (doc.kind !== 'planet' || (g.x0 >= 0 && g.x0 + (g.nx - 1) * g.step <= doc.w)) return groundField(doc, g, needs);
+  const out = new Float32Array(g.nx * g.ny);
+  for (let i = 0; i < g.nx; ) {
+    const by = Math.floor((g.x0 + i * g.step) / doc.w) * doc.w;
+    let e = i + 1;
+    while (e < g.nx && g.x0 + e * g.step < by + doc.w) e++;
+    const part: Lattice = { ...g, x0: g.x0 + i * g.step - by, nx: e - i };
+    const f = groundField(doc, part, needs);
+    for (let j = 0; j < g.ny; j++) out.set(f.subarray(j * part.nx, (j + 1) * part.nx), j * g.nx + i);
+    i = e;
+  }
+  return out;
+}
+
 function spread(doc: DrawnDoc, g: Lattice, x: number, y: number): Spread | null {
   const { nx, ny, step, x0, y0 } = g;
-  const f = groundField(doc, g, { reach: step * 3, riverFrom: Infinity });
+  const round = doc.kind === 'planet';
+  const f = groundRound(doc, g, step * 3);
   const px = (x - x0) / step;
   const py = (y - y0) / step;
   // (the side the point is on is told by the point, not by the nearest point of the lattice)
@@ -106,7 +129,7 @@ function spread(doc: DrawnDoc, g: Lattice, x: number, y: number): Spread | null 
   const inMap = (k: number) => {
     const X = x0 + (k % nx) * step;
     const Y = y0 + Math.floor(k / nx) * step;
-    return X >= 0 && Y >= 0 && X <= doc.w && Y <= doc.h;
+    return (round || (X >= 0 && X <= doc.w)) && Y >= 0 && Y <= doc.h;
   };
   const stack = [seed];
   mask[seed] = 1;

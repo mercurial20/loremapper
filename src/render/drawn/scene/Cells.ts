@@ -105,6 +105,20 @@ export class Cells<T> {
     return need;
   }
 
+  /** The coarsest scale shown anywhere in the view: what only a finer piece has is not to be counted on. It is let down softly, as the pieces that bring it come. */
+  coarsest(now: number): number {
+    let most = -Infinity;
+    for (const c of this.cells.values()) most = Math.max(most, c.a ? c.a.level : Infinity, c.b?.level ?? -Infinity);
+    if (most >= this.shown.level || this.shown.level === Infinity) this.shown = { level: most, at: now };
+    else {
+      const down = (now - this.shown.at) / FADE_MS;
+      this.shown = { level: Math.max(most, this.shown.level - down), at: now };
+      if (this.shown.level > most) this.moving = true;
+    }
+    return this.shown.level;
+  }
+  private shown = { level: -Infinity, at: 0 };
+
   /** How far a cell has gone over to its second piece. */
   mix(c: Cell<T>, now: number) {
     return c.b ? smooth(0, 1, (now - c.since) / FADE_MS) : 0;

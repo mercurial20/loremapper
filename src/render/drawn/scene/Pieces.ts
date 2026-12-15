@@ -71,8 +71,10 @@ export class Pieces<T> {
         const rev = this.asked.get(p.key) ?? p.rev;
         this.asked.delete(p.key);
         if (this.map.get(p.key) !== p) return;
-        p.done = rev;
         p.data = this.take(made, p.data);
+        // (made, but there was no room for it on the card: it is asked for again)
+        if (made && p.data === undefined) return;
+        p.done = rev;
       },
     };
   }

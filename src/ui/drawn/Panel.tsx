@@ -74,7 +74,7 @@ function BrushSize() {
 /** A road's breadth by its kind, metres. */
 const ROAD_M: Record<RoadRank, number> = { trail: 2, road: 6, highway: 11 };
 
-const LAND_ART = ['mountain', 'peak', 'hill', 'volcano', 'rock', 'rock-dark', 'crag', 'crag-basalt', 'stack', 'dune', 'geyser', 'crater', 'crater-lake', 'crater-lava'];
+const LAND_ART = ['mountain', 'peak', 'hill', 'volcano', 'rock', 'rock-dark', 'crag', 'crag-basalt', 'stack', 'dune', 'geyser'];
 
 function BiomeGrid() {
   const say = useSay();
@@ -280,6 +280,13 @@ function Options({ tool }: { tool: DrawnTool }) {
         <HandSizeSlider of="mountainM" label={say('Height of the drawing')} />
       </>
     );
+  if (tool === 'slope')
+    return (
+      <>
+        <HandSizeSlider of="slopeM" label={say('Width')} />
+        <Toggle label={say('Slopes both ways')} checked={hand.slopeBoth} onChange={(slopeBoth) => setHand({ slopeBoth })} hint={say('A ridge, a rampart, the rim of a crater')} />
+      </>
+    );
   if (tool === 'river')
     return (
       <>
@@ -316,6 +323,9 @@ function Options({ tool }: { tool: DrawnTool }) {
         />
         <Slider label={say('Width')} value={hand.roadM} min={1} max={40} log format={(v) => formatLength(v / 1000, units)} onChange={(roadM) => setHand({ roadM })} />
         <Slider label={say('Winding')} value={hand.roadWind} min={0} max={1} step={0.05} format={pct} onChange={(roadWind) => setHand({ roadWind })} />
+        <Toggle label={say('Snap to gates and roads')} checked={hand.roadSnap} onChange={(roadSnap) => setHand({ roadSnap })} hint={say('Alt while drawing: the other way about')} />
+        <Toggle label={say('Straight from point to point')} checked={hand.roadStraight} onChange={(roadStraight) => setHand({ roadStraight })} />
+        <Toggle label={say('Like the road it begins on')} checked={hand.roadInherit} onChange={(roadInherit) => setHand({ roadInherit })} />
       </>
     );
   if (tool === 'route')

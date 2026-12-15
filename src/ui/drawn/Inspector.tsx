@@ -95,6 +95,15 @@ function LineForm({ v }: { v: DrawnLine }) {
       )}
       {(v.kind === 'river' || v.kind === 'road') && <Slider label={v.kind === 'river' ? say('Width at the mouth') : say('Width')} value={v.width} min={1} max={v.kind === 'river' ? 60000 : 60} log format={(x) => formatLength(x / 1000, units)} onChange={(width) => liveThing('line', v.id, { width })} />}
       <Slider label={say('Winding')} value={v.wind} min={0} max={1.5} step={0.05} format={(x) => `${Math.round(x * 100)}%`} onChange={(wind) => liveThing('line', v.id, { wind })} />
+      {v.kind === 'slope' && (
+        <>
+          <Slider label={say('Width')} value={v.width} min={1} max={2e5} log format={(x) => formatLength(x / 1000, units)} onChange={(width) => liveThing('line', v.id, { width })} />
+          <Toggle label={say('Slopes both ways')} checked={!!v.both} onChange={(both) => changeThing('line', v.id, { both: both || undefined })} hint={say('A ridge, a rampart, the rim of a crater')} />
+          <button className="btn small" onClick={() => changeThing('line', v.id, { pts: [...v.pts].reverse() })}>
+            <RefreshCw size={13} /> {say('Let it fall the other way')}
+          </button>
+        </>
+      )}
       {v.kind === 'river' && <Toggle label={say('As broad all along')} checked={!!v.even} onChange={(even) => changeThing('line', v.id, { even })} />}
       {v.kind === 'river' && (
         <button className="btn small" onClick={() => changeThing('line', v.id, { pts: [...v.pts].reverse() })}>
@@ -384,7 +393,7 @@ export function Inspector() {
     useDrawn.getState().setBuild({ picked: [], plot: null });
   };
   const thing = pick && doc ? { stamp: doc.stamps, line: doc.lines, label: doc.labels, place: doc.places }[pick.kind][pick.id] : undefined;
-  const title = !pick ? '' : pick.kind === 'stamp' ? say('Drawing') : pick.kind === 'label' ? say('Name') : pick.kind === 'place' ? say('Place') : { river: say('River'), road: say('Road'), border: doc?.lines[pick.id]?.closed ? say('Realm') : say('Border'), route: say('Route') }[doc?.lines[pick.id]?.kind ?? 'river'];
+  const title = !pick ? '' : pick.kind === 'stamp' ? say('Drawing') : pick.kind === 'label' ? say('Name') : pick.kind === 'place' ? say('Place') : { river: say('River'), road: say('Road'), border: doc?.lines[pick.id]?.closed ? say('Realm') : say('Border'), route: say('Route'), slope: say('Slope') }[doc?.lines[pick.id]?.kind ?? 'river'];
   if (region && !thing)
     return (
       <aside className="right-panel inspector open">

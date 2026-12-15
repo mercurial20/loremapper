@@ -1,4 +1,4 @@
-import { ChevronDown, Download, Globe2, Keyboard, Maximize, Minus, Plus, Redo2, Undo2 } from 'lucide-react';
+import { ChevronDown, Download, Globe2, Keyboard, Maximize, Minus, Plus, Redo2, Undo2, WandSparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { formatArea, formatLength, KM_PER_MI } from '../../core/units';
 import { duplicateBuilt, nudge, removeBuilt, turnInHand } from '../../editor/drawn/build';
@@ -86,6 +86,9 @@ function TopBar() {
           </select>
         </label>
       </div>
+      <button className="btn" onClick={() => set({ dialog: 'generate' })} disabled={!doc} title={say('Generate the map anew')}>
+        <WandSparkles size={16} /> <span>{say('Generation')}</span>
+      </button>
       <div className="spacer" />
       <span className="dm-saved">{saved ? say('Saved') : say('Saving…')}</span>
       <UnitsSwitch />
@@ -259,7 +262,7 @@ function useKeys() {
         else s.setTask('realms');
       }
       else if (e.code === 'Digit0') st?.fit();
-      else if (e.code === 'KeyF') s.set({ planet: true });
+      else if (e.code === 'KeyF' && s.doc?.kind === 'planet') s.set({ planet: true });
       else if (e.code === 'Equal' || e.code === 'NumpadAdd') st?.zoom(0.6);
       else if (e.code === 'Minus' || e.code === 'NumpadSubtract') st?.zoom(1.67);
       else if (BY_KEY[e.code]) s.setTool(BY_KEY[e.code]);
@@ -282,6 +285,7 @@ export default function DrawnApp({ id }: { id: string }) {
   const region = useDrawn((s) => s.region);
   const ready = useDrawn((s) => s.packs > 0);
   const planet = useDrawn((s) => s.planet && s.packs > 0);
+  const round = useDrawn((s) => s.doc?.kind === 'planet');
   const built = useDrawn((s) => s.tool === 'select' && (s.build.picked.length > 0 || !!s.build.plot));
   useKeys();
   return (
@@ -311,9 +315,11 @@ export default function DrawnApp({ id }: { id: string }) {
             <button className="icon-btn" onClick={() => session.stage?.fit()} title={say('The whole map')} aria-label={say('The whole map')}>
               <Maximize size={16} />
             </button>
-            <button className="icon-btn" onClick={() => useDrawn.setState({ planet: true })} title={`${say('As a planet')} (F)`} aria-label={say('As a planet')}>
-              <Globe2 size={16} />
-            </button>
+            {round && (
+              <button className="icon-btn" onClick={() => useDrawn.setState({ planet: true })} title={`${say('As a planet')} (F)`} aria-label={say('As a planet')}>
+                <Globe2 size={16} />
+              </button>
+            )}
           </div>
           <Notice />
           <ErrorBoundary label={say('Tools')}>

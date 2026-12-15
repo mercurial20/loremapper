@@ -245,9 +245,9 @@ export class GroundLayer {
       const level = Math.floor(exact);
       const period = GRAIN * 2 ** level * scale;
       const k = row * 20;
-      t[k] = wrapped(v.x0 / period, 1);
+      t[k] = wrapped((v.x0 + (v.east ?? 0)) / period, 1);
       t[k + 1] = wrapped(v.y0 / period, 1);
-      t[k + 2] = wrapped(v.x0 / period / 2, 1);
+      t[k + 2] = wrapped((v.x0 + (v.east ?? 0)) / period / 2, 1);
       t[k + 3] = wrapped(v.y0 / period / 2, 1);
       t[k + 4] = v.mpp / period;
       t[k + 5] = v.mpp / period / 2;
@@ -301,7 +301,7 @@ export class GroundLayer {
       const exact = Math.log2(css);
       const level = Math.floor(exact);
       const a = size * 2 ** level;
-      gl.uniform4f(p.at(`${name}O${end}`), wrapped(v.x0 / a, N), wrapped(v.y0 / a, N), wrapped(v.x0 / a / 2, N), wrapped(v.y0 / a / 2, N));
+      gl.uniform4f(p.at(`${name}O${end}`), wrapped((v.x0 + (v.east ?? 0)) / a, N), wrapped(v.y0 / a, N), wrapped((v.x0 + (v.east ?? 0)) / a / 2, N), wrapped(v.y0 / a / 2, N));
       gl.uniform2f(p.at(`${name}S${end}`), v.mpp / a, v.mpp / a / 2);
       gl.uniform1f(p.at(`${name}Q${end}`), smooth(0, 1, exact - level));
     };

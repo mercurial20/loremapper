@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { session } from '../../editor/drawn/session';
+import { nearestTurn, onSheet } from '../../model/drawn/around';
 import { useDrawn, type DrawnTool } from '../../store/drawn';
 import type { At } from '../../tools/drawn/tool';
 import { resizeHand, toolNow } from '../../tools/drawn/tools';
@@ -10,18 +11,28 @@ const CURSOR: Partial<Record<DrawnTool, string>> = { select: 'default', pan: 'gr
 export function Canvas({ id, onMissing }: { id: string; onMissing: () => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const tool = useDrawn((s) => s.tool);
+  const look = useDrawn((s) => s.look);
   useEffect(() => {
     const el = ref.current!;
     void session.open(id, el).then((ok) => !ok && onMissing());
     let moving: { x: number; y: number } | null = null;
     let drawing = false;
     let space = false;
+    /** East of where the pointer was told to be last. */
+    let before: number | undefined;
     const touches = new Map<number, { x: number; y: number }>();
     const at = (e: MouseEvent): At => {
       const r = el.getBoundingClientRect();
       const sx = e.clientX - r.left;
       const sy = e.clientY - r.top;
-      const [x, y] = session.stage?.toMap(sx, sy) ?? [0, 0];
+      let [x, y] = session.stage?.toMap(sx, sy) ?? [0, 0];
+      const { doc, line } = useDrawn.getState();
+      if (doc?.kind === 'planet') {
+        // (a stroke or a line that goes over a planet's edge goes on from where it was; all else is told as the sheet has it)
+        const last = drawing ? before : line?.[line.length - 1]?.[0];
+        x = last === undefined ? onSheet(doc, x) : nearestTurn(doc, x, last);
+        before = x;
+      }
       return { x, y, sx, sy, shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey || e.metaKey };
     };
     const down = (e: PointerEvent) => {
@@ -144,7 +155,7 @@ export function Canvas({ id, onMissing }: { id: string; onMissing: () => void })
   }, [id]);
   return (
     <div className="map-host">
-      <canvas ref={ref} style={{ cursor: CURSOR[tool] ?? 'crosshair', touchAction: 'none' }} />
+      <canvas ref={ref} style={{ cursor: look ?? CURSOR[tool] ?? 'crosshair', touchAction: 'none' }} />
     </div>
   );
 }

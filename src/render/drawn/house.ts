@@ -26,6 +26,11 @@ const whole: BuildingPart = { u: 0, v: 0, w: 1, d: 1, storeys: 0, roof: 'gable' 
 /** Towers of a church, a town hall: a steep cap, not a house's roof. */
 const SPIRES = new Set(['church', 'townhall', 'chapel', 'monastery', 'lighthouse']);
 
+/** What is built to be held: it has slits to shoot from and no windows. A castle's hall and keep have theirs. */
+const FORTS = new Set(['tower', 'roundtower', 'watchtower', 'gatehouse', 'castle']);
+/** A gate's way through: its breadth and its height to the top of the arch, metres. */
+const ARCH_M = [4.2, 4.4];
+
 const shades = new Map<string, string>();
 /** A colour (#rrggbb, or what this gave) lit by `k`: 1 as it is, less darker, more lighter. */
 export function lit(color: string, k: number): string {
@@ -116,7 +121,10 @@ export function drawBuilding(ctx: Ctx, b: Building, o: HouseView) {
   }
 
   const kind = kindOf(b.kind ?? '');
-  const parts = (kind?.parts ?? [{ ...whole, storeys: b.storeys, roof: b.roof, figure: b.figure }]).map((p) => {
+  const gate = b.kind === 'gatehouse';
+  const parts = (kind?.parts ?? [{ ...whole, storeys: b.storeys, roof: b.roof, figure: b.figure }]).map((part) => {
+    // (between a gate's towers the wall goes on over the arch, with its battlements: from aside a roof there makes a house of it)
+    const p: BuildingPart = gate && part.u === 0 ? { ...part, storeys: 3, roof: 'flat' } : part;
     const w = p.w * b.w;
     const d = p.d * b.d;
     const cu = p.u * b.w;
@@ -167,6 +175,64 @@ export function drawBuilding(ctx: Ctx, b: Building, o: HouseView) {
     ctx.lineWidth = ink;
     ctx.globalAlpha = was;
     ctx.fillStyle = lit(style.ink, 1.08);
+  };
+  /** Slits to shoot from, above the ground floor. */
+  const slits = (a: [number, number], c: [number, number], lm: number, up: number, storeys: number) => {
+    if (lm < 1.6) return;
+    const bays = Math.max(1, Math.round(lm / 4));
+    const sh = up / storeys;
+    ctx.fillStyle = lit(style.ink, 1.08);
+    ctx.globalAlpha = 0.8;
+    for (let f = 1; f < storeys; f++)
+      for (let k = 0; k < bays; k++) {
+        const t = (k + 0.5) / bays;
+        const h = 0.15 / lm;
+        const on = (v: number, z: number): [number, number] => [a[0] + (c[0] - a[0]) * v, a[1] + (c[1] - a[1]) * v - z];
+        trace([on(t - h, sh * (f + 0.3)), on(t + h, sh * (f + 0.3)), on(t + h, sh * (f + 0.78)), on(t - h, sh * (f + 0.78))]);
+        ctx.fill();
+      }
+    ctx.globalAlpha = 1;
+  };
+  /** The way through a gate: a dark arch with its stones about it, and the grating drawn up in it. */
+  const archway = (a: [number, number], c: [number, number], lm: number) => {
+    const half = Math.min(0.44, ARCH_M[0] / lm / 2);
+    const top = ARCH_M[1] * rise * ppm;
+    const on = (t: number, z: number): [number, number] => [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t - z];
+    const arch = (wide: number, high: number): [number, number][] => {
+      const spring = high * 0.55;
+      return [on(0.5 - wide, 0), ...Array.from({ length: 13 }, (_, i) => on(0.5 - wide * Math.cos((i / 12) * Math.PI), spring + (high - spring) * Math.sin((i / 12) * Math.PI))), on(0.5 + wide, 0)];
+    };
+    ctx.fillStyle = lit(style.walls.light, 0.8);
+    trace(arch(half * 1.2, top * 1.12));
+    ctx.fill();
+    ctx.lineWidth = ink * 0.7;
+    ctx.stroke();
+    const way = arch(half, top);
+    ctx.fillStyle = lit(style.ink, 0.9);
+    trace(way);
+    ctx.fill();
+    ctx.stroke();
+    if (top > 14 * u) {
+      ctx.save();
+      trace(way);
+      ctx.clip();
+      ctx.strokeStyle = lit(style.walls.shade, 0.75);
+      ctx.lineWidth = Math.max(0.7 * u, 0.12 * ppm);
+      ctx.beginPath();
+      for (let i = 1; i < 7; i++) {
+        const t = 0.5 - half + (half * 2 * i) / 7;
+        ctx.moveTo(...on(t, top));
+        ctx.lineTo(...on(t, top * 0.6));
+      }
+      for (const z of [0.68, 0.84]) {
+        ctx.moveTo(...on(0.5 - half, top * z));
+        ctx.lineTo(...on(0.5 + half, top * z));
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.strokeStyle = style.ink;
+    ctx.lineWidth = ink;
   };
   /** A wall's footing of stone, and the timbers of an upper storey. */
   const frame = (a: [number, number], c: [number, number], sh: number, storeys: number, lm: number, timber: boolean) => {
@@ -228,7 +294,7 @@ export function drawBuilding(ctx: Ctx, b: Building, o: HouseView) {
     const wall = tent ? roofColor : cover === 'shingle' && !stone ? lit(style.walls.shade, 0.9) : cover === 'clay' ? lit(roofColor, 1.1) : style.walls.light;
     // ---- the walls that look this way
     const n = plan.length;
-    const seen: { a: [number, number]; c: [number, number]; light: number }[] = [];
+    const seen: { a: [number, number]; c: [number, number]; light: number; side: number }[] = [];
     for (let i = 0; i < n; i++) {
       const a = put(plan[i][0], plan[i][1], 0);
       const c = put(plan[(i + 1) % n][0], plan[(i + 1) % n][1], 0);
@@ -236,7 +302,7 @@ export function drawBuilding(ctx: Ctx, b: Building, o: HouseView) {
       const nx = (c[1] - a[1]) / l;
       const ny = -(c[0] - a[0]) / l;
       if (ny <= 0.02) continue;
-      seen.push({ a, c, light: 0.93 - 0.36 * nx - 0.05 * ny });
+      seen.push({ a, c, light: 0.93 - 0.36 * nx - 0.05 * ny, side: i });
     }
     const up = eaves * rise * ppm;
     if (up > 0.6) {
@@ -260,6 +326,14 @@ export function drawBuilding(ctx: Ctx, b: Building, o: HouseView) {
         for (const s of seen) {
           const l = Math.hypot(s.c[0] - s.a[0], s.c[1] - s.a[1]);
           const lm = l / ppm;
+          if (gate && p.u === 0) {
+            if (s.side % 2 === 0) archway(s.a, s.c, lm);
+            continue;
+          }
+          if (FORTS.has(b.kind ?? '') && (b.kind !== 'castle' || q.round || q.roof === 'flat')) {
+            slits(s.a, s.c, lm, up, Math.max(1, Math.round(p.storeys)));
+            continue;
+          }
           if (lm < 2.6 || q.round) continue;
           const bays = Math.max(1, Math.floor(lm / 3.2));
           const storeys = Math.max(1, Math.round(p.storeys));

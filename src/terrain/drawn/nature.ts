@@ -1,7 +1,7 @@
 import { clamp, fbm, hash2, mulberry32 } from '../../core/math';
 import { ringArea } from '../../model/drawn/outlines';
 import type { BiomeStroke, GroundStroke, Pt } from '../../model/drawn/types';
-import { bodies, ringsOf, smoothed, stepsTo, type Grid } from './grid';
+import { allRound, bodies, ringsOf, smoothed, stepsTo, type Grid } from './grid';
 import type { Land } from './land';
 import type { Water } from './water';
 import type { SketchWish } from './wish';
@@ -25,24 +25,27 @@ export function climateOf(g: Grid, wish: SketchWish, land: Land): Climate {
   const { nx, ny } = g;
   const { seed, climate } = wish;
   const n = nx * ny;
-  const long = Math.max(nx, ny);
+  const long = g.round ?? Math.max(nx, ny);
   const warm = new Float32Array(n);
   const wet = new Float32Array(n);
-  const planet = Math.max(wish.w, wish.h) > PLANETARY_M;
+  const planet = !!wish.round || Math.max(wish.w, wish.h) > PLANETARY_M;
   const [from, to] = { belts: [0, 1], cold: [0.02, 0.46], mild: [0.38, 0.72], hot: [0.74, 1.05] }[climate];
   // (a continent has every belt, a country two or three, a valley one and what its heights make of it)
   const size = Math.max(wish.w, wish.h);
   const breadth = planet ? 1 : clamp(0.12 + 0.68 * (Math.log(size / 4e4) / Math.log(3e6 / 4e4)), 0.12, 0.8);
   const middle = climate === 'belts' && !planet ? 0.5 + (0.8 - breadth) * 0.5 * (2 * hash2(seed, 24) - 0.6) : 0.5;
   const on: number[] = [];
+  const heat = allRound(g, (x, y) => fbm(x * 4, y * 4, seed + 21, 4));
+  const rain = allRound(g, (x, y) => fbm(x * 3.6, y * 3.6, seed + 22, 4));
+  const lee = allRound(g, (x, y) => fbm(x * 6, y * 6, seed + 23, 2));
   for (let j = 0, k = 0; j < ny; j++)
     for (let i = 0; i < nx; i++, k++) {
       const x = i / long;
       const y = j / long;
       const v = j / (ny - 1);
       const t = planet ? 1 - Math.abs(2 * v - 1) : middle + breadth * (v - 0.5);
-      warm[k] = from + (to - from) * t + (fbm(x * 4, y * 4, seed + 21, 4) - 0.5) * (0.14 + 0.2 * breadth) - 0.3 * land.height[k];
-      wet[k] = fbm(x * 3.6, y * 3.6, seed + 22, 4) + 0.16 * Math.exp(-land.inland[k] / 14) + 0.25 * land.height[k] * fbm(x * 6, y * 6, seed + 23, 2);
+      warm[k] = from + (to - from) * t + (heat(x, y) - 0.5) * (0.14 + 0.2 * breadth) - 0.3 * land.height[k];
+      wet[k] = rain(x, y) + 0.16 * Math.exp(-land.inland[k] / 14) + 0.25 * land.height[k] * lee(x, y);
       if (land.level[k] > 0) on.push(k);
     }
   on.sort((a, b) => wet[a] - wet[b]).forEach((k, r) => (wet[k] = (r + 0.5) / on.length));
@@ -134,7 +137,7 @@ function settle({ nx, ny }: Grid, land: Land, of: Int16Array, kinds: number) {
 }
 
 /** The land parted into pieces by chance, each with a number under `kinds`, no two neighbours alike. */
-function patchwork({ nx, ny }: Grid, seed: number, kinds: number): Uint8Array {
+function patchwork({ nx, ny, round }: Grid, seed: number, kinds: number): Uint8Array {
   const r = mulberry32(seed + 31);
   const long = Math.max(nx, ny);
   const at = Array.from({ length: 58 }, (_, i) => [r() * nx, r() * ny, i % kinds]);
@@ -145,7 +148,8 @@ function patchwork({ nx, ny }: Grid, seed: number, kinds: number): Uint8Array {
       const y = j + (fbm((i / long) * 8, (j / long) * 8, seed + 33, 3) - 0.5) * 44;
       let best = Infinity;
       for (const [p, q, b] of at) {
-        const d = (x - p) ** 2 + (y - q) ** 2;
+        const aside = Math.abs(x - p);
+        const d = (round ? Math.min(aside, Math.abs(round - aside)) : aside) ** 2 + (y - q) ** 2;
         if (d < best) {
           best = d;
           out[k] = b;

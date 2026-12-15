@@ -87,8 +87,11 @@ class Swing {
   private g: Lattice;
   /** A swing worked out for a lattice `pad` points larger on every side: this one is a part of it. */
   private of: { wide: Swing; pad: number } | null;
-  constructor(g: Lattice, of: { wide: Swing; pad: number } | null = null) {
+  /** A planet's way round, metres: there the movement meets itself. 0: the map is flat. */
+  private round: number;
+  constructor(g: Lattice, round: number, of: { wide: Swing; pad: number } | null = null) {
     this.g = g;
+    this.round = round;
     this.of = of;
     this.least = leastSize(g.step);
   }
@@ -110,12 +113,25 @@ class Swing {
     const ox = offX(top);
     const oy = offY(top);
     const amp = SWING * size;
+    // (on a planet's last stretch before the seam it goes over into what lies past it)
+    const { round } = this;
+    const over = round * 0.03;
+    const xs = Float64Array.from({ length: nx }, (_, i) => (round ? wrap(x0 + i * step, round) : x0 + i * step));
     for (let j = 0, n = 0; j < ny; j++) {
       const v = (y0 + j * step) / size + oy;
       for (let i = 0; i < nx; i++, n++) {
-        const u = (x0 + i * step) / size + ox;
-        dx[n] = amp * noise(u, v) + (below ? FALL * below.dx[n] : 0);
-        dy[n] = amp * noise(u + 37.3, v + 91.7) + (below ? FALL * below.dy[n] : 0);
+        const u = xs[i] / size + ox;
+        let a = noise(u, v);
+        let b = noise(u + 37.3, v + 91.7);
+        const t = round ? (xs[i] - round) / over + 1 : 0;
+        if (t > 0) {
+          const past = (xs[i] - round) / size + ox;
+          const k = t * t * (3 - 2 * t);
+          a += (noise(past, v) - a) * k;
+          b += (noise(past + 37.3, v + 91.7) - b) * k;
+        }
+        dx[n] = amp * a + (below ? FALL * below.dx[n] : 0);
+        dy[n] = amp * b + (below ? FALL * below.dy[n] : 0);
       }
     }
     const made = { dx, dy };
@@ -123,6 +139,10 @@ class Swing {
     return made;
   }
 }
+
+const wrap = (x: number, round: number) => ((x % round) + round) % round;
+/** A planet's way round, metres; 0 for a flat map. */
+const wayRound = (d: DrawnDoc) => (d.kind === 'planet' ? d.w : 0);
 
 /** What lies on a lattice, taken out of what lies on one `pad` points larger on every side. */
 function middle(f: Float32Array, { nx, ny }: Lattice, pad: number): Float32Array {
@@ -304,7 +324,7 @@ export interface FieldNeeds {
 }
 
 /** How far inside the land each point of the lattice lies, metres (below nought: out on the water), true within `reach` of the shore. The broad rivers are water in it. */
-export function groundField(doc: DrawnDoc, g: Lattice, needs: FieldNeeds, swing = new Swing(g)): Float32Array {
+export function groundField(doc: DrawnDoc, g: Lattice, needs: FieldNeeds, swing = new Swing(g, wayRound(doc))): Float32Array {
   return withRivers(doc, g, needs, strokesField(doc, g, needs.reach, swing));
 }
 
@@ -363,7 +383,7 @@ export interface CoverField {
   density: Float32Array;
 }
 
-export function coverField(doc: DrawnDoc, g: Lattice, softOf: (biome: string) => number, swing = new Swing(g)): CoverField {
+export function coverField(doc: DrawnDoc, g: Lattice, softOf: (biome: string) => number, swing = new Swing(g, wayRound(doc))): CoverField {
   const size = g.nx * g.ny;
   const ids: string[] = [];
   const share: Float32Array[] = [];
@@ -402,10 +422,10 @@ export function coverField(doc: DrawnDoc, g: Lattice, softOf: (biome: string) =>
 export function paintedFields(doc: DrawnDoc, g: Lattice, needs: FieldNeeds, softOf: (biome: string) => number): { ground: Float32Array; cover: CoverField } {
   const pad = Math.ceil(needs.reach / g.step);
   const wide: Lattice = { x0: g.x0 - pad * g.step, y0: g.y0 - pad * g.step, step: g.step, nx: g.nx + 2 * pad, ny: g.ny + 2 * pad };
-  const swing = new Swing(wide);
+  const swing = new Swing(wide, wayRound(doc));
   // (the strokes are asked for no more than where the shore is)
   const ground = middle(shoreDistance(groundField(doc, wide, { ...needs, reach: g.step * 3 }, swing), wide, needs.reach), g, pad);
-  return { ground, cover: coverField(doc, g, softOf, new Swing(g, { wide: swing, pad })) };
+  return { ground, cover: coverField(doc, g, softOf, new Swing(g, wayRound(doc), { wide: swing, pad })) };
 }
 
 /** How far each point lies from what nothing grows on (a road, a river, a house), metres, up to `reach`. */

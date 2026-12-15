@@ -37,7 +37,7 @@ export function seenDoc(d: DrawnDoc): DrawnDoc {
   const gone = places === d.places ? '' : Object.keys(d.places).filter((id) => !places[id]).join();
   const lines = sifted(d.lines, `${p}/${view.rivers}/${view.roads}/${gone}`, (l) => {
     if (l.place && !places[l.place]) return false;
-    if (l.kind === 'river' ? !view.rivers : l.kind !== 'border' && !view.roads) return false;
+    if (l.kind === 'river' ? !view.rivers : (l.kind === 'road' || l.kind === 'route') && !view.roads) return false;
     return isSeen(l, view);
   });
   const cover = view.biomes ? d.cover : NONE;

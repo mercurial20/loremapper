@@ -1,4 +1,4 @@
-import { Castle, Compass, Droplets, Eraser, Eye, Flag, Hand, House, Image, LandPlot, Map, Mountain, MousePointer2, Paintbrush, Route, Ruler, Stamp, Trees, Type, Waves, type LucideIcon } from 'lucide-react';
+import { Castle, ChevronsDown, Compass, Droplets, Eraser, Eye, Flag, Hand, House, Image, LandPlot, Map, Mountain, MousePointer2, Paintbrush, Route, Ruler, Stamp, Trees, Type, Waves, type LucideIcon } from 'lucide-react';
 import { W_ } from '../../i18n/drawn';
 import type { DrawnTask, DrawnTool } from '../../store/drawn';
 
@@ -17,6 +17,7 @@ export const TOOL_DEFS: Record<DrawnTool, Def<DrawnTool> & { key: string }> = {
   land: { id: 'land', icon: LandPlot, key: 'L', name: W_('Land'), help: W_('Paint land. With Shift the brush paints water.') },
   water: { id: 'water', icon: Waves, key: 'K', name: W_('Sea and lakes'), help: W_('Paint water over land. With Shift the brush paints land.') },
   mountains: { id: 'mountains', icon: Mountain, key: 'M', name: W_('Mountains'), help: W_('Draw along a line: mountains stand up under the brush.') },
+  slope: { id: 'slope', icon: ChevronsDown, key: 'C', name: W_('Slope'), help: W_('A cliff, a terrace, a rampart: draw along its edge, the ground falls away to the right. Brought back to its beginning, it is a ring.') },
   river: { id: 'river', icon: Droplets, key: 'W', name: W_('River'), help: W_('Draw it from its source to its mouth, in one sweep or point by point; a double click or Enter ends it.') },
   biome: { id: 'biome', icon: Paintbrush, key: 'B', name: W_('Biome'), help: W_('Paint with a biome: its ground and all that grows on it. With Shift it rubs out.') },
   road: { id: 'road', icon: Route, key: 'D', name: W_('Road'), help: W_('In one sweep or point by point; a double click or Enter ends it.') },

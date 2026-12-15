@@ -1,11 +1,15 @@
 import { groundField } from '../../model/drawn/fields';
+import { groundOf as groundAsked } from '../../model/drawn/ground';
+import { withLandforms } from '../../model/drawn/landforms';
 import { emptyDrawn, type BiomeStroke, type DrawnDoc, type DrawnLine, type GroundStroke, type Pt, type Stamp } from '../../model/drawn/types';
 import { bodies, gridOf, placeOf, stepsTo, type Grid } from './grid';
 import { landOf, type Land } from './land';
 import { climateOf, clothe, coverOf, groundOf, shoresOf } from './nature';
-import { realmsOf, roadsOf, sitesOf, type Realm, type Site } from './people';
+import { realmsOf, sitesOf, type Realm, type Site } from './people';
 import { reliefOf } from './relief';
-import { waterOf } from './water';
+import { roadsOf } from './roads';
+import { scaleOf } from './scale';
+import { riversOf, waterOf } from './water';
 import type { SketchWish } from './wish';
 import { worldOf } from './worlds';
 
@@ -17,7 +21,7 @@ import { worldOf } from './worlds';
 
 /** Something that bears a name, and where the name would stand. */
 export interface Nameable {
-  what: 'sea' | 'land' | 'isle' | 'realm' | 'range';
+  what: 'ocean' | 'sea' | 'bay' | 'lake' | 'land' | 'isle' | 'realm' | 'range';
   at: Pt;
   /** Letters' height, metres; their slant and bend. */
   size: number;
@@ -37,27 +41,34 @@ export interface Sketch {
 
 export function sketchMap(wish: SketchWish): Sketch {
   const world = worldOf(wish.world);
-  const g = gridOf(wish.w, wish.h);
-  const land = landOf(g, wish, 0);
+  const scale = scaleOf(wish.w, wish.h, wish.round);
+  const g = gridOf(wish.w, wish.h, wish.round);
+  const land = landOf(g, wish, scale);
   const climate = climateOf(g, wish, land);
   const clothes = clothe(g, wish, world, land, climate);
-  const water = waterOf(g, wish, land, climate.wet);
+  const water = waterOf(g, wish, scale, land, climate.wet);
   const shore = shoresOf(g, wish, world, land, climate, clothes, water);
-  const relief = reliefOf(g, wish, world, land, climate, water, shore.before);
-  const ground = [...groundOf(g, land.level), ...water.lakes];
-  const sites = sitesOf(g, wish, land, climate, water, clothes, relief.taken, shore.steep);
-  const { of, realms, borders } = realmsOf(g, wish, sites, land, water);
+  const relief = reliefOf(g, wish, scale, world, land, climate, water, shore.before);
+  const pits = withLandforms<Pick<DrawnDoc, 'ground' | 'cover' | 'lines'>>({ ground: [...groundOf(g, land.level), ...water.lakes], cover: [...coverOf(g, clothes), ...relief.cover, ...shore.strokes], lines: {} }, relief.forms.filter((f) => f.lines[0].pts[0][0] < wish.w * 1.02));
+  const { ground } = pits;
+  const walked: Land = { ...land, ridge: relief.steep };
+  const sites = sitesOf(g, wish, scale, land, climate, water, clothes, relief.taken, shore.steep);
+  const { of, realms, borders } = realmsOf(g, wish, sites, walked, water);
   // ---- where exactly each place stands, by the shore as it is drawn
-  const bare: DrawnDoc = { ...emptyDrawn('', wish.w, wish.h, 'water'), ground, lines: Object.fromEntries(water.rivers.map((l) => [l.id, l])) };
+  const sheet: DrawnDoc = { ...emptyDrawn('', wish.w, wish.h, 'water'), ground };
+  const asked = groundAsked(sheet, g.step / 2);
+  const rivers = riversOf(g, water, land, sheet, asked);
+  const bare: DrawnDoc = { ...sheet, lines: Object.fromEntries(rivers.map((l) => [l.id, l])) };
   const at = new Map<number, Pt>();
   for (const s of sites) at.set(s.k, standing(bare, placeOf(g, s.k), g.step * 2.5, s.shore ? 260 : 900));
-  const roads = roadsOf(g, sites, land, water, at);
+  const roads = roadsOf(g, sites, walked, water, at, bare, asked, wish.seed);
   return {
     base: 'water',
     ground,
-    cover: [...coverOf(g, clothes), ...relief.cover, ...shore.strokes],
-    stamps: relief.stamps,
-    lines: [...water.rivers, ...roads, ...borders],
+    cover: pits.cover,
+    // (what stands past a planet's seam stands at its other side already)
+    stamps: relief.stamps.filter((s) => s.x < wish.w),
+    lines: [...Object.values(pits.lines), ...rivers, ...roads, ...borders],
     places: sites.map((s) => ({ wish: s.wish, at: at.get(s.k)!, shore: s.shore })),
     names: wish.names ? namesOf(g, land, of, realms, relief.ranges, sites.map((s) => s.k)) : [],
   };
@@ -125,13 +136,20 @@ function namesOf(g: Grid, land: Land, of: Int16Array, realms: Realm[], ranges: {
   // ---- the seas: the ocean has its name where there is most room, and once more far from there
   const seas = bodies(g, (k) => land.level[k] <= 0);
   const named: Pt[] = [];
+  // (a sea of a world is an ocean, and what is called a sea on a continent is a bay or a lake on a valley's map)
+  const rim = new Set<number>();
+  for (let k = 0; k < n; k++) if (k < nx || k >= n - nx || k % nx === 0 || k % nx === nx - 1) rim.add(seas.of[k]);
+  const called = (b: number): 'ocean' | 'sea' | 'bay' | 'lake' => {
+    const km2 = (seas.size[b] * step * step) / 1e6;
+    return km2 > 1.5e7 ? 'ocean' : km2 > 1.2e4 ? 'sea' : rim.has(b) ? 'bay' : 'lake';
+  };
   seas.size.forEach((s, b) => {
     if (s < n * 0.004) return;
-    for (let t = 0; t < (s > n * 0.3 ? 3 : 1); t++) {
+    for (let t = 0; t < (s > n * 0.3 && called(b) !== 'bay' ? 3 : 1); t++) {
       const h = heart((k) => seas.of[k] === b && named.every((p) => Math.hypot(p[0] / step - (k % nx), p[1] / step - Math.floor(k / nx)) > long * 0.3));
       if (!h) break;
       named.push(h.at);
-      put('sea', h, t ? 0.026 : 0.034);
+      put(called(b), h, t ? 0.026 : 0.034);
     }
   });
   if (realms.length) realms.forEach((_, r) => put('realm', heart((k) => land.level[k] > 0 && of[k] === r), 0.03, 0.007));

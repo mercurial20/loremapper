@@ -89,6 +89,8 @@ export interface View {
   h: number;
   /** Pixels of the picture to a css pixel: pens and drawings are as large on the screen at any scale, and are told in css pixels. */
   u: number;
+  /** How far east of where it is told the view truly is, metres: a planet's sheet is laid round and round it, and its paper's grain runs on over the seam. */
+  east?: number;
 }
 
 /** Metres to a css pixel. */

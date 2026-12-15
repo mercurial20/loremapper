@@ -1,18 +1,29 @@
-import { clamp, hash2 } from '../../core/math';
+import { clamp, hash2, simplifyPath } from '../../core/math';
 import { CellHeap } from '../../core/heap';
-import type { DrawnLine, GroundStroke, Pt } from '../../model/drawn/types';
-import { placeOf, wayThrough, type Grid } from './grid';
+import type { Ground } from '../../model/drawn/ground';
+import { riverCourses } from '../../model/drawn/riverSnap';
+import type { DrawnDoc, DrawnLine, GroundStroke, Pt } from '../../model/drawn/types';
+import { placeOf, type Grid } from './grid';
 import type { Land } from './land';
+import type { Scale } from './scale';
 import type { SketchWish } from './wish';
 
 /*
  * Rivers and lakes. Water runs down the thought-out heights to the sea, gathering as it goes; the
  * greatest of the streams are drawn, each from its spring to where it meets the sea or a greater
- * one. A lake is laid on a river's way here and there, and the river is parted by it.
+ * one. A lake is laid on a river's way here and there, and the river is parted by it: by the
+ * shores as they are drawn, and by the rules a river drawn by hand is led by.
  */
 
+/** A river thought out: its cells from its spring down, and how broad it has grown at each, metres. */
+interface Way {
+  pts: Pt[];
+  broad: number[];
+}
+
 export interface Water {
-  rivers: DrawnLine[];
+  /** The greatest first. */
+  ways: Way[];
   lakes: GroundStroke[];
   /** How much a river's cell has gathered, 0 … 1; nought where none is drawn. */
   stream: Float32Array;
@@ -20,7 +31,7 @@ export interface Water {
   lake: Uint8Array;
 }
 
-export function waterOf(g: Grid, wish: SketchWish, land: Land, wet: Float32Array): Water {
+export function waterOf(g: Grid, wish: SketchWish, scale: Scale, land: Land, wet: Float32Array): Water {
   const { nx, ny, step } = g;
   const n = nx * ny;
   const { level, height } = land;
@@ -39,7 +50,7 @@ export function waterOf(g: Grid, wish: SketchWish, land: Land, wet: Float32Array
   const from: number[][] = Array.from({ length: n }, () => []);
   for (const k of order) if (down.to[k] >= 0) from[down.to[k]].push(k);
   const least = (nx * ny) / 2600 / (0.35 + wish.rivers * 1.6);
-  const want = Math.round(wish.rivers * wish.rivers * 42 + wish.rivers * 14);
+  const want = Math.round((wish.rivers * wish.rivers * 42 + wish.rivers * 14) * scale.rivers);
   const mouths = order.filter((k) => (down.to[k] < 0 || level[down.to[k]] <= 0) && got[k] > least).sort((a, b) => got[b] - got[a]);
   const queue = mouths.map((k) => ({ k, end: down.to[k] < 0 ? k : down.to[k] }));
   const ways: { cells: number[]; end: number; got: number }[] = [];
@@ -70,47 +81,54 @@ export function waterOf(g: Grid, wish: SketchWish, land: Land, wet: Float32Array
   for (const [w, { cells }] of ways.entries()) {
     if (lakes.length >= lakesWanted || cells.length < 22 || hash2(w + wish.seed, 5) < 0.35) continue;
     const c = cells[Math.floor(cells.length * (0.35 + 0.4 * hash2(w, wish.seed + 9)))];
-    const r = long * (0.008 + 0.016 * hash2(w + 3, wish.seed));
+    const r = Math.min(long * (0.008 + 0.016 * hash2(w + 3, wish.seed)), (scale.lakeM / step) * (0.4 + 0.6 * hash2(w + 4, wish.seed)));
     if (land.inland[c] < r * 1.9 || land.ridge[c] > 0.05) continue;
     const ring = blob(g, c, r, wish.seed + w);
     lakes.push({ id: `lake${lakes.length}`, kind: 'water', ring: true, r: r * step * 0.5, rough: 0.5, pts: ring });
     const [ci, cj] = [c % nx, Math.floor(c / nx)];
     for (let j = Math.max(0, Math.floor(cj - r)); j <= Math.min(ny - 1, cj + r); j++) for (let i = Math.max(0, Math.floor(ci - r)); i <= Math.min(nx - 1, ci + r); i++) if (Math.hypot(i - ci, j - cj) < r * 0.92) lake[j * nx + i] = 1;
   }
-  // ---- the lines of them
-  const joints = new Set(ways.map((w) => w.end));
-  const broad = Math.max(nx, ny) * step;
-  const rivers: DrawnLine[] = [];
-  for (const way of ways) {
-    const all = [...(way.end === way.cells[0] ? [] : [way.end]), ...way.cells].reverse();
-    for (const k of way.cells) stream[k] = Math.max(stream[k], Math.sqrt(got[k] / greatest));
-    for (const [a, b] of runs(all, (k) => !lake[k])) {
-      const part = all.slice(Math.max(0, a - 1), Math.min(all.length, b + 2));
-      if (part.length < 4) continue;
-      const width = clamp((broad / 2100) * (0.3 + 0.85 * Math.sqrt(got[part[part.length - 2]] / greatest)), 3, 2500);
-      // (a tributary ends at a point its river goes through)
-      const pts = wayThrough(g, part, joints);
-      if (pts.length < 3) continue;
-      rivers.push({ id: `r${rivers.length}`, kind: 'river', pts, width, wind: 0.5, ...(a > 0 && all[a - 1] !== undefined && lake[all[a - 1]] ? { even: true } : {}) });
-    }
-  }
-  return { rivers, lakes, stream, lake };
+  // ---- the ways of them
+  const broad = long * step;
+  const breadth = (k: number) => clamp((broad / 2100) * (0.3 + 0.85 * Math.sqrt(got[k] / greatest)), 3, 2500);
+  return {
+    lakes,
+    stream,
+    lake,
+    ways: ways.map(({ cells, end }) => {
+      for (const k of cells) stream[k] = Math.max(stream[k], Math.sqrt(got[k] / greatest));
+      const down = cells.slice().reverse();
+      const pts = down.map((k) => placeOf(g, k));
+      // (a river that leaves the map goes on past its edge)
+      const last = down[down.length - 1];
+      const [i, j] = [last % nx, Math.floor(last / nx)];
+      if (end !== last) pts.push(placeOf(g, end));
+      else if (!i || !j || i === nx - 1 || j === ny - 1) pts.push([(i + (i ? +(i === nx - 1) : -1)) * step, (j + (j ? +(j === ny - 1) : -1)) * step]);
+      return { pts, broad: pts.map((_, q) => breadth(down[Math.min(q, down.length - 1)])) };
+    }),
+  };
 }
 
-/** Stretches of a list where a thing holds: first and last. */
-function runs(list: number[], is: (k: number) => boolean): [number, number][] {
-  const out: [number, number][] = [];
-  let a = -1;
-  list.forEach((k, i) => {
-    if (is(k)) {
-      if (a < 0) a = i;
-      if (i === list.length - 1) out.push([a, i]);
-    } else if (a >= 0) {
-      out.push([a, i - 1]);
-      a = -1;
+/** The rivers as lines of the map: each led into the sea, a lake or a greater river by the ground as it is drawn. */
+export function riversOf(g: Grid, { ways }: Water, land: Land, doc: DrawnDoc, ground: Ground): DrawnLine[] {
+  const { nx, ny, step } = g;
+  const isSea = ([x, y]: Pt) => land.level[Math.max(0, Math.min(ny - 1, Math.round(y / step))) * nx + Math.max(0, Math.min(nx - 1, Math.round(x / step)))] <= 0;
+  const made: Record<string, DrawnLine> = {};
+  const had: DrawnDoc = { ...doc, lines: made };
+  for (const way of ways) {
+    const width = way.broad[way.broad.length - 1];
+    for (const c of riverCourses(had, way.pts, { ground, isSea, radius: step * 2.5, width, asGiven: true })) {
+      const pts = simplifyPath(c.pts, step * 0.45) as Pt[];
+      if (c.pts.length < 5 || pts.length < 3) continue;
+      const [x, y] = c.pts[c.pts.length - 1];
+      let k = 0;
+      for (let q = 1; q < way.pts.length; q++) if (Math.hypot(way.pts[q][0] - x, way.pts[q][1] - y) < Math.hypot(way.pts[k][0] - x, way.pts[k][1] - y)) k = q;
+      const id = `r${Object.keys(made).length}`;
+      // (a tributary is no broader than the river it runs into)
+      made[id] = { id, kind: 'river', pts, width: Math.min(way.broad[k], c.broad ? Math.max(1, c.broad * 0.7) : Infinity), wind: 0.5, ...(c.fromLake ? { even: true } : {}), ...(c.into ? { into: c.into } : {}) };
     }
-  });
-  return out;
+  }
+  return Object.values(made);
 }
 
 /** A round of water with bays, about a cell. */
@@ -126,7 +144,7 @@ export function blob(g: Grid, c: number, r: number, seed: number, squash = 0.72)
 }
 
 /** Where the water of every cell of land goes next, and the cells in an order in which each comes after the one it goes to. */
-function drains({ nx, ny }: Grid, level: Float32Array, height: Float32Array, wish: number): { to: Int32Array; order: number[] } {
+function drains({ nx, ny, round }: Grid, level: Float32Array, height: Float32Array, wish: number): { to: Int32Array; order: number[] } {
   const n = nx * ny;
   const to = new Int32Array(n).fill(-1);
   const seen = new Uint8Array(n);
@@ -136,7 +154,8 @@ function drains({ nx, ny }: Grid, level: Float32Array, height: Float32Array, wis
   for (let k = 0; k < n; k++) {
     const i = k % nx;
     const j = (k - i) / nx;
-    const rim = !i || !j || i === nx - 1 || j === ny - 1;
+    // (a planet's seam is no side of it: no river runs out there)
+    const rim = (!round && (!i || i === nx - 1)) || !j || j === ny - 1;
     if (level[k] > 0 && !rim) continue;
     seen[k] = 1;
     filled[k] = level[k] > 0 ? height[k] : -1;

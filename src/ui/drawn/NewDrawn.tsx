@@ -1,4 +1,4 @@
-import { ArrowLeft, Brush, LoaderCircle, WandSparkles } from 'lucide-react';
+import { ArrowLeft, Brush, Globe2, LoaderCircle, Square, WandSparkles } from 'lucide-react';
 import { useState } from 'react';
 import { formatLength } from '../../core/units';
 import { goToDrawn } from '../../editor/drawn/address';
@@ -6,18 +6,22 @@ import { createDrawn } from '../../editor/drawn/create';
 import { generateDrawn } from '../../editor/drawn/generate';
 import { useSay } from '../../i18n/drawn';
 import { useEditor } from '../../store/editorStore';
+import { sheetOf } from '../../model/drawn/types';
+import { scaleOf, type SizeId } from '../../terrain/drawn/scale';
 import type { Sketch } from '../../terrain/drawn/sketch';
 import { MeasureField, Segmented, TextField } from '../controls/controls';
-import { firstWish, GenerateDrawn } from './GenerateDrawn';
+import { Card } from '../newMap/Card';
+import { askedOf, firstWish, GenerateDrawn, type SheetSize } from './GenerateDrawn';
 
 /** Sides of a new sheet, kilometres. */
-const SIZES = [
-  { id: 'world', w: 12000, h: 8000 },
+const SIZES: { id: SizeId; w: number; h: number }[] = [
+  { id: 'world', w: 16000, h: 10000 },
   { id: 'continent', w: 3000, h: 2000 },
-  { id: 'realm', w: 600, h: 400 },
+  { id: 'country', w: 600, h: 400 },
+  { id: 'region', w: 120, h: 80 },
   { id: 'valley', w: 45, h: 30 },
-] as const;
-type Size = (typeof SIZES)[number]['id'];
+];
+const EARTH_KM = 6371;
 
 /** The picture of another map a new one may be drawn over: `take` makes it. */
 export interface Tracing {
@@ -30,13 +34,15 @@ export function NewDrawn({ onBack, tracing, trace = false }: { onBack?: () => vo
   const say = useSay();
   const units = useEditor((s) => s.units);
   const [name, setName] = useState('');
-  const [size, setSize] = useState<Size>('continent');
-  const [w, setW] = useState(3000);
-  const [h, setH] = useState(2000);
+  // (as with a world's map: a whole planet, or a flat sheet of some size)
+  const [kind, setKind] = useState<'planet' | 'flat'>('planet');
+  const [radius, setRadius] = useState(EARTH_KM);
+  const [flat, setFlat] = useState({ w: 3000, h: 2000 });
+  const sheet: SheetSize = kind === 'planet' ? { ...sheetOf(radius * 1000), round: true } : { w: flat.w * 1000, h: flat.h * 1000, round: false };
   const [base, setBase] = useState<'water' | 'land'>('water');
   const [how, setHow] = useState<'generate' | 'blank' | 'trace'>(trace && tracing ? 'trace' : 'generate');
   const [region, setRegion] = useState<'view' | 'world'>('view');
-  const [wish, setWish] = useState(firstWish);
+  const [wish, setWish] = useState(() => firstWish());
   const [made, setMade] = useState<Sketch | null>(null);
   const [built, setBuilt] = useState<[number, number] | null>(null);
   const [names, setNames] = useState<'yes' | 'no'>('no');
@@ -47,11 +53,10 @@ export function NewDrawn({ onBack, tracing, trace = false }: { onBack?: () => vo
     setError(null);
     try {
       if (how === 'generate') {
-        const { build, ...asked } = wish;
-        return goToDrawn(await generateDrawn({ name: name.trim() || say('New drawn map'), wish: { ...asked, w: w * 1000, h: h * 1000 }, build, made: made ?? undefined, onProgress: (n, of) => setBuilt([n, of]) }));
+        return goToDrawn(await generateDrawn({ name: name.trim() || say('New drawn map'), wish: askedOf(wish, sheet), build: wish.build, made: made ?? undefined, onProgress: (n, of) => setBuilt([n, of]) }));
       }
       const shot = how === 'trace' && tracing ? await tracing.take({ region, names: names === 'yes' }) : null;
-      goToDrawn(await createDrawn({ name: name.trim() || (shot ? tracing!.name : say('New drawn map')), w: shot ? shot.w : w * 1000, h: shot ? shot.h : h * 1000, base, picture: shot?.blob }));
+      goToDrawn(await createDrawn({ name: name.trim() || (shot ? tracing!.name : say('New drawn map')), w: shot ? shot.w : sheet.w, h: shot ? shot.h : sheet.h, planet: !shot && sheet.round, base, picture: shot?.blob }));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setWorking(false);
@@ -69,27 +74,38 @@ export function NewDrawn({ onBack, tracing, trace = false }: { onBack?: () => vo
         ]}
         onChange={setHow}
       />
-      <div className="dm-new-head">
+      {how !== 'trace' && (
+        <div className="start-cards two dm-kinds">
+          <Card icon={<Globe2 size={18} />} title={say('Planet')} on={kind === 'planet'} onClick={() => setKind('planet')}>
+            {say('A whole round world: its map meets itself in the west and the east and has both poles, and from afar it is a ball.')}
+          </Card>
+          <Card icon={<Square size={18} />} title={say('Flat map')} on={kind === 'flat'} onClick={() => setKind('flat')}>
+            {say('A sheet with edges: a valley, a country, a continent, or a world that ends at its frame.')}
+          </Card>
+        </div>
+      )}
+      <div className={'dm-new-head' + (kind === 'planet' && how !== 'trace' ? ' round' : '')}>
         <TextField label={say('Name')} value={name} placeholder={how === 'trace' && tracing ? tracing.name : say('New drawn map')} onChange={setName} />
-        {how !== 'trace' && (
-          <>
-            <Segmented
-              label={say('Size')}
-              value={size}
-              options={SIZES.map((s) => ({ value: s.id, label: { world: say('World'), continent: say('Continent'), realm: say('Country'), valley: say('Valley') }[s.id], title: `${formatLength(s.w, units)} × ${formatLength(s.h, units)}` }))}
-              onChange={(id) => {
-                const s = SIZES.find((q) => q.id === id)!;
-                setSize(id);
-                setW(s.w);
-                setH(s.h);
-              }}
-            />
-            <MeasureField label={say('Width')} kind="length" value={w} min={0.2} max={60000} step={{ metric: 10, imperial: 10 }} onChange={setW} />
-            <MeasureField label={say('Height')} kind="length" value={h} min={0.2} max={60000} step={{ metric: 10, imperial: 10 }} onChange={setH} />
-          </>
-        )}
+        {how !== 'trace' &&
+          (kind === 'planet' ? (
+            <MeasureField label={say('The planet’s radius')} kind="length" value={radius} min={50} max={70000} step={{ metric: 10, imperial: 10 }} onChange={setRadius} />
+          ) : (
+            <>
+              <Segmented
+                label={say('Size')}
+                value={scaleOf(sheet.w, sheet.h).id}
+                options={SIZES.map((s) => ({ value: s.id, label: { world: say('World'), continent: say('Continent'), country: say('Country'), region: say('Region'), valley: say('Valley') }[s.id], title: `${formatLength(s.w, units)} × ${formatLength(s.h, units)}` }))}
+                onChange={(id) => {
+                  const { w, h } = SIZES.find((q) => q.id === id)!;
+                  setFlat({ w, h });
+                }}
+              />
+              <MeasureField label={say('Width')} kind="length" value={flat.w} min={0.2} max={60000} step={{ metric: 10, imperial: 10 }} onChange={(w) => setFlat({ ...flat, w })} />
+              <MeasureField label={say('Height')} kind="length" value={flat.h} min={0.2} max={60000} step={{ metric: 10, imperial: 10 }} onChange={(h) => setFlat({ ...flat, h })} />
+            </>
+          ))}
       </div>
-      {how === 'generate' && <GenerateDrawn wish={wish} w={w * 1000} h={h * 1000} onWish={setWish} onMade={setMade} />}
+      {how === 'generate' && <GenerateDrawn wish={wish} sheet={sheet} onWish={setWish} onMade={setMade} />}
       {how === 'trace' && tracing && (
         <>
           <Segmented

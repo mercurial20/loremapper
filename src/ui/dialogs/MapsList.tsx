@@ -86,17 +86,6 @@ export function MapsList({ onNew, onClose, onError }: { onNew?: () => void; onCl
         >
           <Upload size={14} /> {t('Import project file…')}
         </FileButton>
-        {both && (
-          <Segmented<MapKind | 'all'>
-            value={only}
-            options={[
-              { value: 'all', label: `${say('All maps')} ${maps.length}` },
-              { value: 'world', label: `${say('Worlds')} ${count('world')}` },
-              { value: 'drawn', label: `${say('Drawn maps')} ${count('drawn')}` },
-            ]}
-            onChange={setOnly}
-          />
-        )}
         <span className="spacer" />
         {storage && (
           <small className="muted">
@@ -104,6 +93,17 @@ export function MapsList({ onNew, onClose, onError }: { onNew?: () => void; onCl
           </small>
         )}
       </div>
+      {both && (
+        <Segmented<MapKind | 'all'>
+          value={only}
+          options={[
+            { value: 'all', label: `${say('All maps')} ${maps.length}` },
+            { value: 'world', label: `${say('Worlds')} ${count('world')}` },
+            { value: 'drawn', label: `${say('Drawn maps')} ${count('drawn')}` },
+          ]}
+          onChange={setOnly}
+        />
+      )}
       <div className="project-grid">
         {shown.map((m) => (
           <div key={m.id} className={'project-card' + (m.id === current ? ' current' : '')}>

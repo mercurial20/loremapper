@@ -58,7 +58,9 @@
   justify-content: space-between;
   gap: 8px;
 }
+/* (it is as wide as its words: in a narrow row it does not give way to its neighbours) */
 .dm-file {
+  flex: none;
   position: relative;
   cursor: pointer;
   overflow: hidden;
@@ -450,14 +452,21 @@
 }
 .dm-new-head {
   display: grid;
-  grid-template-columns: minmax(120px, 1fr) minmax(250px, 1.5fr) 104px 104px;
+  grid-template-columns: minmax(120px, 1fr) minmax(330px, 2fr) 104px 104px;
   gap: 10px;
   align-items: end;
+}
+.dm-new-head.round {
+  grid-template-columns: minmax(120px, 1fr) 190px;
 }
 .dm-new-head > :only-child {
   grid-column: 1 / -1;
 }
 /* (what makes the map stays in view however long its wishes are) */
+.dm-new .new-map-foot > .hint {
+  flex: 1;
+  margin: 0;
+}
 .dm-new .new-map-foot {
   position: sticky;
   bottom: -20px;
@@ -466,6 +475,10 @@
   border-top: 1px solid var(--border);
   background: var(--panel);
 }
+/* (so much to choose of wants a broad window: all of it is in view at once) */
+.modal.wide:has(.dm-gen) {
+  width: min(1200px, calc(100vw - 32px));
+}
 /* a map generated: the worlds in a row, under them the map that comes and what it is asked to be */
 .dm-gen {
   display: grid;
@@ -473,8 +486,8 @@
 }
 .dm-worlds {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(11, minmax(0, 1fr));
+  gap: 6px;
 }
 .dm-worlds button {
   display: flex;
@@ -498,14 +511,14 @@
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  height: 54px;
+  height: 46px;
   padding: 4px;
   border-radius: 7px;
   background-size: 110px;
 }
 .dm-worlds img {
   max-width: 34%;
-  max-height: 44px;
+  max-height: 38px;
 }
 .dm-worlds span {
   display: block;
@@ -515,7 +528,7 @@
 }
 .dm-gen-body {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(220px, 1fr);
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr);
   gap: 14px;
   align-items: start;
 }
@@ -525,6 +538,41 @@
 }
 .dm-gen-view.late .dm-sample-box {
   opacity: 0.72;
+}
+.dm-gen-picture {
+  position: relative;
+}
+.dm-gen-view {
+  display: grid;
+  gap: 8px;
+}
+.dm-gen-view > * {
+  margin: 0;
+}
+.dm-ball {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 10px;
+  cursor: grab;
+  touch-action: none;
+}
+.dm-shapes {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+}
+.dm-kinds .start-card {
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  gap: 2px 10px;
+  padding: 10px 12px;
+}
+.dm-kinds .start-icon {
+  grid-row: 1 / 3;
+  width: 34px;
+  height: 34px;
 }
 .dm-gen-how {
   display: grid;
@@ -538,6 +586,11 @@
 .dm-seed .ctl {
   flex: 1;
   min-width: 0;
+}
+@media (max-width: 1100px) {
+  .dm-worlds {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
 }
 @media (max-width: 760px) {
   .dm-worlds {

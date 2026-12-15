@@ -8,12 +8,13 @@ import type { DrawnDoc } from '../model/drawn/types';
  * view shows whole, and comes back to the size asked for as soon as there is room for it.
  */
 
-/** The sizes of the hand, metres: the brush's radius, the height of mountains, drawings and letters. */
+/** The sizes of the hand, metres: the brush's radius, the height of mountains, drawings and letters, the breadth of a slope. */
 export interface HandSizes {
   brushM: number;
   mountainM: number;
   stampM: number;
   labelM: number;
+  slopeM: number;
 }
 export type HandSize = keyof HandSizes;
 
@@ -23,6 +24,7 @@ const HELD: Record<HandSize, [leastPx: number, most: number]> = {
   mountainM: [8, 0.4],
   stampM: [6, 0.6],
   labelM: [8, 0.2],
+  slopeM: [5, 0.3],
 };
 
 /** What the sizes are told by: the hand, metres to a css pixel, the view's shorter side. */
@@ -50,5 +52,5 @@ export const riverDefault = (d: DrawnDoc) => Math.min(1500, Math.max(3, Math.max
 /** The sizes a map is begun with, told by its breadth. */
 export function sizesFor(d: DrawnDoc): HandSizes {
   const w = Math.max(d.w, d.h);
-  return { brushM: w / 32, mountainM: w / 22, stampM: w / 24, labelM: w / 46 };
+  return { brushM: w / 32, mountainM: w / 22, stampM: w / 24, labelM: w / 46, slopeM: w / 110 };
 }

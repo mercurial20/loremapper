@@ -17,8 +17,8 @@ import type { TownForm, VillageForm } from '../villageStreets';
 /** A point of the map, metres east and south of its corner. */
 export type Pt = [number, number];
 
-/** 2: a settlement's streets are roads of the map (in 1 they were kept in the settlement). 3: a place holds several settlements. */
-export const DRAWN_FORMAT = 3;
+/** 2: a settlement's streets are roads of the map (in 1 they were kept in the settlement). 3: a place holds several settlements. 4: a crater is ground, not a drawing. */
+export const DRAWN_FORMAT = 4;
 
 /** Land or water laid with a brush, or all the ground within an outline. The later stroke lies over the earlier. */
 export interface GroundStroke {
@@ -77,8 +77,8 @@ export interface Stamp extends Kept {
   rot?: number;
 }
 
-/** A route is a way that nothing is laid along: over the sea, through the wilds. */
-export type LineKind = 'river' | 'road' | 'border' | 'route';
+/** A route is a way that nothing is laid along: over the sea, through the wilds. A slope is where the ground drops away to the right of the line, as one goes along it: a cliff, a terrace, a bank. */
+export type LineKind = 'river' | 'road' | 'border' | 'route' | 'slope';
 /** How a road is drawn from afar: as dashes, as dots, as a line. */
 export type RoadRank = 'road' | 'trail' | 'highway';
 /** How a border is drawn: a dash and a dot by turns, a line, dots. */
@@ -88,14 +88,22 @@ export interface DrawnLine extends Kept {
   id: string;
   kind: LineKind;
   pts: Pt[];
-  /** True breadth, metres (a river's at its mouth). From afar a line is never thinner than its style draws it. */
+  /** True breadth, metres (a river's at its mouth; a slope's from its edge to its foot). From afar a line is never thinner than its style draws it. */
   width: number;
   /** A river: thin at its source (default), or as broad all along. */
   even?: boolean;
+  /** A river: the one it runs into, whose way its mouth keeps to. */
+  into?: string;
   /** How much it winds between its points as one comes near, 0 … 1. */
   wind: number;
   name?: string;
-  /** A border: it comes back to where it began, and what it holds is a realm. */
+  /** A slope: the ground drops away on the left too, less far: a ridge, a rampart, a crater's rim. */
+  both?: boolean;
+  /** It goes straight from point to point, with a corner at each: a street laid by guides. */
+  sharp?: boolean;
+  /** Only in what a planet's painter is given: how far east of itself it is told once more (model/drawn/around.ts); it winds as it does at home. */
+  east?: number;
+  /** It comes back to where it began. What a border holds so is a realm. */
   closed?: boolean;
   /** A border's or a route's colour; none: its style's. */
   color?: string;
@@ -256,6 +264,10 @@ export interface DrawnDoc {
   format: number;
   id: string;
   name: string;
+  /** A whole planet: the sheet goes once round it, west and east meet, and its upper and lower sides are the poles. None: a flat map. */
+  kind?: 'planet';
+  /** What it was last asked to be when it was generated (terrain/drawn/wish.ts). */
+  wish?: Record<string, string | number | boolean>;
   /** The map's sides, metres. */
   w: number;
   h: number;
@@ -298,6 +310,9 @@ export function boxOf(pts: readonly Pt[], pad = 0): Box {
 }
 
 export const union = (a: Box | null, b: Box): Box => (a ? { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) } : b);
+
+/** A planet's sheet by its radius, metres: as long as its equator and half as high. */
+export const sheetOf = (radius: number): { w: number; h: number } => ({ w: 2 * Math.PI * radius, h: Math.PI * radius });
 
 export function emptyDrawn(name: string, w: number, h: number, base: 'water' | 'land' = 'water'): DrawnDoc {
   return {

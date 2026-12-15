@@ -65,7 +65,7 @@ const STRANGE: DrawnBiome[] = [
   made('ash', W_('Ash plain'), 'ash', { strength: 0.95, density: 0.1, plants: grow(['charred', 5, 10], ['rock-dark', 1, 3]) }),
   made('burnt', W_('Burnt forest'), 'ash', { tint: '#8a5a3c', tintAmount: 0.25, strength: 0.9, density: 0.62, plants: grow(['charred', 1, 13]) }),
   made('geysers', W_('Geyser valley'), 'salt', { tint: '#c9b06a', tintAmount: 0.4, strength: 0.95, density: 0.09, plants: grow(['geyser', 3, 12], ['rock', 2, 3]) }),
-  made('dust', W_('Cratered dust'), 'dust', { strength: 1, density: 0.07, plants: grow(['crater', 4, 11], ['rock', 2, 3.5]) }),
+  made('dust', W_('Dust'), 'dust', { strength: 1, density: 0.07, plants: grow(['rock', 2, 3.5], ['rock-dark', 1, 2]) }),
   made('crystal', W_('Crystal fields'), 'ice', { tint: '#b7a3c8', tintAmount: 0.45, strength: 0.95, density: 0.3, plants: grow(['crystal', 5, 12], ['crystal-rose', 4, 11]) }),
   made('fungus', W_('Mushroom forest'), 'moss', { strength: 0.95, density: 0.5, plants: grow(['toadstool', 1, 15]) }),
   made('ice', W_('Ice'), 'ice', { strength: 1, density: 0.02, plants: grow(['crystal', 1, 5]) }),
@@ -141,7 +141,7 @@ export const biomeOf = (doc: Pick<DrawnDoc, 'biomes'>, id: string): DrawnBiome |
 export const SOFTNESS: Record<DrawnBiome['edge'], number> = { soft: 0.42, ragged: 0.2, crisp: 0.04 };
 
 /** What stands on a ground and is no plant. */
-const ROCKS = new Set(['rock', 'rock-dark', 'crag', 'crag-basalt', 'stack', 'dune', 'crater', 'geyser', 'crystal', 'crystal-rose']);
+const ROCKS = new Set(['rock', 'rock-dark', 'crag', 'crag-basalt', 'stack', 'dune', 'geyser', 'crystal', 'crystal-rose']);
 
 /** Which biome of a world's map (core/planet.ts) a drawn one is nearest to: what the planner of settlements asks. */
 export function worldBiome(b: DrawnBiome | undefined): string {

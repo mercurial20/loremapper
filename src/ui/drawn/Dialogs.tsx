@@ -1,7 +1,8 @@
-import { Download, Globe2 } from 'lucide-react';
+import { Download, Globe2, LoaderCircle, WandSparkles } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { exportDrawnFile, worldOverDrawing } from '../../editor/drawn/create';
+import { regenerate } from '../../editor/drawn/generate';
 import { makePlace, nameFor } from '../../editor/drawn/settle';
 import { session } from '../../editor/drawn/session';
 import { downloadBlob, safeFileName } from '../../editor/png';
@@ -11,9 +12,11 @@ import { thingsThat } from '../../model/drawn/seen';
 import type { PlaceWish } from '../../model/drawn/types';
 import { useDrawn } from '../../store/drawn';
 import { useEditor } from '../../store/editorStore';
+import type { Sketch } from '../../terrain/drawn/sketch';
 import { Segmented, Select, TextField, Toggle } from '../controls/controls';
 import { Modal } from '../dialogs/Modal';
 import { BiomeDialog } from './BiomeDialog';
+import { askedOf, firstWish, GenerateDrawn } from './GenerateDrawn';
 import { TOOL_DEFS } from './toolDefs';
 import { usePlaceWords } from './words';
 
@@ -36,9 +39,10 @@ function ExportDialog({ onClose }: { onClose: () => void }) {
   const [done, setDone] = useState<number | null>(null);
   const image = async () => {
     const st = session.stage!;
+    const round = doc.kind === 'planet';
     const a = st.toMap(0, 0);
     const b = st.toMap(st.width, st.height);
-    const box = region === 'view' ? { x0: Math.max(0, a[0]), y0: Math.max(0, a[1]), x1: Math.min(doc.w, b[0]), y1: Math.min(doc.h, b[1]) } : { x0: 0, y0: 0, x1: doc.w, y1: doc.h };
+    const box = region === 'view' ? { ...(round ? { x0: Math.max(a[0], (a[0] + b[0] - doc.w) / 2), x1: Math.min(b[0], (a[0] + b[0] + doc.w) / 2) } : { x0: Math.max(0, a[0]), x1: Math.min(doc.w, b[0]) }), y0: Math.max(0, a[1]), y1: Math.min(doc.h, b[1]) } : { x0: 0, y0: 0, x1: doc.w, y1: doc.h };
     const tall = (box.y1 - box.y0) / (box.x1 - box.x0);
     // (a canvas holds no side longer than this)
     const w = Math.round(Math.min(Number(width), tall > 1 ? 16000 / tall : 16000));
@@ -126,7 +130,7 @@ function Shortcuts({ onClose }: { onClose: () => void }) {
     ['1 … 8', say('With the Biome brush: one of the first eight biomes')],
     ['Alt', say('And the wheel: the size of the brush. While a road is laid: it is drawn to nothing')],
     ['G', say('Realms')],
-    ['F', say('As a planet')],
+    ['F', say('As a planet, if the map is one')],
     ['\\', say('Fold the panel')],
     ['Ctrl S', say('Save now')],
     ['Ctrl Z', say('Undo')],
@@ -190,6 +194,44 @@ function PlaceDialog() {
   );
 }
 
+/** The open map generated anew, in its own size. */
+function GenerateDialog({ onClose }: { onClose: () => void }) {
+  const say = useSay();
+  const doc = useDrawn((s) => s.doc)!;
+  const { notify } = useDrawn.getState();
+  const sheet = { w: doc.w, h: doc.h, round: doc.kind === 'planet' };
+  const [wish, setWish] = useState(() => firstWish(doc.wish));
+  const [made, setMade] = useState<Sketch | null>(null);
+  const [working, setWorking] = useState<[number, number] | null>(null);
+  const bare = !doc.ground.length && !doc.cover.length && ![doc.stamps, doc.lines, doc.places, doc.labels].some((t) => Object.keys(t).length);
+  const go = async () => {
+    setWorking([0, 0]);
+    try {
+      await regenerate({ wish: askedOf(wish, sheet), build: wish.build, made: made ?? undefined, onProgress: (n, of) => setWorking([n, of]) });
+      onClose();
+    } catch (e) {
+      notify(errorText(e), 'error');
+      setWorking(null);
+    }
+  };
+  return (
+    <Modal title={say('Generate the map anew')} wide onClose={working ? () => {} : onClose}>
+      <div className="dm-new">
+        <GenerateDrawn wish={wish} sheet={sheet} onWish={setWish} onMade={setMade} />
+        <div className="new-map-foot">
+          <span className="hint">{bare ? '' : say('All that is drawn now gives way to the new map. Undo brings it back.')}</span>
+          <button className="btn" onClick={onClose} disabled={!!working}>
+            {say('Cancel')}
+          </button>
+          <button className="btn primary" onClick={() => void go()} disabled={!!working}>
+            {working ? <LoaderCircle size={14} className="spin" /> : <WandSparkles size={14} />} {working?.[1] ? say('Building the settlements: {n} of {of}', { n: working[0], of: working[1] }) : say('Generate')}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 export function DrawnDialogs({ missing }: { missing: boolean }) {
   const { t } = useTranslation();
   const dialog = useDrawn((s) => s.dialog);
@@ -212,6 +254,7 @@ export function DrawnDialogs({ missing }: { missing: boolean }) {
         </Suspense>
       </Modal>
     );
+  if (dialog === 'generate') return <GenerateDialog onClose={close} />;
   if (dialog === 'place') return <PlaceDialog />;
   if (dialog === 'export') return <ExportDialog onClose={close} />;
   if (dialog === 'biome') return <BiomeDialog />;

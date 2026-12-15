@@ -1,5 +1,6 @@
 import type { Box, DrawnDoc, DrawnLine, Pt } from '../../model/drawn/types';
 import { wayOf } from '../../model/drawn/lines';
+import { aroundDoc, nearestTurn } from '../../model/drawn/around';
 import { seenDoc } from '../../model/drawn/seen';
 import type { Territory } from '../../model/territory';
 import { outline, toWorld, type Building } from '../../model/buildings';
@@ -13,7 +14,7 @@ import { coreBox, markOf, signShows } from './mass';
 import type { Pack } from './pack';
 import { signHalf } from './signs';
 import { DRAWN_STYLES } from './styles';
-import { Scene } from './scene/Scene';
+import { Scene, turnsIn } from './scene/Scene';
 
 /** A handle of a thing that is picked, css pixels: `heart` is what it is grown and turned about. */
 export interface Grip {
@@ -59,6 +60,10 @@ export class Stage {
   private lastDoc: DrawnDoc | null = null;
   /** The whole map was asked for, and the view was not moved since. */
   private whole = false;
+  /** How far round a planet the view has gone in whole turns, metres. */
+  private gone = 0;
+  /** Which turn of a planet the marks are being drawn on; null: none is. */
+  private turn: number | null = null;
   /** The pointer on the screen, css pixels; null: away. */
   pointer: Pt | null = null;
   underlay: ImageBitmap | null = null;
@@ -121,7 +126,10 @@ export class Stage {
   toMap(sx: number, sy: number): Pt {
     return [this.cam.x + (sx - this.size.w / 2) * this.cam.mpp, this.cam.y + (sy - this.size.h / 2) * this.cam.mpp];
   }
+  /** Where a point of the map is on the screen; a planet's, at the turn of it that is nearest to the view's middle, or at the one that is being drawn. */
   toScreen(x: number, y: number): Pt {
+    const d = useDrawn.getState().doc;
+    if (d?.kind === 'planet') x = this.turn === null ? nearestTurn(d, x, this.cam.x) : x + this.turn * d.w;
     return [(x - this.cam.x) / this.cam.mpp + this.size.w / 2, (y - this.cam.y) / this.cam.mpp + this.size.h / 2];
   }
 
@@ -129,6 +137,11 @@ export class Stage {
   get fitMpp() {
     const d = useDrawn.getState().doc;
     return d ? Math.max(d.w / Math.max(80, this.size.w - 48), d.h / Math.max(80, this.size.h - 48)) : 1;
+  }
+
+  /** The farthest one may go: some way past the whole map, or just to the whole of a planet's sheet. */
+  private get farthest() {
+    return this.fitMpp * (useDrawn.getState().doc?.kind === 'planet' ? 1 : 2);
   }
 
   fit(box?: Box) {
@@ -150,7 +163,10 @@ export class Stage {
   /** The same, over some frames. */
   fly(box: Box) {
     this.goal = null;
-    this.flight = { from: { ...this.cam }, to: this.over(box), since: performance.now() };
+    const to = this.over(box);
+    const d = useDrawn.getState().doc;
+    if (d) to.x = nearestTurn(d, to.x, this.cam.x);
+    this.flight = { from: { ...this.cam }, to, since: performance.now() };
     this.invalidate();
   }
 
@@ -178,7 +194,9 @@ export class Stage {
   zoom(k: number, sx = this.size.w / 2, sy = this.size.h / 2, soft = true) {
     this.flight = null;
     const from = this.goal?.mpp ?? this.cam.mpp;
-    const to = Math.max(NEAREST, Math.min(this.fitMpp * 2, from * k));
+    // (farther yet than all of a planet's sheet: the planet itself)
+    if (k > 1 && from >= this.fitMpp * 0.999 && useDrawn.getState().doc?.kind === 'planet') return useDrawn.setState({ planet: true });
+    const to = Math.max(NEAREST, Math.min(this.farthest, from * k));
     if (soft) this.goal = { mpp: to, sx, sy };
     else {
       this.goal = null;
@@ -200,7 +218,13 @@ export class Stage {
     const d = useDrawn.getState().doc;
     if (d) {
       // (the map may be moved aside, but not lost)
-      this.cam.x = Math.max(0, Math.min(d.w, this.cam.x));
+      if (d.kind === 'planet') {
+        // (it goes round and round; a flight goes with it)
+        const by = -d.w * Math.floor(this.cam.x / d.w);
+        this.cam.x += by;
+        this.gone -= by;
+        if (this.flight && by) for (const c of [this.flight.from, this.flight.to]) c.x += by;
+      } else this.cam.x = Math.max(0, Math.min(d.w, this.cam.x));
       this.cam.y = Math.max(0, Math.min(d.h, this.cam.y));
     }
     const viewPx = Math.min(this.size.w, this.size.h);
@@ -220,7 +244,7 @@ export class Stage {
     const t0 = performance.now();
     const s = useDrawn.getState();
     const whole = shownDoc(s);
-    const doc = whole && seenDoc(whole);
+    const doc = whole && aroundDoc(seenDoc(whole));
     const { dpr } = this.size;
     const { ctx, cam } = this;
     if (this.flight) this.onward();
@@ -244,37 +268,72 @@ export class Stage {
       this.lastDoc = doc;
       this.scene.show(doc);
     }
-    const soft = this.scene.draw({ x0, y0, mpp: px, w: W, h: H, u: dpr }, t0);
+    const soft = this.scene.draw({ x0, y0, mpp: px, w: W, h: H, u: dpr, east: this.gone }, t0);
     if (!doc || !this.scene.ready) return;
-    const at = (x: number, y: number): Pt => [(x - x0) / px, (y - y0) / px];
-    const [ax, ay] = at(0, 0);
-    const [bx, by] = at(doc.w, doc.h);
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(ax, ay, bx - ax, by - ay);
-    ctx.clip();
-    const lay = doc.underlay;
-    if (lay?.visible && this.underlay) {
-      const [ux, uy] = at(lay.x, lay.y);
-      ctx.globalAlpha = lay.opacity;
-      ctx.drawImage(this.underlay, ux, uy, lay.w / px, lay.h / px);
-      ctx.globalAlpha = 1;
-    }
     const going = this.naming(t0);
-    paintNames({ ctx, x0, y0, mpp: px, u: dpr, w: W, h: H }, doc, this.pack.art, style, going.fade);
-    ctx.restore();
-    // the sheet's edge: a double line of the pen
+    const turns = this.turns(doc);
+    // (what is written over a planet's seam is written whole: only past one whole turn is it cut)
+    const shown = [Math.min(...turns.map((q) => q.from + q.by * doc.w)), Math.max(...turns.map((q) => q.to + q.by * doc.w))];
+    for (const turn of turns) {
+      const east = turn.by * doc.w;
+      const at = (x: number, y: number): Pt => [(x + east - x0) / px, (y - y0) / px];
+      const [ax, ay] = at(shown[0] - east, 0);
+      const [bx, by] = at(shown[1] - east, doc.h);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(ax, ay, bx - ax, by - ay);
+      ctx.clip();
+      const lay = doc.underlay;
+      if (lay?.visible && this.underlay) {
+        const [ux, uy] = at(lay.x, lay.y);
+        ctx.globalAlpha = lay.opacity;
+        ctx.drawImage(this.underlay, ux, uy, lay.w / px, lay.h / px);
+        ctx.globalAlpha = 1;
+      }
+      paintNames({ ctx, x0: x0 - east, y0, mpp: px, u: dpr, w: W, h: H }, doc, this.pack.art, style, going.fade);
+      ctx.restore();
+    }
+    // the sheet's edge: a double line of the pen; a planet's has only its poles
+    const [ax, ay] = [(0 - x0) / px, (0 - y0) / px];
+    const [bx, by] = [(doc.w - x0) / px, (doc.h - y0) / px];
     ctx.strokeStyle = style.ink;
-    ctx.lineWidth = 2.4 * dpr;
-    ctx.strokeRect(ax, ay, bx - ax, by - ay);
+    const frame = (width: number, off: number) => {
+      ctx.lineWidth = width;
+      if (doc.kind !== 'planet') return ctx.strokeRect(ax + off, ay + off, bx - ax - 2 * off, by - ay - 2 * off);
+      ctx.beginPath();
+      for (const y of [ay + off, by - off]) {
+        ctx.moveTo(0, y);
+        ctx.lineTo(W, y);
+      }
+      ctx.stroke();
+    };
+    frame(2.4 * dpr, 0);
     ctx.globalAlpha = 0.6;
-    ctx.lineWidth = dpr;
-    ctx.strokeRect(ax + 5 * dpr, ay + 5 * dpr, bx - ax - 10 * dpr, by - ay - 10 * dpr);
+    frame(dpr, 5 * dpr);
     ctx.globalAlpha = 1;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.marks(doc);
+    for (const turn of turns) {
+      this.turn = turn.by;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.save();
+      if (doc.kind === 'planet') {
+        ctx.beginPath();
+        ctx.rect((shown[0] - cam.x) / cam.mpp + this.size.w / 2, 0, (shown[1] - shown[0]) / cam.mpp, this.size.h);
+        ctx.clip();
+      }
+      this.marks(doc);
+      ctx.restore();
+    }
+    this.turn = null;
+    this.inHand();
     this.frameMs = performance.now() - t0;
     if (soft || going.on || this.goal || this.flight) this.invalidate();
+  }
+
+  /** The turns of a planet that are in view and what of each is shown, metres; a flat map has one. */
+  private turns(doc: DrawnDoc): { by: number; from: number; to: number }[] {
+    if (doc.kind !== 'planet') return [{ by: 0, from: 0, to: doc.w }];
+    return turnsIn(doc.w, this.cam.x, this.size.w * this.cam.mpp);
   }
 
   /** How plainly each name is seen now, 0 … 1. */
@@ -284,13 +343,18 @@ export class Stage {
   private naming(now: number) {
     const step = Math.min(0.5, (now - this.namedAt) / 180);
     this.namedAt = now;
+    const twice = useDrawn.getState().doc?.kind === 'planet' && this.size.w * this.cam.mpp > useDrawn.getState().doc!.w * 0.4;
+    const told = new Map<string, number>();
     const going = {
       on: false,
       fade: (id: string, shown: boolean) => {
+        // (a planet may be seen at two turns at once: a name goes one step a frame all the same)
+        if (told.has(id)) return told.get(id)!;
         const had = this.plain.get(id) ?? (shown ? 1 : 0);
         const v = shown ? Math.min(1, had + step) : Math.max(0, had - step);
         this.plain.set(id, v);
         if (v > 0 && v < 1) going.on = true;
+        if (twice) told.set(id, v);
         return v;
       },
     };
@@ -340,6 +404,18 @@ export class Stage {
       both(1.6);
     }
     const picked = picksOf(s);
+    if (s.over) {
+      if (s.over.kind === 'line') {
+        if (doc.lines[s.over.id]) this.trace(doc.lines[s.over.id]);
+      } else {
+        ctx.beginPath();
+        this.outline(doc, s.over.kind, s.over.id)?.forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p)));
+        ctx.closePath();
+      }
+      ctx.globalAlpha = 0.75;
+      both(1.2);
+      ctx.globalAlpha = 1;
+    }
     // (of very many only those in view are marked, and no more than can be told apart)
     let told = 0;
     for (const pick of picked) {
@@ -430,7 +506,10 @@ export class Stage {
     }
     if (s.line?.length) {
       path(s.line);
-      if (this.pointer && s.line.length < 4000) ctx.lineTo(...this.pointer);
+      if (this.pointer && s.line.length < 4000) {
+        const [x, y] = s.magnet ?? this.toMap(...this.pointer);
+        ctx.lineTo(...this.toScreen(nearestTurn(doc, x, s.line[s.line.length - 1][0]), y));
+      }
       both(1.8);
       if (s.line.length < 200) for (const p of s.line) dot(...this.toScreen(...p), 3.5);
     }
@@ -442,7 +521,12 @@ export class Stage {
       both(1.8, [7, 5]);
       for (const p of s.measure) dot(...this.toScreen(...p));
     }
-    // the brush
+  }
+
+  /** What is under the pointer itself: the brush's ring, or the drawing about to be set down. */
+  private inHand() {
+    const { ctx } = this;
+    const s = useDrawn.getState();
     if (this.pointer && !s.frame) {
       const { tool, hand } = s;
       const [x, y] = this.pointer;

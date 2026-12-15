@@ -36,6 +36,18 @@ interface Kit {
   growth: GrowthLayer;
 }
 
+/** Which turns of a planet's sheet a view shows, and what of each, metres: the sheet's own (`by` 0), and one to each side. */
+export function turnsIn(w: number, mid: number, across: number): { by: number; from: number; to: number }[] {
+  // (together no more than one whole turn: nothing is seen twice)
+  const [west, east] = [mid - Math.min(across, w) / 2, mid + Math.min(across, w) / 2];
+  return [-1, 0, 1].flatMap((by) => {
+    const from = Math.max(0, west - by * w);
+    const to = Math.min(w, east - by * w);
+    return to > from ? [{ by, from, to }] : [];
+  });
+}
+const turns = () => [new Look(), new Look(), new Look()];
+
 export class Scene {
   readonly canvas: HTMLCanvasElement;
   private gl: GL;
@@ -44,7 +56,7 @@ export class Scene {
   private pack: Pack;
   private changed: () => void;
   private doc: DrawnDoc | null = null;
-  private screen = new Look();
+  private turns = turns();
   private dressed = false;
   private moving = false;
   private gone = false;
@@ -73,7 +85,7 @@ export class Scene {
   private lost = (e: Event) => e.preventDefault();
   private restored = () => {
     this.kit = this.make();
-    this.screen = new Look();
+    this.turns = turns();
     if (this.dressed) {
       this.kit.ground.dress(this.pack);
       this.kit.drawings.dress();
@@ -122,7 +134,7 @@ export class Scene {
     if (!this.doc || this.doc.id !== doc.id) {
       this.crew.tell({ type: 'doc', patch: { whole: doc } });
       if (this.doc) {
-        this.screen = new Look();
+        this.turns = turns();
         ground.pieces.clear();
       }
     } else {
@@ -154,19 +166,49 @@ export class Scene {
       this.canvas.height = v.h;
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    this.moving = this.paint(this.screen, v, now, false);
+    this.clear(v);
+    this.moving = this.around(this.turns, v, now, false);
     return this.moving;
   }
 
-  private paint(look: Look, v: View, now: number, instant: boolean): boolean {
-    const { gl, doc, crew, kit } = this;
-    const style = DRAWN_STYLES[doc?.view.style ?? 'chronicle'];
+  /** The view painted, a planet's turn by turn, each a picture of its own. */
+  private around(looks: Look[], v: View, now: number, instant: boolean): boolean {
+    const { doc } = this;
+    if (doc?.kind !== 'planet') {
+      looks[0].complete = looks[2].complete = true;
+      return this.paint(looks[1], v, now, instant);
+    }
+    const across = v.w * v.mpp;
+    const shown = turnsIn(doc.w, v.x0 + across / 2, across);
+    let moving = false;
+    for (const [k, look] of looks.entries()) {
+      const t = shown.find((q) => q.by === k - 1);
+      if (!t) {
+        // (what was wanted for it is wanted no more)
+        look.complete = true;
+        this.crew.want(look, []);
+      } else if (this.paint(look, { ...v, x0: v.x0 - t.by * doc.w, east: (v.east ?? 0) + t.by * doc.w }, now, instant, [t.from, t.to])) moving = true;
+    }
+    return moving;
+  }
+
+  /** The desk the sheet lies on. */
+  private clear(v: View) {
+    const { gl } = this;
+    const style = DRAWN_STYLES[this.doc?.view.style ?? 'chronicle'];
     gl.viewport(0, 0, v.w, v.h);
     gl.disable(gl.SCISSOR_TEST);
     gl.clearColor(parseInt(style.desk.slice(1, 3), 16) / 255, parseInt(style.desk.slice(3, 5), 16) / 255, parseInt(style.desk.slice(5, 7), 16) / 255, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
+  }
+
+  /** `part`: from which metre to which of the sheet is drawn, from west to east; none: all of it. */
+  private paint(look: Look, v: View, now: number, instant: boolean, part?: [number, number]): boolean {
+    const { gl, doc, crew, kit } = this;
     if (!doc || !this.dressed) return false;
-    const box: Box = { x0: v.x0, y0: v.y0, x1: v.x0 + v.w * v.mpp, y1: v.y0 + v.h * v.mpp };
+    const style = DRAWN_STYLES[doc.view.style];
+    const [west, east] = part ?? [0, doc.w];
+    const box: Box = { x0: part ? Math.max(v.x0, west) : v.x0, y0: v.y0, x1: part ? Math.min(v.x0 + v.w * v.mpp, east) : v.x0 + v.w * v.mpp, y1: v.y0 + v.h * v.mpp };
     const want = { now: [] as Job[], soon: [] as Job[] };
     for (const p of [kit.ground.pieces, kit.built.pieces(v.u), ...kit.growth.sorts]) p.clock++;
     const a = kit.ground.plan(look.ground, v, doc, box, now, instant, crew, want);
@@ -175,9 +217,9 @@ export class Scene {
     const d = kit.growth.plan(look.growth, v, doc, box, now, instant, crew, want);
 
     // the sheet, and nothing past its edges
-    const x0 = Math.max(0, Math.round(-v.x0 / v.mpp));
+    const x0 = Math.max(0, Math.round((west - v.x0) / v.mpp));
     const y0 = Math.max(0, Math.round(-v.y0 / v.mpp));
-    const x1 = Math.min(v.w, Math.round((doc.w - v.x0) / v.mpp));
+    const x1 = Math.min(v.w, Math.round((east - v.x0) / v.mpp));
     const y1 = Math.min(v.h, Math.round((doc.h - v.y0) / v.mpp));
     let all = true;
     if (x1 > x0 && y1 > y0) {
@@ -190,7 +232,7 @@ export class Scene {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       kit.ground.draw(look.ground, v, doc, style, now);
-      kit.lines.draw(look.lines, v, doc, style);
+      kit.lines.draw(look.lines, v, doc, style, look.ground.coarsest(now));
       kit.built.draw(look.built, v, now);
       all = kit.growth.draw(look.growth, v, style, box, now);
       gl.bindVertexArray(null);
@@ -208,13 +250,13 @@ export class Scene {
 
   /** Whether all in view is made as the map is now, and nothing moves. */
   get settled() {
-    return this.dressed && this.screen.complete && this.crew.idle && !this.moving && !this.kit.drawings.busy;
+    return this.dressed && this.turns.every((l) => l.complete) && this.crew.idle && !this.moving && !this.kit.drawings.busy;
   }
 
   /** Any part of the map as a picture, once all of it is ready. */
   async picture(v: View): Promise<ImageData> {
     const { gl } = this;
-    const look = new Look();
+    const looks = turns();
     const target = gl.createFramebuffer();
     const held = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0);
@@ -226,8 +268,9 @@ export class Scene {
       const began = performance.now();
       for (;;) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-        this.paint(look, v, performance.now(), true);
-        if (look.complete || this.gone || performance.now() - began > 60000) break;
+        this.clear(v);
+        this.around(looks, v, performance.now(), true);
+        if (looks.every((l) => l.complete) || this.gone || performance.now() - began > 60000) break;
         await new Promise((r) => setTimeout(r, 16));
       }
       const px = new Uint8Array(v.w * v.h * 4);
@@ -237,11 +280,11 @@ export class Scene {
       for (let y = 0; y < v.h; y++) out.data.set(px.subarray((v.h - 1 - y) * row, (v.h - y) * row), y * row);
       return out;
     } finally {
-      this.kit.lines.drop(look.lines);
+      for (const l of looks) this.kit.lines.drop(l.lines);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.deleteFramebuffer(target);
       gl.deleteTexture(held);
-      this.crew.want(look, []);
+      for (const l of looks) this.crew.want(l, []);
       this.changed();
     }
   }

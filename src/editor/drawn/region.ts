@@ -1,5 +1,6 @@
 import { uid } from '../../core/math';
 import { say } from '../../i18n/drawn';
+import { nearestTurn, onSheet } from '../../model/drawn/around';
 import { regionAt, thinRing, type Region } from '../../model/drawn/regions';
 import type { BiomeStroke, DrawnDoc, DrawnLabel, GroundStroke, Pt } from '../../model/drawn/types';
 import { useDrawn } from '../../store/drawn';
@@ -24,7 +25,7 @@ const isWater = (r: Region) => r.kind === 'lake' || r.kind === 'sea';
 /** The name that stands in a region, if one does. */
 export function nameOf(d: DrawnDoc, r: Region): DrawnLabel | null {
   const look = isWater(r) ? 'water' : 'land';
-  return Object.values(d.labels).find((l) => l.look === look && inRing([l.x, l.y], r.rings[0]) && !r.rings.slice(1).some((q) => inRing([l.x, l.y], q))) ?? null;
+  return Object.values(d.labels).find((l) => l.look === look && inRing([nearestTurn(d, l.x, r.heart[0]), l.y], r.rings[0]) && !r.rings.slice(1).some((q) => inRing([nearestTurn(d, l.x, r.heart[0]), l.y], q))) ?? null;
 }
 
 /** Gives a region a name in its middle, as large as it has room for, or takes up the one it has. */
@@ -34,7 +35,7 @@ export function nameRegion(r: Region) {
   let l = nameOf(doc, r);
   if (!l) {
     const broad = Math.min(r.box.x1 - r.box.x0, Math.sqrt(r.area) * 1.6);
-    const made: DrawnLabel = (l = { id: uid('n-'), text: say('New name'), x: r.heart[0], y: r.heart[1], look: isWater(r) ? 'water' : 'land', size: Math.max(broad / 12, doc.w / 400), rot: 0, arc: 0 });
+    const made: DrawnLabel = (l = { id: uid('n-'), text: say('New name'), x: onSheet(doc, r.heart[0]), y: r.heart[1], look: isWater(r) ? 'water' : 'land', size: Math.max(broad / 12, doc.w / 400), rot: 0, arc: 0 });
     apply(say('Name'), (d) => ({ ...d, labels: { ...d.labels, [made.id]: made } }));
   }
   set({ pick: { kind: 'label', id: l.id }, region: null });

@@ -1828,6 +1828,7 @@ input[type='range']::-moz-range-thumb {
 
 .projects-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -2706,8 +2707,8 @@ input[type='range']::-moz-range-thumb {
 .start-cards.two {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-/* the maps of the real world: over the other ways to begin, in a frame that glows until first taken */
-.real-banner {
+/* the drawn maps: over the other ways to begin, in a frame that glows until first taken */
+.start-banner {
   position: relative;
   display: flex;
   align-items: center;
@@ -2724,7 +2725,7 @@ input[type='range']::-moz-range-thumb {
   cursor: pointer;
   isolation: isolate;
 }
-.real-banner::before {
+.start-banner::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -2732,24 +2733,27 @@ input[type='range']::-moz-range-thumb {
   border-radius: 11px;
   background: linear-gradient(90deg, rgba(18, 14, 8, 0.9), rgba(18, 14, 8, 0.66) 55%, rgba(18, 14, 8, 0.25));
 }
-.real-banner:hover::before {
+.start-banner:hover::before {
   background: linear-gradient(90deg, rgba(18, 14, 8, 0.82), rgba(18, 14, 8, 0.5) 55%, rgba(18, 14, 8, 0.1));
 }
-.real-banner-text {
+.start-banner-text {
   display: flex;
   flex: 1;
   flex-direction: column;
   gap: 6px;
   max-width: 520px;
 }
-.real-banner b {
+.start-banner > svg {
+  margin-left: auto;
+}
+.start-banner b {
   display: flex;
   align-items: center;
   gap: 8px;
   font-size: 17px;
   color: var(--accent-2);
 }
-.real-banner em {
+.start-banner em {
   padding: 1px 8px;
   border-radius: 999px;
   background: var(--accent);
@@ -2757,14 +2761,14 @@ input[type='range']::-moz-range-thumb {
   font-size: 11px;
   font-style: normal;
 }
-.real-banner small {
+.start-banner small {
   font-size: 12.5px;
   line-height: 1.45;
 }
-.real-banner.glow {
-  animation: real-glow 2.4s ease-in-out infinite;
+.start-banner.glow {
+  animation: banner-glow 2.4s ease-in-out infinite;
 }
-@keyframes real-glow {
+@keyframes banner-glow {
   0%,
   100% {
     border-color: var(--accent);
@@ -2780,7 +2784,7 @@ input[type='range']::-moz-range-thumb {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .real-banner.glow {
+  .start-banner.glow {
     animation: none;
     box-shadow:
       0 0 0 2px rgba(243, 201, 135, 0.9),

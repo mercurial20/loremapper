@@ -1,6 +1,7 @@
 import { say } from '../../i18n/drawn';
 import { deleteDrawn, loadDrawn, putDrawnAsset, saveDrawn, type DrawnAsset } from '../../persistence/drawnMaps';
 import type { Box, DrawnDoc, DrawnPlace, Settled, Underlay } from '../../model/drawn/types';
+import { aroundDoc } from '../../model/drawn/around';
 import { seenDoc } from '../../model/drawn/seen';
 import { Pack } from '../../render/drawn/pack';
 import { paintNames } from '../../render/drawn/names';
@@ -50,7 +51,7 @@ class DrawnSession {
     if (this.stage !== stage) return true;
     stage.scene.dress();
     stage.fit();
-    useDrawn.setState((s) => ({ packs: s.packs + 1 }));
+    useDrawn.setState((s) => ({ packs: s.packs + 1, planet: had.doc.kind === 'planet' }));
     let last = had.doc;
     this.off = useDrawn.subscribe((s) => {
       if (!s.doc || s.doc === last) return;
@@ -233,7 +234,8 @@ class DrawnSession {
       ctx.drawImage(stage.underlay, (lay.x - b.x0) / mpp, (lay.y - b.y0) / mpp, lay.w / mpp, lay.h / mpp);
       ctx.globalAlpha = 1;
     }
-    if (o.names !== false) paintNames({ ctx, x0: b.x0, y0: b.y0, mpp, u, w: o.w, h }, seenDoc(doc), this.pack.art, DRAWN_STYLES[doc.view.style]);
+    const seen = aroundDoc(seenDoc(doc));
+    if (o.names !== false) for (const by of doc.kind === 'planet' ? [-1, 0, 1] : [0]) paintNames({ ctx, x0: b.x0 - by * doc.w, y0: b.y0, mpp, u, w: o.w, h }, seen, this.pack.art, DRAWN_STYLES[doc.view.style]);
     return canvas;
   }
 }
