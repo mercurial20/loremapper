@@ -239,6 +239,38 @@ const DRAW = {
     });
     return s;
   },
+  // (a paved street's stones, seen from near: eight metres to a side)
+  cobble: () => {
+    const s = new Sheet([206, 186, 146]);
+    s.mottle(fbm(121, 24, 3, 0.8), 0.09);
+    const r = rng(122);
+    const n = 26;
+    const c = SIZE / n;
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        const x = (i + 0.5 + (j % 2) * 0.5 + (r() - 0.5) * 0.16) * c;
+        const y = (j + 0.5 + (r() - 0.5) * 0.14) * c;
+        const a = c * (0.4 + r() * 0.07);
+        const b = c * (0.37 + r() * 0.06);
+        const tone = r();
+        s.line([[x - a * 0.3, y], [x + a * 0.3, y]], b * 1.5, tone < 0.3 ? [224, 208, 170] : tone < 0.6 ? [188, 168, 130] : [208, 190, 152], 0.75);
+        const o = [];
+        for (let k = 0; k <= 8; k++) o.push([x + Math.cos((k / 8) * Math.PI * 2) * a, y + Math.sin((k / 8) * Math.PI * 2) * b]);
+        s.line(o, 1.5, [116, 92, 62], 0.6);
+      }
+    return s;
+  },
+  // (a road's beaten earth, as broad)
+  track: () => {
+    const s = new Sheet([220, 196, 147]);
+    s.wash(fbm(131, 6, 4), [190, 160, 108], 0.45, 0.78, 0.7).mottle(fbm(133, 48, 3, 0.85), 0.07);
+    strew(32, 500, (x, y, r) => {
+      const w = 1.4 + r() * 3;
+      s.line([[x, y], [x + r() * 2, y]], w + 1.4, [128, 98, 62], 0.4);
+      s.line([[x - 0.4, y - 0.5], [x + r() * 2, y - 0.5]], w, [236, 218, 178], 0.75);
+    });
+    return s;
+  },
 };
 
 /** Draw every texture into a folder as JPEG. */

@@ -1,7 +1,9 @@
 import type { Building } from '../buildings';
 import type { Plot } from '../plots';
 import type { SettlementKind } from '../steads';
-import type { Culture } from '../styles';
+import type { Culture, Faith } from '../styles';
+import type { Territory } from '../territory';
+import type { TownForm, VillageForm } from '../villageStreets';
 
 /*
  * A drawn map: a picture of a land, made with a brush. There are no heights in it and nothing is
@@ -15,7 +17,8 @@ import type { Culture } from '../styles';
 /** A point of the map, metres east and south of its corner. */
 export type Pt = [number, number];
 
-export const DRAWN_FORMAT = 1;
+/** 2: a settlement's streets are roads of the map (in 1 they were kept in the settlement). */
+export const DRAWN_FORMAT = 2;
 
 /** Land or water laid with a brush. The later stroke lies over the earlier. */
 export interface GroundStroke {
@@ -72,6 +75,11 @@ export interface DrawnLine {
   closed?: boolean;
   /** A border's colour; none: its style's. */
   color?: string;
+  /** A road that is a street: the settlement it is of, with which it is moved and taken away. */
+  place?: string;
+  /** A street: one of its settlement's chief ones; and paved. */
+  main?: boolean;
+  paved?: boolean;
 }
 
 export type LabelLook = 'land' | 'water' | 'place' | 'note';
@@ -90,13 +98,24 @@ export interface DrawnLabel {
   color?: string;
 }
 
-/** A settlement on the map: its frame, its name, and what stands in it. */
-export interface DrawnPlace {
+/** What a settlement is asked to be when it is laid out: the same choices a world's map gives, 'auto' being what its ground makes likeliest. */
+export interface PlaceWish {
+  what: SettlementKind;
+  /** A town's. */
+  size: 'town' | 'city' | 'metropolis';
+  /** The lie of its streets. */
+  form: 'auto' | VillageForm | TownForm;
+  walls: 'auto' | 'yes' | 'no';
+  /** Fields, farmsteads and hamlets about it. */
+  farms: boolean;
+  culture: Culture | 'auto';
+  faith: Faith | 'auto';
+}
+
+/** A settlement on the map: its frame, its name, and what stands in it. Its streets are roads of the map (see DrawnLine.place). */
+export interface DrawnPlace extends PlaceWish {
   id: string;
   name: string;
-  what: SettlementKind;
-  size: 'town' | 'city' | 'metropolis';
-  culture: Culture;
   /** The drawing it is from afar, a role of the pack; none: the one its kind has. */
   symbol?: string;
   /** Its frame, metres: the north-west corner and the sides. */
@@ -106,10 +125,15 @@ export interface DrawnPlace {
   h: number;
   /** Which of the plans its ground allows was taken. */
   seed: number;
+  /** Where its middle was set; none: the middle of its frame. */
+  at?: Pt;
+  /** Its ground as it was drawn by hand: where it is built, where its fields lie, where its parts stand. */
+  ground?: Territory;
   buildings: Building[];
   plots: Plot[];
-  streets: { pts: Pt[]; width: number; main: boolean }[];
 }
+
+export const PLAIN_WISH: PlaceWish = { what: 'town', size: 'town', form: 'auto', walls: 'auto', farms: true, culture: 'auto', faith: 'auto' };
 
 /** What a biome scatters over its ground. */
 export interface BiomePlant {
@@ -157,6 +181,9 @@ export interface Underlay {
 
 export type DrawnStyleId = 'chronicle' | 'atlas' | 'plan';
 
+/** How a settlement is marked from afar, before its own shape is seen: by a drawing, by the sign the world's maps have, or not at all. */
+export type PlaceMark = 'drawing' | 'symbol' | 'off';
+
 export interface DrawnView {
   style: DrawnStyleId;
   /** How tall buildings stand up in the picture: 0 seen from right above, 1 steeply from the side. */
@@ -164,6 +191,7 @@ export interface DrawnView {
   labels: boolean;
   trees: boolean;
   borders: boolean;
+  marks: PlaceMark;
 }
 
 export interface DrawnDoc {
@@ -230,6 +258,6 @@ export function emptyDrawn(name: string, w: number, h: number, base: 'water' | '
     labels: {},
     places: {},
     underlay: null,
-    view: { style: 'chronicle', tilt: 0.6, labels: true, trees: true, borders: true },
+    view: { style: 'chronicle', tilt: 0.6, labels: true, trees: true, borders: true, marks: 'drawing' },
   };
 }

@@ -1,7 +1,7 @@
 import type { DrawnDoc, DrawnLabel, DrawnPlace, LabelLook } from '../../model/drawn/types';
 import { FONT_STACK } from '../fonts';
 import { pick, type Art } from './art';
-import { planShows } from './paint';
+import { coreBox, signShows } from './mass';
 import type { DrawnStyle } from './styles';
 
 /*
@@ -108,8 +108,36 @@ function label(o: Over, l: DrawnLabel, style: DrawnStyle, alpha: number) {
   ctx.restore();
 }
 
-/** Where a settlement's sign stands: the middle of its frame. */
-export const signAt = (p: DrawnPlace): [number, number] => [p.x + p.w / 2, p.y + p.h / 2];
+/** Where a settlement's sign stands: the middle of what is built. */
+export const signAt = (p: DrawnPlace): [number, number] => {
+  const b = coreBox(p);
+  return [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2];
+};
+
+/** A settlement's sign as the world's maps have it: a ring for a town, a square for a stronghold, a dot for a village. */
+function symbol(ctx: Ctx, p: DrawnPlace, x: number, y: number, u: number, style: DrawnStyle) {
+  const strong = p.what === 'castle' || p.what === 'fort';
+  const r = (p.what === 'town' ? 4.6 + (p.size === 'town' ? 0 : p.size === 'city' ? 1.2 : 2.2) : strong ? 4.2 : 3) * u;
+  const ring = (k: number) => {
+    ctx.beginPath();
+    if (strong) ctx.rect(x - k, y - k, 2 * k, 2 * k);
+    else ctx.arc(x, y, k, 0, Math.PI * 2);
+  };
+  ring(r + 1.6 * u);
+  ctx.fillStyle = style.label.place.halo;
+  ctx.fill();
+  ring(r);
+  ctx.fillStyle = p.what === 'town' ? style.label.place.halo : style.ink;
+  ctx.fill();
+  ctx.strokeStyle = style.ink;
+  ctx.lineWidth = 1.7 * u;
+  ctx.stroke();
+  if (p.what === 'town') {
+    ring(p.size === 'town' ? r * 0.34 : r * 0.5);
+    ctx.fillStyle = style.ink;
+    ctx.fill();
+  }
+}
 
 /** Draws names and signs. `skip`: the name being typed. */
 export function paintNames(o: Over, doc: DrawnDoc, art: Art, style: DrawnStyle, skip?: string) {
@@ -123,12 +151,20 @@ export function paintNames(o: Over, doc: DrawnDoc, art: Art, style: DrawnStyle, 
     const [mx, my] = signAt(p);
     const x = (mx - o.x0) / mpp;
     const y = (my - o.y0) / mpp;
-    if (planShows(p, mpp, u)) {
-      // (come nearer it is its houses, and its name stands over its frame until that fills the view)
-      if (p.h / mpp < o.h * 1.15 && seen(x, (p.y - o.y0) / mpp, 200 * u)) names.push({ p, x, y: (p.y - o.y0) / mpp - 10 * u });
+    if (!signShows(p, 1 / mpp / u)) {
+      // (come nearer it is its own shape, and its name stands over it until that fills the view)
+      const b = coreBox(p);
+      if ((b.y1 - b.y0) / mpp < o.h * 1.1 && seen(x, (b.y0 - o.y0) / mpp, 200 * u)) names.push({ p, x, y: (b.y0 - o.y0) / mpp - 10 * u });
       continue;
     }
     if (!seen(x, y, 120 * u)) continue;
+    const marks = doc.view.marks;
+    if (marks !== 'drawing') {
+      if (marks === 'symbol') symbol(ctx, p, x, y, u, style);
+      names.push({ p, x, y: y + (marks === 'symbol' ? 15 + RANK(p) : 20) * u });
+      taken.push([x - 8 * u, y - 8 * u, x + 8 * u, y + 8 * u]);
+      continue;
+    }
     const h = signHeight(p) * u;
     const d = pick(art, symbolOf(p), Math.floor(p.seed) % 7, h);
     if (d) ctx.drawImage(d.img, x - (h * d.aspect) / 2, y - h * d.role.foot * 0.72, h * d.aspect, h);

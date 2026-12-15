@@ -5,7 +5,7 @@ import { Pack } from '../../render/drawn/pack';
 import { paintNames } from '../../render/drawn/names';
 import { Stage } from '../../render/drawn/Stage';
 import { DRAWN_STYLES } from '../../render/drawn/styles';
-import { useDrawn } from '../../store/drawn';
+import { shownDoc, useDrawn } from '../../store/drawn';
 import type { PlanAnswer, PlanAsk } from './plan.worker';
 
 /*
@@ -168,8 +168,8 @@ class DrawnSession {
 
   // ---------------------------------------------------------------- settlements
 
-  /** Lays a settlement out in its frame. Null: there is no dry ground for it. */
-  plan(doc: DrawnDoc, place: DrawnPlace): Promise<PlanAnswer['plan']> {
+  /** Lays a settlement out in its frame. */
+  plan(doc: DrawnDoc, place: DrawnPlace): Promise<PlanAnswer> {
     if (!this.planner) {
       this.planner = new Worker(new URL('./plan.worker.ts', import.meta.url), { type: 'module' });
       this.planner.onmessage = (e: MessageEvent<PlanAnswer>) => {
@@ -183,7 +183,7 @@ class DrawnSession {
     return new Promise((done) =>
       this.asks.set(id, (a) => {
         if (a.error) console.error('settlement', a.error);
-        done(a.plan);
+        done(a);
       }),
     );
   }
@@ -204,7 +204,8 @@ class DrawnSession {
     canvas.height = h;
     const ctx = canvas.getContext('2d')!;
     // (asked for twice: the first time it may lack the greater pictures of the drawings)
-    stage.tiles.show(doc);
+    // (with the plan that is being looked at, if one is: the pieces on the screen are painted from the same)
+    stage.tiles.show(shownDoc(useDrawn.getState())!);
     const side = 1024;
     const jobs: Promise<void>[] = [];
     const all = Math.ceil(o.w / side) * Math.ceil(h / side);

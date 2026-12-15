@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { readPlaces } from '../model/drawn/places';
 import { DRAWN_FORMAT, emptyDrawn, type DrawnDoc } from '../model/drawn/types';
 
 /*
@@ -52,7 +53,7 @@ export function readDrawn(raw: DrawnDoc): DrawnDoc {
   if (!raw || typeof raw !== 'object' || !(raw.format >= 1) || !Array.isArray(raw.ground)) throw new Error('not a drawn map');
   if (raw.format > DRAWN_FORMAT) throw new Error('made by a newer version');
   const blank = emptyDrawn(raw.name, raw.w, raw.h, raw.base);
-  return { ...blank, ...raw, view: { ...blank.view, ...raw.view } };
+  return { ...blank, ...raw, ...readPlaces(raw), format: DRAWN_FORMAT, view: { ...blank.view, ...raw.view } };
 }
 
 export async function loadDrawn(id: string): Promise<{ doc: DrawnDoc; assets: DrawnAsset[] } | null> {

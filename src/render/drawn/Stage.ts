@@ -1,8 +1,13 @@
 import type { Box, DrawnDoc, DrawnLine, Pt } from '../../model/drawn/types';
 import { wayOf } from '../../model/drawn/lines';
-import { useDrawn } from '../../store/drawn';
+import type { Territory } from '../../model/territory';
+import { outline, toWorld, type Building } from '../../model/buildings';
+import { FLAT } from '../../model/drawn/places';
+import { planOf } from '../../model/plots';
+import { shownDoc, useDrawn, type Builder } from '../../store/drawn';
+import { drawBuilding } from './house';
 import { labelSize, paintNames, signAt, signHeight } from './names';
-import { planShows } from './paint';
+import { coreBox, signShows } from './mass';
 import type { Pack } from './pack';
 import { DRAWN_STYLES } from './styles';
 import { Tiles, type Camera } from './Tiles';
@@ -16,8 +21,10 @@ import { Tiles, type Camera } from './Tiles';
 /** The nearest one may come: metres to a css pixel. */
 const NEAREST = 0.02;
 
-/** A settlement's frame sizes, metres, when it is set by a click. */
-export const placeSide = (what: string, size: string) => (what === 'town' ? (size === 'metropolis' ? 5200 : size === 'city' ? 3400 : 2200) : what === 'village' ? 1300 : 420);
+/** How long the view flies to a place it is sent to, milliseconds. */
+const FLIGHT_MS = 520;
+/** The colours of a settlement's ground while it is drawn by hand: the same its buttons bear (styles/app.css). */
+const GROUND = { built: '#e0562b', fields: '#f2cf45', wall: '#9a8f80', centre: '#d9324a', citadel: '#8a5cc7', harbour: '#2f86c9' };
 
 export class Stage {
   readonly cam: Camera = { x: 0, y: 0, mpp: 1 };
@@ -26,6 +33,7 @@ export class Stage {
   private raf = 0;
   /** Where the scale is going, and the point of the screen that stays where it is. */
   private goal: { mpp: number; sx: number; sy: number } | null = null;
+  private flight: { from: Camera; to: Camera; since: number } | null = null;
   private off: (() => void)[] = [];
   private size = { w: 1, h: 1, dpr: 1 };
   private lastDoc: DrawnDoc | null = null;
@@ -99,17 +107,41 @@ export class Stage {
   fit(box?: Box) {
     const d = useDrawn.getState().doc;
     if (!d) return;
-    const b = box ?? { x0: 0, y0: 0, x1: d.w, y1: d.h };
     this.goal = null;
-    this.cam.x = (b.x0 + b.x1) / 2;
-    this.cam.y = (b.y0 + b.y1) / 2;
-    this.cam.mpp = box ? Math.max(NEAREST, Math.max((b.x1 - b.x0) / (this.size.w - 80), (b.y1 - b.y0) / (this.size.h - 80))) : this.fitMpp;
+    this.flight = null;
+    Object.assign(this.cam, this.over(box ?? { x0: 0, y0: 0, x1: d.w, y1: d.h }));
+    if (!box) this.cam.mpp = this.fitMpp;
     this.moved();
     this.whole = !box;
   }
 
+  /** The view that holds a box. */
+  private over(b: Box): Camera {
+    return { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2, mpp: Math.max(NEAREST, (b.x1 - b.x0) / Math.max(80, this.size.w - 80), (b.y1 - b.y0) / Math.max(80, this.size.h - 80)) };
+  }
+
+  /** The same, over some frames. */
+  fly(box: Box) {
+    this.goal = null;
+    this.flight = { from: { ...this.cam }, to: this.over(box), since: performance.now() };
+    this.invalidate();
+  }
+
+  /** The view on its way: the scale goes evenly by its doublings, and the place by the scale, so both are there at once. */
+  private onward() {
+    const f = this.flight!;
+    const k = Math.min(1, (performance.now() - f.since) / FLIGHT_MS);
+    const e = k * k * (3 - 2 * k);
+    const mpp = f.from.mpp * (f.to.mpp / f.from.mpp) ** e;
+    const across = Math.abs(f.to.mpp - f.from.mpp) > f.from.mpp * 0.05 ? (mpp - f.from.mpp) / (f.to.mpp - f.from.mpp) : e;
+    Object.assign(this.cam, k === 1 ? f.to : { mpp, x: f.from.x + (f.to.x - f.from.x) * across, y: f.from.y + (f.to.y - f.from.y) * across });
+    if (k === 1) this.flight = null;
+    this.moved();
+  }
+
   pan(dx: number, dy: number) {
     this.goal = null;
+    this.flight = null;
     this.cam.x -= dx * this.cam.mpp;
     this.cam.y -= dy * this.cam.mpp;
     this.moved();
@@ -117,6 +149,7 @@ export class Stage {
 
   /** Nearer (`k` below 1) or farther about a point of the screen; `soft`: over a few frames. */
   zoom(k: number, sx = this.size.w / 2, sy = this.size.h / 2, soft = true) {
+    this.flight = null;
     const from = this.goal?.mpp ?? this.cam.mpp;
     const to = Math.max(NEAREST, Math.min(this.fitMpp * 2, from * k));
     if (soft) this.goal = { mpp: to, sx, sy };
@@ -157,9 +190,10 @@ export class Stage {
     this.raf = 0;
     const t0 = performance.now();
     const s = useDrawn.getState();
-    const { doc } = s;
+    const doc = shownDoc(s);
     const { dpr } = this.size;
     const { ctx, cam } = this;
+    if (this.flight) this.onward();
     if (this.goal) {
       const g = this.goal;
       const k = Math.log(g.mpp / cam.mpp);
@@ -195,7 +229,7 @@ export class Stage {
     ctx.beginPath();
     ctx.rect(ax, ay, bx - ax, by - ay);
     ctx.clip();
-    const soft = this.tiles.draw(ctx, cam, W, H, dpr, t0);
+    const soft = this.tiles.draw(ctx, cam, W, H, dpr, t0, this.flight?.to.mpp ?? this.goal?.mpp);
     const lay = doc.underlay;
     if (lay?.visible && this.underlay) {
       const [ux, uy] = at(lay.x, lay.y);
@@ -216,7 +250,7 @@ export class Stage {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.marks(doc);
     this.frameMs = performance.now() - t0;
-    if (soft || this.goal) this.invalidate();
+    if (soft || this.goal || this.flight) this.invalidate();
   }
 
   /** The marks of the hand, in css pixels. */
@@ -275,6 +309,18 @@ export class Stage {
         }
       }
     }
+    const plan = s.trial?.plans[s.trial.at]?.place;
+    if (plan) {
+      rect({ x0: plan.x, y0: plan.y, x1: plan.x + plan.w, y1: plan.y + plan.h });
+      both(1.4, [9, 5]);
+    }
+    const drawn = s.sketch ?? plan?.ground;
+    if (drawn) this.ground(drawn, s.sketch ? 1 : 0.45);
+    this.built(doc, s.build, accent);
+    if (s.build.net) {
+      rect(s.build.net);
+      both(1.4, [6, 4]);
+    }
     if (s.frame) {
       rect(s.frame);
       ctx.fillStyle = 'rgba(226,182,92,.14)';
@@ -322,6 +368,84 @@ export class Stage {
     }
   }
 
+  /** The houses and the plot that are picked, and those the next click would set down: green where they may stand, red where not. */
+  private built(doc: DrawnDoc, h: Builder, accent: string) {
+    const { ctx } = this;
+    const ring = (b: Building, pad = 0) => {
+      ctx.beginPath();
+      outline(b, pad).forEach(([u, v], i) => {
+        const p = this.toScreen(...toWorld(b, FLAT, u, v));
+        if (i) ctx.lineTo(...p);
+        else ctx.moveTo(...p);
+      });
+      ctx.closePath();
+    };
+    const line = (color: string, width: number) => {
+      ctx.strokeStyle = 'rgba(20,14,8,.6)';
+      ctx.lineWidth = width + 2;
+      ctx.stroke();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.stroke();
+    };
+    const want = new Set(h.picked.map((r) => r.id));
+    for (const id of new Set(h.picked.map((r) => r.place)))
+      for (const b of doc.places[id]?.buildings ?? [])
+        if (want.has(b.id)) {
+          ring(b, 1.5 * this.cam.mpp);
+          ctx.fillStyle = 'rgba(226,182,92,.3)';
+          ctx.fill();
+          line(accent, 2);
+        }
+    const plot = h.plot && doc.places[h.plot.place]?.plots.find((q) => q.id === h.plot!.id);
+    if (plot) {
+      ring(planOf(plot));
+      line(accent, 2);
+    }
+    if (!h.ghost) return;
+    const [x0, y0] = this.toMap(0, 0);
+    const view = { x0, y0, ppm: 1 / this.cam.mpp, u: 1, rise: 0.25 + 0.75 * doc.view.tilt, style: DRAWN_STYLES[doc.view.style] };
+    for (const b of h.ghost.list.slice().sort((a, c) => a.y - c.y)) {
+      if (h.mode === 'houses') drawBuilding(ctx, b, view);
+      ring(b);
+      ctx.fillStyle = h.ghost.ok ? 'rgba(120,190,90,.28)' : 'rgba(214,60,40,.4)';
+      ctx.fill();
+      line(h.ghost.ok ? '#a9d27c' : '#ff7b62', 1.6);
+    }
+  }
+
+  /** A settlement's ground as it is drawn by hand: each part in its colour. */
+  private ground(g: Territory, alpha: number) {
+    const { ctx } = this;
+    const ring = (pts: Pt[], color: string, fill: number, width: number) => {
+      ctx.beginPath();
+      pts.forEach((p, i) => (i ? ctx.lineTo(...this.toScreen(...p)) : ctx.moveTo(...this.toScreen(...p))));
+      ctx.closePath();
+      ctx.fillStyle = ctx.strokeStyle = color;
+      ctx.globalAlpha = fill * alpha;
+      ctx.fill();
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = width;
+      ctx.stroke();
+    };
+    for (const r of g.fields) ring(r, GROUND.fields, 0.16, 2);
+    for (const r of g.built) ring(r, GROUND.built, 0.18, 2);
+    if (g.wall) ring(g.wall, GROUND.wall, 0, 4);
+    for (const k of ['centre', 'citadel', 'harbour'] as const) {
+      const at = g[k];
+      if (!at) continue;
+      const [x, y] = this.toScreen(...at);
+      ctx.beginPath();
+      ctx.arc(x, y, 7, 0, Math.PI * 2);
+      ctx.fillStyle = GROUND[k];
+      ctx.fill();
+      ctx.strokeStyle = '#fff6dd';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
   private trace(l: DrawnLine) {
     const { ctx } = this;
     const [x0, y0] = this.toMap(0, 0);
@@ -356,9 +480,10 @@ export class Stage {
     if (kind === 'place') {
       const p = doc.places[id];
       if (!p) return null;
-      if (planShows(p, this.cam.mpp, 1)) {
-        const [x, y] = this.toScreen(p.x, p.y);
-        return turned(x, y, 0, 0, p.w / this.cam.mpp, p.h / this.cam.mpp, 0);
+      if (!signShows(p, 1 / this.cam.mpp)) {
+        const b = coreBox(p);
+        const [x, y] = this.toScreen(b.x0, b.y0);
+        return turned(x, y, 0, 0, (b.x1 - b.x0) / this.cam.mpp, (b.y1 - b.y0) / this.cam.mpp, 0);
       }
       const h = signHeight(p);
       return turned(...this.toScreen(...signAt(p)), -h * 0.65, -h * 0.75, h * 0.65, h * 0.28 + 1, 0);

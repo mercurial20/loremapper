@@ -8,11 +8,17 @@ import type { FromTiles, ToTiles } from './tile.worker';
  * The pieces the drawn map's picture is made of, painted off the page's thread and kept. A piece
  * is a square of the map at one of the scales a power of two apart; what is in view is painted
  * first, nearest the middle first, and until a piece is ready a coarser or finer one that is at
- * hand is shown in its place. A change of the map makes stale only the pieces it touches, and
- * those are shown as they were until their new picture comes.
+ * hand is shown in its place. The whole map at its coarsest is painted before anything else and
+ * never let go of, and above what is in view the coarser pieces are painted one scale after
+ * another while the hand rests: however fast one steps back, there is land to be seen at once and
+ * never the bare sheet. A change of the map makes stale only the pieces it touches, and those are
+ * shown as they were until their new picture comes.
  */
 
 export const TILE = 512;
+
+/** Finer pieces stand in for a missing one down to so many scales below it. */
+const FINER = 5;
 
 interface Tile {
   key: string;
@@ -121,8 +127,13 @@ export class Tiles {
     return Math.round(Math.log2(mpp / dpr) - 0.1);
   }
 
-  /** Draws what is in view, and asks for what is missing. True while something is still coming in softly. */
-  draw(ctx: CanvasRenderingContext2D, cam: Camera, w: number, h: number, dpr: number, now: number): boolean {
+  /** The scale at which the whole map is a piece or a few. */
+  private topOf(doc: DrawnDoc): number {
+    return Math.ceil(Math.log2(Math.max(doc.w, doc.h) / (TILE * 2)));
+  }
+
+  /** Draws what is in view, and asks for what is missing. `goal`: the scale the view is on its way to. True while something is still coming in softly. */
+  draw(ctx: CanvasRenderingContext2D, cam: Camera, w: number, h: number, dpr: number, now: number, goal = cam.mpp): boolean {
     const doc = this.doc;
     if (!doc) return false;
     this.clock++;
@@ -135,7 +146,9 @@ export class Tiles {
     const j0 = Math.floor(Math.max(0, y0) / side);
     const i1 = Math.floor((Math.min(doc.w, x0 + w * px) - 1e-6) / side);
     const j1 = Math.floor((Math.min(doc.h, y0 + h * px) - 1e-6) / side);
+    const top = Math.max(level, this.topOf(doc));
     let soft = false;
+    let bare = false;
     const wanted: { key: string; far: number }[] = [];
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'medium';
@@ -164,45 +177,61 @@ export class Tiles {
         if (t.img && now - t.shownAt > 160) continue;
         soft ||= !!t.img;
         // a coarser one under it while it comes
-        for (let k = 1; k <= 7; k++) {
-          const p = this.tiles.get(keyOf(level + k, i >> k, j >> k));
+        bare ||= !t.img;
+        for (let k = level + 1; k <= top; k++) {
+          const p = this.tiles.get(keyOf(k, i >> (k - level), j >> (k - level)));
           if (p?.img) {
             p.used = this.clock;
             under.add(p);
             break;
           }
         }
-        if (!t.img)
-          for (let k = 1; k <= 2; k++) {
-            const n = 1 << k;
-            for (let b = 0; b < n; b++)
-              for (let a = 0; a < n; a++) {
-                const q = this.tiles.get(keyOf(level - k, i * n + a, j * n + b));
-                if (q?.img) {
-                  q.used = this.clock;
-                  under.add(q);
-                }
-              }
-          }
+      }
+    // (and over that what finer ones there are: stepping back, the middle of the view is as it was)
+    if (bare)
+      for (const t of this.tiles.values()) {
+        if (!t.img || t.level >= level || t.level < level - FINER) continue;
+        const s = TILE * 2 ** t.level;
+        if ((t.i + 1) * s < x0 || t.i * s > x0 + w * px || (t.j + 1) * s < y0 || t.j * s > y0 + h * px) continue;
+        t.used = this.clock;
+        under.add(t);
       }
     for (const t of [...under].sort((a, b) => b.level - a.level)) put(t, 1);
     for (const t of over) put(t, Math.min(1, Math.max(0.05, (now - t.shownAt) / 150)));
     ctx.globalAlpha = 1;
     wanted.sort((a, b) => a.far - b.far);
     this.queue = wanted.map((v) => v.key);
-    // when all in view is ready: the coarser pieces about, so a step back finds them
-    if (!this.queue.length) {
-      const up = level + 2;
-      const s = TILE * 2 ** up;
+    const ask = (at: number, pad = 0, first = false) => {
+      const s = TILE * 2 ** at;
       const iN = Math.floor((doc.w - 1e-6) / s);
       const jN = Math.floor((doc.h - 1e-6) / s);
-      for (let j = Math.max(0, Math.floor(y0 / s)); j <= Math.min(jN, Math.floor((y0 + h * px) / s)); j++)
-        for (let i = Math.max(0, Math.floor(x0 / s)); i <= Math.min(iN, Math.floor((x0 + w * px) / s)); i++) {
-          const t = this.at(up, i, j);
+      const keys: string[] = [];
+      for (let j = Math.max(0, Math.floor(y0 / s - pad)); j <= Math.min(jN, Math.floor((y0 + h * px) / s + pad)); j++)
+        for (let i = Math.max(0, Math.floor(x0 / s - pad)); i <= Math.min(iN, Math.floor((x0 + w * px) / s + pad)); i++) {
+          const t = this.at(at, i, j);
           t.used = this.clock;
-          if (t.done !== t.rev && !t.busy) this.queue.push(t.key);
+          if (t.done !== t.rev && !t.busy) keys.push(t.key);
         }
+      if (first) this.queue.unshift(...keys);
+      else this.queue.push(...keys);
+    };
+    // (on its way to another scale the view needs that scale's pieces, not those it passes by)
+    const to = Tiles.levelOf(goal, dpr);
+    if (to > level) {
+      this.queue = [];
+      ask(Math.min(to, top), 0.5 * (goal / cam.mpp - 1) * ((w * px) / (TILE * 2 ** to)));
     }
+    // the whole map at its coarsest: once before anything else, and after a change when there is time
+    const iN = Math.floor((doc.w - 1e-6) / (TILE * 2 ** top));
+    const jN = Math.floor((doc.h - 1e-6) / (TILE * 2 ** top));
+    for (let j = 0; j <= jN; j++)
+      for (let i = 0; i <= iN; i++) {
+        const t = this.at(top, i, j);
+        t.used = this.clock;
+        if (!t.img && !t.busy) this.queue.unshift(t.key);
+      }
+    // when all in view is ready: the coarser pieces above it, scale after scale
+    for (let k = level + 1; k <= top && !this.queue.length; k++) ask(k, 0.5);
     this.feed();
     this.drop((i1 - i0 + 1) * (j1 - j0 + 1));
     return soft;
@@ -286,7 +315,7 @@ export class Tiles {
 
   /** Lets go of what was not shown for longest. */
   private drop(inView: number) {
-    const most = Math.max(150, inView * 2);
+    const most = Math.max(190, inView * 2 + 60);
     if (this.tiles.size <= most) return;
     const old = [...this.tiles.values()].filter((t) => !t.busy && t.used < this.clock).sort((a, b) => a.used - b.used);
     for (const t of old.slice(0, this.tiles.size - most)) {

@@ -1,38 +1,22 @@
 import { hash2, simplifyPath, uid } from '../../core/math';
-import { addPlace, movedThing, withThing } from '../../editor/drawn/edit';
+import { plotAt } from '../../editor/drawn/build';
+import { movedThing, withThing } from '../../editor/drawn/edit';
 import { session } from '../../editor/drawn/session';
+import { addOutline, keepPlan, placeSide, planSketch, tryAt } from '../../editor/drawn/settle';
 import { say } from '../../i18n/drawn';
 import { nearestOn } from '../../model/drawn/lines';
 import type { DrawnDoc, DrawnLabel, DrawnLine, Pt, Stamp } from '../../model/drawn/types';
-import { placeSide, type Stage } from '../../render/drawn/Stage';
+import type { Stage } from '../../render/drawn/Stage';
+import { coreBox, HOUSES_FROM } from '../../render/drawn/mass';
 import { useDrawn, type DrawnTool, type Pick } from '../../store/drawn';
+import { build, carry, houseAt, letGo, pressHouse, pressPlot } from './build';
+import type { At, Tool } from './tool';
 
 /*
  * The hand on a drawn map. Each tool answers the pointer going down, moving and going up, in
  * metres of the map and in pixels of the screen; a stroke is shown as it is drawn and becomes one
  * step when the pointer is let go.
  */
-
-export interface At {
-  /** The map's metres. */
-  x: number;
-  y: number;
-  /** The screen's css pixels. */
-  sx: number;
-  sy: number;
-  shift: boolean;
-  alt: boolean;
-}
-
-interface Tool {
-  down?(a: At, st: Stage): void;
-  /** The pointer moves while it is down. */
-  drag?(a: At, st: Stage): void;
-  up?(a: At, st: Stage): void;
-  twice?(a: At, st: Stage): void;
-  /** Enter. */
-  finish?(): void;
-}
 
 const S = useDrawn.getState;
 const mpp = () => S().mpp;
@@ -249,7 +233,7 @@ const river = line(
 );
 const road = line(
   () => say('Road'),
-  () => ({ kind: 'road', width: 6, wind: S().hand.roadWind }),
+  () => ({ kind: 'road', width: S().hand.roadM, wind: S().hand.roadWind }),
 );
 const border = line(
   () => say('Border'),
@@ -264,23 +248,41 @@ const place: Tool = (() => {
   return {
     down(a) {
       from = a;
+      if (S().sketch) useDrawn.setState({ line: [[a.x, a.y]] });
     },
     drag(a) {
+      // (its ground is drawn round with the button held, of any shape)
+      if (S().sketch) {
+        const had = S().line ?? [];
+        const l = had[had.length - 1];
+        if (!l || Math.hypot(a.x - l[0], a.y - l[1]) > 3 * mpp()) useDrawn.setState({ line: [...had, [a.x, a.y]] });
+        return;
+      }
       if (!from || Math.hypot(a.sx - from.sx, a.sy - from.sy) < 8) return;
       useDrawn.setState({ frame: { x0: Math.min(a.x, from.x), y0: Math.min(a.y, from.y), x1: Math.max(a.x, from.x), y1: Math.max(a.y, from.y) } });
     },
     up(a) {
-      const f = S().frame;
-      const { hand } = S();
-      useDrawn.setState({ frame: null });
       from = null;
-      const side = placeSide(hand.place, hand.placeSize);
+      if (S().sketch) {
+        const stroke = S().line;
+        useDrawn.setState({ line: null });
+        if (stroke?.length) addOutline(stroke);
+        return;
+      }
+      const f = S().frame;
+      useDrawn.setState({ frame: null });
+      const side = placeSide(S().wish);
       // (a frame drawn from afar may be a country broad: a settlement in it is as large as settlements are)
       if (f && f.x1 - f.x0 > 120 && f.y1 - f.y0 > 120) {
         const w = Math.min(f.x1 - f.x0, side * 2);
         const h = Math.min(f.y1 - f.y0, side * 2);
-        void addPlace((f.x0 + f.x1 - w) / 2, (f.y0 + f.y1 - h) / 2, w, h);
-      } else void addPlace(a.x - side / 2, a.y - side / 2, side, side);
+        const [x, y] = [(f.x0 + f.x1) / 2, (f.y0 + f.y1) / 2];
+        void tryAt([x, y], { x0: x - w / 2, y0: y - h / 2, x1: x + w / 2, y1: y + h / 2 });
+      } else void tryAt([a.x, a.y]);
+    },
+    finish() {
+      if (S().sketch) planSketch();
+      else keepPlan();
     },
   };
 })();
@@ -306,8 +308,8 @@ const inside = (p: Pt, ring: Pt[]): boolean => {
   return is;
 };
 
-/** What lies under a point of the screen, the uppermost first: names, drawings, settlements, lines. */
-export function pickAt(st: Stage, a: At): Pick | null {
+/** What lies under a point of the screen, the uppermost first: names, drawings, settlements, lines. `only`: not the settlements. */
+export function pickAt(st: Stage, a: At, only = false): Pick | null {
   const { doc } = S();
   if (!doc) return null;
   const on = (kind: 'stamp' | 'label' | 'place', id: string) => {
@@ -328,6 +330,7 @@ export function pickAt(st: Stage, a: At): Pick | null {
   }
   // (a road through a town is picked before the town)
   if (line) return { kind: 'line', id: line.id };
+  if (only) return null;
   for (const id in doc.places) if (on('place', id)) return { kind: 'place', id };
   return null;
 }
@@ -337,6 +340,31 @@ const select: Tool = (() => {
   let was: DrawnDoc | null = null;
   let point = -1;
   let panning = false;
+  /** Near enough to see houses, a click picks them; what is picked already is carried with a drag, the rest of a town moves the map. */
+  const built = (a: At): boolean => {
+    const { build: h, mpp: m, setBuild, pick } = S();
+    if (1 / m < HOUSES_FROM) return false;
+    const over = pick && pick.kind !== 'place' && pickAt(session.stage!, a);
+    const house = over ? null : houseAt(a);
+    if (house) {
+      const mine = h.picked.some((r) => r.id === house.b.id);
+      pressHouse(a, house);
+      if (!mine && !a.shift) letGo();
+      panning = !mine;
+    } else {
+      const plot = pickAt(session.stage!, a, true) ? null : plotAt(a.x, a.y);
+      if (!plot) {
+        if (h.picked.length || h.plot) setBuild({ picked: [], plot: null });
+        return false;
+      }
+      const mine = h.plot?.id === plot.p.id;
+      pressPlot(a, plot);
+      if (!mine) letGo();
+      panning = !mine;
+    }
+    useDrawn.setState({ pick: null });
+    return true;
+  };
   return {
     down(a, st) {
       const { pick, doc } = S();
@@ -352,6 +380,7 @@ const select: Tool = (() => {
         });
         if (point >= 0) return;
       }
+      if (built(a)) return;
       const p = pickAt(st, a);
       useDrawn.setState({ pick: p });
       // (empty ground, or a town come near: the map itself is moved)
@@ -365,6 +394,7 @@ const select: Tool = (() => {
         from = a;
         return;
       }
+      if (carry(a)) return;
       const { pick } = S();
       if (!pick || (Math.hypot(a.sx - from.sx, a.sy - from.sy) < 4 && !S().before)) return;
       const d0 = was;
@@ -375,15 +405,21 @@ const select: Tool = (() => {
       } else S().live(() => movedThing(d0, pick, a.x - at.x, a.y - at.y));
     },
     up() {
-      S().commit(say('Move'));
+      if (!letGo()) S().commit(say('Move'));
       from = null;
+    },
+    escape() {
+      const { build: h, setBuild } = S();
+      if (!h.picked.length && !h.plot) return false;
+      setBuild({ picked: [], plot: null });
+      return true;
     },
     twice(a, st) {
       const { pick, doc } = S();
       if (!doc) return;
       if (pick?.kind === 'place') {
         const p = doc.places[pick.id];
-        st.fit({ x0: p.x, y0: p.y, x1: p.x + p.w, y1: p.y + p.h });
+        st.fly(coreBox(p));
         return;
       }
       if (pick?.kind !== 'line') return;
@@ -420,4 +456,4 @@ const measure: Tool = {
   },
 };
 
-export const DRAWN_TOOLS: Record<DrawnTool, Tool> = { select, pan, erase, measure, land: ground('land'), water: ground('water'), mountains, river, biome, road, border, place, stamp, label };
+export const DRAWN_TOOLS: Record<DrawnTool, Tool> = { select, pan, erase, measure, land: ground('land'), water: ground('water'), mountains, river, biome, road, border, place, build, stamp, label };

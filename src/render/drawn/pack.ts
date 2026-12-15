@@ -9,7 +9,7 @@ import type { DrawnStyleId } from '../../model/drawn/types';
  */
 
 export interface PackRole {
-  group: 'land' | 'plants' | 'places' | 'marks';
+  group: 'land' | 'plants' | 'places' | 'small' | 'marks';
   heightM: number;
   foot: number;
   flat?: boolean;

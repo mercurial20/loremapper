@@ -10,7 +10,7 @@ import { useEditor } from '../../../store/editorStore';
 import { Hint, Select, Slider } from '../../controls/controls';
 
 /** What a plot may be, as the tool names it. */
-const USES: { value: PlotUse; label: string }[] = [
+export const PLOT_USES: { value: PlotUse; label: string }[] = [
   { value: 'garden', label: N_('Kitchen garden') },
   { value: 'orchard', label: N_('Orchard') },
   { value: 'pen', label: N_('Pen') },
@@ -32,16 +32,16 @@ const USES: { value: PlotUse; label: string }[] = [
 ];
 const CROPS = [N_('Ripe grain'), N_('Ploughland'), N_('Fallow'), N_('Young corn'), N_('Stubble'), N_('Hay meadow')];
 
-type PlotShape = Omit<Plot, 'id' | 'x' | 'y' | 'house' | 'set'>;
+export type PlotShape = Omit<Plot, 'id' | 'x' | 'y' | 'house' | 'set'>;
 
 /** A plot's use, its crop where it is a field strip, its size and its turn: `cur` as it is, `change` a setting changed (`key` tells the changes that are one step of the history). */
-function PlotShapeFields({ cur, change, uses = true }: { cur: PlotShape; change: (patch: Partial<PlotShape>, key: string) => void; uses?: boolean }) {
+export function PlotShapeFields({ cur, change, uses = true }: { cur: PlotShape; change: (patch: Partial<PlotShape>, key: string) => void; uses?: boolean }) {
   const { t } = useTranslation();
   const m = (v: number) => `${formatNumber(v, v < 10 ? 1 : 0)} ${t('m')}`;
   const deg = (((cur.rot * 180) / Math.PI) % 180 + 180) % 180;
   return (
     <>
-      {uses && <Select<PlotUse> label={t('Use')} value={cur.use} options={USES.map((u) => ({ value: u.value, label: t(u.label) }))} onChange={(use) => change({ use }, 'use')} />}
+      {uses && <Select<PlotUse> label={t('Use')} value={cur.use} options={PLOT_USES.map((u) => ({ value: u.value, label: t(u.label) }))} onChange={(use) => change({ use }, 'use')} />}
       {cur.use === 'strip' && <Select label={t('Crop')} value={String(cur.crop ?? 0)} options={CROPS.map((c, i) => ({ value: String(i), label: t(c) }))} onChange={(v) => change({ crop: Number(v) }, 'crop')} />}
       <Slider label={t('Length')} value={cur.w} min={2} max={260} step={0.5} log format={m} onChange={(w) => change({ w }, 'w')} />
       <Slider label={t('Depth')} value={cur.d} min={2} max={260} step={0.5} log format={m} onChange={(d) => change({ d }, 'd')} />
@@ -102,7 +102,7 @@ export function PlotOptions() {
     <>
       <Hint>{inHand ? t('In hand: each click on open ground of a place lays a plot like this (Alt + click: over another plot), until you press Esc. A click on a plot picks it.') : t('Nothing in hand: choose a use below to lay plots of it, or click a plot on the map to pick it.')}</Hint>
       <div className="chip-row" role="listbox" aria-label={t('Use')}>
-        {USES.map((u) => {
+        {PLOT_USES.map((u) => {
           const on = inHand && shape.use === u.value;
           return (
             <button key={u.value} type="button" role="option" aria-selected={on} className={'chip' + (on ? ' on' : '')} onClick={() => set({ plotShape: { ...shape, use: u.value }, plotInHand: true })}>

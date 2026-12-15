@@ -1,17 +1,19 @@
 import { biomeOf, SOFTNESS, worldBiome } from '../../model/drawn/biomes';
 import { coverField, groundField, readField, type Lattice } from '../../model/drawn/fields';
 import { wayOf } from '../../model/drawn/lines';
-import type { DrawnDoc, DrawnPlace, Pt } from '../../model/drawn/types';
-import type { Building } from '../../model/buildings';
+import { FLAT, roadsIn } from '../../model/drawn/places';
+import type { DrawnDoc, DrawnLine, DrawnPlace, Pt } from '../../model/drawn/types';
 import { planSettlement } from '../../model/planSettlement';
-import { FAITH_OF } from '../../model/styles';
+import { styleOf } from '../../model/styles';
+import { drawnAny, drawnGround } from '../../model/territory';
 import { planFields } from '../../model/village';
-import type { VillageEnv } from '../../model/villageStreets';
+import { lineOf, type VillageEnv } from '../../model/villageStreets';
 
 /*
  * Lays out a settlement on a drawn map. It is the planner of the world's maps, told that the
  * ground is level and a metre is a cell: where the shore runs, which biomes lie about and what
- * roads come by it reads from what was drawn.
+ * roads come by it reads from what was drawn. All that a world's map lets one choose (its size,
+ * its people and faith, its fields, the ground drawn for it) is chosen here alike.
  */
 
 export interface PlanAsk {
@@ -19,13 +21,21 @@ export interface PlanAsk {
   doc: DrawnDoc;
   place: DrawnPlace;
 }
+/** Why there is no plan: no dry land, no room in the ground drawn, a mark of a town's part too far from it. */
+export type PlanRefusal = 'water' | 'room' | 'ground' | 'centre' | 'harbour';
 export interface PlanAnswer {
   id: number;
-  plan: Pick<DrawnPlace, 'buildings' | 'plots' | 'streets'> | null;
+  plan: { place: DrawnPlace; streets: DrawnLine[] } | null;
+  refused?: PlanRefusal;
   error?: string;
 }
 
-function plan({ doc, place }: PlanAsk): PlanAnswer['plan'] {
+/** What lies within this of its middle tells what a settlement lives by, metres. */
+const ABOUT_M = 800;
+/** Houses keep so far off the open water's edge, metres: what high water covers (quays and boathouses stand there). */
+const SHORE_M = 7;
+
+function plan({ doc, place }: PlanAsk): Pick<PlanAnswer, 'plan' | 'refused'> {
   const step = Math.max(2, Math.min(8, Math.max(place.w, place.h) / 700));
   const g: Lattice = { x0: place.x - 60, y0: place.y - 60, step, nx: Math.ceil((place.w + 120) / step) + 1, ny: Math.ceil((place.h + 120) / step) + 1 };
   const ground = groundField(doc, g, { reach: 60, riverFrom: 2 });
@@ -44,21 +54,37 @@ function plan({ doc, place }: PlanAsk): PlanAnswer['plan'] {
     });
     return at < 0 ? 'grass' : kinds[at];
   };
-  const inPlace = (x: number, y: number) => x > place.x + 6 && y > place.y + 6 && x < place.x + place.w - 6 && y < place.y + place.h - 6;
+  const within = (x: number, y: number) => x > place.x + 6 && y > place.y + 6 && x < place.x + place.w - 6 && y < place.y + place.h - 6 && x > 0 && y > 0 && x < doc.w && y < doc.h;
 
-  // what lies about it, on a coarse lattice
+  // ---- its ground as it was drawn by hand, if it was
+  const drawn = place.ground && drawnAny(place.ground) ? drawnGround(place.ground, FLAT, within, (x, y) => !wetAt(x, y)) : null;
+  if (drawn && place.ground!.built.length && !drawn.parts.length) return { plan: null, refused: 'ground' };
+  if (drawn?.away && place.what === 'town') return { plan: null, refused: drawn.away };
+
+  // ---- its middle: where it was set, or the dry ground nearest there with dry ground about it
+  const mid: Pt = (place.what === 'town' && place.ground?.centre) || drawn?.parts[0]?.heart || place.at || [place.x + place.w / 2, place.y + place.h / 2];
+  const roomy = (x: number, y: number) => within(x, y) && !wetAt(x, y) && [0, 1, 2, 3, 4, 5].every((k) => !wetAt(x + Math.cos(k) * 30, y + Math.sin(k) * 30));
+  let centre: Pt | null = drawn?.parts.length || roomy(...mid) ? mid : null;
+  for (let r = 15, far = Math.max(place.w, place.h); !centre && r < far; r += 15)
+    for (let k = 0, n = Math.ceil(r / 4); !centre && k < n; k++) {
+      const a = (k / n) * 2 * Math.PI;
+      const q: Pt = [mid[0] + Math.cos(a) * r, mid[1] + Math.sin(a) * r];
+      if (roomy(...q)) centre = q;
+    }
+  if (!centre) return { plan: null, refused: 'water' };
+  const [cx, cy] = centre;
+
+  // ---- what lies about it, on a coarse lattice
   const land: Record<string, number> = {};
-  const mid: Pt = [place.x + place.w / 2, place.y + place.h / 2];
   let wet = 0;
   let dry = 0;
   let still = Infinity;
-  let centre: Pt | null = null;
-  let near = Infinity;
-  for (let j = 0; j < 40; j++)
-    for (let i = 0; i < 40; i++) {
-      const x = place.x + ((i + 0.5) / 40) * place.w;
-      const y = place.y + ((j + 0.5) / 40) * place.h;
-      const d = Math.hypot(x - mid[0], y - mid[1]);
+  for (let j = -20; j <= 20; j++)
+    for (let i = -20; i <= 20; i++) {
+      const x = cx + (i / 20) * ABOUT_M;
+      const y = cy + (j / 20) * ABOUT_M;
+      const d = Math.hypot(x - cx, y - cy);
+      if (d > ABOUT_M || !within(x, y)) continue;
       if (wetAt(x, y)) {
         wet++;
         still = Math.min(still, d);
@@ -66,54 +92,56 @@ function plan({ doc, place }: PlanAsk): PlanAnswer['plan'] {
         dry++;
         const b = biomeAt(x, y);
         land[b] = (land[b] ?? 0) + 1;
-        // (its middle: dry ground nearest the frame's middle, with dry ground about it)
-        if (d < near && [0, 1, 2, 3, 4, 5].every((k) => !wetAt(x + Math.cos(k) * 45, y + Math.sin(k) * 45))) {
-          near = d;
-          centre = [x, y];
-        }
       }
     }
-  if (!centre) return null;
   for (const b in land) land[b] /= dry;
-
-  const roads: VillageEnv['roads'] = [];
-  let river = Infinity;
   const box = { x0: place.x, y0: place.y, x1: place.x + place.w, y1: place.y + place.h };
-  for (const l of Object.values(doc.lines)) {
-    if (l.kind === 'border') continue;
-    for (const run of wayOf(l, box, 12) ?? []) {
-      if (l.kind === 'road') roads.push({ id: l.id, pts: run.pts, halfM: Math.min(6, l.width / 2) });
-      else for (const p of run.pts) river = Math.min(river, Math.hypot(p[0] - centre[0], p[1] - centre[1]));
-    }
-  }
-  const others = Object.values(doc.places).filter((p) => p.id !== place.id);
-  const buildings: Building[] = others.flatMap((p) => p.buildings).filter((b) => inPlace(b.x, b.y));
+  let river = Infinity;
+  for (const l of Object.values(doc.lines)) if (l.kind === 'river') for (const run of wayOf(l, box, 12) ?? []) for (const p of run.pts) river = Math.min(river, Math.hypot(p[0] - cx, p[1] - cy));
+  const about: NonNullable<VillageEnv['about']> = { land, wet: wet / Math.max(1, wet + dry), riverM: river, stillM: still, slope: 0, reliefM: 0 };
+
+  const others = Object.values(doc.places).filter((p) => p.id !== place.id && p.x < box.x1 + 1500 && p.x + p.w > box.x0 - 1500 && p.y < box.y1 + 1500 && p.y + p.h > box.y0 - 1500);
+  const roads = roadsIn(doc, box, place.id);
   let n = 0;
   const env: VillageEnv = {
     centre,
-    scale: { mx: 1, my: 1 },
+    scale: FLAT,
     seed: `${place.id}-${place.seed}`,
     groundAt: () => 0,
     wetAt,
-    inPlace,
+    floodAt: (x, y) => {
+      const d = readField(ground, g, x, y);
+      return d >= 0 && d < SHORE_M;
+    },
+    inPlace: drawn?.inPlace ?? within,
     roads,
-    buildings,
-    newId: () => `${place.id.slice(0, 8)}-${n++}`,
-    about: { land, wet: wet / 1600, riverM: river, stillM: still, slope: 0, reliefM: 0 },
+    buildings: others.flatMap((p) => p.buildings),
+    fields: others.flatMap((p) => p.plots.filter((q) => q.use === 'strip')),
+    newId: () => `${place.id}.${n++}`,
+    about,
     biomeAt,
-    size: place.size,
-    style: { culture: place.culture, faith: FAITH_OF[place.culture] },
+    ...(place.form === 'auto' ? {} : { form: place.form }),
+    ...(place.what === 'town' ? { size: place.size, ...(place.farms ? {} : { country: false }) } : {}),
+    ...(place.walls === 'auto' ? {} : { walls: place.walls === 'yes' }),
+    style: styleOf(about, place.culture === 'auto' ? undefined : place.culture, place.faith === 'auto' ? undefined : place.faith),
+    drawn: drawn ?? undefined,
   };
   const made = planSettlement(place.what, env);
-  if (!made) return null;
-  const { strips } = planFields(env, made, [...roads, ...made.streets.map((s) => ({ id: s.id, pts: s.points, halfM: s.widthM / 2 }))]);
-  return { buildings: made.buildings, plots: [...strips, ...made.plots], streets: made.streets.map((s) => ({ pts: s.points, width: s.widthM, main: s.main })) };
+  if (!made) return { plan: null, refused: drawn ? 'room' : 'water' };
+  const { strips } = planFields(env, made, [...roads, ...made.streets.map((s) => lineOf(s, FLAT))]);
+  const paved = place.what === 'town' && env.style?.culture !== 'nomad';
+  return {
+    plan: {
+      place: { ...place, at: centre, buildings: made.buildings, plots: [...strips, ...made.plots] },
+      streets: made.streets.map((s, i) => ({ id: `${place.id}.s${i}`, kind: 'road', pts: s.points, width: s.widthM, wind: 0, place: place.id, main: s.main, ...(paved ? { paved } : {}) })),
+    },
+  };
 }
 
 self.onmessage = (e: MessageEvent<PlanAsk>) => {
-  const answer: PlanAnswer = { id: e.data.id, plan: null };
+  let answer: PlanAnswer = { id: e.data.id, plan: null };
   try {
-    answer.plan = plan(e.data);
+    answer = { id: e.data.id, ...plan(e.data) };
   } catch (err) {
     answer.error = err instanceof Error ? (err.stack ?? err.message) : String(err);
   }

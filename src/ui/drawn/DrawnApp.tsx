@@ -1,8 +1,10 @@
 import { ChevronDown, Download, Keyboard, Maximize, Minus, Plus, Redo2, Undo2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { formatArea, formatLength, KM_PER_MI } from '../../core/units';
+import { duplicateBuilt, nudge, removeBuilt, turnInHand } from '../../editor/drawn/build';
 import { duplicatePicked, removePicked } from '../../editor/drawn/edit';
 import { session } from '../../editor/drawn/session';
+import { dropPlan, sketchGround } from '../../editor/drawn/settle';
 import { useSay } from '../../i18n/drawn';
 import { DRAWN_STYLES } from '../../render/drawn/styles';
 import type { DrawnStyleId } from '../../model/drawn/types';
@@ -19,6 +21,7 @@ import { Canvas } from './Canvas';
 import { DrawnDialogs } from './Dialogs';
 import { Inspector } from './Inspector';
 import { Panel, Rail } from './Panel';
+import { PlaceBar } from './PlaceBar';
 import { TOOL_DEFS } from './toolDefs';
 
 /** The page of a drawn map: the same bars and panels as a world's map has, with what a drawing needs in them. */
@@ -171,6 +174,10 @@ function Notice() {
 
 const BY_KEY = Object.fromEntries(Object.values(TOOL_DEFS).map((d) => [`Key${d.key}`, d.id])) as Record<string, DrawnTool>;
 
+const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+/** The keys , and . turn what is picked or in hand by so much. */
+const TURNS: Record<string, number> = { Comma: -Math.PI / 36, Period: Math.PI / 36 };
+
 /** The keys, told by their place on the keyboard, so they are the same whatever letters it types. */
 function useKeys() {
   useEffect(() => {
@@ -188,21 +195,34 @@ function useKeys() {
           s.redo();
         } else if (e.code === 'KeyD') {
           e.preventDefault();
-          duplicatePicked();
+          if (!duplicateBuilt()) duplicatePicked();
         }
         return;
       }
       if (e.altKey) return;
       const st = session.stage;
+      const builds = s.tool === 'build' || s.build.picked.length > 0 || !!s.build.plot;
       const size = (k: number) => s.setHand({ brushPx: Math.max(4, Math.min(260, s.hand.brushPx * k)) });
       if (e.code === 'BracketLeft') size(1 / 1.18);
       else if (e.code === 'BracketRight') size(1.18);
       else if (e.code === 'Escape') {
         if (s.before) s.cancel();
-        s.set({ line: null, frame: null, measure: null, pick: null });
+        // (one thing at a time: the line being drawn, then the plan or its ground, then what is picked)
+        if (s.line || s.frame || s.measure) s.set({ line: null, frame: null, measure: null });
+        else if (s.sketch) sketchGround(false);
+        else if (s.trial || s.busy) dropPlan();
+        else if (!DRAWN_TOOLS[s.tool].escape?.()) s.set({ pick: null });
       } else if (e.code === 'Enter') DRAWN_TOOLS[s.tool].finish?.();
       else if (e.code === 'Backspace' && s.line?.length) s.set({ line: s.line.slice(0, -1) });
-      else if (e.code === 'Delete' || e.code === 'Backspace') removePicked();
+      else if (e.code === 'Delete' || e.code === 'Backspace') {
+        if (!removeBuilt()) removePicked();
+      } else if (ARROWS[e.code]) {
+        // (what is picked goes by a metre, with Shift by a tenth; else the map moves)
+        const [x, y] = ARROWS[e.code];
+        const m = e.shiftKey ? 0.1 : 1;
+        if (!nudge(x * m, y * m)) st?.pan(-x * 80, -y * 80);
+      } else if (builds && TURNS[e.code]) turnInHand(TURNS[e.code] * (e.shiftKey ? 0.2 : 1));
+      else if (builds && e.code === 'KeyR') turnInHand(Math.PI / 2);
       else if (e.code === 'Digit0') st?.fit();
       else if (e.code === 'Equal' || e.code === 'NumpadAdd') st?.zoom(0.6);
       else if (e.code === 'Minus' || e.code === 'NumpadSubtract') st?.zoom(1.67);
@@ -224,9 +244,10 @@ export default function DrawnApp({ id }: { id: string }) {
   const open = useDrawn((s) => s.panelOpen);
   const pick = useDrawn((s) => s.pick);
   const ready = useDrawn((s) => s.packs > 0);
+  const built = useDrawn((s) => s.tool === 'select' && (s.build.picked.length > 0 || !!s.build.plot));
   useKeys();
   return (
-    <div className={'app drawn' + (pick ? ' inspecting' : '')}>
+    <div className={'app drawn' + (pick || built ? ' inspecting' : '')}>
       <ErrorBoundary label={say('Top bar')}>
         <TopBar />
       </ErrorBoundary>
@@ -254,6 +275,9 @@ export default function DrawnApp({ id }: { id: string }) {
             </button>
           </div>
           <Notice />
+          <ErrorBoundary label={say('Tools')}>
+            <PlaceBar />
+          </ErrorBoundary>
           <ErrorBoundary label={say('Properties')}>
             <Inspector />
           </ErrorBoundary>

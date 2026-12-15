@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { session } from '../../editor/drawn/session';
 import { useDrawn, type DrawnTool } from '../../store/drawn';
-import { DRAWN_TOOLS, type At } from '../../tools/drawn/tools';
+import type { At } from '../../tools/drawn/tool';
+import { DRAWN_TOOLS } from '../../tools/drawn/tools';
 
 const CURSOR: Partial<Record<DrawnTool, string>> = { select: 'default', pan: 'grab' };
 
@@ -21,7 +22,7 @@ export function Canvas({ id, onMissing }: { id: string; onMissing: () => void })
       const sx = e.clientX - r.left;
       const sy = e.clientY - r.top;
       const [x, y] = session.stage?.toMap(sx, sy) ?? [0, 0];
-      return { x, y, sx, sy, shift: e.shiftKey, alt: e.altKey };
+      return { x, y, sx, sy, shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey || e.metaKey };
     };
     const down = (e: PointerEvent) => {
       const st = session.stage;
@@ -73,7 +74,7 @@ export function Canvas({ id, onMissing }: { id: string; onMissing: () => void })
         const all = e.getCoalescedEvents?.() ?? [];
         const t = DRAWN_TOOLS[useDrawn.getState().tool];
         for (const q of all.length > 1 ? all : [e]) t.drag?.(at(q), st);
-      }
+      } else if (e.pointerType !== 'touch') DRAWN_TOOLS[useDrawn.getState().tool].hover?.(a, st);
     };
     const up = (e: PointerEvent) => {
       const st = session.stage;
@@ -90,12 +91,15 @@ export function Canvas({ id, onMissing }: { id: string; onMissing: () => void })
     const leave = () => {
       if (!session.stage) return;
       session.stage.pointer = null;
+      DRAWN_TOOLS[useDrawn.getState().tool].leave?.();
       session.stage.invalidate();
       useDrawn.setState({ cursor: null });
     };
     const twice = (e: MouseEvent) => session.stage && DRAWN_TOOLS[useDrawn.getState().tool].twice?.(at(e), session.stage);
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
+      // (with Shift it turns what is in hand; the system may tell such a wheel as one that goes sideways)
+      if (e.shiftKey && DRAWN_TOOLS[useDrawn.getState().tool].wheel?.(e.deltaY || e.deltaX)) return;
       const r = el.getBoundingClientRect();
       const unit = e.deltaMode === 1 ? 30 : 1;
       // (a pinch on a trackpad comes as a wheel with Ctrl, in small steps)

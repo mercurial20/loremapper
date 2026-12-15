@@ -419,3 +419,10 @@
 .dm-h + .hint {
   margin: 0;
 }
+
+.dm-turn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}

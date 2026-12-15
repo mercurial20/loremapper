@@ -27,12 +27,13 @@ const whole: BuildingPart = { u: 0, v: 0, w: 1, d: 1, storeys: 0, roof: 'gable' 
 const SPIRES = new Set(['church', 'townhall', 'chapel', 'monastery', 'lighthouse']);
 
 const shades = new Map<string, string>();
-/** A colour lit by `k`: 1 as it is, less darker, more lighter. */
-function lit(color: string, k: number): string {
+/** A colour (#rrggbb, or what this gave) lit by `k`: 1 as it is, less darker, more lighter. */
+export function lit(color: string, k: number): string {
   const key = color + k.toFixed(2);
   let c = shades.get(key);
   if (!c) {
-    const v = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+    // (a colour already lit may be lit again)
+    const v = color[0] === '#' ? [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16)) : color.match(/\d+/g)!.map(Number);
     // (shade goes towards brown, light towards cream, as a wash does)
     const to = k < 1 ? [58, 36, 22] : [255, 246, 220];
     const a = Math.min(0.85, Math.abs(1 - k));
@@ -109,6 +110,72 @@ export function drawBuilding(ctx: Ctx, b: Building, o: HouseView) {
   });
   parts.sort((a, c) => a.front - c.front);
 
+  /** A door's planks, or a window's bars and shutters, seen from near. */
+  const opening = (q: [number, number][], door: boolean) => {
+    const on = (t: number, v: number): [number, number] => [q[0][0] + (q[1][0] - q[0][0]) * t, q[0][1] + (q[1][1] - q[0][1]) * t + (q[3][1] - q[0][1]) * v];
+    const quad = (a: number, c: number, v0: number, v1: number) => trace([on(a, v0), on(c, v0), on(c, v1), on(a, v1)]);
+    const was = ctx.globalAlpha;
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = Math.max(0.6 * u, ink * 0.5);
+    ctx.fillStyle = lit(style.walls.shade, door ? 0.62 : 0.74);
+    if (door) {
+      quad(0.08, 0.92, 0, 0.95);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      for (const t of [0.3, 0.5, 0.7]) {
+        ctx.moveTo(...on(t, 0));
+        ctx.lineTo(...on(t, 0.95));
+      }
+      ctx.stroke();
+    } else {
+      for (const [a, c] of [[-0.55, -0.05], [1.05, 1.55]]) {
+        quad(a, c, -0.04, 1.04);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.strokeStyle = style.walls.light;
+      ctx.beginPath();
+      ctx.moveTo(...on(0.5, 0));
+      ctx.lineTo(...on(0.5, 1));
+      ctx.moveTo(...on(0, 0.5));
+      ctx.lineTo(...on(1, 0.5));
+      ctx.stroke();
+      ctx.strokeStyle = style.ink;
+    }
+    ctx.lineWidth = ink;
+    ctx.globalAlpha = was;
+    ctx.fillStyle = lit(style.ink, 1.08);
+  };
+  /** A wall's footing of stone, and the timbers of an upper storey. */
+  const frame = (a: [number, number], c: [number, number], sh: number, storeys: number, lm: number, timber: boolean) => {
+    const on = (t: number, z: number): [number, number] => [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t - z];
+    ctx.lineWidth = ink * 0.6;
+    ctx.globalAlpha = 0.3;
+    ctx.fillStyle = lit(style.walls.shade, 0.7);
+    trace([on(0, 0), on(1, 0), on(1, sh * 0.13), on(0, sh * 0.13)]);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    if (!timber || storeys < 2) return;
+    const n = Math.max(2, Math.round(lm / 1.6));
+    ctx.strokeStyle = lit(style.ink, 1.22);
+    ctx.lineWidth = Math.max(0.8 * u, 0.16 * ppm);
+    ctx.beginPath();
+    for (let f = 1; f < storeys; f++) {
+      for (let k = 0; k <= n; k += Math.max(1, Math.floor(n / Math.max(2, Math.floor(lm / 3.2))))) {
+        ctx.moveTo(...on(k / n, sh * f));
+        ctx.lineTo(...on(k / n, sh * (f + 1)));
+      }
+      ctx.moveTo(...on(0, sh * (f + 0.9)));
+      ctx.lineTo(...on(Math.min(0.5, 1 / n), sh * f));
+      ctx.moveTo(...on(1, sh * (f + 0.9)));
+      ctx.lineTo(...on(1 - Math.min(0.5, 1 / n), sh * f));
+    }
+    ctx.stroke();
+    ctx.strokeStyle = style.ink;
+    ctx.lineWidth = ink;
+  };
+
   const ink = Math.max(0.55 * u, Math.min(1.5 * u, big * 0.022));
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
@@ -117,7 +184,8 @@ export function drawBuilding(ctx: Ctx, b: Building, o: HouseView) {
   ctx.globalAlpha = 0.2;
   for (const q of parts) {
     const len = q.eaves * 0.55 * ppm;
-    const f: [number, number][] = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, c]) => q.put((a * q.along) / 2, (c * q.deep) / 2, 0));
+    const ends = q.round ? Array.from({ length: ROUND_SIDES }, (_, k) => [Math.cos((k / ROUND_SIDES) * 2 * Math.PI), Math.sin((k / ROUND_SIDES) * 2 * Math.PI)]) : [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+    const f: [number, number][] = ends.map(([a, c]) => q.put((a * q.along) / 2, (c * q.deep) / 2, 0));
     for (const s of [0.5, 1]) {
       trace(f.map(([x, y]): [number, number] => [x + len * s, y + len * 0.42 * s]));
       ctx.fill();
@@ -189,8 +257,10 @@ export function drawBuilding(ctx: Ctx, b: Building, o: HouseView) {
               const door = f === 0 && k === Math.floor(bays / 2) && lm > 4;
               trace(door ? spot(t, 1.15, 0, sh * 0.72) : spot(t, 0.8, sh * (f + 0.38), sh * (f + 0.76)));
               ctx.fill();
+              if (sh > 22 * u) opening(door ? spot(t, 1.15, 0, sh * 0.72) : spot(t, 0.8, sh * (f + 0.38), sh * (f + 0.76)), door);
             }
           ctx.globalAlpha = 1;
+          if (sh > 14 * u) frame(s.a, s.c, sh, storeys, lm, cover !== 'slate' && cover !== 'clay' && cover !== 'plaster');
           // (an upper storey's beam)
           if (storeys > 1 && cover !== 'slate' && sh > 5 * u) {
             ctx.globalAlpha = 0.5;
@@ -347,7 +417,8 @@ export function drawBuilding(ctx: Ctx, b: Building, o: HouseView) {
         const r0 = f.s[f.s.length - 1];
         const r1 = f.s.length === 4 ? f.s[2] : r0;
         const len = Math.hypot(e1[0] - e0[0], e1[1] - e0[1]);
-        const m = Math.min(26, Math.round(len / (3.4 * u)));
+        // (as many as there are, or as there is room for)
+        const m = Math.min(Math.max(26, Math.round(len / ppm / (cover === 'thatch' ? 0.3 : 0.4))), Math.round(len / (3.4 * u)));
         ctx.globalAlpha = cover === 'thatch' ? 0.34 : 0.27;
         ctx.lineWidth = Math.max(0.4 * u, ink * 0.55);
         ctx.beginPath();
@@ -362,8 +433,8 @@ export function drawBuilding(ctx: Ctx, b: Building, o: HouseView) {
           ctx.lineTo(ex + (qx - ex) * 0.94, ey + (qy - ey) * 0.94);
         }
         if (cover !== 'thatch' && big > 40 * u)
-          for (let k = 1; k < 4; k++) {
-            const t = k / 4;
+          for (let k = 1, rows = Math.max(4, Math.min(Math.round(half / 0.42), Math.round(Math.hypot(r0[0] - e0[0], r0[1] - e0[1]) / (4 * u)))); k < rows; k++) {
+            const t = k / rows;
             ctx.moveTo(e0[0] + (r0[0] - e0[0]) * t, e0[1] + (r0[1] - e0[1]) * t);
             ctx.lineTo(e1[0] + (r1[0] - e1[0]) * t, e1[1] + (r1[1] - e1[1]) * t);
           }
@@ -372,6 +443,27 @@ export function drawBuilding(ctx: Ctx, b: Building, o: HouseView) {
         ctx.lineWidth = ink;
         trace(f.s);
       }
+      ctx.stroke();
+    }
+    if (!spire && !tent && !kind && big > 16 * u && along > 5 && cover !== 'shingle') {
+      // (a chimney by the ridge, on the side its tone says)
+      const side = tone % 2 ? -1 : 1;
+      const x = side * Math.max(0, rx - 1.4);
+      const [w2, d2, t0, t1] = [0.42, 0.42, z - 0.5, z + 1.1];
+      const top: [number, number][] = [put(x - w2, -d2, t1), put(x + w2, -d2, t1), put(x + w2, d2, t1), put(x - w2, d2, t1)];
+      const low: [number, number][] = [put(x - w2, -d2, t0), put(x + w2, -d2, t0), put(x + w2, d2, t0), put(x - w2, d2, t0)];
+      ctx.fillStyle = lit(style.walls.shade, 0.86);
+      for (let i = 0; i < 4; i++) {
+        const k = (i + 1) % 4;
+        // (the sides that look down the sheet)
+        if ((top[k][0] - top[i][0]) * (low[i][1] - top[i][1]) >= 0) continue;
+        trace([top[i], top[k], low[k], low[i]]);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.fillStyle = lit(style.ink, 1.12);
+      trace(top);
+      ctx.fill();
       ctx.stroke();
     }
     if (spire && b.kind !== 'townhall' && big > 12 * u) {

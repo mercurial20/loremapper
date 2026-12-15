@@ -5,6 +5,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { BUILT, DECOR } from './built.mjs';
 import { broadleaf, bush, cactus, conifer, deadTree, grass, hill, mountain, palm, rock, volcano } from './nature.mjs';
+import { SMALL } from './small.mjs';
 import { textures } from './textures.mjs';
 
 const dir = 'public/drawn/chronicle';
@@ -12,6 +13,7 @@ rmSync(dir, { recursive: true, force: true });
 mkdirSync(`${dir}/textures`, { recursive: true });
 
 // role: [its group in the library, how many variants, its true height in metres, the drawing]
+// (a fifth word: it lies on the sheet and does not stand)
 const ROLES = {
   mountain: ['land', 8, 1800, (s) => mountain(s, 'rock')],
   peak: ['land', 5, 3200, (s) => mountain(s, 'snow')],
@@ -53,11 +55,12 @@ const ROLES = {
   compass: ['marks', 1, 1000, DECOR.compass],
   battle: ['marks', 1, 100, DECOR.battle],
   anchor: ['marks', 1, 100, DECOR.anchor],
+  ...Object.fromEntries(Object.entries(SMALL).map(([id, o]) => [id, ['small', ...o]])),
 };
 
 const roles = {};
 let seed = 11;
-for (const [id, [group, count, heightM, draw]] of Object.entries(ROLES)) {
+for (const [id, [group, count, heightM, draw, flat]] of Object.entries(ROLES)) {
   const files = [];
   let foot = 1;
   for (let i = 0; i < count; i++) {
@@ -68,7 +71,7 @@ for (const [id, [group, count, heightM, draw]] of Object.entries(ROLES)) {
     foot = Math.round(made.foot * 1000) / 1000;
   }
   // (a mark lies on the sheet, the rest stand up on their foot)
-  roles[id] = { group, heightM, foot, ...(group === 'marks' ? { flat: true } : {}), files };
+  roles[id] = { group, heightM, foot, ...(group === 'marks' || flat ? { flat: true } : {}), files };
 }
 const pack = { name: 'The chronicle', light: 'upper left', roles, textures: textures(`${dir}/textures`) };
 writeFileSync(`${dir}/pack.json`, JSON.stringify(pack, null, 1) + '\n');

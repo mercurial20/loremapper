@@ -3,13 +3,15 @@ import { removeBiome } from '../../editor/drawn/edit';
 import { session } from '../../editor/drawn/session';
 import { useSay } from '../../i18n/drawn';
 import { BIOME_PACK } from '../../model/drawn/biomes';
-import type { DrawnBiome, DrawnStyleId } from '../../model/drawn/types';
+import type { DrawnBiome, DrawnStyleId, PlaceMark } from '../../model/drawn/types';
+import { coreBox } from '../../render/drawn/mass';
 import { DRAWN_STYLES } from '../../render/drawn/styles';
-import { placeSide } from '../../render/drawn/Stage';
+import { askFor, placeSide, sketchGround } from '../../editor/drawn/settle';
 import { DRAWN_TASK_TOOLS, useDrawn, type DrawnTool } from '../../store/drawn';
 import { formatLength } from '../../core/units';
 import { useEditor } from '../../store/editorStore';
 import { ColorField, Hint, Segmented, Select, Slider, Toggle } from '../controls/controls';
+import { BuildOptions } from './BuildPanel';
 import { ArtGrid, FileButton, Part } from './common';
 import { useArtName, useLooks, useOnMap, usePlaceWords } from './words';
 import { TASK_DEFS, TOOL_DEFS, UNIVERSAL } from './toolDefs';
@@ -119,6 +121,7 @@ function DrawingsLibrary() {
     { id: 'places', title: say('Places') },
     { id: 'plants', title: say('Plants') },
     { id: 'land', title: say('Mountains and rocks') },
+    { id: 'small', title: say('Small things') },
     { id: 'marks', title: say('Marks and ornaments') },
   ];
   const own = [...session.assets.values()].filter((a) => a.kind === 'drawing');
@@ -151,17 +154,31 @@ function DrawingsLibrary() {
   );
 }
 
+/** What a settlement is asked to be. Changed while its plan is shown, it is laid out anew at once. */
 function PlaceOptions() {
   const say = useSay();
-  const { hand, setHand } = useDrawn();
+  const wish = useDrawn((s) => s.wish);
+  const trial = useDrawn((s) => s.trial);
+  const sketch = useDrawn((s) => s.sketch);
   const units = useEditor((s) => s.units);
   const w = usePlaceWords();
   return (
     <>
-      <Select label={say('What')} value={hand.place} options={w.kinds} onChange={(place) => setHand({ place })} />
-      {hand.place === 'town' && <Segmented value={hand.placeSize} options={w.sizes} onChange={(placeSize) => setHand({ placeSize })} />}
-      <Select label={say('Whose')} value={hand.culture} options={w.cultures} onChange={(culture) => setHand({ culture })} />
-      <Hint>{say('Click the map: the place takes {side} of ground. Or draw its frame. Come nearer to see its streets and houses.', { side: formatLength(placeSide(hand.place, hand.placeSize) / 1000, units) })}</Hint>
+      <Select label={say('What')} value={wish.what} options={w.kinds} onChange={(what) => askFor({ what })} />
+      {wish.what === 'town' && <Select label={say('Size')} value={wish.size} options={w.sizes} onChange={(size) => askFor({ size })} />}
+      {(wish.what === 'town' || wish.what === 'village') && <Select label={say('Its streets')} value={wish.form} options={w.forms[wish.what]} onChange={(form) => askFor({ form })} />}
+      {wish.what === 'town' && <Select label={say('Walls')} value={wish.walls} options={w.walls} onChange={(walls) => askFor({ walls })} />}
+      <Select label={say('People')} value={wish.culture} options={w.cultures} onChange={(culture) => askFor({ culture })} />
+      <Select label={say('Faith')} value={wish.faith} options={w.faiths} onChange={(faith) => askFor({ faith })} />
+      {wish.what === 'town' && <Toggle label={say('Fields and farms')} checked={wish.farms} onChange={(farms) => askFor({ farms })} hint={say('Off: the town alone, its gardens behind its houses')} />}
+      {!trial && !sketch && (
+        <>
+          <button className="btn small" onClick={() => sketchGround(true)}>
+            <Pencil size={13} /> {say('Draw its ground')}
+          </button>
+          <Hint>{say('Click the map where its middle is to be: its plan is shown about there, {side} across with its fields, and nothing is built until you say so.', { side: formatLength(placeSide(wish) / 1000, units) })}</Hint>
+        </>
+      )}
     </>
   );
 }
@@ -182,7 +199,7 @@ function PlaceList() {
               onClick={() => {
                 useDrawn.getState().setTool('select');
                 useDrawn.setState({ pick: { kind: 'place', id: p.id } });
-                session.stage?.fit({ x0: p.x, y0: p.y, x1: p.x + p.w, y1: p.y + p.h });
+                session.stage?.fly(coreBox(p));
               }}
             >
               <b>{p.name}</b>
@@ -200,6 +217,11 @@ function Display() {
   const doc = useDrawn((s) => s.doc)!;
   const { apply, live, commit, set, notify } = useDrawn.getState();
   const view = (p: Partial<typeof doc.view>) => apply(say('Display'), (d) => ({ ...d, view: { ...d.view, ...p } }));
+  const marks: { value: PlaceMark; label: string }[] = [
+    { value: 'drawing', label: say('As drawings') },
+    { value: 'symbol', label: say('As signs') },
+    { value: 'off', label: say('Their own shape only') },
+  ];
   const lay = doc.underlay;
   const under = (p: Partial<NonNullable<typeof lay>>, at = true) => {
     live((d) => (d.underlay ? { ...d, underlay: { ...d.underlay, ...p } } : d));
@@ -227,6 +249,7 @@ function Display() {
         <Toggle label={say('Names')} checked={doc.view.labels} onChange={(labels) => view({ labels })} />
         <Toggle label={say('What grows in biomes')} checked={doc.view.trees} onChange={(trees) => view({ trees })} />
         <Toggle label={say('Borders')} checked={doc.view.borders} onChange={(borders) => view({ borders })} />
+        <Select label={say('Settlements from afar')} value={doc.view.marks} options={marks} onChange={(m) => view({ marks: m })} />
         <div onPointerUp={() => commit(say('Display'))} onKeyUp={() => commit(say('Display'))}>
           <Slider label={say('Houses: from above or from the side')} value={doc.view.tilt} min={0} max={1} step={0.05} format={pct} onChange={(tilt) => live((d) => ({ ...d, view: { ...d.view, tilt } }))} />
         </div>
@@ -272,6 +295,7 @@ function Options({ tool }: { tool: DrawnTool }) {
   const name = useArtName();
   const { hand, setHand } = useDrawn();
   const on = useOnMap();
+  const units = useEditor((s) => s.units);
   const looks = useLooks();
   if (tool === 'land' || tool === 'water')
     return (
@@ -304,9 +328,16 @@ function Options({ tool }: { tool: DrawnTool }) {
         <BiomeGrid />
       </>
     );
-  if (tool === 'road') return <Slider label={say('Winding')} value={hand.roadWind} min={0} max={1} step={0.05} format={pct} onChange={(roadWind) => setHand({ roadWind })} />;
+  if (tool === 'road')
+    return (
+      <>
+        <Slider label={say('Width')} value={hand.roadM} min={1} max={40} log format={(v) => formatLength(v / 1000, units)} onChange={(roadM) => setHand({ roadM })} />
+        <Slider label={say('Winding')} value={hand.roadWind} min={0} max={1} step={0.05} format={pct} onChange={(roadWind) => setHand({ roadWind })} />
+      </>
+    );
   if (tool === 'border') return <ColorField label={say('Colour')} value={hand.borderColor} swatches={['#8c2f24', '#2f5d8c', '#3f7a45', '#8a6a1f', '#6a3d82', '#33312e']} onChange={(borderColor) => setHand({ borderColor })} />;
   if (tool === 'place') return <PlaceOptions />;
+  if (tool === 'build') return <BuildOptions />;
   if (tool === 'stamp')
     return (
       <>

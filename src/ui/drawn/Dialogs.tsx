@@ -161,6 +161,9 @@ function Shortcuts({ onClose }: { onClose: () => void }) {
     ['Enter', say('End a line')],
     ['Esc', say('Drop the line, let go of what is picked')],
     ['Del', say('Delete what is picked')],
+    ['Ctrl D', say('A copy of what is picked')],
+    [', .', say('Turn the building in hand or picked, R by a quarter')],
+    ['← ↑ → ↓', say('Move the picked building by a metre, with Shift by a tenth; else the map')],
     ['Ctrl Z', say('Undo')],
     ['Ctrl Shift Z', say('Redo')],
   ];

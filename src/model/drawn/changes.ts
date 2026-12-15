@@ -1,5 +1,7 @@
 import { lineBox } from './lines';
 import { strokeBox } from './fields';
+import type { Building } from '../buildings';
+import type { Plot } from '../plots';
 import type { Box, DrawnDoc, DrawnLine, DrawnPlace, Stamp } from './types';
 
 /*
@@ -22,6 +24,14 @@ export interface DrawnPatch {
   stamps?: Rows<Stamp>;
   lines?: Rows<DrawnLine>;
   places?: Rows<DrawnPlace>;
+  /** Settlements of which only some houses and plots changed. */
+  built?: Record<string, { head: Omit<DrawnPlace, 'buildings' | 'plots'>; buildings: Few<Building>; plots: Few<Plot> }>;
+}
+
+/** Some rows of a list: those changed in their places, those gone, those new at its end. */
+interface Few<T> {
+  set: T[];
+  drop: string[];
 }
 
 export interface DrawnChange {
@@ -64,14 +74,75 @@ function rows<T>(a: Record<string, T>, b: Record<string, T>, boxOf: (v: T) => Bo
   return out;
 }
 
+const turned = (v: { x: number; y: number; w: number; d: number }, side: number, up: number): Box => {
+  const r = Math.hypot(v.w, v.d) / 2 + side;
+  return { x0: v.x - r, y0: v.y - r - up, x1: v.x + r, y1: v.y + r };
+};
+/** (a house stands up, the tallest towers so far, and its shadow lies beside it) */
+const houseBox = (b: Building) => turned(b, 12, Math.max(b.w, b.d) * 0.6 + b.storeys * 3 + 30);
+const plotBox = (q: Plot) => turned(q, 3, 4);
+
+const applied = <T extends { id: string }>(a: T[], f: Few<T>): T[] => {
+  if (!f.set.length && !f.drop.length) return a;
+  const set = new Map(f.set.map((v) => [v.id, v]));
+  const drop = new Set(f.drop);
+  const out: T[] = [];
+  for (const v of a) {
+    if (drop.has(v.id)) continue;
+    out.push(set.get(v.id) ?? v);
+    set.delete(v.id);
+  }
+  return [...out, ...set.values()];
+};
+
+/** What differs between two lists of a settlement, if few do and the rest stay in their order; null: tell the whole. */
+function few<T extends { id: string }>(a: T[], b: T[], boxOf: (v: T) => Box, boxes: Box[]): Few<T> | null {
+  if (a === b) return { set: [], drop: [] };
+  const was = new Map(a.map((v) => [v.id, v]));
+  const now = new Set(b.map((v) => v.id));
+  const f: Few<T> = { set: b.filter((v) => was.get(v.id) !== v), drop: a.filter((v) => !now.has(v.id)).map((v) => v.id) };
+  if (f.set.length + f.drop.length > 400) return null;
+  const made = applied(a, f);
+  if (made.length !== b.length || made.some((v, i) => v !== b[i])) return null;
+  for (const v of f.set) {
+    boxes.push(boxOf(v));
+    const old = was.get(v.id);
+    if (old) boxes.push(boxOf(old));
+  }
+  for (const id of f.drop) boxes.push(boxOf(was.get(id)!));
+  return f;
+}
+
+/** A house set down in a great city is a house more, not the city anew. */
+function builtOf(a: DrawnDoc['places'], b: DrawnDoc['places'], boxes: Box[]): NonNullable<DrawnPatch['built']> | undefined {
+  if (a === b) return undefined;
+  const out: NonNullable<DrawnPatch['built']> = {};
+  for (const id in b) {
+    const [p, q] = [a[id], b[id]];
+    if (!p || p === q || p.buildings.length < 3) continue;
+    const near: Box[] = [];
+    const buildings = few(p.buildings, q.buildings, houseBox, near);
+    const plots = buildings && few(p.plots, q.plots, plotBox, near);
+    if (!buildings || !plots) continue;
+    const { buildings: _b, plots: _p, ...head } = q;
+    out[id] = { head, buildings, plots };
+    boxes.push(...near);
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 export function changeOf(a: DrawnDoc, b: DrawnDoc): DrawnChange {
   const boxes: Box[] = [];
+  const built = builtOf(a.places, b.places, boxes);
+  // (the rest of the settlements are told whole: as if those changed house by house had not)
+  const rest = built ? { ...b.places, ...Object.fromEntries(Object.keys(built).map((id) => [id, a.places[id]])) } : b.places;
   const patch: DrawnPatch = {
     ground: tail(a.ground, b.ground, strokeBox, boxes),
     cover: tail(a.cover, b.cover, strokeBox, boxes),
     stamps: rows(a.stamps, b.stamps, stampBox, boxes),
     lines: rows(a.lines, b.lines, lineBox, boxes),
-    places: rows(a.places, b.places, placeBox, boxes),
+    places: rows(a.places, rest, placeBox, boxes),
+    built,
   };
   const v = a.view;
   const w = b.view;
@@ -91,6 +162,8 @@ const placed = <T>(a: Record<string, T>, r: Rows<T> | undefined): Record<string,
 export function applyPatch(doc: DrawnDoc | null, p: DrawnPatch): DrawnDoc {
   if (p.whole) return p.whole;
   if (!doc) throw new Error('a patch before the map');
+  const places = placed(doc.places, p.places);
+  const built = p.built && Object.fromEntries(Object.entries(p.built).map(([id, c]) => [id, { ...c.head, buildings: applied(places[id].buildings, c.buildings), plots: applied(places[id].plots, c.plots) }]));
   return {
     ...doc,
     ...p.head,
@@ -98,6 +171,6 @@ export function applyPatch(doc: DrawnDoc | null, p: DrawnPatch): DrawnDoc {
     cover: p.cover ? [...doc.cover.slice(0, p.cover.keep), ...p.cover.tail] : doc.cover,
     stamps: placed(doc.stamps, p.stamps),
     lines: placed(doc.lines, p.lines),
-    places: placed(doc.places, p.places),
+    places: built ? { ...places, ...built } : places,
   };
 }

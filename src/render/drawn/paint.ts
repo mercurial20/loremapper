@@ -1,12 +1,17 @@
-import { hash2 } from '../../core/math';
-import type { Plot } from '../../model/plots';
 import { biomeOf, SOFTNESS } from '../../model/drawn/biomes';
 import { clearField, noise, readField, riverHalf, windowFields, type Lattice } from '../../model/drawn/fields';
 import { alongOf, wayOf, type Run } from '../../model/drawn/lines';
-import { meets, type Box, type DrawnBiome, type DrawnDoc, type DrawnPlace, type Pt } from '../../model/drawn/types';
+import { builtBox } from '../../model/drawn/places';
+import { meets, type Box, type DrawnBiome, type DrawnDoc, type DrawnLine, type DrawnPlace, type Pt } from '../../model/drawn/types';
 import { pick, type Art, type Texture } from './art';
-import { drawBuilding, tallM, type HouseView } from './house';
+import { drawBuilding, lit, tallM, type HouseView } from './house';
+import { HOUSES_FROM, mass, MASS_FROM, PLOTS_FROM } from './mass';
+import { byTheHouse, pavingShown, plots, type Bound } from './plots';
+import { sow } from './sow';
+import { FLAT_Y, type Ctx, type Standing, type Window } from './standing';
 import type { DrawnStyle, Rgb } from './styles';
+
+export type { Window } from './standing';
 
 /*
  * A piece of the drawn map, painted. It is the same function for the screen's tiles, for a
@@ -19,29 +24,16 @@ import type { DrawnStyle, Rgb } from './styles';
  * map alone, so neighbouring tiles agree without knowing of one another.
  */
 
-type Ctx = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
-
-export interface Window {
-  /** The north-west corner, metres. */
-  x0: number;
-  y0: number;
-  /** Metres to a pixel. */
-  mpp: number;
-  /** The picture's sides, pixels. */
-  w: number;
-  h: number;
-  /** Pixels to a css pixel: what is as broad on the screen at any scale (a pen's line) is told in these. */
-  u: number;
-}
-
 /** The lattice of the fields: a point every so many pixels. */
 const lattice = (u: number) => (u >= 1.5 ? 4 : 2);
 /** How far out from a shore distances are told, css pixels. */
 const REACH = 46;
-/** Trees are drawn this tall and down to half of it, css pixels, until they come to their true height. */
-const TREE_PX = 21;
-/** The height all plants' heights are told against, metres. */
-const TREE_M = 17;
+/** And at the least, metres, once one is near enough to see a beach. */
+const SHORE_M = 16;
+/** A settlement's ground is clear of woods this far out, metres. */
+const GLADE_M = 14;
+/** The tallest that may stand below the window and reach into it, metres: what is seen once trees are larger than the margin. */
+const TALL_M = 30;
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const hex = (c: string): Rgb => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
@@ -81,12 +73,6 @@ function sampler(t: Texture | undefined, win: Window, scale: number) {
   };
 }
 
-interface Standing {
-  /** Where its foot is, pixels down the picture. */
-  y: number;
-  draw(): void;
-}
-
 export interface PaintNeeds {
   doc: DrawnDoc;
   art: Art;
@@ -95,9 +81,6 @@ export interface PaintNeeds {
   bare?: boolean;
 }
 
-/** How much of a place's plan is worth drawing: none of it until a house is a couple of pixels broad. */
-export const planShows = (p: Pick<DrawnPlace, 'w' | 'h' | 'buildings'>, mpp: number, u: number) => p.buildings.length > 0 && (Math.max(p.w, p.h) / mpp / u >= 130 || 9 / mpp / u >= 1.1);
-
 export function paintWindow(ctx: Ctx, win: Window, needs: PaintNeeds) {
   const { doc, art, style } = needs;
   const { mpp, w, h, u, x0, y0 } = win;
@@ -105,7 +88,8 @@ export function paintWindow(ctx: Ctx, win: Window, needs: PaintNeeds) {
   // (things stand up from below the window's edge and lean in from its sides)
   const M = Math.ceil((86 * u) / s) * s;
   const g: Lattice = { x0: x0 - M * mpp, y0: y0 - M * mpp, step: s * mpp, nx: Math.ceil((w + 2 * M) / s) + 1, ny: Math.ceil((h + 2 * M) / s) + 1 };
-  const reach = REACH * u * mpp;
+  // (from near the shore is told in metres: a beach, the shallows)
+  const reach = Math.max(REACH * u * mpp, u * mpp < 1 ? SHORE_M : 0);
   const riverFrom = 5 * u * mpp;
   const biomes = new Map<string, DrawnBiome>();
   const soft = (id: string) => {
@@ -116,6 +100,12 @@ export function paintWindow(ctx: Ctx, win: Window, needs: PaintNeeds) {
   const { land, ground, cover } = windowFields(doc, g, { reach, riverFrom }, soft);
   const box: Box = { x0, y0, x1: x0 + w * mpp, y1: y0 + h * mpp };
   const wide: Box = { x0: g.x0, y0: g.y0, x1: box.x1 + M * mpp, y1: box.y1 + M * mpp };
+  const perM = 1 / mpp / u;
+  const places = needs.bare || perM < MASS_FROM ? [] : Object.values(doc.places).filter((p) => (p.buildings.length > 0 || p.plots.length > 0) && meets({ x0: p.x, y0: p.y, x1: p.x + p.w, y1: p.y + p.h }, wide));
+  const yards = places.flatMap((p) => yardsOf(p, wide));
+  const gladeM = Math.max(GLADE_M, 10 * u * mpp);
+  const glade = yards.length ? clearField(g, gladeM, yards) : null;
+  if (glade) thinWoods(cover, biomes, glade, gladeM);
 
   sheet(ctx, win, g, M, ground, cover.ids.map((id, i) => ({ biome: biomes.get(id), share: cover.share[i] })).filter((c): c is { biome: DrawnBiome; share: Float32Array } => !!c.biome), needs);
 
@@ -123,10 +113,10 @@ export function paintWindow(ctx: Ctx, win: Window, needs: PaintNeeds) {
   const py = (y: number) => (y - y0) / mpp;
 
   // ---- what lies on the sheet
-  const bound: { pts: Pt[]; half: (i: number) => number }[] = [];
+  const bound: Bound[] = [];
   const standing: Standing[] = [];
-  const places = needs.bare ? [] : Object.values(doc.places).filter((p) => planShows(p, mpp, u) && meets({ x0: p.x, y0: p.y, x1: p.x + p.w, y1: p.y + p.h }, wide));
-  for (const p of places) plots(ctx, p, win, style, wide, bound);
+  const paving = perM > 2 ? pattern(ctx, art.textures.get('cobble'), win) : null;
+  if (perM >= PLOTS_FROM) for (const p of places) plots(ctx, p, false, win, style, wide, art, standing, paving);
 
   const lines = needs.bare ? [] : Object.values(doc.lines);
   const deepAt = (x: number, y: number) => readField(ground, g, x, y) / mpp;
@@ -137,43 +127,38 @@ export function paintWindow(ctx: Ctx, win: Window, needs: PaintNeeds) {
     for (const r of runs) bound.push({ pts: r.pts, half: (i) => Math.max(riverHalf(l, r.t[i]), 0.8 * u * mpp) + 3 * u * mpp });
     river(ctx, runs, (t) => riverHalf(l, t) / mpp, u, px, py, (x, y) => readField(land, g, x, y) / mpp, style);
   }
-  const road = (runs: Run[], width: number, along?: (t: number) => number) => {
-    const main = !!along;
-    const half = width / 2 / mpp;
+  const broad: Strip[] = [];
+  ctx.lineCap = 'round';
+  for (const l of lines) {
+    if (l.kind !== 'road') continue;
+    // (a street is seen once it is a line among houses; a road of the country from any distance, in dashes)
+    if (l.place && l.width * perM < 0.35) continue;
+    const runs = wayOf(l, wide, 3 * u * mpp);
+    if (!runs) continue;
+    for (const r of runs) bound.push({ pts: r.pts, half: () => Math.max(l.width / 2 + 2, (l.place ? 1 : 4) * u * mpp) });
+    const half = l.width / 2 / mpp;
     if (half >= 1.1 * u) {
-      const bank = runs.map((r) => wet(r, deepAt, u));
-      strip(ctx, runs, half, px, py, style, u);
-      runs.forEach((r, i) => bridge(ctx, r, bank[i], half, px, py, style, u));
-      return;
+      broad.push({ line: l, runs, half });
+      continue;
     }
     ctx.strokeStyle = style.road;
-    ctx.globalAlpha = main ? 0.95 : 0.5;
-    ctx.lineWidth = (main ? 1.7 : 0.8) * u;
-    ctx.lineCap = 'round';
-    for (const r of runs) {
-      if (along) dashes(ctx, r, (t) => along(t) / mpp, [5.5 * u, 4.6 * u], px, py);
-      else {
+    ctx.globalAlpha = l.place ? 0.5 : 0.95;
+    ctx.lineWidth = (l.place ? 0.9 : 1.7) * u;
+    if (l.place)
+      for (const r of runs) {
         ctx.beginPath();
         r.pts.forEach((p, i) => (i ? ctx.lineTo(px(p[0]), py(p[1])) : ctx.moveTo(px(p[0]), py(p[1]))));
         ctx.stroke();
       }
+    else {
+      const along = alongOf(l);
+      for (const r of runs) dashes(ctx, r, (t) => along(t) / mpp, [5.5 * u, 4.6 * u], px, py);
     }
     ctx.globalAlpha = 1;
-  };
-  for (const p of places)
-    for (const st of p.streets) {
-      if (st.width / mpp < 0.7 * u) continue;
-      const half = st.width / 2;
-      bound.push({ pts: st.pts, half: () => half + 2 });
-      road([{ pts: st.pts, t: st.pts.map(() => 0) }], st.width);
-    }
-  for (const l of lines) {
-    if (l.kind !== 'road') continue;
-    const runs = wayOf(l, wide, 3 * u * mpp);
-    if (!runs) continue;
-    for (const r of runs) bound.push({ pts: r.pts, half: () => Math.max(l.width / 2 + 2, 4 * u * mpp) });
-    road(runs, l.width, alongOf(l));
   }
+  roads(ctx, broad, px, py, style, u, paving, perM > 2 ? pattern(ctx, art.textures.get('track'), win) : null, pavingShown(perM));
+  if (perM >= PLOTS_FROM) for (const p of places) plots(ctx, p, true, win, style, wide, art, standing, paving);
+  for (const s of broad) for (const r of s.runs) bridge(ctx, r, wet(r, deepAt, u), s.half, px, py, style, u);
   if (doc.view.borders)
     for (const l of lines) {
       if (l.kind !== 'border') continue;
@@ -185,17 +170,18 @@ export function paintWindow(ctx: Ctx, win: Window, needs: PaintNeeds) {
 
   // ---- what stands
   const hv: HouseView = { x0, y0, ppm: 1 / mpp, u, rise: 0.25 + 0.75 * doc.view.tilt, style };
-  for (const p of places)
-    for (const b of p.buildings) {
-      const r = Math.max(b.w, b.d) / 2;
-      const up = tallM(b, hv.rise);
-      if (b.x + r + up < box.x0 || b.x - r > box.x1 || b.y + r < box.y0 || b.y - r - up > box.y1) continue;
-      const turn: Pt[] = [[b.x - (Math.cos(b.rot) * b.w) / 2, b.y - (Math.sin(b.rot) * b.w) / 2], [b.x + (Math.cos(b.rot) * b.w) / 2, b.y + (Math.sin(b.rot) * b.w) / 2]];
-      const half = b.d / 2 + 2.5;
-      bound.push({ pts: turn, half: () => half });
-      const front = Math.abs(Math.sin(b.rot)) * b.w * 0.5 + Math.abs(Math.cos(b.rot)) * b.d * 0.5;
-      standing.push({ y: py(b.y + front * 0.5), draw: () => drawBuilding(ctx, b, hv) });
-    }
+  const near = perM >= HOUSES_FROM;
+  for (const p of places) if (!near) mass(ctx, p, { x0, y0, mpp, u, box: wide }, style);
+  if (near)
+    for (const p of places)
+      for (const b of p.buildings) {
+        const r = Math.max(b.w, b.d) / 2;
+        const up = tallM(b, hv.rise);
+        if (b.x + r + up < box.x0 || b.x - r > box.x1 || b.y + r + 3 < box.y0 || b.y - r - up > box.y1) continue;
+        const front = Math.abs(Math.sin(b.rot)) * b.w * 0.5 + Math.abs(Math.cos(b.rot)) * b.d * 0.5;
+        standing.push({ y: py(b.y + front * 0.5), draw: () => drawBuilding(ctx, b, hv) });
+        byTheHouse(ctx, b, win, art, standing);
+      }
   for (const id in needs.bare ? {} : doc.stamps) {
     const st = doc.stamps[id];
     const tall = st.size / mpp;
@@ -217,7 +203,7 @@ export function paintWindow(ctx: Ctx, win: Window, needs: PaintNeeds) {
       bound.push({ pts: [[st.x - hw * 0.62, st.y - st.size * 0.12], [st.x + hw * 0.62, st.y - st.size * 0.12]], half: () => st.size * 0.16 });
     }
     standing.push({
-      y: role.flat ? -1e9 : Y,
+      y: role.flat ? FLAT_Y : Y,
       draw: () => {
         const d = pick(art, st.art, st.variant, tall);
         if (!d) return;
@@ -234,10 +220,101 @@ export function paintWindow(ctx: Ctx, win: Window, needs: PaintNeeds) {
       },
     });
   }
-  if (doc.view.trees && cover.ids.length) plants(ctx, win, g, ground, cover, biomes, bound, art, standing);
+  if (doc.view.trees) {
+    // (a tree far larger than the window's margin stands below it and reaches in: then the ground is asked again, farther about and coarser)
+    const soil = M * mpp >= TALL_M ? { g, ground, cover } : widerSoil(doc, win, s, reach, riverFrom, soft);
+    const clear = clearField(soil.g, gladeM, yards.length ? [...bound, ...yards] : bound);
+    if (soil.g !== g && yards.length) thinWoods(soil.cover, biomes, clear, gladeM);
+    sow(ctx, win, { ...soil, biomes, clear, bare: !needs.bare }, art, standing);
+  }
 
   standing.sort((a, b) => a.y - b.y);
   for (const o of standing) o.draw();
+}
+
+/** The ground that a settlement's houses and plots hold. */
+function yardsOf(p: DrawnPlace, box: Box): Bound[] {
+  const out: Bound[] = [];
+  const hold = (o: { x: number; y: number; w: number; d: number; rot: number }, more: number) => {
+    const r = Math.hypot(o.w, o.d) / 2;
+    if (o.x + r < box.x0 || o.x - r > box.x1 || o.y + r < box.y0 || o.y - r > box.y1) return;
+    const long = o.w > o.d;
+    const e = Math.max(0.1, Math.abs(o.w - o.d) / 2);
+    const c = Math.cos(o.rot) * e;
+    const s = Math.sin(o.rot) * e;
+    const half = Math.min(o.w, o.d) / 2 + more;
+    out.push({ pts: long ? [[o.x - c, o.y - s], [o.x + c, o.y + s]] : [[o.x + s, o.y - c], [o.x - s, o.y + c]], half: () => half });
+  };
+  for (const b of p.buildings) hold(b, 1);
+  for (const q of p.plots) hold(q, 0);
+  // (no tree grows in a castle's court)
+  if (p.what === 'castle') {
+    const c = builtBox(p);
+    hold({ x: (c.x0 + c.x1) / 2, y: (c.y0 + c.y1) / 2, w: c.x1 - c.x0, d: c.y1 - c.y0, rot: 0 }, 0);
+  }
+  return out;
+}
+
+type Cover = ReturnType<typeof windowFields>['cover'];
+
+/** No wood stands among the houses, nor its floor lies there. */
+function thinWoods(cover: Cover, biomes: Map<string, DrawnBiome>, away: Float32Array, reach: number) {
+  cover.ids.forEach((id, c) => {
+    const b = biomes.get(id);
+    if (!b || b.density < 0.4 || !b.plants.some((p) => p.heightM >= 5)) return;
+    const f = cover.share[c];
+    for (let k = 0; k < f.length; k++) f[k] *= clamp01((away[k] / reach) * 1.4 - 0.15);
+  });
+}
+
+/** The fields about a window as far as a tall tree reaches into it. Its lattice lies where the map has it and not the window, so neighbours agree. */
+function widerSoil(doc: DrawnDoc, win: Window, s: number, reach: number, riverFrom: number, soft: (id: string) => number) {
+  const span = Math.max(win.w, win.h) * win.mpp + 2 * TALL_M;
+  const fine = s * win.mpp;
+  const step = fine * 2 ** Math.max(0, Math.ceil(Math.log2(span / fine / 180)));
+  const from = (v: number) => Math.floor((v - TALL_M) / step) * step;
+  const g: Lattice = { x0: from(win.x0), y0: from(win.y0), step, nx: Math.ceil(span / step) + 2, ny: Math.ceil(span / step) + 2 };
+  const { ground, cover } = windowFields(doc, g, { reach, riverFrom }, soft);
+  return { g, ground, cover };
+}
+
+const sheets = new WeakMap<Texture, OffscreenCanvas[]>();
+/** The sides of a texture told in metres. */
+const PAVING_M = 8;
+
+/** A texture laid on the map as large as life, to fill roads and squares with. */
+function pattern(ctx: Ctx, t: Texture | undefined, win: Window): CanvasPattern | null {
+  if (!t) return null;
+  let list = sheets.get(t);
+  if (!list) {
+    const c = new OffscreenCanvas(t.size, t.size);
+    const q = c.getContext('2d')!;
+    const img = q.createImageData(t.size, t.size);
+    for (let i = 0, k = 0; i < img.data.length; i += 4, k += 3) {
+      img.data[i] = t.px[k];
+      img.data[i + 1] = t.px[k + 1];
+      img.data[i + 2] = t.px[k + 2];
+      img.data[i + 3] = 255;
+    }
+    q.putImageData(img, 0, 0);
+    list = [c];
+    while (list[list.length - 1].width > 32) {
+      const last = list[list.length - 1];
+      const half = new OffscreenCanvas(last.width / 2, last.height / 2);
+      const h = half.getContext('2d')!;
+      h.imageSmoothingQuality = 'high';
+      h.drawImage(last, 0, 0, half.width, half.height);
+      list.push(half);
+    }
+    sheets.set(t, list);
+  }
+  const side = PAVING_M / win.mpp;
+  const c = list.findLast((q) => q.width >= side) ?? list[0];
+  const p = ctx.createPattern(c, 'repeat');
+  const k = side / c.width;
+  const mod = (v: number) => -(((v % PAVING_M) + PAVING_M) % PAVING_M) / win.mpp;
+  p?.setTransform(new DOMMatrix([k, 0, 0, k, mod(win.x0), mod(win.y0)]));
+  return p;
 }
 
 // ------------------------------------------------------------------ the sheet
@@ -259,6 +336,10 @@ function sheet(ctx: Ctx, win: Window, g: Lattice, M: number, ground: Float32Arra
     return { share: c.share, read: sampler(art.textures.get(b.texture), win, b.scale), tint: hex(b.tint), amount: b.tintAmount, light: b.light, strength: Math.min(1, b.strength * style.biome), edge: b.edge };
   });
   const toPx = 1 / mpp / u;
+  // (from near a shore is as broad as it is: the shallows, the beach, the ripples off it)
+  const shallowAt = Math.max(W.shallowAt, 9 * toPx);
+  const beach = Math.max(15, 3.2 * toPx);
+  const swell = Math.max(1, toPx / 9);
   const { nx } = g;
   const off = M / s;
   const row = new Float32Array(w);
@@ -306,7 +387,7 @@ function sheet(ctx: Ctx, win: Window, g: Lattice, M: number, ground: Float32Arra
           b = t[2] + (W.color[2] - t[2]) * W.amount;
         } else [r, gr, b] = W.color;
         // paler towards the shore
-        const near = 1 + d / W.shallowAt;
+        const near = 1 + d / shallowAt;
         if (near > 0) {
           const a = near * near * 0.85;
           r += (W.shallow[0] - r) * a;
@@ -314,9 +395,9 @@ function sheet(ctx: Ctx, win: Window, g: Lattice, M: number, ground: Float32Arra
           b += (W.shallow[2] - b) * a;
         }
         // ripples: lines that follow the shore, fainter farther out, broken here and there
-        if (d > -30)
+        if (d > -30 * swell)
           for (let q = 0; q < S.ripples.length; q++) {
-            const o = Math.abs(-d - S.ripples[q]);
+            const o = Math.abs(-d - S.ripples[q] * swell);
             if (o > 1.2) continue;
             const gap = clamp01(0.75 + 1.5 * noise(wx0 + i / (9 * u) + q * 17, wy + q * 31));
             const a = clamp01(0.95 - o) * (0.62 - 0.17 * q) * gap;
@@ -352,8 +433,8 @@ function sheet(ctx: Ctx, win: Window, g: Lattice, M: number, ground: Float32Arra
           b += (tb - b) * a;
         }
         // the burnt edge
-        if (S.burn && d < 15) {
-          const a = (1 - d / 15) ** 2 * S.burn;
+        if (S.burn && d < beach) {
+          const a = (1 - d / beach) ** 2 * S.burn;
           r += (S.burnInk[0] - r) * a;
           gr += (S.burnInk[1] - gr) * a;
           b += (S.burnInk[2] - b) * a;
@@ -438,20 +519,56 @@ function river(ctx: Ctx, runs: Run[], half: (t: number) => number, u: number, px
   }
 }
 
-function strip(ctx: Ctx, runs: Run[], half: number, px: (x: number) => number, py: (y: number) => number, style: DrawnStyle, u: number) {
+/** A road broad enough to be drawn as broad as it is. */
+interface Strip {
+  line: DrawnLine;
+  runs: Run[];
+  /** Half its breadth, pixels. */
+  half: number;
+}
+
+/** Roads and streets: the pen's line about all of them first and their ground over it, so that where they meet they are one. */
+function roads(ctx: Ctx, list: Strip[], px: (x: number) => number, py: (y: number) => number, style: DrawnStyle, u: number, paving: CanvasPattern | null, earth: CanvasPattern | null, shown: number) {
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
-  for (const [color, width, alpha] of [[style.ink, half * 2 + 1.6 * u, 0.62], [style.roadFill, half * 2, 1]] as const) {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = width;
-    ctx.globalAlpha = alpha;
-    for (const r of runs) {
-      ctx.beginPath();
-      r.pts.forEach((p, i) => (i ? ctx.lineTo(px(p[0]), py(p[1])) : ctx.moveTo(px(p[0]), py(p[1]))));
-      ctx.stroke();
+  const trace = (r: Run) => {
+    ctx.beginPath();
+    r.pts.forEach((p, i) => (i ? ctx.lineTo(px(p[0]), py(p[1])) : ctx.moveTo(px(p[0]), py(p[1]))));
+  };
+  for (const pen of [true, false])
+    for (const s of list) {
+      ctx.strokeStyle = pen ? style.ink : s.line.paved ? lit(style.roadFill, 0.93) : style.roadFill;
+      ctx.lineWidth = s.half * 2 + (pen ? 1.6 * u : 0);
+      for (const r of s.runs) {
+        trace(r);
+        if (pen) {
+          // (a solid line in a paler ink: one half seen through would show its joints)
+          ctx.strokeStyle = lit(style.ink, 1.3);
+        }
+        ctx.stroke();
+      }
     }
+  // (from near: the stones of a paved street, the pebbles of a road)
+  if (shown > 0) {
+    for (const paved of [false, true]) {
+      ctx.globalAlpha = shown * (style.id === 'plan' ? 0.25 : paved ? 0.8 : 0.5);
+      for (const s of list) {
+        const fill = paved ? paving : earth;
+        if (!!s.line.paved !== paved || !fill) continue;
+        ctx.strokeStyle = fill;
+        ctx.lineWidth = s.half * 2;
+        for (const r of s.runs) {
+          trace(r);
+          ctx.stroke();
+        }
+      }
+    }
+    ctx.globalAlpha = 1;
   }
-  ctx.globalAlpha = 1;
+  for (const s of list) if (!s.line.paved) tracks(ctx, s.runs, s.half, px, py, style, u);
+}
+
+function tracks(ctx: Ctx, runs: Run[], half: number, px: (x: number) => number, py: (y: number) => number, style: DrawnStyle, u: number) {
   // (cart tracks, close up)
   if (half > 5 * u) {
     ctx.strokeStyle = style.road;
@@ -565,151 +682,4 @@ function border(ctx: Ctx, runs: Run[], px: (x: number) => number, py: (y: number
     dashes(ctx, r, along, [9 * u, 4 * u, 1.8 * u, 4 * u], px, py);
     ctx.globalAlpha = 1;
   }
-}
-
-// ------------------------------------------------------------------ plots
-
-const PLOT: Partial<Record<Plot['use'], string>> = { garden: '#9aa05f', orchard: '#a3a868', pen: '#b7a36d', green: '#a8ad6b', square: '#d9c7a0', yard: '#cbb789', churchyard: '#9ca26a', court: '#d3c19a', paddock: '#b3ae70', jetty: '#9a7449', woodyard: '#b59867', vineyard: '#9a9c5c', pleasance: '#a0ab66', cloister: '#a3a868', fair: '#c9b684', racks: '#bda777', apiary: '#a8a868' };
-const CROPS = ['#d6b35c', '#a98257', '#b5ab6c', '#a4ab5c', '#d9c07c', '#b0b46a'];
-
-/** The fields and yards of a place, as patches with their furrows. */
-function plots(ctx: Ctx, p: DrawnPlace, win: Window, style: DrawnStyle, box: Box, bound: { pts: Pt[]; half: (i: number) => number }[]) {
-  const { mpp, u, x0, y0 } = win;
-  const plain = style.id === 'plan';
-  for (const q of p.plots) {
-    const r = Math.hypot(q.w, q.d) / 2;
-    if (q.x + r < box.x0 || q.x - r > box.x1 || q.y + r < box.y0 || q.y - r > box.y1) continue;
-    const c = Math.cos(q.rot);
-    const n = Math.sin(q.rot);
-    const at = (a: number, b: number): [number, number] => [(q.x + a * c - b * n - x0) / mpp, (q.y + a * n + b * c - y0) / mpp];
-    const hw = q.w / 2;
-    const hd = q.d / 2;
-    const long = q.w > q.d;
-    const e = long ? hw - hd * 0.4 : hd - hw * 0.4;
-    if (q.use !== 'orchard') bound.push({ pts: long ? [[q.x - e * c, q.y - e * n], [q.x + e * c, q.y + e * n]] : [[q.x + e * n, q.y - e * c], [q.x - e * n, q.y + e * c]], half: () => Math.min(hw, hd) });
-    const pts = [at(-hw, -hd), at(hw, -hd), at(hw, hd), at(-hw, hd)];
-    ctx.beginPath();
-    pts.forEach((v, i) => (i ? ctx.lineTo(v[0], v[1]) : ctx.moveTo(v[0], v[1])));
-    ctx.closePath();
-    const field = q.use === 'strip';
-    ctx.fillStyle = field ? CROPS[(q.crop ?? 0) % CROPS.length] : (PLOT[q.use] ?? '#b7a96f');
-    ctx.globalAlpha = plain ? 0.16 : field ? 0.62 : 0.55;
-    ctx.fill();
-    const small = Math.min(q.w, q.d) / mpp;
-    ctx.strokeStyle = style.ink;
-    if (small > 4 * u) {
-      ctx.globalAlpha = field ? 0.22 : 0.42;
-      ctx.lineWidth = 0.8 * u;
-      ctx.stroke();
-    }
-    if (small > 9 * u && (field || q.use === 'garden' || q.use === 'vineyard')) {
-      // furrows along the longer side
-      const k = Math.min(24, Math.floor(small / (3.6 * u)));
-      ctx.globalAlpha = 0.2;
-      ctx.lineWidth = 0.7 * u;
-      ctx.beginPath();
-      for (let i = 1; i < k; i++) {
-        const t = -1 + (2 * i) / k;
-        const a = long ? at(-hw * 0.97, hd * t) : at(hw * t, -hd * 0.97);
-        const b = long ? at(hw * 0.97, hd * t) : at(hw * t, hd * 0.97);
-        ctx.moveTo(a[0], a[1]);
-        ctx.lineTo(b[0], b[1]);
-      }
-      ctx.stroke();
-    }
-    if (q.use === 'orchard' && small > 8 * u) {
-      const step = 7;
-      ctx.fillStyle = plain ? '#9fb0a0' : '#7f8a4a';
-      ctx.globalAlpha = 0.95;
-      ctx.lineWidth = 0.7 * u;
-      const R = Math.min(2.4, step * 0.36) / mpp;
-      for (let a = -hw + step / 2; a < hw; a += step)
-        for (let b = -hd + step / 2; b < hd; b += step) {
-          const v = at(a, b);
-          ctx.beginPath();
-          ctx.arc(v[0], v[1], R, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-        }
-    }
-    ctx.globalAlpha = 1;
-  }
-}
-
-// ------------------------------------------------------------------ plants
-
-/**
- * What the biomes grow. A plant stands at a chance place of a lattice, and whether it stands
- * there is told by the place and by how much of the biome lies on it; nothing of it is kept.
- * From afar trees are drawn larger than they are, as on an old map, and fewer; every
- * doubling nearer they are sown anew, smaller and more, until they are as large as trees are.
- */
-function plants(ctx: Ctx, win: Window, g: Lattice, ground: Float32Array, cover: { ids: string[]; share: Float32Array[]; density: Float32Array }, biomes: Map<string, DrawnBiome>, bound: { pts: Pt[]; half: (i: number) => number }[], art: Art, standing: Standing[]) {
-  const { mpp, u, w, h, x0, y0 } = win;
-  const css = mpp * u;
-  // (the step of sowing: every doubling of the scale)
-  const step = 2 ** Math.floor(Math.log2(css) + 1e-6);
-  const F = Math.max(1, (TREE_PX * step) / TREE_M);
-  const even = F > 1 ? 1 - 0.55 * clamp01(Math.log2(F) / 3) : 1;
-  const tree = TREE_M * F;
-  const sx = tree * 0.56;
-  const sy = tree * 0.35;
-  const clear = clearField(g, 10 * u * mpp, bound);
-  const most = tree * 1.35;
-  const j0 = Math.floor((y0 - sy) / sy);
-  const j1 = Math.ceil((y0 + h * mpp + most) / sy);
-  const i0 = Math.floor((x0 - most) / sx);
-  const i1 = Math.ceil((x0 + w * mpp + most) / sx);
-  const salt = Math.round(Math.log2(step)) * 7919;
-  for (let j = j0; j <= j1; j++)
-    for (let i = i0; i <= i1; i++) {
-      const a = hash2(i + salt, j);
-      const b = hash2(i, j + salt + 101);
-      const x = (i + 0.5 * (j & 1) + 0.12 + 0.76 * a) * sx;
-      const y = (j + 0.1 + 0.8 * b) * sy;
-      if (x < g.x0 || y < g.y0 || x > g.x0 + (g.nx - 1) * g.step || y > g.y0 + (g.ny - 1) * g.step) continue;
-      let at = -1;
-      let most = 0.18;
-      for (let c = 0; c < cover.ids.length; c++) {
-        const v = readField(cover.share[c], g, x, y);
-        if (v > most) {
-          most = v;
-          at = c;
-        }
-      }
-      if (at < 0) continue;
-      const biome = biomes.get(cover.ids[at]);
-      if (!biome?.plants.length || !biome.density) continue;
-      const chance = hash2(i + 311, j + salt);
-      const thick = biome.density * readField(cover.density, g, x, y) * clamp01(most * 1.5 - 0.2);
-      if (chance > thick) continue;
-      if (readField(ground, g, x, y) < 2.5 * u * mpp || readField(clear, g, x, y) < tree * 0.1) continue;
-      // which plant
-      let total = 0;
-      for (const p of biome.plants) total += p.share;
-      let t = hash2(i + 57, j + 991) * total;
-      let plant = biome.plants[0];
-      for (const p of biome.plants) {
-        plant = p;
-        t -= p.share;
-        if (t <= 0) break;
-      }
-      const v = hash2(i + 13, j + 17);
-      // (the least are at the wood's edge)
-      const size = TREE_M * F * Math.pow(plant.heightM / TREE_M, even) * (0.78 + 0.4 * v) * (0.8 + 0.2 * clamp01(most * 1.3));
-      const tall = size / mpp;
-      const X = (x - x0) / mpp;
-      const Y = (y - y0) / mpp;
-      if (tall < 2 * u || Y - tall > h || X + tall < 0 || X - tall > w) continue;
-      const n = Math.floor(v * 997);
-      standing.push({
-        y: Y,
-        draw: () => {
-          const d = pick(art, plant.art, n, tall);
-          if (!d) return;
-          const across = tall * d.aspect;
-          ctx.drawImage(d.img, X - across / 2, Y - tall * d.role.foot, across, tall);
-        },
-      });
-    }
 }

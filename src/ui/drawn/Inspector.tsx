@@ -1,14 +1,17 @@
-import { Copy, LocateFixed, RefreshCw, Trash2, X } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { Copy, Hammer, LocateFixed, RefreshCw, Trash2, X } from 'lucide-react';
+import { useEffect, useRef, type KeyboardEvent } from 'react';
 import { formatArea, formatLength } from '../../core/units';
-import { changeThing, duplicatePicked, layOut, liveThing, removePicked } from '../../editor/drawn/edit';
+import { changeThing, duplicatePicked, liveThing, removePicked } from '../../editor/drawn/edit';
 import { session } from '../../editor/drawn/session';
+import { layAnew } from '../../editor/drawn/settle';
 import { useSay } from '../../i18n/drawn';
 import { alongOf } from '../../model/drawn/lines';
 import type { DrawnLabel, DrawnLine, DrawnPlace, Stamp } from '../../model/drawn/types';
+import { coreBox } from '../../render/drawn/mass';
 import { useDrawn } from '../../store/drawn';
 import { useEditor } from '../../store/editorStore';
-import { ColorField, Section, Segmented, Select, Slider, TextField, Toggle } from '../controls/controls';
+import { ColorField, Section, Segmented, Slider, TextField, Toggle } from '../controls/controls';
+import { PickedHouses, PickedPlot } from './BuildPanel';
 import { ArtGrid } from './common';
 import { useArtName, useLooks, usePlaceWords } from './words';
 
@@ -16,6 +19,10 @@ import { useArtName, useLooks, usePlaceWords } from './words';
 
 const deg = (v: number) => `${Math.round((v * 180) / Math.PI)}°`;
 const commit = () => useDrawn.getState().commit('');
+/** Enter and Esc end the writing of a name, so that the next key is a tool's again. */
+const written = (e: KeyboardEvent<HTMLElement>) => {
+  if (e.key === 'Enter' || e.key === 'Escape') (e.target as HTMLElement).blur();
+};
 
 function StampForm({ v }: { v: Stamp }) {
   const say = useSay();
@@ -83,7 +90,7 @@ function LabelForm({ v }: { v: DrawnLabel }) {
   }, [v.id]);
   return (
     <>
-      <div onBlur={commit}>
+      <div onBlur={commit} onKeyDown={written}>
         <TextField ref={ref} label={say('Text')} value={v.text} onChange={(text) => liveThing('label', v.id, { text })} />
       </div>
       <Segmented value={v.look} options={looks} onChange={(look) => changeThing('label', v.id, { look })} />
@@ -102,25 +109,33 @@ function PlaceForm({ v }: { v: DrawnPlace }) {
   const units = useEditor((s) => s.units);
   const name = useArtName();
   const w = usePlaceWords();
+  const kind = (v.what === 'town' ? w.sizes.find((o) => o.value === v.size) : w.kinds.find((o) => o.value === v.what))?.label.split(',')[0];
   return (
     <>
-      <div onBlur={commit}>
+      <div onBlur={commit} onKeyDown={written}>
         <TextField label={say('Name')} value={v.name} onChange={(t) => liveThing('place', v.id, { name: t })} />
       </div>
       <p className="hint">
-        {formatLength(v.w / 1000, units)} × {formatLength(v.h / 1000, units)} · {say('{n} houses', { n: v.buildings.length })}
+        {kind} · {formatLength(v.w / 1000, units)} × {formatLength(v.h / 1000, units)} · {say('{n} houses', { n: v.buildings.length })}
       </p>
-      <Select label={say('What')} value={v.what} options={w.kinds} onChange={(what) => void layOut(v.id, { what })} />
-      {v.what === 'town' && <Segmented value={v.size} options={w.sizes} onChange={(size) => void layOut(v.id, { size })} />}
-      <Select label={say('Whose')} value={v.culture} options={w.cultures} onChange={(culture) => void layOut(v.id, { culture })} />
       <div className="btn-row">
-        <button className="btn small primary" onClick={() => void layOut(v.id, {}, true)}>
-          <RefreshCw size={13} /> {v.buildings.length ? say('Another plan') : say('Lay it out')}
+        <button
+          className="btn small primary"
+          onClick={() => {
+            useDrawn.getState().setTool('build');
+            session.stage?.fly(coreBox(v));
+          }}
+          title={say('Set down, move, turn and change its houses, walls, gardens and fields one by one')}
+        >
+          <Hammer size={13} /> {say('Build by hand')}
         </button>
-        <button className="btn small" onClick={() => session.stage?.fit({ x0: v.x, y0: v.y, x1: v.x + v.w, y1: v.y + v.h })}>
+        <button className="btn small" onClick={() => session.stage?.fly(coreBox(v))}>
           <LocateFixed size={13} /> {say('Come near')}
         </button>
       </div>
+      <button className="btn small" onClick={() => layAnew(v.id)} title={say('Other plans are shown on the same ground, and what it is may be changed. What stands there now goes only if you build one of them.')}>
+        <RefreshCw size={13} /> {say('Lay it out anew…')}
+      </button>
       <p className="hint">{say('The sign on the map from afar:')}</p>
       <ArtGrid items={SIGNS.map((id) => ({ id, title: name(id) }))} value={v.symbol ?? null} onPick={(symbol) => changeThing('place', v.id, { symbol: symbol === v.symbol ? undefined : symbol })} />
     </>
@@ -131,9 +146,32 @@ export function Inspector() {
   const say = useSay();
   const pick = useDrawn((s) => s.pick);
   const doc = useDrawn((s) => s.doc);
-  const close = () => useDrawn.setState({ pick: null });
+  const houses = useDrawn((s) => (s.tool === 'select' ? s.build.picked.length : 0));
+  const plot = useDrawn((s) => s.tool === 'select' && !!s.build.plot);
+  const close = () => {
+    useDrawn.setState({ pick: null });
+    useDrawn.getState().setBuild({ picked: [], plot: null });
+  };
   const thing = pick && doc ? { stamp: doc.stamps, line: doc.lines, label: doc.labels, place: doc.places }[pick.kind][pick.id] : undefined;
   const title = !pick ? '' : pick.kind === 'stamp' ? say('Drawing') : pick.kind === 'label' ? say('Name') : pick.kind === 'place' ? say('Place') : { river: say('River'), road: say('Road'), border: say('Border') }[doc?.lines[pick.id]?.kind ?? 'river'];
+  if (houses || plot)
+    return (
+      <aside className="right-panel inspector open">
+        <div className="right-scroll">
+          <Section
+            title={plot ? say('Plot') : say('Building')}
+            className="selection-section"
+            actions={
+              <button className="icon-btn small" onClick={close} title={say('Close (Esc)')} aria-label={say('Close (Esc)')}>
+                <X size={14} />
+              </button>
+            }
+          >
+            {plot ? <PickedPlot /> : <PickedHouses />}
+          </Section>
+        </div>
+      </aside>
+    );
   return (
     <aside className={'right-panel inspector' + (thing ? ' open' : '')} aria-hidden={!thing}>
       {thing && pick && (

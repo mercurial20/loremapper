@@ -1,4 +1,4 @@
-import { Castle, Droplets, Eraser, Eye, Flag, Hand, Image, LandPlot, Map, Mountain, MousePointer2, Paintbrush, Route, Ruler, Stamp, Trees, Type, Waves, type LucideIcon } from 'lucide-react';
+import { Castle, Droplets, Eraser, Eye, Flag, Hammer, Hand, Image, LandPlot, Map, Mountain, MousePointer2, Paintbrush, Route, Ruler, Stamp, Trees, Type, Waves, type LucideIcon } from 'lucide-react';
 import { W_ } from '../../i18n/drawn';
 import type { DrawnTask, DrawnTool } from '../../store/drawn';
 
@@ -21,7 +21,8 @@ export const TOOL_DEFS: Record<DrawnTool, Def<DrawnTool> & { key: string }> = {
   biome: { id: 'biome', icon: Paintbrush, key: 'C', name: W_('Biome'), help: W_('Paint with a biome: its ground and all that grows on it. With Shift it rubs out.') },
   road: { id: 'road', icon: Route, key: 'T', name: W_('Road'), help: W_('In one sweep or point by point; a double click or Enter ends it.') },
   border: { id: 'border', icon: Flag, key: 'K', name: W_('Border'), help: W_('In one sweep or point by point. Brought back to its beginning, it holds a realm.') },
-  place: { id: 'place', icon: Castle, key: 'P', name: W_('New place'), help: W_('Click, or draw a frame: a settlement is laid out there with its streets and houses.') },
+  place: { id: 'place', icon: Castle, key: 'P', name: W_('New place'), help: W_('Choose what it is to be and click the map, or draw a frame. Its plan is shown first: look at others, change what it is, then have it built.') },
+  build: { id: 'build', icon: Hammer, key: 'J', name: W_('Build by hand'), help: W_('Houses, walls, gardens and fields one by one, in a settlement or on empty ground.') },
   stamp: { id: 'stamp', icon: Stamp, key: 'S', name: W_('Drawing'), help: W_('Click to set one down; draw along to set down a row.') },
   label: { id: 'label', icon: Type, key: 'N', name: W_('Name'), help: W_('Click where the name is to be, then type it.') },
 };
