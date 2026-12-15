@@ -1,11 +1,12 @@
 import { say } from '../../i18n/drawn';
 import { deleteDrawn, loadDrawn, putDrawnAsset, saveDrawn, type DrawnAsset } from '../../persistence/drawnMaps';
-import type { DrawnDoc, DrawnPlace, Underlay } from '../../model/drawn/types';
+import type { Box, DrawnDoc, DrawnPlace, Settled, Underlay } from '../../model/drawn/types';
+import { seenDoc } from '../../model/drawn/seen';
 import { Pack } from '../../render/drawn/pack';
 import { paintNames } from '../../render/drawn/names';
 import { Stage } from '../../render/drawn/Stage';
 import { DRAWN_STYLES } from '../../render/drawn/styles';
-import { shownDoc, useDrawn } from '../../store/drawn';
+import { useDrawn } from '../../store/drawn';
 import type { PlanAnswer, PlanAsk } from './plan.worker';
 
 /*
@@ -14,6 +15,16 @@ import type { PlanAnswer, PlanAsk } from './plan.worker';
  */
 
 const SAVE_DELAY = 700;
+
+export interface PictureWish {
+  /** Its width, pixels. */
+  w: number;
+  box?: Box;
+  /** Pixels to a css pixel: how large the pen and the letters are. */
+  u?: number;
+  names?: boolean;
+  onProgress?: (f: number) => void;
+}
 
 class DrawnSession {
   readonly pack = new Pack();
@@ -37,7 +48,7 @@ class DrawnSession {
     await this.pack.load(had.doc.view.style);
     for (const a of had.assets) await this.take(a);
     if (this.stage !== stage) return true;
-    stage.tiles.dress();
+    stage.scene.dress();
     stage.fit();
     useDrawn.setState((s) => ({ packs: s.packs + 1 }));
     let last = had.doc;
@@ -45,7 +56,7 @@ class DrawnSession {
       if (!s.doc || s.doc === last) return;
       const before = last;
       last = s.doc;
-      if (before.view.style !== s.doc.view.style) void this.pack.dress(s.doc.view.style).then(() => this.stage?.tiles.dress());
+      if (before.view.style !== s.doc.view.style) void this.pack.dress(s.doc.view.style).then(() => this.stage?.scene.dress());
       if (before.underlay?.asset !== s.doc.underlay?.asset) void this.readUnderlay();
       if (!s.before) this.schedule();
     });
@@ -86,7 +97,7 @@ class DrawnSession {
         this.thumbAt = Date.now();
         thumb = (await this.picture({ w: 480 }).catch(() => null)) ?? undefined;
       }
-      await saveDrawn(doc, thumb);
+      await saveDrawn(doc, thumb, !saved);
       if (useDrawn.getState().doc === doc) useDrawn.setState({ saved: true });
     } catch (e) {
       console.error(e);
@@ -133,7 +144,7 @@ class DrawnSession {
     await putDrawnAsset(a);
     await this.take(a);
     if (kind !== 'underlay') {
-      this.stage?.tiles.dress([`user:${a.id}`]);
+      this.stage?.scene.dress([`user:${a.id}`]);
       useDrawn.setState((s) => ({ packs: s.packs + 1 }));
     }
     return a;
@@ -168,8 +179,8 @@ class DrawnSession {
 
   // ---------------------------------------------------------------- settlements
 
-  /** Lays a settlement out in its frame. */
-  plan(doc: DrawnDoc, place: DrawnPlace): Promise<PlanAnswer> {
+  /** Lays a settlement out in its frame, or tells where in it one may stand. */
+  plan(doc: DrawnDoc, place: DrawnPlace, one: Settled, kind: PlanAsk['kind'] = 'plan'): Promise<PlanAnswer> {
     if (!this.planner) {
       this.planner = new Worker(new URL('./plan.worker.ts', import.meta.url), { type: 'module' });
       this.planner.onmessage = (e: MessageEvent<PlanAnswer>) => {
@@ -178,7 +189,7 @@ class DrawnSession {
       };
     }
     const id = ++this.asked;
-    const ask: PlanAsk = { id, doc, place };
+    const ask: PlanAsk = { id, kind, doc, place, one };
     this.planner.postMessage(ask);
     return new Promise((done) =>
       this.asks.set(id, (a) => {
@@ -191,7 +202,13 @@ class DrawnSession {
   // ---------------------------------------------------------------- pictures of it
 
   /** The map, or a part of it, as a picture `w` pixels wide. */
-  async picture(o: { w: number; box?: { x0: number; y0: number; x1: number; y1: number }; type?: string; u?: number; onProgress?: (f: number) => void }): Promise<Blob | null> {
+  async picture(o: PictureWish & { type?: string }): Promise<Blob | null> {
+    const canvas = await this.painted(o);
+    return canvas && new Promise((r) => canvas.toBlob(r, o.type ?? 'image/jpeg', 0.88));
+  }
+
+  /** The same as a canvas, to be drawn on or with. */
+  async painted(o: PictureWish): Promise<HTMLCanvasElement | null> {
     const { doc } = useDrawn.getState();
     const stage = this.stage;
     if (!doc || !stage) return null;
@@ -203,31 +220,21 @@ class DrawnSession {
     canvas.width = o.w;
     canvas.height = h;
     const ctx = canvas.getContext('2d')!;
-    // (asked for twice: the first time it may lack the greater pictures of the drawings)
-    // (with the plan that is being looked at, if one is: the pieces on the screen are painted from the same)
-    stage.tiles.show(shownDoc(useDrawn.getState())!);
     const side = 1024;
-    const jobs: Promise<void>[] = [];
-    const all = Math.ceil(o.w / side) * Math.ceil(h / side);
-    let done = 0;
-    for (let y = 0; y < h; y += side)
-      for (let x = 0; x < o.w; x += side)
-        jobs.push(
-          stage.tiles.paint({ x0: b.x0 + x * mpp, y0: b.y0 + y * mpp, mpp, w: Math.min(side, o.w - x), h: Math.min(side, h - y), u }).then((img) => {
-            if (img) ctx.drawImage(img, x, y);
-            img?.close();
-            o.onProgress?.(++done / all);
-          }),
-        );
-    await Promise.all(jobs);
+    const parts: [number, number][] = [];
+    for (let y = 0; y < h; y += side) for (let x = 0; x < o.w; x += side) parts.push([x, y]);
+    for (const [k, [x, y]] of parts.entries()) {
+      ctx.putImageData(await stage.scene.picture({ x0: b.x0 + x * mpp, y0: b.y0 + y * mpp, mpp, w: Math.min(side, o.w - x), h: Math.min(side, h - y), u }), x, y);
+      o.onProgress?.((k + 1) / parts.length);
+    }
     const lay = doc.underlay;
     if (lay?.visible && lay.inExport && stage.underlay) {
       ctx.globalAlpha = lay.opacity;
       ctx.drawImage(stage.underlay, (lay.x - b.x0) / mpp, (lay.y - b.y0) / mpp, lay.w / mpp, lay.h / mpp);
       ctx.globalAlpha = 1;
     }
-    paintNames({ ctx, x0: b.x0, y0: b.y0, mpp, u, w: o.w, h }, doc, this.pack.art, DRAWN_STYLES[doc.view.style]);
-    return new Promise((r) => canvas.toBlob(r, o.type ?? 'image/jpeg', 0.88));
+    if (o.names !== false) paintNames({ ctx, x0: b.x0, y0: b.y0, mpp, u, w: o.w, h }, seenDoc(doc), this.pack.art, DRAWN_STYLES[doc.view.style]);
+    return canvas;
   }
 }
 

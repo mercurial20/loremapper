@@ -17,10 +17,10 @@ import type { TownForm, VillageForm } from '../villageStreets';
 /** A point of the map, metres east and south of its corner. */
 export type Pt = [number, number];
 
-/** 2: a settlement's streets are roads of the map (in 1 they were kept in the settlement). */
-export const DRAWN_FORMAT = 2;
+/** 2: a settlement's streets are roads of the map (in 1 they were kept in the settlement). 3: a place holds several settlements. */
+export const DRAWN_FORMAT = 3;
 
-/** Land or water laid with a brush. The later stroke lies over the earlier. */
+/** Land or water laid with a brush, or all the ground within an outline. The later stroke lies over the earlier. */
 export interface GroundStroke {
   id: string;
   kind: 'land' | 'water';
@@ -29,6 +29,8 @@ export interface GroundStroke {
   pts: Pt[];
   /** How ragged its edge is: 0 as smooth as the brush, 1 a broken coast. */
   rough: number;
+  /** Its points are a closed outline, and all within it is laid; `r` is then only the measure of its raggedness. */
+  ring?: boolean;
 }
 
 /** A biome laid with a brush; `biome` null rubs out what lies there. */
@@ -39,10 +41,27 @@ export interface BiomeStroke {
   pts: Pt[];
   /** How thickly its drawings stand where this stroke lies, as a share of the biome's own. */
   density: number;
+  /** Its points are a closed outline (see GroundStroke). */
+  ring?: boolean;
+}
+
+/** The things of a map that may be picked. */
+export type PickKind = 'stamp' | 'line' | 'label' | 'place';
+
+/** What any of them may have beside its own. */
+export interface Kept {
+  /** It is not moved, changed or rubbed out. */
+  locked?: boolean;
+  /** It is not shown. */
+  hidden?: boolean;
+  /** It is kept from the players: not shown in their view of the map. */
+  secret?: boolean;
+  /** The map maker's own note on it; it is never on the map. */
+  note?: string;
 }
 
 /** A drawing set down on the map: a mountain, a tree, a castle, a ship. */
-export interface Stamp {
+export interface Stamp extends Kept {
   id: string;
   /** Which drawing: a role of the pack ('mountain'), or 'user:<id>' for one brought by the user. */
   art: string;
@@ -58,9 +77,14 @@ export interface Stamp {
   rot?: number;
 }
 
-export type LineKind = 'river' | 'road' | 'border';
+/** A route is a way that nothing is laid along: over the sea, through the wilds. */
+export type LineKind = 'river' | 'road' | 'border' | 'route';
+/** How a road is drawn from afar: as dashes, as dots, as a line. */
+export type RoadRank = 'road' | 'trail' | 'highway';
+/** How a border is drawn: a dash and a dot by turns, a line, dots. */
+export type BorderDash = 'mixed' | 'solid' | 'dots';
 
-export interface DrawnLine {
+export interface DrawnLine extends Kept {
   id: string;
   kind: LineKind;
   pts: Pt[];
@@ -73,8 +97,14 @@ export interface DrawnLine {
   name?: string;
   /** A border: it comes back to where it began, and what it holds is a realm. */
   closed?: boolean;
-  /** A border's colour; none: its style's. */
+  /** A border's or a route's colour; none: its style's. */
   color?: string;
+  /** A road's rank; none: a road. */
+  rank?: RoadRank;
+  /** A border's look; none: mixed. */
+  dash?: BorderDash;
+  /** How strongly a realm's ground is washed with its colour, 0 … 1; none: hardly. */
+  fill?: number;
   /** A road that is a street: the settlement it is of, with which it is moved and taken away. */
   place?: string;
   /** A street: one of its settlement's chief ones; and paved. */
@@ -84,8 +114,10 @@ export interface DrawnLine {
 
 export type LabelLook = 'land' | 'water' | 'place' | 'note';
 
-export interface DrawnLabel {
+export interface DrawnLabel extends Kept {
   id: string;
+  /** The realm it is the name of: its border's id, with which it is renamed, moved and taken away. */
+  of?: string;
   text: string;
   x: number;
   y: number;
@@ -96,6 +128,10 @@ export interface DrawnLabel {
   rot: number;
   arc: number;
   color?: string;
+  /** Its letters farther apart, heights of them. */
+  gap?: number;
+  /** Written with no light edge about its letters. */
+  plain?: boolean;
 }
 
 /** What a settlement is asked to be when it is laid out: the same choices a world's map gives, 'auto' being what its ground makes likeliest. */
@@ -108,32 +144,44 @@ export interface PlaceWish {
   walls: 'auto' | 'yes' | 'no';
   /** Fields, farmsteads and hamlets about it. */
   farms: boolean;
+  /** A town's country: villages about it, each a settlement of its own, joined to it by roads. */
+  villages: boolean;
   culture: Culture | 'auto';
   faith: Faith | 'auto';
 }
 
-/** A settlement on the map: its frame, its name, and what stands in it. Its streets are roads of the map (see DrawnLine.place). */
-export interface DrawnPlace extends PlaceWish {
+/** A settlement as it was generated: what was asked of it. All that was laid out for it, its buildings, plots and streets, bears its id: '<id>.<n>'. */
+export interface Settled extends PlaceWish {
+  id: string;
+  /** Which of the plans its ground allows was taken. */
+  seed: number;
+  /** Where its middle was set; none: in its ground as drawn. */
+  at?: Pt;
+  /** Its ground as it was drawn by hand: where it is built, where its fields lie, where its parts stand. */
+  ground?: Territory;
+}
+
+/** A place: its frame, its name, and what stands in it: the settlements generated there, as many as it holds, and what was built by hand. What it is (`what`, `size`) is what the chief of them is, or the first is to be. Its streets are roads of the map (see DrawnLine.place). */
+export interface DrawnPlace extends PlaceWish, Kept {
   id: string;
   name: string;
-  /** The drawing it is from afar, a role of the pack; none: the one its kind has. */
+  /** How it is marked from afar; none: as the map has it (see DrawnView.marks). */
+  mark?: PlaceMark;
+  /** The drawing it is from afar, a role of the pack or 'user:<id>'; none: the one its kind has. */
   symbol?: string;
+  /** The map's sign it is from afar; none: the one its kind has. */
+  sign?: PlaceSign;
   /** Its frame, metres: the north-west corner and the sides. */
   x: number;
   y: number;
   w: number;
   h: number;
-  /** Which of the plans its ground allows was taken. */
-  seed: number;
-  /** Where its middle was set; none: the middle of its frame. */
-  at?: Pt;
-  /** Its ground as it was drawn by hand: where it is built, where its fields lie, where its parts stand. */
-  ground?: Territory;
+  settled: Settled[];
   buildings: Building[];
   plots: Plot[];
 }
 
-export const PLAIN_WISH: PlaceWish = { what: 'town', size: 'town', form: 'auto', walls: 'auto', farms: true, culture: 'auto', faith: 'auto' };
+export const PLAIN_WISH: PlaceWish = { what: 'town', size: 'town', form: 'auto', walls: 'auto', farms: true, villages: false, culture: 'auto', faith: 'auto' };
 
 /** What a biome scatters over its ground. */
 export interface BiomePlant {
@@ -181,8 +229,11 @@ export interface Underlay {
 
 export type DrawnStyleId = 'chronicle' | 'atlas' | 'plan';
 
-/** How a settlement is marked from afar, before its own shape is seen: by a drawing, by the sign the world's maps have, or not at all. */
-export type PlaceMark = 'drawing' | 'symbol' | 'off';
+/** How a place is marked from afar: by a map's sign until its own shape is seen, by a drawing until then, or by its shape alone. */
+export type PlaceMark = 'symbol' | 'drawing' | 'off';
+/** The signs a map has for places. */
+export type PlaceSign = 'dot' | 'ring' | 'target' | 'square' | 'keep' | 'star' | 'cross' | 'triangle' | 'anchor' | 'ruin';
+export const PLACE_SIGNS: PlaceSign[] = ['dot', 'ring', 'target', 'square', 'keep', 'star', 'cross', 'triangle', 'anchor', 'ruin'];
 
 export interface DrawnView {
   style: DrawnStyleId;
@@ -192,6 +243,13 @@ export interface DrawnView {
   trees: boolean;
   borders: boolean;
   marks: PlaceMark;
+  drawings: boolean;
+  rivers: boolean;
+  roads: boolean;
+  places: boolean;
+  biomes: boolean;
+  /** As the players are to see it: without what is secret. */
+  players: boolean;
 }
 
 export interface DrawnDoc {
@@ -258,6 +316,6 @@ export function emptyDrawn(name: string, w: number, h: number, base: 'water' | '
     labels: {},
     places: {},
     underlay: null,
-    view: { style: 'chronicle', tilt: 0.6, labels: true, trees: true, borders: true, marks: 'drawing' },
+    view: { style: 'chronicle', tilt: 0.6, labels: true, trees: true, borders: true, marks: 'symbol', drawings: true, rivers: true, roads: true, places: true, biomes: true, players: false },
   };
 }

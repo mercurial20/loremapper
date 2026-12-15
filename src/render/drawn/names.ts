@@ -1,7 +1,8 @@
 import type { DrawnDoc, DrawnLabel, DrawnPlace, LabelLook } from '../../model/drawn/types';
 import { FONT_STACK } from '../fonts';
 import { pick, type Art } from './art';
-import { coreBox, signShows } from './mass';
+import { coreBox, markOf, signShare } from './mass';
+import { drawSign, signHalf, signOf } from './signs';
 import type { DrawnStyle } from './styles';
 
 /*
@@ -45,7 +46,7 @@ const LOOKS: Record<LabelLook, { font: (px: number) => string; caps: boolean; ga
 };
 
 /** A name's letters and how far each lies from the name's middle, in heights of its letters. */
-function letters(ctx: Ctx, text: string, look: LabelLook): { chars: { c: string; at: number }[]; width: number } {
+function letters(ctx: Ctx, text: string, look: LabelLook, gap = 0): { chars: { c: string; at: number }[]; width: number } {
   const l = LOOKS[look];
   const t = l.caps ? text.toLocaleUpperCase() : text;
   ctx.font = l.font(100);
@@ -54,16 +55,16 @@ function letters(ctx: Ctx, text: string, look: LabelLook): { chars: { c: string;
   for (const c of t) {
     const w = ctx.measureText(c).width / 100;
     chars.push({ c, at: x + w / 2 });
-    x += w + l.gap;
+    x += w + l.gap + gap;
   }
-  x -= l.gap;
+  x -= l.gap + gap;
   for (const c of chars) c.at -= x / 2;
   return { chars, width: x };
 }
 
 /** A name's sides, metres, before it is turned: for picking it. */
 export function labelSize(ctx: Ctx, l: DrawnLabel): { w: number; h: number } {
-  return { w: Math.max(l.size * 0.6, letters(ctx, l.text || ' ', l.look).width * l.size), h: l.size * (1 + Math.abs(l.arc) * 1.5) };
+  return { w: Math.max(l.size * 0.6, letters(ctx, l.text || ' ', l.look, l.gap).width * l.size), h: l.size * (1 + Math.abs(l.arc) * 1.5) };
 }
 
 /** How plainly a name of this height is seen, css pixels: not at all when too small to read or larger than the view. */
@@ -73,7 +74,7 @@ function label(o: Over, l: DrawnLabel, style: DrawnStyle, alpha: number) {
   const { ctx } = o;
   const px = l.size / o.mpp;
   const s = style.label[l.look];
-  const { chars, width } = letters(ctx, l.text, l.look);
+  const { chars, width } = letters(ctx, l.text, l.look, l.gap);
   ctx.save();
   ctx.translate((l.x - o.x0) / o.mpp, (l.y - o.y0) / o.mpp);
   ctx.rotate(l.rot);
@@ -101,7 +102,7 @@ function label(o: Over, l: DrawnLabel, style: DrawnStyle, alpha: number) {
   ctx.globalAlpha = alpha * 0.8;
   ctx.strokeStyle = s.halo;
   ctx.lineWidth = Math.max(2.2 * o.u, px * 0.16);
-  each((c, x, y) => ctx.strokeText(c, x, y));
+  if (!l.plain) each((c, x, y) => ctx.strokeText(c, x, y));
   ctx.globalAlpha = alpha;
   ctx.fillStyle = l.color ?? s.color;
   each((c, x, y) => ctx.fillText(c, x, y));
@@ -114,90 +115,79 @@ export const signAt = (p: DrawnPlace): [number, number] => {
   return [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2];
 };
 
-/** A settlement's sign as the world's maps have it: a ring for a town, a square for a stronghold, a dot for a village. */
-function symbol(ctx: Ctx, p: DrawnPlace, x: number, y: number, u: number, style: DrawnStyle) {
-  const strong = p.what === 'castle' || p.what === 'fort';
-  const r = (p.what === 'town' ? 4.6 + (p.size === 'town' ? 0 : p.size === 'city' ? 1.2 : 2.2) : strong ? 4.2 : 3) * u;
-  const ring = (k: number) => {
-    ctx.beginPath();
-    if (strong) ctx.rect(x - k, y - k, 2 * k, 2 * k);
-    else ctx.arc(x, y, k, 0, Math.PI * 2);
-  };
-  ring(r + 1.6 * u);
-  ctx.fillStyle = style.label.place.halo;
-  ctx.fill();
-  ring(r);
-  ctx.fillStyle = p.what === 'town' ? style.label.place.halo : style.ink;
-  ctx.fill();
-  ctx.strokeStyle = style.ink;
-  ctx.lineWidth = 1.7 * u;
-  ctx.stroke();
-  if (p.what === 'town') {
-    ring(p.size === 'town' ? r * 0.34 : r * 0.5);
-    ctx.fillStyle = style.ink;
-    ctx.fill();
-  }
-}
-
-/** Draws names and signs. `skip`: the name being typed. */
-export function paintNames(o: Over, doc: DrawnDoc, art: Art, style: DrawnStyle, skip?: string) {
+/** Draws names and signs. `fade`: how plainly a name is seen that is to be seen or not, so that it comes and goes softly; none: at once. */
+export function paintNames(o: Over, doc: DrawnDoc, art: Art, style: DrawnStyle, fade: (id: string, shown: boolean) => number = (_, shown) => (shown ? 1 : 0)) {
   const { ctx, u, mpp } = o;
   const seen = (x: number, y: number, r: number) => x > -r && y > -r && x < o.w + r && y < o.h + r;
   const taken: [number, number, number, number][] = [];
   const places = Object.values(doc.places).sort((a, b) => a.y + a.h / 2 - (b.y + b.h / 2));
-  /** `y`: the middle of its letters, or with a sign the foot of the sign. */
-  const names: { p: DrawnPlace; x: number; y: number }[] = [];
+  /** `y`: the middle of its letters; `full`: the settlement fills the view, and needs no name in it. */
+  const names: { p: DrawnPlace; x: number; y: number; full: boolean }[] = [];
+  const s = style.label.place;
   for (const p of places) {
     const [mx, my] = signAt(p);
     const x = (mx - o.x0) / mpp;
     const y = (my - o.y0) / mpp;
-    if (!signShows(p, 1 / mpp / u)) {
-      // (come nearer it is its own shape, and its name stands over it until that fills the view)
-      const b = coreBox(p);
-      if ((b.y1 - b.y0) / mpp < o.h * 1.1 && seen(x, (b.y0 - o.y0) / mpp, 200 * u)) names.push({ p, x, y: (b.y0 - o.y0) / mpp - 10 * u });
-      continue;
+    const b = coreBox(p);
+    const high = (b.y1 - b.y0) / mpp;
+    if (!seen(x, y, high + 200 * u)) continue;
+    const mark = markOf(doc, p);
+    const share = signShare(p, 1 / mpp / u, mark);
+    // (come nearer it is its own shape, and its name stands over it until that fills the view)
+    const over = (b.y0 - o.y0) / mpp - 10 * u;
+    let under = y + 20 * u;
+    // (an empty place has no shape of its own: it is a sign however places are marked)
+    if (mark === 'symbol' || (mark === 'off' && share > 0)) {
+      const r = signHalf(p) * u;
+      under = y + r + (9.5 + RANK(p)) * u;
+      if (share > 0) {
+        ctx.globalAlpha = share;
+        drawSign(ctx, signOf(p), x, y, r, style.ink, s.halo);
+        ctx.globalAlpha = 1;
+      }
+      if (share > 0.5) taken.push([x - r, y - r, x + r, y + r]);
+    } else if (mark === 'drawing') {
+      const h = signHeight(p) * u;
+      const d = pick(art, symbolOf(p), 0, h) ?? pick(art, symbolOf({ ...p, symbol: undefined }), 0, h);
+      under = y + h * (d?.role.foot ?? 1) * 0.28 + (9 + RANK(p)) * u;
+      if (d && share > 0) {
+        ctx.globalAlpha = share;
+        ctx.drawImage(d.img, x - (h * d.aspect) / 2, y - h * d.role.foot * 0.72, h * d.aspect, h);
+        ctx.globalAlpha = 1;
+      }
+      if (share > 0.5) taken.push([x - h * 0.6, y - h * 0.7, x + h * 0.6, y + h * 0.3]);
     }
-    if (!seen(x, y, 120 * u)) continue;
-    const marks = doc.view.marks;
-    if (marks !== 'drawing') {
-      if (marks === 'symbol') symbol(ctx, p, x, y, u, style);
-      names.push({ p, x, y: y + (marks === 'symbol' ? 15 + RANK(p) : 20) * u });
-      taken.push([x - 8 * u, y - 8 * u, x + 8 * u, y + 8 * u]);
-      continue;
-    }
-    const h = signHeight(p) * u;
-    const d = pick(art, symbolOf(p), Math.floor(p.seed) % 7, h);
-    if (d) ctx.drawImage(d.img, x - (h * d.aspect) / 2, y - h * d.role.foot * 0.72, h * d.aspect, h);
-    taken.push([x - h * 0.6, y - h * 0.7, x + h * 0.6, y + h * 0.3]);
-    names.push({ p, x, y: y + h * (d?.role.foot ?? 1) * 0.28 + (9 + RANK(p)) * u });
+    names.push({ p, x, y: over + (under - over) * share, full: share < 0.5 && high > o.h * 1.1 });
   }
   if (!doc.view.labels) return;
   for (const id in doc.labels) {
     const l = doc.labels[id];
     const px = l.size / mpp;
     const a = labelAlpha(px / u);
-    if (id === skip || a <= 0 || !l.text || !seen((l.x - o.x0) / mpp, (l.y - o.y0) / mpp, px * l.text.length)) continue;
+    if (a <= 0 || !l.text || !seen((l.x - o.x0) / mpp, (l.y - o.y0) / mpp, px * l.text.length)) continue;
     label(o, l, style, a);
   }
   names.sort((a, b) => RANK(b.p) - RANK(a.p));
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
-  const s = style.label.place;
   for (const n of names) {
     if (!n.p.name) continue;
     const size = (12.5 + RANK(n.p) * 1.5) * u;
     ctx.font = LOOKS.place.font(size);
     const w = ctx.measureText(n.p.name).width;
     const box: [number, number, number, number] = [n.x - w / 2, n.y - size * 0.5, n.x + w / 2, n.y + size * 0.6];
-    if (taken.some((t) => t[0] < box[2] && t[2] > box[0] && t[1] < box[3] && t[3] > box[1] && Math.abs((t[0] + t[2]) / 2 - n.x) > 1)) continue;
-    taken.push(box);
-    ctx.globalAlpha = 0.85;
+    const hidden = n.full || taken.some((t) => t[0] < box[2] && t[2] > box[0] && t[1] < box[3] && t[3] > box[1] && Math.abs((t[0] + t[2]) / 2 - n.x) > 1);
+    if (!hidden) taken.push(box);
+    const a = fade(n.p.id, !hidden);
+    if (a <= 0) continue;
+    ctx.globalAlpha = 0.85 * a;
     ctx.strokeStyle = s.halo;
     ctx.lineWidth = 3.2 * u;
     ctx.strokeText(n.p.name, n.x, n.y);
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = a;
     ctx.fillStyle = s.color;
     ctx.fillText(n.p.name, n.x, n.y);
   }
+  ctx.globalAlpha = 1;
 }

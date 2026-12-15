@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { session } from '../../editor/drawn/session';
 import { useDrawn, type DrawnTool } from '../../store/drawn';
 import type { At } from '../../tools/drawn/tool';
-import { DRAWN_TOOLS } from '../../tools/drawn/tools';
+import { resizeHand, toolNow } from '../../tools/drawn/tools';
 
 const CURSOR: Partial<Record<DrawnTool, string>> = { select: 'default', pan: 'grab' };
 
@@ -44,8 +44,10 @@ export function Canvas({ id, onMissing }: { id: string; onMissing: () => void })
         return;
       }
       if (e.button) return;
+      // (the map has the keys now, not the field of the panel that was last written in)
+      (document.activeElement as HTMLElement | null)?.blur?.();
       drawing = true;
-      DRAWN_TOOLS[useDrawn.getState().tool].down?.(at(e), st);
+      toolNow().down?.(at(e), st);
     };
     const move = (e: PointerEvent) => {
       const st = session.stage;
@@ -72,9 +74,9 @@ export function Canvas({ id, onMissing }: { id: string; onMissing: () => void })
       } else if (drawing) {
         // (every place the pointer passed, not only the last: a quick stroke stays round)
         const all = e.getCoalescedEvents?.() ?? [];
-        const t = DRAWN_TOOLS[useDrawn.getState().tool];
+        const t = toolNow();
         for (const q of all.length > 1 ? all : [e]) t.drag?.(at(q), st);
-      } else if (e.pointerType !== 'touch') DRAWN_TOOLS[useDrawn.getState().tool].hover?.(a, st);
+      } else if (e.pointerType !== 'touch') toolNow().hover?.(a, st);
     };
     const up = (e: PointerEvent) => {
       const st = session.stage;
@@ -86,20 +88,21 @@ export function Canvas({ id, onMissing }: { id: string; onMissing: () => void })
       }
       if (!drawing || !st) return;
       drawing = false;
-      DRAWN_TOOLS[useDrawn.getState().tool].up?.(at(e), st);
+      toolNow().up?.(at(e), st);
     };
     const leave = () => {
       if (!session.stage) return;
       session.stage.pointer = null;
-      DRAWN_TOOLS[useDrawn.getState().tool].leave?.();
+      toolNow().leave?.();
       session.stage.invalidate();
       useDrawn.setState({ cursor: null });
     };
-    const twice = (e: MouseEvent) => session.stage && DRAWN_TOOLS[useDrawn.getState().tool].twice?.(at(e), session.stage);
+    const twice = (e: MouseEvent) => session.stage && toolNow().twice?.(at(e), session.stage);
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
       // (with Shift it turns what is in hand; the system may tell such a wheel as one that goes sideways)
-      if (e.shiftKey && DRAWN_TOOLS[useDrawn.getState().tool].wheel?.(e.deltaY || e.deltaX)) return;
+      if (e.shiftKey && toolNow().wheel?.(e.deltaY || e.deltaX)) return;
+      if (e.altKey && resizeHand(Math.exp(-Math.max(-240, Math.min(240, e.deltaY)) * 0.003))) return;
       const r = el.getBoundingClientRect();
       const unit = e.deltaMode === 1 ? 30 : 1;
       // (a pinch on a trackpad comes as a wheel with Ctrl, in small steps)

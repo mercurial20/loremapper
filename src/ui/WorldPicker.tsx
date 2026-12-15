@@ -3,9 +3,7 @@ import { useState } from 'react';
 import { COMMUNITY_LINKS } from '../community';
 import { defaultPlanet, flatMap } from '../core/planet';
 import { formatLength } from '../core/units';
-import { editor } from '../editor/Editor';
-import { generateWorld } from '../editor/generation/generateWorld';
-import { addWorldFeatures } from '../editor/worldFeatures';
+import { makeWorld } from '../editor/maps';
 import { WORLD_PRESETS, type WorldPreset } from '../presets/worlds';
 import { useEditor } from '../store/editorStore';
 import { TextField } from './controls/controls';
@@ -54,30 +52,7 @@ export function WorldPicker({ onBack, onCreated, sample }: { onBack: () => void;
     try {
       const m = pick.map;
       const planet = m.kind === 'planet' ? { ...defaultPlanet('standard'), radiusKm: m.radiusKm } : flatMap(m.widthKm, m.heightKm, 'standard');
-      await editor.createMap(name.trim() || t(pick.name), { ...planet, maxElevation: m.maxElevation }, { source: `world:${pick.id}`, start: 'builtin' });
-      onCreated?.();
-      const o = pick.options;
-      await generateWorld(
-        {
-          type: 'continents',
-          template: 'none',
-          realism: 'medium',
-          seed: 1,
-          landFraction: 0.35,
-          mountains: 0.75,
-          roughness: 0.4,
-          warmth: 0,
-          wetness: 0,
-          biomes: true,
-          rivers: 'normal',
-          settlements: true,
-          region: 'world',
-          ...o,
-          sketch: pick.sketch,
-        },
-        { sample },
-      );
-      if (pick.features) addWorldFeatures(pick.features);
+      await makeWorld({ name: name.trim() || t(pick.name), planet: { ...planet, maxElevation: m.maxElevation }, source: `world:${pick.id}`, start: 'builtin', first: { kind: 'build', options: { ...pick.options, sketch: pick.sketch }, features: pick.features, sample } }, onCreated);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

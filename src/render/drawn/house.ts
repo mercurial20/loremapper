@@ -52,6 +52,27 @@ export const tallM = (b: Building, rise: number) => {
 
 type P3 = [number, number, number];
 
+/** The path of the ground a thing's shadow covers: its foot, and all the way over which the light carries it. */
+function cast(ctx: Ctx, foot: [number, number][], dx: number, dy: number) {
+  ctx.beginPath();
+  const face = (pts: [number, number][]) => {
+    // (all turned one way: two faces over one another are not a hole)
+    let turn = 0;
+    pts.forEach(([x, y], i) => {
+      const [p, q] = pts[(i + 1) % pts.length];
+      turn += x * q - p * y;
+    });
+    const list = turn < 0 ? pts.reverse() : pts;
+    list.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.closePath();
+  };
+  face(foot.map(([x, y]) => [x + dx, y + dy]));
+  foot.forEach(([x, y], i) => {
+    const [p, q] = foot[(i + 1) % foot.length];
+    face([[x, y], [p, q], [p + dx, q + dy], [x + dx, y + dy]]);
+  });
+}
+
 export function drawBuilding(ctx: Ctx, b: Building, o: HouseView) {
   const { ppm, u, rise, style } = o;
   const big = Math.max(b.w, b.d) * ppm;
@@ -187,7 +208,7 @@ export function drawBuilding(ctx: Ctx, b: Building, o: HouseView) {
     const ends = q.round ? Array.from({ length: ROUND_SIDES }, (_, k) => [Math.cos((k / ROUND_SIDES) * 2 * Math.PI), Math.sin((k / ROUND_SIDES) * 2 * Math.PI)]) : [[-1, -1], [1, -1], [1, 1], [-1, 1]];
     const f: [number, number][] = ends.map(([a, c]) => q.put((a * q.along) / 2, (c * q.deep) / 2, 0));
     for (const s of [0.5, 1]) {
-      trace(f.map(([x, y]): [number, number] => [x + len * s, y + len * 0.42 * s]));
+      cast(ctx, f, len * s, len * 0.42 * s);
       ctx.fill();
     }
   }
@@ -302,7 +323,14 @@ export function drawBuilding(ctx: Ctx, b: Building, o: HouseView) {
       ctx.stroke();
       // battlements along a wall's and a tower's edge
       const tooth = 1.6 * ppm;
-      if ((isWall(b) || stone) && tooth > 1.6 * u) {
+      const [mx, my] = [top.reduce((s, v) => s + v[0], 0) / n, top.reduce((s, v) => s + v[1], 0) / n];
+      /** Which way the middle of the roof is from one of its edges, square to the edge. */
+      const inward = (a: [number, number], c: [number, number]): [number, number] => {
+        const l = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1;
+        const s = (mx - a[0]) * -(c[1] - a[1]) + (my - a[1]) * (c[0] - a[0]) < 0 ? -1 : 1;
+        return [(-(c[1] - a[1]) / l) * s, ((c[0] - a[0]) / l) * s];
+      };
+      if ((isWall(b) || stone) && tooth > 3.4 * u) {
         ctx.fillStyle = lit(style.walls.light, 0.9);
         ctx.lineWidth = ink * 0.75;
         for (let i = 0; i < n; i++) {
@@ -316,9 +344,21 @@ export function drawBuilding(ctx: Ctx, b: Building, o: HouseView) {
             const e: [number, number] = [a[0] + (c[0] - a[0]) * t0, a[1] + (c[1] - a[1]) * t0];
             const f: [number, number] = [a[0] + (c[0] - a[0]) * t1, a[1] + (c[1] - a[1]) * t1];
             const z = 1.3 * rise * ppm;
-            trace([e, f, [f[0], f[1] - z], [e[0], e[1] - z]]);
+            // (as thick as the parapet, inwards: along a wall that runs up the sheet only their tops are seen)
+            const thick = Math.min(0.75, Math.min(hw, hd) * 0.4) * ppm;
+            const [ix, iy] = inward(a, c);
+            const raised = ([x, y]: [number, number], by: number): [number, number] => [x + ix * thick * by, y + iy * thick * by - z];
+            ctx.fillStyle = lit(style.walls.light, 1.06);
+            trace([raised(e, 0), raised(f, 0), raised(f, 1), raised(e, 1)]);
             ctx.fill();
             ctx.stroke();
+            ctx.fillStyle = lit(style.walls.light, 0.9);
+            const [p, q]: [[number, number], [number, number]] = iy < 0 ? [e, f] : [raised(e, 1), raised(f, 1)].map(([x, y]): [number, number] => [x, y + z]) as [[number, number], [number, number]];
+            if (Math.abs(f[0] - e[0]) > 0.8 * u) {
+              trace([p, q, [q[0], q[1] - z], [p[0], p[1] - z]]);
+              ctx.fill();
+              ctx.stroke();
+            }
           }
         }
         ctx.lineWidth = ink;

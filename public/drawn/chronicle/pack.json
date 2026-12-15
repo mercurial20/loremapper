@@ -715,6 +715,268 @@
     "boat-1.svg",
     "boat-2.svg"
    ]
+  },
+  "pine": {
+   "group": "plants",
+   "heightM": 20,
+   "foot": 0.949,
+   "files": [
+    "pine-1.svg",
+    "pine-2.svg",
+    "pine-3.svg",
+    "pine-4.svg",
+    "pine-5.svg"
+   ]
+  },
+  "birch": {
+   "group": "plants",
+   "heightM": 16,
+   "foot": 0.945,
+   "files": [
+    "birch-1.svg",
+    "birch-2.svg",
+    "birch-3.svg",
+    "birch-4.svg",
+    "birch-5.svg"
+   ]
+  },
+  "birch-autumn": {
+   "group": "plants",
+   "heightM": 16,
+   "foot": 0.945,
+   "files": [
+    "birch-autumn-1.svg",
+    "birch-autumn-2.svg",
+    "birch-autumn-3.svg",
+    "birch-autumn-4.svg"
+   ]
+  },
+  "cypress": {
+   "group": "plants",
+   "heightM": 16,
+   "foot": 0.955,
+   "files": [
+    "cypress-1.svg",
+    "cypress-2.svg",
+    "cypress-3.svg",
+    "cypress-4.svg"
+   ]
+  },
+  "olive": {
+   "group": "plants",
+   "heightM": 7,
+   "foot": 0.923,
+   "files": [
+    "olive-1.svg",
+    "olive-2.svg",
+    "olive-3.svg",
+    "olive-4.svg"
+   ]
+  },
+  "acacia": {
+   "group": "plants",
+   "heightM": 11,
+   "foot": 0.929,
+   "files": [
+    "acacia-1.svg",
+    "acacia-2.svg",
+    "acacia-3.svg",
+    "acacia-4.svg"
+   ]
+  },
+  "baobab": {
+   "group": "plants",
+   "heightM": 18,
+   "foot": 0.935,
+   "files": [
+    "baobab-1.svg",
+    "baobab-2.svg",
+    "baobab-3.svg"
+   ]
+  },
+  "jungle": {
+   "group": "plants",
+   "heightM": 32,
+   "foot": 0.949,
+   "files": [
+    "jungle-1.svg",
+    "jungle-2.svg",
+    "jungle-3.svg",
+    "jungle-4.svg",
+    "jungle-5.svg"
+   ]
+  },
+  "mangrove": {
+   "group": "plants",
+   "heightM": 10,
+   "foot": 0.932,
+   "files": [
+    "mangrove-1.svg",
+    "mangrove-2.svg",
+    "mangrove-3.svg",
+    "mangrove-4.svg"
+   ]
+  },
+  "willow": {
+   "group": "plants",
+   "heightM": 13,
+   "foot": 0.934,
+   "files": [
+    "willow-1.svg",
+    "willow-2.svg",
+    "willow-3.svg"
+   ]
+  },
+  "blossom": {
+   "group": "plants",
+   "heightM": 9,
+   "foot": 0.931,
+   "files": [
+    "blossom-1.svg",
+    "blossom-2.svg",
+    "blossom-3.svg",
+    "blossom-4.svg"
+   ]
+  },
+  "charred": {
+   "group": "plants",
+   "heightM": 10,
+   "foot": 0.936,
+   "files": [
+    "charred-1.svg",
+    "charred-2.svg",
+    "charred-3.svg",
+    "charred-4.svg"
+   ]
+  },
+  "toadstool": {
+   "group": "plants",
+   "heightM": 14,
+   "foot": 0.94,
+   "files": [
+    "toadstool-1.svg",
+    "toadstool-2.svg",
+    "toadstool-3.svg",
+    "toadstool-4.svg",
+    "toadstool-5.svg"
+   ]
+  },
+  "crystal": {
+   "group": "plants",
+   "heightM": 12,
+   "foot": 0.933,
+   "files": [
+    "crystal-1.svg",
+    "crystal-2.svg",
+    "crystal-3.svg",
+    "crystal-4.svg"
+   ]
+  },
+  "crystal-rose": {
+   "group": "plants",
+   "heightM": 12,
+   "foot": 0.933,
+   "files": [
+    "crystal-rose-1.svg",
+    "crystal-rose-2.svg",
+    "crystal-rose-3.svg"
+   ]
+  },
+  "crag": {
+   "group": "land",
+   "heightM": 26,
+   "foot": 0.913,
+   "files": [
+    "crag-1.svg",
+    "crag-2.svg",
+    "crag-3.svg",
+    "crag-4.svg",
+    "crag-5.svg"
+   ]
+  },
+  "crag-basalt": {
+   "group": "land",
+   "heightM": 26,
+   "foot": 0.913,
+   "files": [
+    "crag-basalt-1.svg",
+    "crag-basalt-2.svg",
+    "crag-basalt-3.svg",
+    "crag-basalt-4.svg"
+   ]
+  },
+  "stack": {
+   "group": "land",
+   "heightM": 22,
+   "foot": 0.913,
+   "files": [
+    "stack-1.svg",
+    "stack-2.svg",
+    "stack-3.svg"
+   ]
+  },
+  "dune": {
+   "group": "land",
+   "heightM": 9,
+   "foot": 0.87,
+   "files": [
+    "dune-1.svg",
+    "dune-2.svg",
+    "dune-3.svg",
+    "dune-4.svg"
+   ]
+  },
+  "geyser": {
+   "group": "land",
+   "heightM": 14,
+   "foot": 0.929,
+   "files": [
+    "geyser-1.svg",
+    "geyser-2.svg"
+   ]
+  },
+  "rock-dark": {
+   "group": "land",
+   "heightM": 4,
+   "foot": 0.914,
+   "files": [
+    "rock-dark-1.svg",
+    "rock-dark-2.svg",
+    "rock-dark-3.svg",
+    "rock-dark-4.svg"
+   ]
+  },
+  "crater": {
+   "group": "land",
+   "heightM": 400,
+   "foot": 0.5,
+   "flat": true,
+   "files": [
+    "crater-1.svg",
+    "crater-2.svg",
+    "crater-3.svg",
+    "crater-4.svg"
+   ]
+  },
+  "crater-lake": {
+   "group": "land",
+   "heightM": 400,
+   "foot": 0.5,
+   "flat": true,
+   "files": [
+    "crater-lake-1.svg",
+    "crater-lake-2.svg"
+   ]
+  },
+  "crater-lava": {
+   "group": "land",
+   "heightM": 400,
+   "foot": 0.5,
+   "flat": true,
+   "files": [
+    "crater-lava-1.svg",
+    "crater-lava-2.svg"
+   ]
   }
  },
  "textures": {
@@ -730,6 +992,16 @@
   "steppe": "textures/steppe.jpg",
   "wasteland": "textures/wasteland.jpg",
   "cobble": "textures/cobble.jpg",
-  "track": "textures/track.jpg"
+  "track": "textures/track.jpg",
+  "beach": "textures/beach.jpg",
+  "shingle": "textures/shingle.jpg",
+  "cliff": "textures/cliff.jpg",
+  "jungle": "textures/jungle.jpg",
+  "lava": "textures/lava.jpg",
+  "ash": "textures/ash.jpg",
+  "ice": "textures/ice.jpg",
+  "dust": "textures/dust.jpg",
+  "moss": "textures/moss.jpg",
+  "salt": "textures/salt.jpg"
  }
 }

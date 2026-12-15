@@ -1,5 +1,5 @@
 import { uid } from '../../core/math';
-import { addBuilding, addPlot, buildingAt, buildingsNear, mayStand, pickedBuildings, plotAt, refusalText, roadsNear, rowBeside, turnInHand, whyNot, withBuilt, withPatched, withPlot, type Picked } from '../../editor/drawn/build';
+import { addBuilding, addPlot, buildingAt, buildingsNear, fittedPlot, mayStand, pickedBuildings, plotAt, refusalText, roadsNear, rowBeside, turnInHand, whyNot, withBuilt, withPatched, withPlot, type Picked } from '../../editor/drawn/build';
 import { say } from '../../i18n/drawn';
 import { nearestOnRoad, overlaps, settleBeside, snapBeside, snapToRoad, type RoadLine } from '../../model/buildingRules';
 import { isWall, isWallJoint, kindOf, type Building } from '../../model/buildings';
@@ -89,7 +89,9 @@ export function carry(a: At): boolean {
   const dy = a.y - held.a.y;
   if (held.kind === 'plot') {
     const { ref, p } = held;
-    S().live((d) => withPlot(d, ref, { x: p.x + dx, y: p.y + dy }));
+    const to = { ...p, x: p.x + dx, y: p.y + dy };
+    const fit = a.alt ? to : fittedPlot(to, p.id);
+    S().live((d) => withPlot(d, ref, { x: fit.x, y: fit.y, rot: fit.rot }));
   } else {
     const { group, hit } = held;
     const to = group.length === 1 ? [settled({ ...hit.b, x: hit.b.x + dx, y: hit.b.y + dy }, a, false).b] : group.map((p) => ({ ...p.b, x: p.b.x + dx, y: p.b.y + dy }));
@@ -130,6 +132,12 @@ const laysWall = (a: At) => {
   return !hit || layingWall() || isWallJoint(hit.b);
 };
 
+/** The plot in hand as it would lie at the pointer. */
+const plotInHand = (a: At) => {
+  const p = { x: a.x, y: a.y, ...S().build.plotShape };
+  return a.alt ? p : fittedPlot(p);
+};
+
 function setDown(b: Building, into: Building[]) {
   const { notify, apply } = S();
   const no = whyNot(b, [], undefined, new Set(into.map((w) => w.id)));
@@ -159,7 +167,10 @@ export const build: Tool = {
       // (with a plot in hand a garden may be laid on a field: the field is picked only when nothing is in hand)
       if (hit && !(h.plotInHand && hit.p.use === 'strip' && h.plotShape.use !== 'strip')) return pressPlot(a, hit);
       if (h.plot) return setBuild({ plot: null });
-      if (h.plotInHand) addPlot(a, h.plotShape);
+      if (h.plotInHand) {
+        const { x, y, ...shape } = plotInHand(a);
+        addPlot({ x, y }, shape);
+      }
       return;
     }
     if (h.inHand && 1 / mpp < HOUSES_FROM * 0.6) return notify(say('Come nearer to build: from here a house is smaller than a point.'), 'error');
@@ -219,7 +230,7 @@ export const build: Tool = {
   },
   hover(a) {
     const { build: h } = S();
-    if (h.mode === 'plots') return ghost(h.plotInHand && !h.plot ? [planOf({ id: 'ghost', x: a.x, y: a.y, ...h.plotShape })] : null);
+    if (h.mode === 'plots') return ghost(h.plotInHand && !h.plot ? [planOf({ id: 'ghost', ...plotInHand(a) })] : null);
     if (laysWall(a)) return wallTool.hover(a, null!);
     if (!h.inHand || h.picked.length || pickAt(a)) return ghost(null);
     const to = settled(shaped(a.x, a.y), a);
@@ -238,9 +249,13 @@ export const build: Tool = {
   finish: () => void endWall(),
   escape() {
     const { build: h, setBuild } = S();
-    if (endWall()) return true;
-    if (!h.picked.length && !h.plot && !h.inHand && !h.plotInHand) return false;
-    setBuild(h.picked.length || h.plot ? { picked: [], plot: null } : { inHand: false, plotInHand: false, ghost: null });
+    press = null;
+    drawn = null;
+    row = null;
+    // (what is in hand is put down at once, a wall being laid with it: the next click sets nothing)
+    const laying = endWall();
+    if (!laying && !h.picked.length && !h.plot && !h.inHand && !h.plotInHand) return false;
+    setBuild({ inHand: false, plotInHand: false, picked: [], plot: null, ghost: null, net: null });
     return true;
   },
 };

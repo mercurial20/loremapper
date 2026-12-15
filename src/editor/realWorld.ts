@@ -7,7 +7,7 @@ import { emptyDocument, type MapDocument, type PathFeature, type PeakAnnotation 
 import { useEditor } from '../store/editorStore';
 import type { RealWorld, RealWorldHead } from '../terrain/realWorld';
 import type { RealWorldReply } from '../terrain/realWorld.worker';
-import { editor } from './Editor';
+import type { NewWorld } from './maps';
 
 /*
  * A new map of a region of the real Earth. Its file is fetched only when the region is chosen (see
@@ -95,12 +95,12 @@ function summitsOf(head: RealWorldHead): Record<string, PeakAnnotation> {
   return Object.fromEntries(all.map((p) => [p.id, p]));
 }
 
-/** Fetch a region and open it as a new map. */
-export async function createRealWorld(id: string, name: string, onProgress: (share: number) => void): Promise<void> {
+/** Fetch a region: what a new map of it is made of. */
+export async function realWorldMap(id: string, name: string, onProgress: (share: number) => void): Promise<NewWorld> {
   const world = await readRegion(await fetchRegion(id, onProgress));
   const { head } = world;
   const planet: PlanetSettings = { ...defaultPlanet(), mapType: 'flat', cellKm: head.cellKm, gridWidth: head.W, gridHeight: head.H, climateLatDeg: head.lat, landFraction: 0.35 };
   const doc: MapDocument = { ...emptyDocument(), paths: riversOf(head), peaks: summitsOf(head) };
-  await editor.createMap(name, planet, { land: { height: world.height, lake: world.lake, biome: world.biome }, doc, source: `real:${id}`, start: 'real' });
   track('real_world', { region: id as EventProps<'real_world'>['region'] });
+  return { name, planet, land: { height: world.height, lake: world.lake, biome: world.biome }, doc, source: `real:${id}`, start: 'real' };
 }

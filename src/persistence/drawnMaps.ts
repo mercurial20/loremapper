@@ -63,10 +63,17 @@ export async function loadDrawn(id: string): Promise<{ doc: DrawnDoc; assets: Dr
   return { doc: readDrawn(r.doc), assets: await d.getAllFromIndex('assets', 'map', id) };
 }
 
-export async function saveDrawn(doc: DrawnDoc, thumb?: Blob) {
+/** `changed` false: only its small picture is new, and it was last edited when it was. */
+export async function saveDrawn(doc: DrawnDoc, thumb?: Blob, changed = true) {
   const d = await db();
-  const had = thumb ? undefined : await d.get('maps', doc.id);
-  await d.put('maps', { id: doc.id, name: doc.name, updatedAt: Date.now(), doc, thumb: thumb ?? had?.thumb });
+  const had = thumb && changed ? undefined : await d.get('maps', doc.id);
+  await d.put('maps', { id: doc.id, name: doc.name, updatedAt: (!changed && had?.updatedAt) || Date.now(), doc, thumb: thumb ?? had?.thumb });
+}
+
+export async function renameDrawn(id: string, name: string) {
+  const d = await db();
+  const r = await d.get('maps', id);
+  if (r) await d.put('maps', { ...r, name, doc: { ...r.doc, name } });
 }
 
 export const putDrawnAsset = async (a: DrawnAsset) => void (await (await db()).put('assets', a));

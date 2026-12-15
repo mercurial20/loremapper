@@ -1,5 +1,6 @@
 import { hash2 } from '../../core/math';
 import { wayOf } from './lines';
+import { shoreDistance } from './shoreDistance';
 import { boxOf, meets, type Box, type BiomeStroke, type DrawnDoc, type DrawnLine, type GroundStroke, type Pt } from './types';
 
 /*
@@ -84,14 +85,23 @@ class Swing {
   private byTop = new Map<number, { dx: Float32Array; dy: Float32Array }>();
   private readonly least: number;
   private g: Lattice;
-  constructor(g: Lattice) {
+  /** A swing worked out for a lattice `pad` points larger on every side: this one is a part of it. */
+  private of: { wide: Swing; pad: number } | null;
+  constructor(g: Lattice, of: { wide: Swing; pad: number } | null = null) {
     this.g = g;
+    this.of = of;
     this.least = leastSize(g.step);
   }
   at(top: number): { dx: Float32Array; dy: Float32Array } | null {
     if (top < this.least) return null;
     const had = this.byTop.get(top);
     if (had) return had;
+    const all = this.of?.wide.byTop.get(top);
+    if (all) {
+      const made = { dx: middle(all.dx, this.g, this.of!.pad), dy: middle(all.dy, this.g, this.of!.pad) };
+      this.byTop.set(top, made);
+      return made;
+    }
     const below = this.at(top - 1);
     const { nx, ny, x0, y0, step } = this.g;
     const dx = new Float32Array(nx * ny);
@@ -114,12 +124,23 @@ class Swing {
   }
 }
 
-/** The same movement at one point: what a line that winds is drawn through. */
+/** What lies on a lattice, taken out of what lies on one `pad` points larger on every side. */
+function middle(f: Float32Array, { nx, ny }: Lattice, pad: number): Float32Array {
+  const out = new Float32Array(nx * ny);
+  const across = nx + 2 * pad;
+  for (let j = 0; j < ny; j++) out.set(f.subarray((j + pad) * across + pad, (j + pad) * across + pad + nx), j * nx);
+  return out;
+}
+
+/**
+ * The same movement at one point: what a line that winds is drawn through. Two sizes of it and no
+ * finer: a line has a breadth, and a bend narrower than that folds its one side over the other.
+ */
 export function swingAt(x: number, y: number, r: number, step: number): Pt {
   const top = topSize(r);
   let dx = 0;
   let dy = 0;
-  for (let k = Math.max(leastSize(step), top - 14); k <= top; k++) {
+  for (let k = Math.max(leastSize(step), top - 1); k <= top; k++) {
     const size = 2 ** k;
     const u = x / size + offX(k);
     const v = y / size + offY(k);
@@ -135,8 +156,18 @@ const boxes = new WeakMap<object, Box>();
 /** The box a stroke can touch (worked out once: a stroke is never changed, only replaced). */
 export function strokeBox(s: GroundStroke | BiomeStroke): Box {
   let b = boxes.get(s);
-  if (!b) boxes.set(s, (b = boxOf(s.pts, s.r + reachOf(s.r, 'rough' in s ? s.rough : 0.6))));
+  if (!b) boxes.set(s, (b = boxOf(s.pts, (s.ring ? 0 : s.r) + reachOf(s.r, 'rough' in s ? s.rough : BIOME_ROUGH))));
   return b;
+}
+
+/** How ragged the edge of every biome is. */
+const BIOME_ROUGH = 0.6;
+
+/** Whether a stroke is too small to be seen on a lattice so coarse. */
+function unseen(s: GroundStroke | BiomeStroke, step: number): boolean {
+  if (!s.ring) return s.r < step * 0.4;
+  const b = strokeBox(s);
+  return Math.min(b.x1 - b.x0, b.y1 - b.y0) < step * 0.8;
 }
 
 /** A stroke's points no nearer one another than is worth telling apart. */
@@ -197,6 +228,58 @@ function near(g: Lattice, d: Float32Array, pts: Pt[], half: (i: number) => numbe
   }
 }
 
+/** The edges of an outline by the rows they cross, so that a point asks only those beside it. */
+interface Rows {
+  y0: number;
+  step: number;
+  edges: Float64Array[];
+}
+const rowsOf = new WeakMap<Pt[], Rows>();
+function rowed(ring: Pt[]): Rows {
+  let r = rowsOf.get(ring);
+  if (r) return r;
+  const b = boxOf(ring);
+  const n = Math.max(1, Math.min(512, ring.length >> 1));
+  const step = (b.y1 - b.y0) / n || 1;
+  const lists: number[][] = Array.from({ length: n }, () => []);
+  ring.forEach(([ax, ay], i) => {
+    const [bx, by] = ring[(i + 1) % ring.length];
+    if (ay === by) return;
+    const from = Math.max(0, Math.floor((Math.min(ay, by) - b.y0) / step));
+    const to = Math.min(n - 1, Math.floor((Math.max(ay, by) - b.y0) / step));
+    for (let k = from; k <= to; k++) lists[k].push(ax, ay, bx, by);
+  });
+  r = { y0: b.y0, step, edges: lists.map((l) => Float64Array.from(l)) };
+  rowsOf.set(ring, r);
+  return r;
+}
+
+function within({ y0, step, edges }: Rows, x: number, y: number): boolean {
+  const l = edges[Math.floor((y - y0) / step)];
+  if (!l) return false;
+  let is = false;
+  for (let k = 0; k < l.length; k += 4) if (l[k + 1] > y !== l[k + 3] > y && x < ((l[k + 2] - l[k]) * (y - l[k + 1])) / (l[k + 3] - l[k + 1]) + l[k]) is = !is;
+  return is;
+}
+
+/** How far each point of a part of the lattice lies from a stroke's edge, into `d`: below nought inside it, up to `reach`. */
+function strokeEdge(g: Lattice, d: Float32Array, s: GroundStroke | BiomeStroke, rough: number, reach: number, part: [number, number, number, number], swing: Swing) {
+  const moved = rough > 0 ? swing.at(topSize(s.r)) : null;
+  const sway = moved ? reachOf(s.r, rough) : 0;
+  fillPart(d, g.nx, part, reach);
+  if (!s.ring) return near(g, d, thin(s.pts, Math.max(g.step * 0.5, s.r * 0.12)), () => s.r, reach, moved, rough, sway);
+  const ring = thin(s.pts, g.step * 0.5);
+  near(g, d, [...ring, ring[0]], () => 0, reach, moved, rough, sway);
+  const rows = rowed(s.pts);
+  const [i0, i1, j0, j1] = part;
+  for (let j = j0; j <= j1; j++)
+    for (let i = i0, k = j * g.nx + i0; i <= i1; i++, k++) {
+      const x = g.x0 + i * g.step + (moved ? moved.dx[k] * rough : 0);
+      const y = g.y0 + j * g.step + (moved ? moved.dy[k] * rough : 0);
+      if (within(rows, x, y)) d[k] = -d[k];
+    }
+}
+
 /** The part of the lattice a box covers: its columns and rows, first and last. */
 function partOf(g: Lattice, b: Box, pad: number): [number, number, number, number] {
   return [
@@ -233,11 +316,9 @@ function strokesField(doc: DrawnDoc, g: Lattice, reach: number, swing: Swing): F
   const win = latticeBox(g, reach);
   for (const s of doc.ground) {
     // (a dab too small to be seen at this scale)
-    if (s.r < g.step * 0.4 || !meets(strokeBox(s), win)) continue;
+    if (unseen(s, g.step) || !meets(strokeBox(s), win)) continue;
     const part = partOf(g, strokeBox(s), reach);
-    fillPart(d, g.nx, part, reach);
-    const sway = reachOf(s.r, s.rough);
-    near(g, d, thin(s.pts, Math.max(g.step * 0.5, s.r * 0.12)), () => s.r, reach, s.rough > 0 ? swing.at(topSize(s.r)) : null, s.rough, sway);
+    strokeEdge(g, d, s, s.rough, reach, part, swing);
     const land = s.kind === 'land';
     for (let j = part[2]; j <= part[3]; j++)
       for (let k = j * g.nx + part[0], e = j * g.nx + part[1]; k <= e; k++) {
@@ -288,14 +369,13 @@ export function coverField(doc: DrawnDoc, g: Lattice, softOf: (biome: string) =>
   const share: Float32Array[] = [];
   const density = new Float32Array(size).fill(1);
   const d = new Float32Array(size);
-  const win = latticeBox(g);
   for (const s of doc.cover) {
-    if (s.r < g.step * 0.4 || !meets(strokeBox(s), win)) continue;
-    if (!s.biome && !ids.length) continue;
+    if (unseen(s, g.step) || (!s.biome && !ids.length)) continue;
     const soft = Math.max(g.step * 0.75, s.r * (s.biome ? softOf(s.biome) : 0.2));
+    // (a soft edge reaches past the stroke itself)
+    if (!meets(strokeBox(s), latticeBox(g, soft))) continue;
     const part = partOf(g, strokeBox(s), soft);
-    fillPart(d, g.nx, part, soft);
-    near(g, d, thin(s.pts, Math.max(g.step * 0.5, s.r * 0.12)), () => s.r, soft, swing.at(topSize(s.r)), 0.6, reachOf(s.r, 0.6));
+    strokeEdge(g, d, s, BIOME_ROUGH, soft, part, swing);
     let at = -1;
     if (s.biome) {
       at = ids.indexOf(s.biome);
@@ -318,11 +398,14 @@ export function coverField(doc: DrawnDoc, g: Lattice, softOf: (biome: string) =>
   return { ids, share, density };
 }
 
-/** All fields of one window, sharing the noise. `land`: the ground before the rivers were cut into it. */
-export function windowFields(doc: DrawnDoc, g: Lattice, needs: FieldNeeds, softOf: (biome: string) => number): { land: Float32Array; ground: Float32Array; cover: CoverField } {
-  const swing = new Swing(g);
-  const land = strokesField(doc, g, needs.reach, swing);
-  return { land, ground: withRivers(doc, g, needs, land), cover: coverField(doc, g, softOf, swing) };
+/** The ground of a window with true distances to the shore (see shoreDistance.ts), and its biomes: what a picture is painted by. */
+export function paintedFields(doc: DrawnDoc, g: Lattice, needs: FieldNeeds, softOf: (biome: string) => number): { ground: Float32Array; cover: CoverField } {
+  const pad = Math.ceil(needs.reach / g.step);
+  const wide: Lattice = { x0: g.x0 - pad * g.step, y0: g.y0 - pad * g.step, step: g.step, nx: g.nx + 2 * pad, ny: g.ny + 2 * pad };
+  const swing = new Swing(wide);
+  // (the strokes are asked for no more than where the shore is)
+  const ground = middle(shoreDistance(groundField(doc, wide, { ...needs, reach: g.step * 3 }, swing), wide, needs.reach), g, pad);
+  return { ground, cover: coverField(doc, g, softOf, new Swing(g, { wide: swing, pad })) };
 }
 
 /** How far each point lies from what nothing grows on (a road, a river, a house), metres, up to `reach`. */

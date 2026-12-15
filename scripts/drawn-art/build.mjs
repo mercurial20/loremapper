@@ -6,6 +6,8 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { BUILT, DECOR } from './built.mjs';
 import { broadleaf, bush, cactus, conifer, deadTree, grass, hill, mountain, palm, rock, volcano } from './nature.mjs';
 import { SMALL } from './small.mjs';
+import { crag, crater, crystal, dune, geyser, stack, toadstool } from './strange.mjs';
+import { acacia, baobab, birch, blossom, charred, cypress, jungle, mangrove, olive, pine, willow } from './trees.mjs';
 import { textures } from './textures.mjs';
 
 const dir = 'public/drawn/chronicle';
@@ -56,6 +58,31 @@ const ROLES = {
   battle: ['marks', 1, 100, DECOR.battle],
   anchor: ['marks', 1, 100, DECOR.anchor],
   ...Object.fromEntries(Object.entries(SMALL).map(([id, o]) => [id, ['small', ...o]])),
+  // (added after the first ones were drawn: at the end, that those keep their seeds)
+  pine: ['plants', 5, 20, pine],
+  birch: ['plants', 5, 16, (s) => birch(s)],
+  'birch-autumn': ['plants', 4, 16, (s) => birch(s, 'gold')],
+  cypress: ['plants', 4, 16, cypress],
+  olive: ['plants', 4, 7, olive],
+  acacia: ['plants', 4, 11, acacia],
+  baobab: ['plants', 3, 18, baobab],
+  jungle: ['plants', 5, 32, jungle],
+  mangrove: ['plants', 4, 10, mangrove],
+  willow: ['plants', 3, 13, willow],
+  blossom: ['plants', 4, 9, blossom],
+  charred: ['plants', 4, 10, charred],
+  toadstool: ['plants', 5, 14, toadstool],
+  crystal: ['plants', 4, 12, (s) => crystal(s)],
+  'crystal-rose': ['plants', 3, 12, (s) => crystal(s, 'rose')],
+  crag: ['land', 5, 26, (s) => crag(s)],
+  'crag-basalt': ['land', 4, 26, (s) => crag(s, 'basalt')],
+  stack: ['land', 3, 22, stack],
+  dune: ['land', 4, 9, dune],
+  geyser: ['land', 2, 14, geyser],
+  'rock-dark': ['land', 4, 4, (s) => rock(s, 'dark')],
+  crater: ['land', 4, 400, (s) => crater(s), true],
+  'crater-lake': ['land', 2, 400, (s) => crater(s, 'water'), true],
+  'crater-lava': ['land', 2, 400, (s) => crater(s, 'lava'), true],
 };
 
 const roles = {};

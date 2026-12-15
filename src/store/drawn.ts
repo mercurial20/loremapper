@@ -1,7 +1,9 @@
 import { create } from 'zustand';
+import type { Region } from '../model/drawn/regions';
+import { sizesFor, type HandSizes } from './drawnSizes';
 import type { Building, BuildingShape } from '../model/buildings';
-import { withPlace } from '../model/drawn/places';
-import { PLAIN_WISH, type Box, type DrawnBiome, type DrawnDoc, type DrawnLine, type DrawnPlace, type LabelLook, type PlaceWish, type Pt } from '../model/drawn/types';
+import { withoutSettled, withPlace } from '../model/drawn/places';
+import { PLAIN_WISH, type Box, type DrawnBiome, type DrawnDoc, type DrawnLine, type DrawnPlace, type BorderDash, type LabelLook, type PickKind, type PlaceWish, type Pt, type RoadRank, type Settled } from '../model/drawn/types';
 import type { Plot } from '../model/plots';
 import type { DrawKind, Territory } from '../model/territory';
 
@@ -11,9 +13,8 @@ import type { DrawKind, Territory } from '../model/territory';
  * one before is kept, which is all there is to undo.
  */
 
-export type DrawnTool = 'select' | 'pan' | 'erase' | 'measure' | 'land' | 'water' | 'mountains' | 'river' | 'biome' | 'road' | 'border' | 'place' | 'build' | 'stamp' | 'label';
+export type DrawnTool = 'select' | 'pan' | 'erase' | 'measure' | 'land' | 'water' | 'mountains' | 'river' | 'biome' | 'road' | 'route' | 'border' | 'place' | 'build' | 'stamp' | 'label';
 export type DrawnTask = 'land' | 'water' | 'biomes' | 'realms' | 'places' | 'drawings' | 'names' | 'show';
-export type PickKind = 'stamp' | 'line' | 'label' | 'place';
 export interface Pick {
   kind: PickKind;
   id: string;
@@ -24,38 +25,48 @@ export const DRAWN_TASK_TOOLS: Record<DrawnTask, DrawnTool[]> = {
   land: ['land', 'water', 'mountains'],
   water: ['river', 'water'],
   biomes: ['biome'],
-  realms: ['border', 'road'],
+  realms: ['border', 'road', 'route'],
   places: ['place', 'build', 'road'],
   drawings: ['stamp'],
   names: ['label'],
   show: [],
 };
 
-export type DrawnDialog = 'maps' | 'new' | 'export' | 'biome' | 'shortcuts' | null;
+export type DrawnDialog = 'maps' | 'new' | 'export' | 'biome' | 'shortcuts' | 'place' | null;
 
-/** The settings of the hand. Sizes are told on the screen, css pixels: the same brush draws a continent from afar and a yard close up. */
-export interface Hand {
-  brushPx: number;
+/** Tasks whose first tool is not taken up with them: a click with it would make something at once. */
+const QUIET: DrawnTask[] = ['places', 'realms', 'names'];
+
+/** The settings of the hand. Its sizes are metres of the map, whatever the view (see drawnSizes.ts). */
+export interface Hand extends HandSizes {
   rough: number;
   biome: string | null;
   density: number;
   mountain: string;
-  mountainPx: number;
   stamp: string;
-  stampPx: number;
   /** Stamps stand apart by so many of their own breadths when the pointer is drawn along. */
   stampGap: number;
-  riverPx: number;
+  /** How much they differ: in size, a share of it; in their turn, radians to each side; and whether some are mirrored. */
+  stampVary: number;
+  stampTurn: number;
+  stampMirror: boolean;
+  /** A river's breadth at its mouth, metres; null: the map's own (see riverDefault). */
+  riverM: number | null;
   riverWind: number;
   riverEven: boolean;
   roadWind: number;
   /** A road's breadth, metres. */
   roadM: number;
+  roadRank: RoadRank;
+  routeColor: string;
   borderColor: string;
+  borderDash: BorderDash;
+  borderFill: number;
   eraseBiomes: boolean;
   eraseStamps: boolean;
   look: LabelLook;
-  labelPx: number;
+  /** The side of the next place, metres. */
+  placeM: number;
 }
 
 interface Step {
@@ -67,15 +78,28 @@ interface Step {
 
 /** A settlement laid out but not built yet: it is seen on the map, and is not in it. */
 export interface Plan {
+  /** The place with it in it, and which of the place's settlements it is. */
   place: DrawnPlace;
+  one: Settled;
+  /** All the place's streets. */
   streets: DrawnLine[];
+  /** The villages of its country, each with its streets, and the roads that join them to it. */
+  around?: Plan[];
+  roads?: DrawnLine[];
+}
+/** What speaks for a site: water by it, a walk off or far, a road, the land about it. */
+export type SiteWhy = 'shore' | 'river' | 'near' | 'dry' | 'road' | 'forest' | 'steppe' | 'farm' | 'grass';
+/** A site offered for a settlement. */
+export interface SiteOffer {
+  at: Pt;
+  why: SiteWhy[];
 }
 /** The plans looked through for one settlement, and which of them is shown. */
 export interface Trial {
   plans: Plan[];
   at: number;
-  /** It stands on the map already, and is being laid out anew. */
-  anew: boolean;
+  /** The settlement of the place that is laid out anew; null: it is one more. */
+  anew: string | null;
 }
 
 /** The ground of a settlement being drawn by hand, and what the next stroke draws of it. */
@@ -122,15 +146,32 @@ interface DrawnState {
   tool: DrawnTool;
   task: DrawnTask;
   panelOpen: boolean;
+  /** Where the road being laid would be drawn to: a gate, another road. */
+  magnet: Pt | null;
   pick: Pick | null;
+  /** What is picked beside it, as long as it is the one picked (see picksOf). */
+  group: { chief: string; more: Pick[] } | null;
+  /** The lake, sea, island or land that is picked: found by a point, for the map holds only strokes. */
+  region: Region | null;
   hand: Hand;
-  /** What the next settlement is asked to be. */
+  /** The place being worked in: its bar is shown, and what is generated is generated in it. */
+  inside: string | null;
+  /** The place just made, whose way in is offered. */
+  offer: string | null;
+  /** The frame laid for a new place, while its name is asked for. */
+  asking: Box | null;
+  /** What the settlement generated in the place is asked to be. */
   wish: PlaceWish;
-  /** The Place tool: a settlement is laid out about a click, or on ground drawn for it. */
+  /** Where it may stand, offered to choose from; then its ground drawn by hand, or its plan. */
+  sites: SiteOffer[] | null;
   sketch: Sketch | null;
   trial: Trial | null;
+  /** The settlement of the place that is being laid out anew; null: the next will be one more. */
+  anew: string | null;
   build: Builder;
   dialog: DrawnDialog;
+  /** The map is looked at as a planet. */
+  planet: boolean;
   /** The biome being made or changed in its dialog. */
   biomeDraft: DrawnBiome | null;
   toast: { id: number; text: string; kind: 'info' | 'error' } | null;
@@ -138,6 +179,8 @@ interface DrawnState {
   /** The pack of drawings is loaded; it grows when the user brings a picture. */
   packs: number;
   mpp: number;
+  /** The view's shorter side, css pixels. */
+  viewPx: number;
   cursor: Pt | null;
   /** The points of the line being drawn, and the frame of the place being drawn. */
   line: Pt[] | null;
@@ -172,6 +215,14 @@ const stillBuilt = (d: DrawnDoc, b: Builder): Builder => {
   return picked.length === b.picked.length && plot === b.plot ? b : { ...b, picked, plot };
 };
 
+const tableOf = (d: DrawnDoc, k: PickKind) => ({ stamp: d.stamps, line: d.lines, label: d.labels, place: d.places })[k];
+/** Everything that is picked, the chief one first. */
+export function picksOf(s: { doc: DrawnDoc | null; pick: Pick | null; group: { chief: string; more: Pick[] } | null }): Pick[] {
+  const { doc, pick, group } = s;
+  if (!pick || !doc) return [];
+  return group?.chief === pick.id ? [pick, ...group.more.filter((p) => tableOf(doc, p.kind)[p.id])] : [pick];
+}
+
 const shownOf = new WeakMap<Trial, { doc: DrawnDoc; with: DrawnDoc }>();
 /** The map as it is shown: with the plan that is being looked at in it. */
 export function shownDoc(s: { doc: DrawnDoc | null; trial: Trial | null }): DrawnDoc | null {
@@ -179,9 +230,16 @@ export function shownDoc(s: { doc: DrawnDoc | null; trial: Trial | null }): Draw
   const plan = trial?.plans[trial.at];
   if (!doc || !plan) return doc;
   let had = shownOf.get(trial);
-  if (!had || had.doc !== doc) shownOf.set(trial, (had = { doc, with: withPlace(doc, plan.place, plan.streets) }));
+  if (!had || had.doc !== doc) shownOf.set(trial, (had = { doc, with: withPlan(doc, plan) }));
   return had.with;
 }
+
+/** The map with a plan built in it; what stood there of the same settlement goes, with its country. */
+export const withPlan = (d: DrawnDoc, p: Plan): DrawnDoc => {
+  let out = withPlace(withoutSettled(d, p.place.id, p.one.id), p.place, p.streets);
+  for (const q of p.around ?? []) out = withPlace(out, q.place, q.streets);
+  return p.roads?.length ? { ...out, lines: { ...out.lines, ...Object.fromEntries(p.roads.map((l) => [l.id, l])) } } : out;
+};
 
 export const useDrawn = create<DrawnState>()((set, get) => ({
   doc: null,
@@ -192,31 +250,47 @@ export const useDrawn = create<DrawnState>()((set, get) => ({
   tool: 'land',
   task: 'land',
   panelOpen: true,
+  magnet: null,
   pick: null,
+  group: null,
+  region: null,
   hand: {
-    brushPx: 44,
+    brushM: 1e4,
+    mountainM: 1e4,
+    stampM: 1e4,
+    labelM: 1e4,
     rough: 0.45,
     biome: 'pine',
     density: 1,
     mountain: 'mountain',
-    mountainPx: 70,
     stamp: 'castle',
-    stampPx: 64,
     stampGap: 1,
-    riverPx: 5,
+    stampVary: 0,
+    stampTurn: 0,
+    stampMirror: false,
+    riverM: null,
     riverWind: 0.5,
     riverEven: false,
     roadWind: 0.15,
     roadM: 6,
+    roadRank: 'road',
+    routeColor: '#33312e',
     borderColor: '#8c2f24',
+    borderDash: 'mixed',
+    borderFill: 0.09,
     eraseBiomes: true,
     eraseStamps: true,
     look: 'land',
-    labelPx: 30,
+    placeM: 2600,
   },
+  inside: null,
+  offer: null,
+  asking: null,
   wish: PLAIN_WISH,
+  sites: null,
   sketch: null,
   trial: null,
+  anew: null,
   build: {
     mode: 'houses',
     shape: { w: 10, d: 7, rot: 0, storeys: 1, roof: 'gable', cover: 'tile' },
@@ -231,11 +305,13 @@ export const useDrawn = create<DrawnState>()((set, get) => ({
     net: null,
   },
   dialog: null,
+  planet: false,
   biomeDraft: null,
   toast: null,
   busy: null,
   packs: 0,
   mpp: 1,
+  viewPx: 800,
   cursor: null,
   line: null,
   frame: null,
@@ -251,18 +327,18 @@ export const useDrawn = create<DrawnState>()((set, get) => ({
     // (what is picked stays so between Select and Build; what was in hand, or only looked at, is put down)
     const builds = tool === 'select' || tool === 'build';
     const build: Builder = { ...s.build, ghost: null, net: null, ...(builds ? {} : { picked: [], plot: null }), ...(tool === 'build' ? {} : { inHand: false, plotInHand: false }) };
-    set({ tool, task, line: null, frame: null, measure: null, pick: tool === 'select' ? s.pick : null, build, ...(tool === 'place' ? {} : { trial: null, sketch: null }) });
+    set({ tool, task, magnet: null, line: null, frame: null, measure: null, pick: tool === 'select' ? s.pick : null, region: tool === 'select' ? s.region : null, build, trial: null, sketch: null, sites: null, anew: null });
   },
   setTask: (task) => {
     const s = get();
     if (task === s.task) return set({ panelOpen: !s.panelOpen });
     set({ task, panelOpen: true });
     const first = DRAWN_TASK_TOOLS[task][0];
-    if (first) get().setTool(first);
+    if (first && !QUIET.includes(task)) get().setTool(first);
     else get().setTool('select');
     set({ task });
   },
-  open: (doc) => set((s) => ({ doc, past: [], future: [], before: null, saved: true, pick: null, line: null, frame: null, measure: null, trial: null, sketch: null, build: { ...s.build, picked: [], plot: null, ghost: null, net: null } })),
+  open: (doc) => set((s) => ({ doc, hand: { ...s.hand, ...sizesFor(doc), riverM: null }, past: [], future: [], before: null, saved: true, pick: null, region: null, line: null, frame: null, measure: null, inside: null, offer: null, asking: null, trial: null, sketch: null, sites: null, anew: null, build: { ...s.build, picked: [], plot: null, ghost: null, net: null } })),
   apply: (label, f, key) => {
     const { doc, past } = get();
     if (!doc) return;
@@ -287,17 +363,17 @@ export const useDrawn = create<DrawnState>()((set, get) => ({
     if (before) set({ doc: before, before: null });
   },
   undo: () => {
-    const { doc, past, future, pick, before, build } = get();
+    const { doc, past, future, pick, before, build, inside } = get();
     if (before) return get().cancel();
     const last = past[past.length - 1];
     if (!doc || !last) return;
-    set({ doc: last.doc, past: past.slice(0, -1), future: [...future, { doc, label: last.label }], saved: false, pick: still(last.doc, pick), build: stillBuilt(last.doc, build), trial: null });
+    set({ region: null, doc: last.doc, past: past.slice(0, -1), future: [...future, { doc, label: last.label }], saved: false, pick: still(last.doc, pick), build: stillBuilt(last.doc, build), trial: null, sites: null, inside: inside && last.doc.places[inside] ? inside : null });
   },
   redo: () => {
-    const { doc, past, future, pick, build } = get();
+    const { doc, past, future, pick, build, inside } = get();
     const next = future[future.length - 1];
     if (!doc || !next) return;
-    set({ doc: next.doc, future: future.slice(0, -1), past: [...past, { doc, label: next.label }], saved: false, pick: still(next.doc, pick), build: stillBuilt(next.doc, build), trial: null });
+    set({ region: null, doc: next.doc, future: future.slice(0, -1), past: [...past, { doc, label: next.label }], saved: false, pick: still(next.doc, pick), build: stillBuilt(next.doc, build), trial: null, sites: null, inside: inside && next.doc.places[inside] ? inside : null });
   },
   notify: (text, kind = 'info') => set({ toast: { id: ++notices, text, kind } }),
 }));

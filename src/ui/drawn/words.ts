@@ -1,21 +1,13 @@
-import { formatLength } from '../../core/units';
 import { session } from '../../editor/drawn/session';
 import { W_, useSay } from '../../i18n/drawn';
-import type { LabelLook, PlaceWish } from '../../model/drawn/types';
+import type { BorderDash, LabelLook, PlaceWish } from '../../model/drawn/types';
 import type { SettlementKind } from '../../model/steads';
 import type { Culture, Faith } from '../../model/styles';
-import { useDrawn } from '../../store/drawn';
-import { useEditor } from '../../store/editorStore';
+import { useDrawn, type Pick } from '../../store/drawn';
+
 /*
  * What the things of a drawn map are called in its panels.
  */
-
-/** A length on the map for so many css pixels of the screen, in the display units. */
-export function useOnMap() {
-  const mpp = useDrawn((s) => s.mpp);
-  const units = useEditor((s) => s.units);
-  return (px: number) => formatLength((px * mpp) / 1000, units);
-}
 
 /** What the drawings of the pack are called. */
 export function useArtName() {
@@ -29,6 +21,7 @@ const ART_NAMES: Record<string, string> = {
   hill: W_('Hills'),
   volcano: W_('Volcano'),
   rock: W_('Rocks'),
+  'rock-dark': W_('Dark rocks'),
   conifer: W_('Fir'),
   'conifer-snow': W_('Fir in snow'),
   'conifer-autumn': W_('Larch in autumn'),
@@ -40,6 +33,29 @@ const ART_NAMES: Record<string, string> = {
   bush: W_('Bush'),
   'bush-dry': W_('Dry bush'),
   cactus: W_('Cactus'),
+  pine: W_('Pine'),
+  birch: W_('Birch'),
+  'birch-autumn': W_('Birch in autumn'),
+  cypress: W_('Cypress'),
+  olive: W_('Olive tree'),
+  acacia: W_('Acacia'),
+  baobab: W_('Baobab'),
+  jungle: W_('Jungle tree'),
+  mangrove: W_('Mangrove'),
+  willow: W_('Willow'),
+  blossom: W_('Blossoming tree'),
+  charred: W_('Charred tree'),
+  toadstool: W_('Giant mushroom'),
+  crystal: W_('Crystals'),
+  'crystal-rose': W_('Rose crystals'),
+  crag: W_('Cliff'),
+  'crag-basalt': W_('Black cliff'),
+  stack: W_('Sea stack'),
+  dune: W_('Dune'),
+  geyser: W_('Geyser'),
+  crater: W_('Crater'),
+  'crater-lake': W_('Crater with a lake'),
+  'crater-lava': W_('Crater with lava'),
   grass: W_('Grass'),
   'grass-dry': W_('Dry grass'),
   reed: W_('Reeds'),
@@ -169,4 +185,33 @@ export function useLooks() {
     { value: 'place', label: say('Place') },
     { value: 'note', label: say('Note') },
   ] as { value: LabelLook; label: string }[];
+}
+
+/** Colours offered for realms, their borders and routes. */
+export const REALM_COLORS = ['#8c2f24', '#2f5d8c', '#3f7a45', '#8a6a1f', '#6a3d82', '#33312e'];
+
+/** The looks of a border. */
+export function useDashes() {
+  const say = useSay();
+  return [
+    { value: 'mixed', label: say('Dash and dot') },
+    { value: 'solid', label: say('Solid') },
+    { value: 'dots', label: say('Dots') },
+  ] as { value: BorderDash; label: string }[];
+}
+
+/** What a thing of the map is called: its own name, or what it is. */
+export function useThingName() {
+  const say = useSay();
+  const art = useArtName();
+  const doc = useDrawn((s) => s.doc);
+  return (p: Pick): string => {
+    if (!doc) return '';
+    if (p.kind === 'place') return doc.places[p.id]?.name ?? '';
+    if (p.kind === 'label') return doc.labels[p.id]?.text ?? '';
+    if (p.kind === 'stamp') return art(doc.stamps[p.id]?.art ?? '');
+    const l = doc.lines[p.id];
+    if (!l) return '';
+    return l.name || (l.closed ? say('A realm with no name') : { river: say('River'), road: say('Road'), border: say('Border'), route: say('Route') }[l.kind]);
+  };
 }

@@ -3,6 +3,7 @@ import { t } from '../i18n';
 import { assetLibrary } from '../assets/library';
 import { addObjects, newObject } from '../editor/commands';
 import { editor } from '../editor/Editor';
+import { takeFirstStep } from '../editor/maps';
 import { mapSpan } from '../model/names';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
@@ -18,7 +19,7 @@ export function MapView() {
       if (editor.renderer) tools.attach(editor.renderer.canvas);
     };
     tools.installKeyboard();
-    void editor.init(el).catch((e) => {
+    void editor.init(el).then(takeFirstStep).catch((e) => {
       console.error(e);
       useEditor.getState().set({ busy: null });
       useEditor.getState().notify(t('Could not start the editor: {error}', { error: e instanceof Error ? e.message : String(e) }), 'error');

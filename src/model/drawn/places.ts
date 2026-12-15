@@ -2,7 +2,7 @@ import type { RoadLine } from '../buildingRules';
 import { corners, type Building, type Scale } from '../buildings';
 import type { Plot } from '../plots';
 import { wayOf } from './lines';
-import { PLAIN_WISH, boxOf, type Box, type DrawnDoc, type DrawnLine, type DrawnPlace, type Pt } from './types';
+import { PLAIN_WISH, boxOf, type Box, type DrawnDoc, type DrawnLine, type DrawnPlace, type PlaceWish, type Pt, type Settled } from './types';
 
 /*
  * The settlements of a drawn map as the rules of building see them (model/buildingRules.ts,
@@ -60,16 +60,37 @@ export function withoutPlace(d: DrawnDoc, id: string): DrawnDoc {
   return { ...d, places, lines: Object.fromEntries(Object.entries(d.lines).filter(([, l]) => l.place !== id)) };
 }
 
-/** A settlement as the first drawn maps kept it: its streets in itself, fewer wishes. */
-type OldPlace = Partial<DrawnPlace> & { streets?: { pts: Pt[]; width: number; main: boolean }[] };
+/** Was a thing laid out for a settlement? (its id tells: see Settled) */
+export const isOf = (settled: string) => (v: { id: string }) => v.id.startsWith(`${settled}.`);
+
+/** A map without one of a place's settlements: its buildings, plots and streets, and the villages and roads of its country. What was built by hand stays. */
+export function withoutSettled(d: DrawnDoc, place: string, id: string): DrawnDoc {
+  const p = d.places[place];
+  if (!p) return d;
+  const mine = isOf(id);
+  const rest = p.settled.filter((s) => s.id !== id);
+  const chief = chiefOf(rest);
+  const places = Object.fromEntries(Object.entries(d.places).filter(([k]) => !k.startsWith(`${id}.v`)));
+  places[place] = { ...p, ...(chief ? { what: chief.what, size: chief.size } : {}), settled: rest, buildings: p.buildings.filter((b) => !mine(b)), plots: p.plots.filter((q) => !mine(q)) };
+  return { ...d, places, lines: Object.fromEntries(Object.entries(d.lines).filter(([k, l]) => !mine({ id: k }) && (!l.place || places[l.place]))) };
+}
+
+const RANK = (w: Pick<PlaceWish, 'what' | 'size'>) => (w.what === 'town' ? { town: 5, city: 6, metropolis: 7 }[w.size] : { castle: 4, fort: 3, monastery: 3, village: 2, camp: 1, farm: 0 }[w.what]);
+/** The chief of a place's settlements, by which the place is known: the greatest. */
+export const chiefOf = (list: readonly Settled[]): Settled | undefined => list.reduce<Settled | undefined>((a, b) => (a && RANK(a) >= RANK(b) ? a : b), undefined);
+
+/** Places as older drawn maps kept them: one settlement in each, and in the first its streets too. */
+type OldPlace = Partial<DrawnPlace> & { seed?: number; at?: Pt; ground?: Settled['ground']; streets?: { pts: Pt[]; width: number; main: boolean }[] };
 
 /** The settlements and lines of a map of any format, as this one has them. */
 export function readPlaces(raw: Pick<DrawnDoc, 'places' | 'lines'>): Pick<DrawnDoc, 'places' | 'lines'> {
   const lines = { ...raw.lines };
   const places: Record<string, DrawnPlace> = {};
   for (const [id, had] of Object.entries(raw.places as unknown as Record<string, OldPlace>)) {
-    const { streets, ...p } = had;
-    places[id] = { ...PLAIN_WISH, ...p } as DrawnPlace;
+    const { streets, seed = 1, at, ground, ...p } = had;
+    const place = { ...PLAIN_WISH, settled: [], ...p } as DrawnPlace;
+    if (!had.settled && place.buildings.some(isOf(id))) place.settled = [{ ...wishOf(place), id, seed, ...(at ? { at } : {}), ...(ground ? { ground } : {}) }];
+    places[id] = place;
     streets?.forEach((s, i) => {
       const key = `${id}.s${i}`;
       lines[key] = { id: key, kind: 'road', pts: s.pts, width: s.width, wind: 0, place: id, main: s.main };
@@ -78,27 +99,32 @@ export function readPlaces(raw: Pick<DrawnDoc, 'places' | 'lines'>): Pick<DrawnD
   return { places, lines };
 }
 
+/** What is asked of a settlement, of whatever holds it. */
+export const wishOf = ({ what, size, form, walls, farms, villages, culture, faith }: PlaceWish): PlaceWish => ({ what, size, form, walls, farms, villages, culture, faith });
+
 /** A settlement moved by so many metres with all that is its own but its streets. */
 export function movedPlace(o: DrawnPlace, dx: number, dy: number): DrawnPlace {
   const pt = ([x, y]: Pt): Pt => [x + dx, y + dy];
-  const g = o.ground;
   return {
     ...o,
     x: o.x + dx,
     y: o.y + dy,
-    ...(o.at ? { at: pt(o.at) } : {}),
-    ...(g
-      ? {
-          ground: {
-            built: g.built.map((r) => r.map(pt)),
-            fields: g.fields.map((r) => r.map(pt)),
-            ...(g.centre ? { centre: pt(g.centre) } : {}),
-            ...(g.citadel ? { citadel: pt(g.citadel) } : {}),
-            ...(g.harbour ? { harbour: pt(g.harbour) } : {}),
-            ...(g.wall ? { wall: g.wall.map(pt) } : {}),
-          },
-        }
-      : {}),
+    settled: o.settled.map(({ at, ground: g, ...s }): Settled => ({
+      ...s,
+      ...(at ? { at: pt(at) } : {}),
+      ...(g
+        ? {
+            ground: {
+              built: g.built.map((r) => r.map(pt)),
+              fields: g.fields.map((r) => r.map(pt)),
+              ...(g.centre ? { centre: pt(g.centre) } : {}),
+              ...(g.citadel ? { citadel: pt(g.citadel) } : {}),
+              ...(g.harbour ? { harbour: pt(g.harbour) } : {}),
+              ...(g.wall ? { wall: g.wall.map(pt) } : {}),
+            },
+          }
+        : {}),
+    })),
     buildings: o.buildings.map((b): Building => ({ ...b, x: b.x + dx, y: b.y + dy })),
     plots: o.plots.map((q): Plot => ({ ...q, x: q.x + dx, y: q.y + dy })),
   };

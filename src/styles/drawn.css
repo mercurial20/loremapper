@@ -193,7 +193,12 @@
   display: grid;
   gap: 2px;
 }
-.dm-list button {
+.dm-list li > div {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.dm-list .dm-row {
   width: 100%;
   display: flex;
   justify-content: space-between;
@@ -208,12 +213,41 @@
   cursor: pointer;
   text-align: left;
 }
-.dm-list button:hover,
-.dm-list button.on {
+.dm-list .dm-row:hover,
+.dm-list .dm-row.on {
   background: rgba(255, 255, 255, 0.07);
 }
 .dm-list small {
   opacity: 0.6;
+}
+.dm-list .here .dm-row {
+  box-shadow: inset 2px 0 #e2b65c;
+}
+.dm-settled {
+  list-style: none;
+  margin: 2px 0 6px 10px;
+  padding: 0 0 0 8px;
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+}
+.dm-settled li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 0 3px 4px;
+  border-radius: 5px;
+  font-size: 12.5px;
+}
+.dm-settled li.on {
+  background: rgba(226, 182, 92, 0.12);
+}
+.dm-settled span {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.dm-signs canvas {
+  width: 28px;
+  height: 28px;
 }
 
 .dm-styles {
@@ -320,11 +354,17 @@
 .dm-sample {
   position: relative;
 }
-.dm-sample canvas {
-  width: 100%;
-  display: block;
+.dm-sample-box {
+  position: relative;
+  overflow: hidden;
   border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.dm-sample-box canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
 .dm-sample .segmented-ctl {
   position: absolute;
@@ -408,7 +448,105 @@
   display: grid;
   gap: 12px;
 }
+.dm-new-head {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) minmax(250px, 1.5fr) 104px 104px;
+  gap: 10px;
+  align-items: end;
+}
+.dm-new-head > :only-child {
+  grid-column: 1 / -1;
+}
+/* (what makes the map stays in view however long its wishes are) */
+.dm-new .new-map-foot {
+  position: sticky;
+  bottom: -20px;
+  margin: 0 -20px -20px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+}
+/* a map generated: the worlds in a row, under them the map that comes and what it is asked to be */
+.dm-gen {
+  display: grid;
+  gap: 12px;
+}
+.dm-worlds {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+.dm-worlds button {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: var(--text);
+  cursor: pointer;
+}
+.dm-worlds button:hover {
+  border-color: var(--border-2);
+}
+.dm-worlds button.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.dm-worlds i {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 54px;
+  padding: 4px;
+  border-radius: 7px;
+  background-size: 110px;
+}
+.dm-worlds img {
+  max-width: 34%;
+  max-height: 44px;
+}
+.dm-worlds span {
+  display: block;
+  padding: 5px 2px 3px;
+  font-size: 12px;
+  line-height: 1.2;
+}
+.dm-gen-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(220px, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.dm-gen-view .dm-sample-box {
+  background: #7ca39d;
+  transition: opacity 0.15s;
+}
+.dm-gen-view.late .dm-sample-box {
+  opacity: 0.72;
+}
+.dm-gen-how {
+  display: grid;
+  gap: 8px;
+}
+.dm-seed {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.dm-seed .ctl {
+  flex: 1;
+  min-width: 0;
+}
 @media (max-width: 760px) {
+  .dm-worlds {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .dm-gen-body,
+  .dm-new-head {
+    grid-template-columns: 1fr;
+  }
   .dm-biome-form {
     grid-template-columns: 1fr;
   }
@@ -425,4 +563,123 @@
   align-items: center;
   gap: 2px;
   font-variant-numeric: tabular-nums;
+}
+
+/* the map's picture lies under the canvas of names and marks */
+.map-host .dm-sheet {
+  position: absolute;
+  inset: 0;
+}
+.map-host .dm-sheet + canvas {
+  position: relative;
+}
+
+/* the map as a planet, over the sheet */
+.dm-planet {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  overflow: hidden;
+  background: #0d0e18;
+}
+.dm-planet canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+.dm-planet canvas:active {
+  cursor: grabbing;
+}
+.dm-planet-bar {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 14px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 8px 10px 8px 14px;
+  transform: translateX(-50%);
+  border: 1px solid var(--border-2);
+  border-radius: 12px;
+  background: rgba(20, 21, 28, 0.92);
+}
+.dm-planet-bar b {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--accent-2);
+}
+.dm-planet-bar .toggle {
+  gap: 8px;
+}
+.dm-planet-hint {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  margin: 0;
+  transform: translateX(-50%);
+  color: rgba(255, 246, 221, 0.62);
+  font-size: 12.5px;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* realms in their list, and what any picked thing may have */
+.dm-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 4px;
+  border-radius: 3px;
+  vertical-align: -1px;
+}
+.dm-kept {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-2);
+}
+.dm-kept textarea {
+  width: 100%;
+  min-height: 54px;
+  resize: vertical;
+}
+.dm-fields {
+  display: contents;
+}
+.dm-fields:disabled {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0.5;
+}
+
+.dm-sample-box.waiting {
+  background: var(--bg-2, #171a24);
+}
+.dm-sample-box.waiting canvas {
+  visibility: hidden;
+}
+.dm-sample-box > span {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 13px;
 }

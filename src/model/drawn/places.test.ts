@@ -42,9 +42,9 @@ describe('settlements of a drawn map', () => {
   });
 
   it('moves a settlement with its houses and the ground drawn for it', () => {
-    const p = movedPlace(place('a', { ground: { built: [[[0, 0], [10, 0], [10, 10]]], fields: [], centre: [5, 5] } }), 100, -20);
+    const p = movedPlace(place('a', { settled: [{ ...PLAIN_WISH, id: 'a', seed: 1, ground: { built: [[[0, 0], [10, 0], [10, 10]]], fields: [], centre: [5, 5] } }] }), 100, -20);
     expect([p.x, p.y, p.buildings[0].x, p.buildings[0].y]).toEqual([100, -20, 150, 40]);
-    expect(p.ground).toEqual({ built: [[[100, -20], [110, -20], [110, -10]]], fields: [], centre: [105, -15] });
+    expect(p.settled[0].ground).toEqual({ built: [[[100, -20], [110, -20], [110, -10]]], fields: [], centre: [105, -15] });
   });
 
   it('tells the painters of one changed house by itself, and they paint no more than its ground anew', () => {

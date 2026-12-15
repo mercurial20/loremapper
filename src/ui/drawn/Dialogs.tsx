@@ -1,73 +1,27 @@
-import { Download, Globe2, Plus, Upload } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { goToDrawn, goToWorlds } from '../../editor/drawn/address';
-import { exportDrawnFile, importDrawnFile, worldOverDrawing } from '../../editor/drawn/create';
+import { Download, Globe2 } from 'lucide-react';
+import { lazy, Suspense, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { exportDrawnFile, worldOverDrawing } from '../../editor/drawn/create';
+import { makePlace, nameFor } from '../../editor/drawn/settle';
 import { session } from '../../editor/drawn/session';
 import { downloadBlob, safeFileName } from '../../editor/png';
 import { useSay } from '../../i18n/drawn';
-import { getLocale } from '../../i18n';
-import { setSetting } from '../../persistence/db';
-import { listProjects, type ProjectSummary } from '../../persistence/projects';
+import { formatLength } from '../../core/units';
+import { thingsThat } from '../../model/drawn/seen';
+import type { PlaceWish } from '../../model/drawn/types';
 import { useDrawn } from '../../store/drawn';
-import { Segmented, Select, Toggle } from '../controls/controls';
+import { useEditor } from '../../store/editorStore';
+import { Segmented, Select, TextField, Toggle } from '../controls/controls';
 import { Modal } from '../dialogs/Modal';
 import { BiomeDialog } from './BiomeDialog';
-import { FileButton } from './common';
-import { DrawnMapCards, Thumb } from './MapCards';
-import { NewDrawn } from './NewDrawn';
 import { TOOL_DEFS } from './toolDefs';
+import { usePlaceWords } from './words';
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** All maps, of both kinds: the drawn ones and the worlds. */
-function MapsDialog({ onClose }: { onClose?: () => void }) {
-  const say = useSay();
-  const { set, notify } = useDrawn.getState();
-  const current = useDrawn((s) => s.doc?.id);
-  const [worlds, setWorlds] = useState<ProjectSummary[]>([]);
-  useEffect(() => {
-    void session.save(true);
-    void listProjects().then(setWorlds);
-  }, []);
-  return (
-    <Modal title={say('Your maps')} onClose={onClose ?? (() => {})} wide>
-      <div className="projects-head">
-        <button className="btn primary" onClick={() => set({ dialog: 'new' })}>
-          <Plus size={14} /> {say('New drawn map')}
-        </button>
-        <button className="btn" onClick={goToWorlds}>
-          <Globe2 size={14} /> {say('To the worlds')}
-        </button>
-        <FileButton className="btn" accept=".loredraw,application/zip" onFile={(f) => void importDrawnFile(f).then(goToDrawn, (e) => notify(errorText(e), 'error'))}>
-          <Upload size={14} /> {say('Open a file…')}
-        </FileButton>
-      </div>
-      <div className="project-grid">
-        <DrawnMapCards current={current} onGone={() => location.reload()} />
-        {worlds.map((p) => (
-          <div key={p.id} className="project-card">
-            <button
-              className="project-thumb"
-              title={say('Open')}
-              onClick={async () => {
-                await session.save();
-                await setSetting('lastProject', p.id);
-                goToWorlds();
-              }}
-            >
-              <Thumb blob={p.thumbnail} />
-              <span className="dm-badge world">{say('World')}</span>
-            </button>
-            <div className="project-info">
-              <b>{p.name}</b>
-              <small>{new Date(p.updatedAt).toLocaleString(getLocale())}</small>
-            </div>
-          </div>
-        ))}
-      </div>
-    </Modal>
-  );
-}
+// (what both kinds of maps share draws the worlds' editor in with it: it comes when it is asked for)
+const MapsList = lazy(() => import('../dialogs/MapsList').then((m) => ({ default: m.MapsList })));
+const NewMapFlow = lazy(() => import('../newMap/NewMapFlow').then((m) => ({ default: m.NewMapFlow })));
 
 const WIDTHS = ['2048', '4096', '8192'] as const;
 
@@ -75,6 +29,7 @@ function ExportDialog({ onClose }: { onClose: () => void }) {
   const say = useSay();
   const doc = useDrawn((s) => s.doc)!;
   const { notify } = useDrawn.getState();
+  const secrets = thingsThat(doc, (v) => v.secret).length;
   const [region, setRegion] = useState<'map' | 'view'>('map');
   const [width, setWidth] = useState<(typeof WIDTHS)[number]>('4096');
   const [type, setType] = useState<'image/png' | 'image/jpeg'>('image/png');
@@ -125,6 +80,7 @@ function ExportDialog({ onClose }: { onClose: () => void }) {
           onChange={setType}
         />
       </div>
+      {secrets > 0 && <Toggle label={say('Without what is secret: for the players')} checked={doc.view.players} onChange={(players) => useDrawn.getState().apply(say('Display'), (d) => ({ ...d, view: { ...d.view, players } }))} hint={say('Secret things on this map: {n}', { n: secrets })} />}
       {doc.underlay && (
         <Toggle
           label={say('With the picture to trace from')}
@@ -157,21 +113,30 @@ function Shortcuts({ onClose }: { onClose: () => void }) {
     ['Shift', say('The brush the other way: water for land, rubbing out for a biome')],
     [say('Space'), say('Move the map with any tool')],
     ['+ −', say('Nearer and farther')],
-    ['0', say('The whole map')],
+    ['Ctrl 0', say('The whole map')],
     ['Enter', say('End a line')],
     ['Esc', say('Drop the line, let go of what is picked')],
+    ['Shift', say('With Select: pick one more, or draw a frame about several')],
+    ['Ctrl A', say('Pick everything')],
     ['Del', say('Delete what is picked')],
     ['Ctrl D', say('A copy of what is picked')],
-    [', .', say('Turn the building in hand or picked, R by a quarter')],
-    ['← ↑ → ↓', say('Move the picked building by a metre, with Shift by a tenth; else the map')],
+    [', .', say('Turn what is in hand or picked by 15°, with Shift by 5°')],
+    ['R', say('Turn it by a quarter, with Shift back')],
+    ['← ↑ → ↓', say('Move the picked building by a metre, another thing by a point of the screen, with Shift by ten; else the map')],
+    ['1 … 8', say('With the Biome brush: one of the first eight biomes')],
+    ['Alt', say('And the wheel: the size of the brush. While a road is laid: it is drawn to nothing')],
+    ['G', say('Realms')],
+    ['F', say('As a planet')],
+    ['\\', say('Fold the panel')],
+    ['Ctrl S', say('Save now')],
     ['Ctrl Z', say('Undo')],
     ['Ctrl Shift Z', say('Redo')],
   ];
   return (
     <Modal title={say('Keys')} onClose={onClose}>
       <dl className="dm-keys">
-        {rows.map(([k, v]) => (
-          <div key={k}>
+        {rows.map(([k, v], i) => (
+          <div key={i}>
             <dt>
               <kbd>{k}</kbd>
             </dt>
@@ -183,18 +148,71 @@ function Shortcuts({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function DrawnDialogs({ missing }: { missing: boolean }) {
+/** A frame was laid for a place: its name and what it is for, before it is made. */
+function PlaceDialog() {
   const say = useSay();
+  const units = useEditor((s) => s.units);
+  const box = useDrawn((s) => s.asking);
+  const w = usePlaceWords();
+  const [what, setWhat] = useState<PlaceWish['what']>('town');
+  const [name, setName] = useState(() => nameFor({ what: 'town' }));
+  const close = () => useDrawn.setState({ dialog: null, asking: null });
+  if (!box) return null;
+  const create = () => makePlace(name, box, { what, size: 'town' });
+  return (
+    <Modal
+      title={say('New place')}
+      onClose={close}
+      footer={
+        <div className="btn-row end">
+          <button className="btn" onClick={close}>
+            {say('Cancel')}
+          </button>
+          <button className="btn primary" onClick={create}>
+            {say('Create place')}
+          </button>
+        </div>
+      }
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          create();
+        }}
+      >
+        <TextField label={say('Name')} value={name} onChange={setName} autoFocus />
+      </form>
+      <Select label={say('What')} value={what} options={w.kinds} onChange={setWhat} />
+      <p className="hint">
+        {say('Size')}: {formatLength((box.x1 - box.x0) / 1000, units)} × {formatLength((box.y1 - box.y0) / 1000, units)}
+      </p>
+    </Modal>
+  );
+}
+
+export function DrawnDialogs({ missing }: { missing: boolean }) {
+  const { t } = useTranslation();
   const dialog = useDrawn((s) => s.dialog);
+  const { set, notify } = useDrawn.getState();
   const close = () => useDrawn.setState({ dialog: null });
   if (dialog === 'new')
     return (
-      <Modal title={say('New drawn map')} onClose={close}>
-        <NewDrawn />
+      <Modal title={t('New map')} wide onClose={close}>
+        <Suspense fallback={null}>
+          <NewMapFlow onCancel={close} />
+        </Suspense>
       </Modal>
     );
   // (the map of this address is gone: what there is is shown)
-  if (dialog === 'maps' || missing) return <MapsDialog onClose={missing ? undefined : close} />;
+  if (dialog === 'maps' || missing)
+    return (
+      <Modal title={t('Your maps')} wide onClose={missing ? () => {} : close}>
+        <Suspense fallback={null}>
+          <MapsList onNew={() => set({ dialog: 'new' })} onClose={close} onError={(text) => notify(text, 'error')} />
+        </Suspense>
+      </Modal>
+    );
+  if (dialog === 'place') return <PlaceDialog />;
   if (dialog === 'export') return <ExportDialog onClose={close} />;
   if (dialog === 'biome') return <BiomeDialog />;
   if (dialog === 'shortcuts') return <Shortcuts onClose={close} />;

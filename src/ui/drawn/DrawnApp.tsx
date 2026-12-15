@@ -1,16 +1,17 @@
-import { ChevronDown, Download, Keyboard, Maximize, Minus, Plus, Redo2, Undo2 } from 'lucide-react';
+import { ChevronDown, Download, Globe2, Keyboard, Maximize, Minus, Plus, Redo2, Undo2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { formatArea, formatLength, KM_PER_MI } from '../../core/units';
 import { duplicateBuilt, nudge, removeBuilt, turnInHand } from '../../editor/drawn/build';
-import { duplicatePicked, removePicked } from '../../editor/drawn/edit';
+import { duplicatePicked, nudgePicked, pickEverything, removePicked, turnPicked } from '../../editor/drawn/edit';
 import { session } from '../../editor/drawn/session';
-import { dropPlan, sketchGround } from '../../editor/drawn/settle';
+import { dropPlan, leavePlace, sketchGround } from '../../editor/drawn/settle';
 import { useSay } from '../../i18n/drawn';
+import { BIOME_PACK } from '../../model/drawn/biomes';
 import { DRAWN_STYLES } from '../../render/drawn/styles';
 import type { DrawnStyleId } from '../../model/drawn/types';
 import { useDrawn, type DrawnTool } from '../../store/drawn';
 import { useEditor } from '../../store/editorStore';
-import { DRAWN_TOOLS } from '../../tools/drawn/tools';
+import { resizeHand, toolNow } from '../../tools/drawn/tools';
 import '../../styles/drawn.css';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { CompassRose } from '../icons';
@@ -22,9 +23,13 @@ import { DrawnDialogs } from './Dialogs';
 import { Inspector } from './Inspector';
 import { Panel, Rail } from './Panel';
 import { PlaceBar } from './PlaceBar';
+import { PlanetView } from './PlanetView';
 import { TOOL_DEFS } from './toolDefs';
 
 /** The page of a drawn map: the same bars and panels as a world's map has, with what a drawing needs in them. */
+
+/** What a step back or forward is about. */
+const said = (what: string, steps: { label: string }[]) => (steps[steps.length - 1]?.label ? `${what}: ${steps[steps.length - 1].label}` : what);
 
 function TopBar() {
   const say = useSay();
@@ -62,10 +67,10 @@ function TopBar() {
         </button>
       </div>
       <div className="tb-group">
-        <button className="icon-btn" disabled={!past.length} onClick={undo} title={`${say('Undo')} (Ctrl+Z)`} aria-label={say('Undo')}>
+        <button className="icon-btn" disabled={!past.length} onClick={undo} title={`${said(say('Undo'), past)} (Ctrl+Z)`} aria-label={say('Undo')}>
           <Undo2 size={18} />
         </button>
-        <button className="icon-btn" disabled={!future.length} onClick={redo} title={`${say('Redo')} (Ctrl+Shift+Z)`} aria-label={say('Redo')}>
+        <button className="icon-btn" disabled={!future.length} onClick={redo} title={`${said(say('Redo'), future)} (Ctrl+Shift+Z)`} aria-label={say('Redo')}>
           <Redo2 size={18} />
         </button>
       </div>
@@ -175,8 +180,8 @@ function Notice() {
 const BY_KEY = Object.fromEntries(Object.values(TOOL_DEFS).map((d) => [`Key${d.key}`, d.id])) as Record<string, DrawnTool>;
 
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-/** The keys , and . turn what is picked or in hand by so much. */
-const TURNS: Record<string, number> = { Comma: -Math.PI / 36, Period: Math.PI / 36 };
+/** The keys that turn what is picked or in hand, and by how many degrees; with Shift. The same as a world's map has. */
+const TURNS: Record<string, [number, number]> = { Comma: [-15, -5], Period: [15, 5], KeyR: [90, -90] };
 
 /** The keys, told by their place on the keyboard, so they are the same whatever letters it types. */
 function useKeys() {
@@ -184,7 +189,17 @@ function useKeys() {
     const h = (e: KeyboardEvent) => {
       const s = useDrawn.getState();
       const el = e.target as HTMLElement;
-      if (s.dialog || (el.matches?.('input:not([type=range]):not([type=checkbox]),textarea,select') ?? false)) return;
+      if (s.dialog) return;
+      if (s.planet) {
+        if (e.code === 'Escape' || e.code === 'KeyF') s.set({ planet: false });
+        return;
+      }
+      if (el.matches?.('input:not([type=range]):not([type=checkbox]),textarea,select')) {
+        // (Esc is for what is in the hand even while a field of the panel still has the keys)
+        if (e.code !== 'Escape') return;
+        el.blur();
+        if (!s.build.inHand && !s.build.plotInHand && !s.before) return;
+      }
       if (e.ctrlKey || e.metaKey) {
         if (e.code === 'KeyZ') {
           e.preventDefault();
@@ -196,34 +211,55 @@ function useKeys() {
         } else if (e.code === 'KeyD') {
           e.preventDefault();
           if (!duplicateBuilt()) duplicatePicked();
+        } else if (e.code === 'KeyS') {
+          e.preventDefault();
+          void session.save(true);
+        } else if (e.code === 'KeyA') {
+          e.preventDefault();
+          pickEverything();
+        } else if (e.code === 'Digit0') {
+          e.preventDefault();
+          session.stage?.fit();
         }
         return;
       }
       if (e.altKey) return;
       const st = session.stage;
       const builds = s.tool === 'build' || s.build.picked.length > 0 || !!s.build.plot;
-      const size = (k: number) => s.setHand({ brushPx: Math.max(4, Math.min(260, s.hand.brushPx * k)) });
-      if (e.code === 'BracketLeft') size(1 / 1.18);
-      else if (e.code === 'BracketRight') size(1.18);
+      if (e.code === 'BracketLeft') resizeHand(1 / 1.18);
+      else if (e.code === 'BracketRight') resizeHand(1.18);
       else if (e.code === 'Escape') {
         if (s.before) s.cancel();
         // (one thing at a time: the line being drawn, then the plan or its ground, then what is picked)
         if (s.line || s.frame || s.measure) s.set({ line: null, frame: null, measure: null });
         else if (s.sketch) sketchGround(false);
-        else if (s.trial || s.busy) dropPlan();
-        else if (!DRAWN_TOOLS[s.tool].escape?.()) s.set({ pick: null });
-      } else if (e.code === 'Enter') DRAWN_TOOLS[s.tool].finish?.();
+        else if (s.trial || s.sites || s.busy) dropPlan();
+        else if (!toolNow().escape?.()) {
+          if (s.pick) s.set({ pick: null, group: null });
+          else if (s.inside) leavePlace();
+        }
+      } else if (e.code === 'Enter') toolNow().finish?.();
       else if (e.code === 'Backspace' && s.line?.length) s.set({ line: s.line.slice(0, -1) });
       else if (e.code === 'Delete' || e.code === 'Backspace') {
         if (!removeBuilt()) removePicked();
       } else if (ARROWS[e.code]) {
-        // (what is picked goes by a metre, with Shift by a tenth; else the map moves)
+        // (a building goes by a metre, with Shift by ten; another thing by a point of the screen, or ten; else the map moves)
         const [x, y] = ARROWS[e.code];
-        const m = e.shiftKey ? 0.1 : 1;
-        if (!nudge(x * m, y * m)) st?.pan(-x * 80, -y * 80);
-      } else if (builds && TURNS[e.code]) turnInHand(TURNS[e.code] * (e.shiftKey ? 0.2 : 1));
-      else if (builds && e.code === 'KeyR') turnInHand(Math.PI / 2);
+        const m = e.shiftKey ? 10 : 1;
+        if (!nudge(x * m, y * m) && !nudgePicked(x * m * s.mpp, y * m * s.mpp)) st?.pan(-x * 80, -y * 80);
+      } else if (TURNS[e.code]) {
+        const by = (TURNS[e.code][e.shiftKey ? 1 : 0] * Math.PI) / 180;
+        if (builds) turnInHand(by);
+        else if (!turnPicked(by)) return;
+      } else if (s.tool === 'biome' && /^Digit[1-8]$/.test(e.code)) s.setHand({ biome: BIOME_PACK[Number(e.code[5]) - 1].id });
+      else if (e.key === '?') s.set({ dialog: 'shortcuts' });
+      else if (e.code === 'Backslash') s.set({ panelOpen: !s.panelOpen });
+      else if (e.code === 'KeyG') {
+        if (s.task === 'realms') s.set({ panelOpen: true });
+        else s.setTask('realms');
+      }
       else if (e.code === 'Digit0') st?.fit();
+      else if (e.code === 'KeyF') s.set({ planet: true });
       else if (e.code === 'Equal' || e.code === 'NumpadAdd') st?.zoom(0.6);
       else if (e.code === 'Minus' || e.code === 'NumpadSubtract') st?.zoom(1.67);
       else if (BY_KEY[e.code]) s.setTool(BY_KEY[e.code]);
@@ -243,11 +279,13 @@ export default function DrawnApp({ id }: { id: string }) {
   const [missing, setMissing] = useState(false);
   const open = useDrawn((s) => s.panelOpen);
   const pick = useDrawn((s) => s.pick);
+  const region = useDrawn((s) => s.region);
   const ready = useDrawn((s) => s.packs > 0);
+  const planet = useDrawn((s) => s.planet && s.packs > 0);
   const built = useDrawn((s) => s.tool === 'select' && (s.build.picked.length > 0 || !!s.build.plot));
   useKeys();
   return (
-    <div className={'app drawn' + (pick || built ? ' inspecting' : '')}>
+    <div className={'app drawn' + (pick || region || built ? ' inspecting' : '')}>
       <ErrorBoundary label={say('Top bar')}>
         <TopBar />
       </ErrorBoundary>
@@ -273,6 +311,9 @@ export default function DrawnApp({ id }: { id: string }) {
             <button className="icon-btn" onClick={() => session.stage?.fit()} title={say('The whole map')} aria-label={say('The whole map')}>
               <Maximize size={16} />
             </button>
+            <button className="icon-btn" onClick={() => useDrawn.setState({ planet: true })} title={`${say('As a planet')} (F)`} aria-label={say('As a planet')}>
+              <Globe2 size={16} />
+            </button>
           </div>
           <Notice />
           <ErrorBoundary label={say('Tools')}>
@@ -281,6 +322,11 @@ export default function DrawnApp({ id }: { id: string }) {
           <ErrorBoundary label={say('Properties')}>
             <Inspector />
           </ErrorBoundary>
+          {planet && (
+            <ErrorBoundary label={say('Planet')}>
+              <PlanetView />
+            </ErrorBoundary>
+          )}
         </main>
       </div>
       <ErrorBoundary label={say('Status bar')}>

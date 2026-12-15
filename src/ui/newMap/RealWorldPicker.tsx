@@ -2,7 +2,8 @@ import { ArrowLeft, LoaderCircle, Mountain } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatLength } from '../../core/units';
-import { createRealWorld } from '../../editor/realWorld';
+import { makeWorld } from '../../editor/maps';
+import { realWorldMap } from '../../editor/realWorld';
 import { REAL_REGIONS, type RealRegion } from '../../presets/realWorld';
 import { useEditor } from '../../store/editorStore';
 import { TextField } from '../controls/controls';
@@ -21,8 +22,7 @@ export function RealWorldPicker({ onBack, onCreated }: { onBack: () => void; onC
     setShare(0);
     setError(null);
     try {
-      await createRealWorld(pick.id, name.trim() || t(pick.name), setShare);
-      onCreated?.();
+      await makeWorld(await realWorldMap(pick.id, name.trim() || t(pick.name), setShare), onCreated);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

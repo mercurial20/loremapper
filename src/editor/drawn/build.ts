@@ -6,6 +6,7 @@ import { groundField, readField, type Lattice } from '../../model/drawn/fields';
 import { FLAT, placeAt, roadsIn } from '../../model/drawn/places';
 import { PLAIN_WISH, type Box, type DrawnDoc, type DrawnPlace } from '../../model/drawn/types';
 import { planOf, type Plot } from '../../model/plots';
+import { snapPlot, type Plan } from '../../model/plotSnap';
 import { useDrawn, type HouseRef, type PlotShape } from '../../store/drawn';
 import { makeName } from '../generation/placeNames';
 
@@ -95,6 +96,21 @@ export function plotAt(x: number, y: number): { place: string; p: Plot } | null 
   return best;
 }
 
+/** A plot as it would lie at its place: against the plots, the houses and the roads it comes near (see model/plotSnap.ts). `but`: the plot that is being moved. */
+export function fittedPlot<T extends Plan>(plot: T, but?: string): T {
+  const { doc, build, mpp } = S();
+  if (!build.snap || !doc) return plot;
+  const reach = Math.min(8, Math.max(1.5, 12 * mpp));
+  const far = Math.hypot(plot.w, plot.d) / 2 + reach;
+  const beside: Plan[] = buildingsNear(plot.x, plot.y, far + BUILDING_MAX_M / 2, doc).filter((b) => !isWall(b));
+  for (const id in doc.places) {
+    const p = doc.places[id];
+    if (p.x > plot.x + far + 400 || p.y > plot.y + far + 400 || p.x + p.w < plot.x - far - 400 || p.y + p.h < plot.y - far - 400) continue;
+    for (const q of p.plots) if (q.id !== but && Math.hypot(q.x - plot.x, q.y - plot.y) < far + Math.hypot(q.w, q.d) / 2) beside.push(q);
+  }
+  return snapPlot(plot, beside, roadsNear(plot.x, plot.y, far + 20), FLAT, reach);
+}
+
 // ------------------------------------------------------------------ setting down, changing, taking away
 
 /** A settlement made by hand reaches so far about its first house, and takes in what is set so near its frame, metres. */
@@ -117,7 +133,7 @@ function homeOf(d: DrawnDoc, x: number, y: number, r: number): DrawnPlace {
     const y0 = Math.min(p.y, y - r - 40);
     return { ...p, x: x0, y: y0, w: Math.max(p.x + p.w, x + r + 40) - x0, h: Math.max(p.y + p.h, y + r + 40) - y0 };
   }
-  return { ...PLAIN_WISH, what: 'village', id: uid('p-'), name: makeName('town'), seed: 1, x: x - NEW_M, y: y - NEW_M, w: 2 * NEW_M, h: 2 * NEW_M, buildings: [], plots: [] };
+  return { ...PLAIN_WISH, what: 'village', id: uid('p-'), name: makeName('town'), settled: [], x: x - NEW_M, y: y - NEW_M, w: 2 * NEW_M, h: 2 * NEW_M, buildings: [], plots: [] };
 }
 
 /** A map with buildings and plots set down, each in its settlement, and others taken away. */

@@ -354,17 +354,18 @@ export function cactus(seed) {
   return { svg: p.svg(70, 90), w: 70, h: 90, foot: 84 / 90 };
 }
 
-export function rock(seed) {
+export function rock(seed, tone = 'stone') {
   const p = pen(seed);
+  const [mid, dark, light] = tone === 'dark' ? ['#7b7068', '#463d38', '#a39a8e'] : [C.stone, C.stoneShade, C.paper];
   const edge = (pts, w, o = {}) => p.ink(pts, w, { press: 'even', straight: true, ...o });
   const stone = (x, w, h) => {
     const b = 52;
     const o = [[-0.5, 0], [-0.46, 0.42], [-0.3, 0.78], [-0.08, 1], [0.2, 0.9], [0.4, 0.52], [0.5, 0]].map(([u, v]) => [x + u * w + p.j(2), b - v * h + (v ? p.j(2.4) : 0)]);
     const crown = [x + w * p.range(-0.08, 0.06), b - h * p.range(0.5, 0.62)];
     const low = [x + w * p.range(0.02, 0.12), b];
-    p.fill(o, C.stone);
-    p.fill([o[2], o[3], o[4], crown], C.paper, 0.75);
-    p.fill([crown, o[4], o[5], o[6], low], C.stoneShade, 0.92);
+    p.fill(o, mid);
+    p.fill([o[2], o[3], o[4], crown], light, 0.75);
+    p.fill([crown, o[4], o[5], o[6], low], dark, 0.92);
     edge([o[2], crown, o[4]], 1.5);
     edge([crown, low], 1.7);
     for (let i = 0; i < 5; i++) {

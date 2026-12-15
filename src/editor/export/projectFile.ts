@@ -1,5 +1,5 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
-import { assetLibrary } from '../../assets/library';
+import { assetLibrary, useAssets } from '../../assets/library';
 import { FORMAT_VERSION, migrateProject } from '../../persistence/serialization';
 import type { AssetRecord, ProjectRecord, TileRecord } from '../../persistence/db';
 import { getProjectRecord, writeFullProject } from '../../persistence/projects';
@@ -100,6 +100,17 @@ export async function exportProject(o: { includeReference?: boolean } = {}) {
 export async function importProject(file: File) {
   useEditor.getState().set({ busy: t('Importing project…') });
   try {
+    const { id, name } = await storeProjectFile(file);
+    await editor.openProject(id);
+    useEditor.getState().notify(`Imported “${name}”`);
+  } finally {
+    useEditor.getState().set({ busy: null });
+  }
+}
+
+/** Reads such an archive into the browser's maps, and opens nothing. */
+export async function storeProjectFile(file: File): Promise<{ id: string; name: string }> {
+  try {
     const buf = new Uint8Array(await file.arrayBuffer());
     let files: Record<string, Uint8Array>;
     try {
@@ -131,15 +142,13 @@ export async function importProject(file: File) {
       const blob = f && files[f] ? new Blob([files[f] as BlobPart], { type: a.mime ?? 'image/png' }) : undefined;
       assets.push({ ...rest, blob } as AssetRecord);
     }
+    if (!useAssets.getState().ready) await assetLibrary.init();
     await assetLibrary.importRecords(assets);
     await writeFullProject(record, tiles);
-    await editor.openProject(id);
-    useEditor.getState().notify(`Imported “${record.meta.name}”`);
     track('project_imported');
+    return { id, name: record.meta.name };
   } catch (e) {
     track('operation_failed', { op: 'import' });
     throw e;
-  } finally {
-    useEditor.getState().set({ busy: null });
   }
 }

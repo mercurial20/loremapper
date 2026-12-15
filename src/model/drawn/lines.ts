@@ -20,7 +20,7 @@ export function lineBox(l: DrawnLine): Box {
   if (!b) {
     const raw = boxOf(l.pts);
     const over = Math.max(raw.x1 - raw.x0, raw.y1 - raw.y0) * 0.12;
-    boxes.set(l, (b = boxOf(l.pts, over + l.width * (1 + 4 * l.wind))));
+    boxes.set(l, (b = boxOf(l.pts, over + l.width * (1 + WIND_WIDTHS * 0.8 * l.wind))));
   }
   return b;
 }
@@ -38,8 +38,41 @@ function curve(p: Pt[], i: number, t: number, closed = false): Pt {
   return [f(0), f(1)];
 }
 
+/** A line winds by a noise so many of its widths long, so a brook wriggles and a great river sweeps. */
+const WIND_WIDTHS = 9;
+/** How far a point of a line's way lies aside for its winding. Its ends stay where they were set: a road comes to its gate, a river to its spring. `gap`: how finely the line is told. */
+export function windOf(l: DrawnLine, p: Pt, t: number, gap: number): Pt {
+  const [dx, dy] = swingAt(p[0], p[1], l.width * WIND_WIDTHS, gap);
+  let k = l.wind;
+  if (!l.closed) {
+    const along = alongOf(l);
+    const s = along(t);
+    const near = Math.min(1, Math.min(s, along(1) - s) / (l.width * WIND_WIDTHS));
+    k *= near * near * (3 - 2 * near);
+  }
+  return [dx * k, dy * k];
+}
+
+/** The way of one span between two of a line's points, from one share of it to another, with its winding: points about `gap` apart, each with its share of the whole way. */
+export function spanWay(l: DrawnLine, i: number, from: number, to: number, gap: number): Run {
+  const a = curve(l.pts, i, from, l.closed);
+  const b = curve(l.pts, i, to, l.closed);
+  const m = curve(l.pts, i, (from + to) / 2, l.closed);
+  const n = Math.max(2, Math.ceil((Math.hypot(m[0] - a[0], m[1] - a[1]) + Math.hypot(b[0] - m[0], b[1] - m[1])) / gap));
+  const run: Run = { pts: [], t: [] };
+  for (let k = 0; k <= n; k++) {
+    const u = from + ((to - from) * k) / n;
+    const p = curve(l.pts, i, u, l.closed);
+    const t = (i + u) / spansOf(l);
+    const [dx, dy] = l.wind > 0 ? windOf(l, p, t, gap) : [0, 0];
+    run.pts.push([p[0] + dx, p[1] + dy]);
+    run.t.push(t);
+  }
+  return run;
+}
+
 /** How many spans a line has between its points. */
-const spansOf = (l: DrawnLine) => (l.closed ? l.pts.length : l.pts.length - 1);
+export const spansOf = (l: DrawnLine) => (l.closed ? l.pts.length : l.pts.length - 1);
 
 /**
  * The stretches of a line that come into a window, its points about `gap` metres apart. Null: none.
@@ -53,18 +86,16 @@ export function wayOf(l: DrawnLine, win: Box, gap: number, whole = false): Run[]
   const w: Box = { x0: win.x0 - pad, y0: win.y0 - pad, x1: win.x1 + pad, y1: win.y1 + pad };
   const runs: Run[] = [];
   let run: Run | null = null;
-  // (it winds by a noise some widths long, so a brook wriggles and a great river sweeps)
-  const r = l.width * 5;
   const put = (p: Pt, t: number) => {
     if (l.wind > 0) {
-      const [dx, dy] = swingAt(p[0], p[1], r, gap);
-      p = [p[0] + dx * l.wind, p[1] + dy * l.wind];
+      const [dx, dy] = windOf(l, p, t, gap);
+      p = [p[0] + dx, p[1] + dy];
     }
     if (!run) runs.push((run = { pts: [], t: [] }));
     run.pts.push(p);
     run.t.push(t);
   };
-  const sway = r * l.wind * 1.2;
+  const sway = l.width * WIND_WIDTHS * l.wind * 0.8;
   const piece = (i: number, t0: number, t1: number, a: Pt, b: Pt, deep: number) => {
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const over = len * 0.5 + sway;
@@ -85,6 +116,27 @@ export function wayOf(l: DrawnLine, win: Box, gap: number, whole = false): Run[]
   };
   for (let i = 0; i < spans; i++) piece(i, 0, 1, l.pts[i], l.pts[(i + 1) % n], 0);
   return runs.length ? runs : null;
+}
+
+/**
+ * A line laid beside a run, `aside` from it (below nought: on its other side). On the inner side of
+ * a bend tighter than that the points would go back over themselves: those are left out, and the
+ * line cuts the corner as a cart does.
+ */
+export function beside(r: Run, aside: (i: number) => number): Pt[] {
+  const n = r.pts.length;
+  const out: Pt[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = r.pts[Math.max(0, i - 1)];
+    const b = r.pts[Math.min(n - 1, i + 1)];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const h = aside(i);
+    const p: Pt = [r.pts[i][0] - ((b[1] - a[1]) / l) * h, r.pts[i][1] + ((b[0] - a[0]) / l) * h];
+    const last = out[out.length - 1];
+    if (last && (p[0] - last[0]) * (b[0] - a[0]) + (p[1] - last[1]) * (b[1] - a[1]) <= 0) continue;
+    out.push(p);
+  }
+  return out;
 }
 
 /** Samples to a span in the measure of a line's way. */

@@ -2,18 +2,20 @@ import { Download, ImagePlus, Pencil, Plus, Trash2 } from 'lucide-react';
 import { removeBiome } from '../../editor/drawn/edit';
 import { session } from '../../editor/drawn/session';
 import { useSay } from '../../i18n/drawn';
-import { BIOME_PACK } from '../../model/drawn/biomes';
-import type { DrawnBiome, DrawnStyleId, PlaceMark } from '../../model/drawn/types';
-import { coreBox } from '../../render/drawn/mass';
+import { BIOME_SHELVES } from '../../model/drawn/biomes';
+import type { DrawnBiome, DrawnStyleId, PlaceMark, RoadRank } from '../../model/drawn/types';
 import { DRAWN_STYLES } from '../../render/drawn/styles';
-import { askFor, placeSide, sketchGround } from '../../editor/drawn/settle';
+import { PLACE_LEAST_M, PLACE_MOST_M } from '../../editor/drawn/settle';
 import { DRAWN_TASK_TOOLS, useDrawn, type DrawnTool } from '../../store/drawn';
+import { riverDefault, sizeLimits, sizeNow, type HandSize } from '../../store/drawnSizes';
 import { formatLength } from '../../core/units';
 import { useEditor } from '../../store/editorStore';
 import { ColorField, Hint, Segmented, Select, Slider, Toggle } from '../controls/controls';
 import { BuildOptions } from './BuildPanel';
 import { ArtGrid, FileButton, Part } from './common';
-import { useArtName, useLooks, useOnMap, usePlaceWords } from './words';
+import { PlaceList, PlaceOptions } from './Places';
+import { PutAway, RealmList } from './Realms';
+import { REALM_COLORS, useArtName, useDashes, useLooks } from './words';
 import { TASK_DEFS, TOOL_DEFS, UNIVERSAL } from './toolDefs';
 
 /** The left side: the rail of tools and tasks, and the open task's panel. */
@@ -52,14 +54,27 @@ export function Rail() {
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
-function BrushSize() {
-  const say = useSay();
-  const { hand, setHand } = useDrawn();
-  const on = useOnMap();
-  return <Slider label={say('Brush size')} value={hand.brushPx} min={4} max={260} log onChange={(v) => setHand({ brushPx: v })} format={(v) => on(v * 2)} hint={say('Keys [ and ]. The brush is as large on the screen at any scale: come nearer and it draws finer.')} />;
+/** A size of the hand: as the view allows it now, and asked for by the slider. */
+function HandSizeSlider({ of, label, hint }: { of: HandSize; label: string; hint?: string }) {
+  const now = useDrawn((s) => sizeNow(s, of));
+  const mpp = useDrawn((s) => s.mpp);
+  const viewPx = useDrawn((s) => s.viewPx);
+  const units = useEditor((s) => s.units);
+  const [least, most] = sizeLimits({ mpp, viewPx }, of);
+  // (a brush is told by its breadth)
+  const k = of === 'brushM' ? 2 : 1;
+  return <Slider label={label} value={now} min={least} max={most} log onChange={(v) => useDrawn.getState().setHand({ [of]: v })} format={(v) => formatLength((v * k) / 1000, units)} hint={hint} />;
 }
 
-const LAND_ART = ['mountain', 'peak', 'hill', 'volcano', 'rock'];
+function BrushSize() {
+  const say = useSay();
+  return <HandSizeSlider of="brushM" label={say('Brush size')} hint={say('Keys [ and ], or Alt and the wheel. The size is in the map’s own measure and stays as you zoom; only a brush larger than the view is held within it.')} />;
+}
+
+/** A road's breadth by its kind, metres. */
+const ROAD_M: Record<RoadRank, number> = { trail: 2, road: 6, highway: 11 };
+
+const LAND_ART = ['mountain', 'peak', 'hill', 'volcano', 'rock', 'rock-dark', 'crag', 'crag-basalt', 'stack', 'dune', 'geyser', 'crater', 'crater-lake', 'crater-lava'];
 
 function BiomeGrid() {
   const say = useSay();
@@ -96,7 +111,11 @@ function BiomeGrid() {
   const mine = Object.values(own ?? {});
   return (
     <>
-      <div className="dm-biomes">{BIOME_PACK.map((b) => tile(b, false))}</div>
+      {BIOME_SHELVES.map((shelf) => (
+        <Part key={shelf.title} title={say(shelf.title)}>
+          <div className="dm-biomes">{shelf.biomes.map((b) => tile(b, false))}</div>
+        </Part>
+      ))}
       <Part
         title={say('My biomes')}
         action={
@@ -154,72 +173,14 @@ function DrawingsLibrary() {
   );
 }
 
-/** What a settlement is asked to be. Changed while its plan is shown, it is laid out anew at once. */
-function PlaceOptions() {
-  const say = useSay();
-  const wish = useDrawn((s) => s.wish);
-  const trial = useDrawn((s) => s.trial);
-  const sketch = useDrawn((s) => s.sketch);
-  const units = useEditor((s) => s.units);
-  const w = usePlaceWords();
-  return (
-    <>
-      <Select label={say('What')} value={wish.what} options={w.kinds} onChange={(what) => askFor({ what })} />
-      {wish.what === 'town' && <Select label={say('Size')} value={wish.size} options={w.sizes} onChange={(size) => askFor({ size })} />}
-      {(wish.what === 'town' || wish.what === 'village') && <Select label={say('Its streets')} value={wish.form} options={w.forms[wish.what]} onChange={(form) => askFor({ form })} />}
-      {wish.what === 'town' && <Select label={say('Walls')} value={wish.walls} options={w.walls} onChange={(walls) => askFor({ walls })} />}
-      <Select label={say('People')} value={wish.culture} options={w.cultures} onChange={(culture) => askFor({ culture })} />
-      <Select label={say('Faith')} value={wish.faith} options={w.faiths} onChange={(faith) => askFor({ faith })} />
-      {wish.what === 'town' && <Toggle label={say('Fields and farms')} checked={wish.farms} onChange={(farms) => askFor({ farms })} hint={say('Off: the town alone, its gardens behind its houses')} />}
-      {!trial && !sketch && (
-        <>
-          <button className="btn small" onClick={() => sketchGround(true)}>
-            <Pencil size={13} /> {say('Draw its ground')}
-          </button>
-          <Hint>{say('Click the map where its middle is to be: its plan is shown about there, {side} across with its fields, and nothing is built until you say so.', { side: formatLength(placeSide(wish) / 1000, units) })}</Hint>
-        </>
-      )}
-    </>
-  );
-}
-
-function PlaceList() {
-  const say = useSay();
-  const places = useDrawn((s) => s.doc?.places);
-  const pick = useDrawn((s) => s.pick);
-  const list = Object.values(places ?? {}).sort((a, b) => a.name.localeCompare(b.name));
-  if (!list.length) return null;
-  return (
-    <Part title={say('Places on the map')}>
-      <ul className="dm-list">
-        {list.map((p) => (
-          <li key={p.id}>
-            <button
-              className={pick?.id === p.id ? 'on' : ''}
-              onClick={() => {
-                useDrawn.getState().setTool('select');
-                useDrawn.setState({ pick: { kind: 'place', id: p.id } });
-                session.stage?.fly(coreBox(p));
-              }}
-            >
-              <b>{p.name}</b>
-              <small>{p.buildings.length ? say('{n} houses', { n: p.buildings.length }) : say('not laid out')}</small>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </Part>
-  );
-}
-
 function Display() {
   const say = useSay();
   const doc = useDrawn((s) => s.doc)!;
   const { apply, live, commit, set, notify } = useDrawn.getState();
   const view = (p: Partial<typeof doc.view>) => apply(say('Display'), (d) => ({ ...d, view: { ...d.view, ...p } }));
   const marks: { value: PlaceMark; label: string }[] = [
-    { value: 'drawing', label: say('As drawings') },
-    { value: 'symbol', label: say('As signs') },
+    { value: 'symbol', label: say('A sign, then the town itself') },
+    { value: 'drawing', label: say('A drawing, then the town itself') },
     { value: 'off', label: say('Their own shape only') },
   ];
   const lay = doc.underlay;
@@ -247,13 +208,19 @@ function Display() {
       </Part>
       <Part title={say('Shown')}>
         <Toggle label={say('Names')} checked={doc.view.labels} onChange={(labels) => view({ labels })} />
+        <Toggle label={say('Biomes')} checked={doc.view.biomes} onChange={(biomes) => view({ biomes })} />
         <Toggle label={say('What grows in biomes')} checked={doc.view.trees} onChange={(trees) => view({ trees })} />
+        <Toggle label={say('Drawings')} checked={doc.view.drawings} onChange={(drawings) => view({ drawings })} />
+        <Toggle label={say('Rivers')} checked={doc.view.rivers} onChange={(rivers) => view({ rivers })} />
+        <Toggle label={say('Roads and routes')} checked={doc.view.roads} onChange={(roads) => view({ roads })} />
         <Toggle label={say('Borders')} checked={doc.view.borders} onChange={(borders) => view({ borders })} />
+        <Toggle label={say('Places')} checked={doc.view.places} onChange={(places) => view({ places })} />
         <Select label={say('Settlements from afar')} value={doc.view.marks} options={marks} onChange={(m) => view({ marks: m })} />
         <div onPointerUp={() => commit(say('Display'))} onKeyUp={() => commit(say('Display'))}>
           <Slider label={say('Houses: from above or from the side')} value={doc.view.tilt} min={0} max={1} step={0.05} format={pct} onChange={(tilt) => live((d) => ({ ...d, view: { ...d.view, tilt } }))} />
         </div>
       </Part>
+      <PutAway />
       <Part title={say('Picture to trace from')}>
         {lay ? (
           <>
@@ -294,9 +261,10 @@ function Options({ tool }: { tool: DrawnTool }) {
   const say = useSay();
   const name = useArtName();
   const { hand, setHand } = useDrawn();
-  const on = useOnMap();
+  const river = useDrawn((s) => (s.doc ? riverDefault(s.doc) : 1));
   const units = useEditor((s) => s.units);
   const looks = useLooks();
+  const dashes = useDashes();
   if (tool === 'land' || tool === 'water')
     return (
       <>
@@ -309,13 +277,18 @@ function Options({ tool }: { tool: DrawnTool }) {
       <>
         <BrushSize />
         <ArtGrid items={LAND_ART.map((id) => ({ id, title: name(id) }))} value={hand.mountain} onPick={(mountain) => setHand({ mountain })} />
-        <Slider label={say('Height of the drawing')} value={hand.mountainPx} min={14} max={320} log format={on} onChange={(mountainPx) => setHand({ mountainPx })} />
+        <HandSizeSlider of="mountainM" label={say('Height of the drawing')} />
       </>
     );
   if (tool === 'river')
     return (
       <>
-        <Slider label={say('Width at the mouth')} value={hand.riverPx} min={0.6} max={60} log format={on} onChange={(riverPx) => setHand({ riverPx })} />
+        <Slider label={say('Width at the mouth')} value={hand.riverM ?? river} min={1} max={Math.max(20, river * 12)} log format={(v) => (hand.riverM === null ? say('{width}, by default', { width: formatLength(v / 1000, units) }) : formatLength(v / 1000, units))} onChange={(riverM) => setHand({ riverM })} hint={say('The same at any zoom. From afar a river is never drawn thinner than a line.')} />
+        {hand.riverM !== null && (
+          <button className="btn small" onClick={() => setHand({ riverM: null })}>
+            {say('The usual width')}
+          </button>
+        )}
         <Slider label={say('Winding')} value={hand.riverWind} min={0} max={1.5} step={0.05} format={pct} onChange={(riverWind) => setHand({ riverWind })} />
         <Toggle label={say('As broad all along')} checked={hand.riverEven} onChange={(riverEven) => setHand({ riverEven })} hint={say('Off: thin at its source and broad at its mouth')} />
       </>
@@ -331,18 +304,45 @@ function Options({ tool }: { tool: DrawnTool }) {
   if (tool === 'road')
     return (
       <>
+        <Segmented
+          label={say('Kind of road')}
+          value={hand.roadRank}
+          options={[
+            { value: 'trail', label: say('Trail') },
+            { value: 'road', label: say('Road') },
+            { value: 'highway', label: say('Highway') },
+          ]}
+          onChange={(roadRank) => setHand({ roadRank, roadM: ROAD_M[roadRank] })}
+        />
         <Slider label={say('Width')} value={hand.roadM} min={1} max={40} log format={(v) => formatLength(v / 1000, units)} onChange={(roadM) => setHand({ roadM })} />
         <Slider label={say('Winding')} value={hand.roadWind} min={0} max={1} step={0.05} format={pct} onChange={(roadWind) => setHand({ roadWind })} />
       </>
     );
-  if (tool === 'border') return <ColorField label={say('Colour')} value={hand.borderColor} swatches={['#8c2f24', '#2f5d8c', '#3f7a45', '#8a6a1f', '#6a3d82', '#33312e']} onChange={(borderColor) => setHand({ borderColor })} />;
-  if (tool === 'place') return <PlaceOptions />;
+  if (tool === 'route')
+    return (
+      <>
+        <ColorField label={say('Colour')} value={hand.routeColor} swatches={REALM_COLORS} onChange={(routeColor) => setHand({ routeColor })} />
+        <Slider label={say('Winding')} value={hand.roadWind} min={0} max={1} step={0.05} format={pct} onChange={(roadWind) => setHand({ roadWind })} />
+      </>
+    );
+  if (tool === 'border')
+    return (
+      <>
+        <ColorField label={say('Colour')} value={hand.borderColor} swatches={REALM_COLORS} onChange={(borderColor) => setHand({ borderColor })} />
+        <Segmented value={hand.borderDash} options={dashes} onChange={(borderDash) => setHand({ borderDash })} />
+        <Slider label={say('Colour of the realm’s ground')} value={hand.borderFill} min={0} max={0.6} step={0.01} format={pct} onChange={(borderFill) => setHand({ borderFill })} />
+      </>
+    );
+  if (tool === 'place') return <Slider label={say('Side of the place')} value={hand.placeM} min={PLACE_LEAST_M} max={PLACE_MOST_M} log format={(v) => formatLength(v / 1000, units)} onChange={(placeM) => setHand({ placeM })} />;
   if (tool === 'build') return <BuildOptions />;
   if (tool === 'stamp')
     return (
       <>
-        <Slider label={say('Height of the drawing')} value={hand.stampPx} min={8} max={500} log format={on} onChange={(stampPx) => setHand({ stampPx })} />
+        <HandSizeSlider of="stampM" label={say('Height of the drawing')} />
         <Slider label={say('Apart in a row')} value={hand.stampGap} min={0.3} max={4} step={0.1} format={(v) => `×${v.toFixed(1)}`} onChange={(stampGap) => setHand({ stampGap })} />
+        <Slider label={say('Differ in size')} value={hand.stampVary} min={0} max={0.6} step={0.05} format={pct} onChange={(stampVary) => setHand({ stampVary })} />
+        <Slider label={say('Differ in turn')} value={hand.stampTurn} min={0} max={Math.PI} step={Math.PI / 36} format={(v) => `±${Math.round((v * 180) / Math.PI)}°`} onChange={(stampTurn) => setHand({ stampTurn })} />
+        <Toggle label={say('Mirror some of them')} checked={hand.stampMirror} onChange={(stampMirror) => setHand({ stampMirror })} />
         <DrawingsLibrary />
       </>
     );
@@ -350,7 +350,7 @@ function Options({ tool }: { tool: DrawnTool }) {
     return (
       <>
         <Segmented value={hand.look} options={looks} onChange={(look) => setHand({ look })} />
-        <Slider label={say('Height of the letters')} value={hand.labelPx} min={9} max={160} log format={on} onChange={(labelPx) => setHand({ labelPx })} />
+        <HandSizeSlider of="labelM" label={say('Height of the letters')} />
       </>
     );
   if (tool === 'erase')
@@ -366,7 +366,7 @@ function Options({ tool }: { tool: DrawnTool }) {
 
 export function Panel() {
   const say = useSay();
-  const { task, tool, setTool } = useDrawn();
+  const { task, tool, setTool, inside } = useDrawn();
   const tools = DRAWN_TASK_TOOLS[task];
   const def = TASK_DEFS.find((d) => d.id === task)!;
   const shown = tools.includes(tool) || tool === 'erase';
@@ -396,7 +396,13 @@ export function Panel() {
             <Options tool={tool} />
           </section>
         )}
+        {task === 'places' && inside && tool === 'select' && (
+          <section className="task-part dm-options">
+            <PlaceOptions />
+          </section>
+        )}
         {task === 'places' && <PlaceList />}
+        {task === 'realms' && <RealmList />}
         {task === 'show' && <Display />}
       </div>
     </aside>

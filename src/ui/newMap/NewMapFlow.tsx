@@ -3,13 +3,11 @@ import { useRef, useState } from 'react';
 import { defaultPlanet, flatMap, FLAT_PRESETS, GRID_PRESETS, surfaceAreaKm2, type GridPreset } from '../../core/planet';
 import { formatArea, formatLength, KM_PER_MI } from '../../core/units';
 import { editor } from '../../editor/Editor';
-import { importProject } from '../../editor/export/projectFile';
+import { makeWorld, openFile } from '../../editor/maps';
 import { useEditor } from '../../store/editorStore';
 import { MeasureField, Select, TextField } from '../controls/controls';
 import { WorldPicker } from '../WorldPicker';
 import { useTranslation } from 'react-i18next';
-import { importDrawnFile } from '../../editor/drawn/create';
-import { goToDrawn } from '../../editor/drawn/address';
 import { snapshot } from '../../editor/export/image';
 import { useSay } from '../../i18n/drawn';
 import { useDoc } from '../../store/docStore';
@@ -52,9 +50,8 @@ export function NewMapFlow({ onCancel, onCreated }: { onCancel?: () => void; onC
     setError(null);
     try {
       const fallback = start === 'generate' ? (kind === 'flat' ? t('New realm') : t('New world')) : kind === 'flat' ? t('New map') : t('New world');
-      await editor.createMap(name.trim() || fallback, planet, { start: start === 'generate' ? 'generate' : 'empty' });
-      onCreated?.();
-      if (start === 'generate') set({ dialog: 'generate' });
+      const generate = start === 'generate';
+      await makeWorld({ name: name.trim() || fallback, planet, start: generate ? 'generate' : 'empty', first: generate ? { kind: 'ask' } : undefined }, onCreated);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -99,8 +96,7 @@ export function NewMapFlow({ onCancel, onCreated }: { onCancel?: () => void; onC
               e.target.value = '';
               if (!f) return;
               try {
-                if (f.name.endsWith('.loredraw')) return goToDrawn(await importDrawnFile(f));
-                await importProject(f);
+                await openFile(f);
                 set({ welcome: false });
                 onCreated?.();
               } catch (err) {

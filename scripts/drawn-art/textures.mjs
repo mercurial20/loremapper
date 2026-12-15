@@ -271,6 +271,179 @@ const DRAW = {
     });
     return s;
   },
+  // (pale sand with the sea's marks on it: lines of wrack, shells)
+  beach: () => {
+    const s = new Sheet([243, 224, 178]);
+    s.wash(fbm(141, 3, 4), [228, 200, 146], 0.44, 0.78, 0.6).wash(fbm(143, 5, 4), [252, 241, 212], 0.5, 0.8, 0.7).mottle(fbm(145, 64, 2, 0.9), 0.045);
+    strew(34, 1100, (x, y, r) => s.line([[x, y], [x + 0.8, y]], 1.1, r() < 0.7 ? [176, 140, 88] : [255, 251, 236], 0.25 + r() * 0.35));
+    strew(36, 46, (x, y, r) => {
+      const l = 24 + r() * 40;
+      const p = [];
+      for (let k = 0; k <= 8; k++) p.push([x + (l * k) / 8, y + Math.sin(k * 1.1 + r() * 0.8) * 2.2]);
+      s.line(p, 1, [190, 150, 96], 0.32);
+    });
+    strew(38, 40, (x, y, r) => {
+      const c = r() < 0.5 ? [214, 138, 110] : [250, 244, 228];
+      for (const d of [-2, 0, 2]) s.line([[x, y], [x + d, y - 3.4]], 1.5, c, 0.8);
+      s.line([[x - 3, y - 3.6], [x, y + 0.6], [x + 3, y - 3.6]], 0.8, [140, 104, 70], 0.55);
+    });
+    return s;
+  },
+  shingle: () => {
+    const s = new Sheet([196, 186, 162]);
+    s.mottle(fbm(151, 6, 4), 0.08);
+    const tones = [[222, 212, 188], [176, 166, 146], [150, 142, 128], [206, 188, 156], [186, 170, 146]];
+    strew(40, 900, (x, y, r) => {
+      const w = 4 + r() * 7;
+      const t = tones[Math.floor(r() * tones.length)];
+      s.line([[x, y + 0.9], [x + w * 0.5, y + 0.9]], w + 1.6, [104, 92, 74], 0.55);
+      s.line([[x, y], [x + w * 0.5, y]], w, t, 0.95);
+      s.line([[x - w * 0.1, y - w * 0.22], [x + w * 0.3, y - w * 0.22]], w * 0.25, [244, 236, 214], 0.5);
+    });
+    return s;
+  },
+  // (a rock face looked down upon: ledge under ledge)
+  cliff: () => {
+    const s = new Sheet([186, 168, 136]);
+    s.wash(fbm(161, 4, 5), [132, 114, 88], 0.42, 0.72, 0.85).wash(fbm(163, 6, 4), [222, 208, 176], 0.52, 0.78, 0.75).mottle(fbm(165, 40, 3, 0.8), 0.08);
+    strew(42, 90, (x, y, r) => {
+      const l = 30 + r() * 44;
+      const p = [];
+      for (let k = 0; k <= 6; k++) p.push([x + (l * k) / 6, y + (r() - 0.5) * 7]);
+      s.line(p, 2, [84, 66, 46], 0.6);
+      for (let k = 0; k < 7; k++) {
+        const q = p[k];
+        const d = 6 + r() * 12;
+        s.line([[q[0], q[1] + 1], [q[0] + (r() - 0.5) * 3, q[1] + d]], 1.2, [84, 66, 46], 0.45);
+      }
+      s.line(p.map(([a, b]) => [a, b - 2.2]), 1.6, [240, 228, 198], 0.55);
+    });
+    return s;
+  },
+  jungle: () => {
+    const s = new Sheet([104, 124, 70]);
+    s.wash(fbm(171, 5, 4), [70, 92, 50], 0.4, 0.72, 0.85).wash(fbm(173, 6, 4), [142, 152, 84], 0.55, 0.8, 0.6).mottle(fbm(175, 40, 3, 0.8), 0.1);
+    strew(44, 420, (x, y, r) => {
+      const a = r() * Math.PI * 2;
+      const [c, d] = [Math.cos(a), Math.sin(a)];
+      const l = 6 + r() * 5;
+      s.line([[x, y], [x + c * l, y + d * l]], 3.4, r() < 0.5 ? [78, 104, 52] : [134, 148, 78], 0.6);
+      s.line([[x, y], [x + c * l, y + d * l]], 0.9, [46, 60, 34], 0.6);
+    });
+    return s;
+  },
+  // (a black crust, and the fire in its cracks)
+  lava: () => {
+    const s = new Sheet([74, 62, 58]);
+    s.wash(fbm(181, 5, 4), [48, 40, 40], 0.42, 0.75, 0.8).mottle(fbm(183, 40, 3, 0.8), 0.14);
+    const r = rng(184);
+    const n = 9;
+    const c = SIZE / n;
+    const g = Array.from({ length: n * n }, () => [r() * 0.8 - 0.4, r() * 0.8 - 0.4, r()]);
+    const at = (i, j) => {
+      const q = g[(((j % n) + n) % n) * n + (((i % n) + n) % n)];
+      return [(i + 0.5 + q[0]) * c, (j + 0.5 + q[1]) * c, q[2]];
+    };
+    // (cracks run where two plates are as near as one another)
+    s.each((x, y, p, k) => {
+      let [a, b] = [1e9, 1e9];
+      const [ci, cj] = [Math.floor(x / c), Math.floor(y / c)];
+      for (let j = cj - 2; j <= cj + 2; j++) for (let i = ci - 2; i <= ci + 2; i++) {
+        const q = at(i, j);
+        const d = Math.hypot(x - q[0], y - q[1]);
+        if (d < a) [a, b] = [d, a];
+        else if (d < b) b = d;
+      }
+      const e = b - a;
+      const glow = Math.max(0, 1 - e / 9);
+      const core = Math.max(0, 1 - e / 2.6);
+      const to = (q, col, t) => (p[k + q] += (col[q] - p[k + q]) * t);
+      for (let q = 0; q < 3; q++) {
+        to(q, [196, 74, 34], glow * glow * 0.85);
+        to(q, [250, 190, 92], core * 0.95);
+      }
+    });
+    return s;
+  },
+  ash: () => {
+    const s = new Sheet([136, 130, 124]);
+    s.wash(fbm(191, 4, 4), [104, 98, 94], 0.42, 0.76, 0.75).wash(fbm(193, 5, 4), [170, 164, 154], 0.54, 0.82, 0.5).mottle(fbm(195, 64, 2, 0.9), 0.08);
+    strew(46, 620, (x, y, r) => s.line([[x, y], [x + 1 + r() * 2, y]], 1.6, r() < 0.6 ? [66, 60, 58] : [196, 190, 180], 0.45));
+    strew(48, 50, (x, y, r) => {
+      const l = 20 + r() * 34;
+      s.line([[x, y], [x + l * 0.5, y - 3], [x + l, y]], 1.1, [82, 76, 72], 0.4);
+    });
+    return s;
+  },
+  ice: () => {
+    const s = new Sheet([204, 226, 230]);
+    s.wash(fbm(201, 3, 4), [166, 200, 212], 0.42, 0.78, 0.8).wash(fbm(203, 4, 4), [240, 248, 248], 0.52, 0.8, 0.75).mottle(fbm(205, 40, 3, 0.8), 0.02);
+    strew(50, 46, (x, y, r) => {
+      let a = r() * Math.PI * 2;
+      const p = [[x, y]];
+      for (let k = 0; k < 6; k++) {
+        a += (r() - 0.5) * 0.9;
+        p.push([p[k][0] + Math.cos(a) * 13, p[k][1] + Math.sin(a) * 13]);
+      }
+      s.line(p, 1.5, [112, 152, 170], 0.6);
+      s.line(p.map(([u, v]) => [u + 1.6, v + 1.6]), 1.2, [250, 254, 254], 0.7);
+      const m = p[3];
+      s.line([m, [m[0] + Math.cos(a + 1.3) * 18, m[1] + Math.sin(a + 1.3) * 18]], 1.1, [112, 152, 170], 0.5);
+    });
+    return s;
+  },
+  // (dust of an airless world, with small pits)
+  dust: () => {
+    const s = new Sheet([188, 172, 148]);
+    s.wash(fbm(211, 3, 4), [158, 140, 116], 0.42, 0.78, 0.7).wash(fbm(213, 5, 4), [212, 198, 172], 0.52, 0.8, 0.6).mottle(fbm(215, 48, 3, 0.85), 0.07);
+    strew(52, 64, (x, y, r) => {
+      const a = 3 + r() * r() * 16;
+      const o = (g, f, t, dy = 0) => {
+        const p = [];
+        for (let k = 0; k <= 14; k++) {
+          const q = f + ((t - f) * k) / 14;
+          p.push([x + Math.cos(q) * a * g, y + dy + Math.sin(q) * a * 0.82 * g]);
+        }
+        return p;
+      };
+      s.line([[x - a * 0.2, y], [x + a * 0.2, y]], a * 1.3, [140, 122, 98], 0.6);
+      s.line(o(1, Math.PI * 0.85, Math.PI * 1.75), 2, [92, 74, 54], 0.7);
+      s.line(o(1.04, -0.35, Math.PI * 0.8), 1.8, [238, 226, 200], 0.8);
+      s.line(o(1, 0, Math.PI * 2), 0.8, [92, 74, 54], 0.4);
+    });
+    return s;
+  },
+  moss: () => {
+    const s = new Sheet([132, 130, 128]);
+    s.wash(fbm(221, 4, 4), [98, 102, 112], 0.42, 0.74, 0.8).wash(fbm(223, 6, 4), [158, 146, 122], 0.54, 0.8, 0.65).mottle(fbm(225, 40, 3, 0.8), 0.09);
+    strew(54, 260, (x, y, r) => {
+      const a = 2 + r() * 4.5;
+      s.line([[x, y], [x + 0.1, y]], a * 2 + 1.4, [58, 56, 68], 0.4);
+      s.line([[x, y], [x + 0.1, y]], a * 2, r() < 0.6 ? [112, 116, 128] : [176, 148, 168], 0.7);
+      s.line([[x - a * 0.3, y - a * 0.3], [x, y - a * 0.4]], a * 0.5, [216, 208, 206], 0.45);
+    });
+    return s;
+  },
+  salt: () => {
+    const s = new Sheet([240, 232, 214]);
+    s.wash(fbm(231, 3, 4), [222, 208, 184], 0.44, 0.78, 0.7).mottle(fbm(233, 48, 3, 0.85), 0.025);
+    const r = rng(234);
+    const n = 10;
+    const c = SIZE / n;
+    const g = Array.from({ length: n * n }, () => [(r() - 0.5) * 0.6, (r() - 0.5) * 0.6]);
+    const at = (i, j) => {
+      const q = g[(((j % n) + n) % n) * n + (((i % n) + n) % n)];
+      return [(i + 0.5 * (j % 2 ? 1 : 0) + q[0]) * c, (j + q[1]) * c];
+    };
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const a = at(i, j);
+      for (const [u, v] of j % 2 ? [[1, 0], [1, 1]] : [[1, 0], [0, 1]]) {
+        const b = at(i + u, j + v);
+        s.line([a, [(a[0] + b[0]) / 2 + (r() - 0.5) * 6, (a[1] + b[1]) / 2 + (r() - 0.5) * 6], b], 1.6, [176, 156, 124], 0.5);
+      }
+    }
+    return s;
+  },
 };
 
 /** Draw every texture into a folder as JPEG. */

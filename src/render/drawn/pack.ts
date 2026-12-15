@@ -59,13 +59,19 @@ export class Pack {
   private making = new Set<string>();
 
   /** Reads the list and the drawings. */
-  async load(style: DrawnStyleId) {
+  load(style: DrawnStyleId): Promise<void> {
+    // (asked for twice at once, it is fetched once)
+    this.loading ??= this.fetched();
+    return this.loading.then(() => this.dress(style));
+  }
+  private loading: Promise<void> | null = null;
+
+  private async fetched() {
     this.list = (await (await fetch(BASE + 'pack.json')).json()) as PackList;
     await Promise.all([
       ...Object.entries(this.list.roles).map(async ([id, r]) => this.images.set(id, await Promise.all(r.files.map((f) => loadImage(BASE + f))))),
       ...Object.entries(this.list.textures).map(async ([id, f]) => this.art.textures.set(id, texel(await loadImage(BASE + f), false))),
     ]);
-    await this.dress(style);
   }
 
   /** The address of a role's drawing, for the interface. */
@@ -74,6 +80,11 @@ export class Pack {
     return r ? BASE + r.files[variant % r.files.length] : null;
   };
   textureUrl = (id: string): string | null => (this.list?.textures[id] ? BASE + this.list.textures[id] : null);
+
+  /** A role's drawing as it was made, in the pack's own colours. */
+  image(role: string, variant: number): HTMLImageElement | undefined {
+    return this.images.get(role)?.[variant];
+  }
 
   /** Makes every drawing's small pictures anew in a style's colours. */
   async dress(style: DrawnStyleId) {
@@ -111,7 +122,7 @@ export class Pack {
         mips: await Promise.all(MIPS.filter((h) => h <= MIPS_AT_ONCE).map(async (h) => ({ h, img: await this.picture(id, i, h) }))),
       })),
     );
-    return { foot: r.foot, flat: !!r.flat, land: r.group === 'land' && id !== 'rock', variants };
+    return { foot: r.foot, flat: !!r.flat, land: r.group === 'land' && !/^rock/.test(id), variants };
   }
 
   /** (a drawing in lines is as large as is asked; a user's photograph no larger than it is) */

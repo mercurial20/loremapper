@@ -1,6 +1,6 @@
 import { COVER_TONES, isWall, outline, toWorld, type Building } from '../../model/buildings';
 import { builtBox, FLAT } from '../../model/drawn/places';
-import type { Box, DrawnPlace } from '../../model/drawn/types';
+import type { Box, DrawnDoc, DrawnPlace, PlaceMark } from '../../model/drawn/types';
 import { lit } from './house';
 import type { DrawnStyle } from './styles';
 
@@ -17,8 +17,8 @@ type Ctx = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
 export const MASS_FROM = 0.011;
 export const PLOTS_FROM = 0.03;
 export const HOUSES_FROM = 0.2;
-/** A settlement is a sign until its shape is so large on the screen, css pixels. */
-const SIGN_UNTIL = 38;
+/** A settlement is marked until its shape is so large on the screen, css pixels: a map's small sign gives way to the town itself sooner than a drawing. */
+const SIGN_UNTIL: Record<PlaceMark, number> = { symbol: 15, drawing: 38, off: 0 };
 
 const cores = new WeakMap<Building[], Box>();
 /** The box about the body of a settlement: without the farms and hamlets far from it. */
@@ -38,12 +38,18 @@ export function coreBox(p: DrawnPlace): Box {
   return b;
 }
 
-/** Is a settlement still a sign at this scale, css pixels to a metre? */
-export function signShows(p: DrawnPlace, perM: number): boolean {
-  if (!p.buildings.length && !p.plots.length) return true;
+/** How much of a settlement's sign is seen at this scale, css pixels to a metre: it gives way to the shape softly, 1 … 0. */
+export function signShare(p: DrawnPlace, perM: number, mark: PlaceMark): number {
+  if (!p.buildings.length && !p.plots.length) return 1;
+  if (mark === 'off') return 0;
   const b = coreBox(p);
-  return Math.max(b.x1 - b.x0, b.y1 - b.y0) * perM < SIGN_UNTIL;
+  const t = Math.max(0, Math.min(1, ((Math.max(b.x1 - b.x0, b.y1 - b.y0) * perM) / SIGN_UNTIL[mark] - 0.75) / 0.5));
+  return 1 - t * t * (3 - 2 * t);
 }
+/** Is a settlement still a sign at this scale? */
+export const signShows = (p: DrawnPlace, perM: number, mark: PlaceMark): boolean => signShare(p, perM, mark) > 0.5;
+/** How a place is marked from afar: in its own way, or as the map marks all. */
+export const markOf = (d: Pick<DrawnDoc, 'view'>, p: DrawnPlace): PlaceMark => p.mark ?? d.view.marks;
 
 /** How much wider than it is a building's patch is, metres: neighbours in a row grow together into a block. */
 const PAD_M = 5;

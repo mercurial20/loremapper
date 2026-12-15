@@ -1,16 +1,16 @@
 import { ImagePlus, Plus, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { uid } from '../../core/math';
 import { saveBiome } from '../../editor/drawn/edit';
 import { session } from '../../editor/drawn/session';
 import { W_, useSay } from '../../i18n/drawn';
-import { BIOME_PACK } from '../../model/drawn/biomes';
+import { BIOME_PACK, PLANT_M } from '../../model/drawn/biomes';
 import { emptyDrawn, type DrawnBiome, type DrawnDoc } from '../../model/drawn/types';
-import { Tiles } from '../../render/drawn/Tiles';
 import { useDrawn } from '../../store/drawn';
 import { ColorField, Segmented, Slider, TextField } from '../controls/controls';
 import { Modal } from '../dialogs/Modal';
 import { FileButton } from './common';
+import { Sample } from './Sample';
 import { useArtName } from './words';
 
 const TEXTURES: [string, string][] = [
@@ -23,9 +23,18 @@ const TEXTURES: [string, string][] = [
   ['rock', W_('Rock')],
   ['snow', W_('Snow')],
   ['wasteland', W_('Cracked ground')],
+  ['beach', W_('Beach sand')],
+  ['shingle', W_('Pebbles')],
+  ['cliff', W_('Cliff face')],
+  ['jungle', W_('Jungle floor')],
+  ['lava', W_('Lava')],
+  ['ash', W_('Ash')],
+  ['ice', W_('Ice')],
+  ['dust', W_('Cratered dust')],
+  ['moss', W_('Mushroom moss')],
+  ['salt', W_('Salt crust')],
   ['paper', W_('Paper')],
 ];
-const TALL: Record<string, number> = { conifer: 18, 'conifer-snow': 16, 'conifer-autumn': 17, broadleaf: 15, 'broadleaf-dark': 16, 'broadleaf-autumn': 14, palm: 12, dead: 9, bush: 2, 'bush-dry': 1.6, cactus: 4, grass: 0.9, 'grass-dry': 0.9, reed: 2.2, rock: 3.5 };
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
 const VIEW = { w: 400, h: 260 };
@@ -49,43 +58,11 @@ function sample(b: DrawnBiome, mpp: number): DrawnDoc {
 
 function Preview({ biome }: { biome: DrawnBiome }) {
   const say = useSay();
-  const packs = useDrawn((s) => s.packs);
-  const ref = useRef<HTMLCanvasElement>(null);
-  const tiles = useRef<Tiles | null>(null);
   const [near, setNear] = useState<'far' | 'near'>('far');
-  useEffect(() => {
-    // (painters of its own: the map's keep the map)
-    tiles.current = new Tiles(session.pack, () => {});
-    tiles.current.dress();
-    return () => {
-      tiles.current?.destroy();
-      tiles.current = null;
-    };
-  }, [packs]);
-  useEffect(() => {
-    let off = false;
-    const t = setTimeout(async () => {
-      const st = tiles.current;
-      if (!st) return;
-      const mpp = NEAR.find((n) => n.id === near)!.mpp;
-      st.show(sample(biome, mpp));
-      const u = 2;
-      // (twice: the second time with the greater pictures the first asked for)
-      for (let k = 0; k < 2 && !off; k++) {
-        const img = await st.paint({ x0: 0, y0: 0, mpp: mpp / u, w: VIEW.w * u, h: VIEW.h * u, u });
-        if (img && !off) ref.current?.getContext('2d')?.drawImage(img, 0, 0);
-        img?.close();
-        await new Promise((r) => setTimeout(r, 150));
-      }
-    }, 60);
-    return () => {
-      off = true;
-      clearTimeout(t);
-    };
-  }, [biome, near, packs]);
+  const doc = useMemo(() => sample(biome, NEAR.find((n) => n.id === near)!.mpp), [biome, near]);
   return (
     <div className="dm-sample">
-      <canvas ref={ref} width={VIEW.w * 2} height={VIEW.h * 2} />
+      <Sample doc={doc} w={VIEW.w} h={VIEW.h} />
       <Segmented
         value={near}
         options={[
@@ -110,7 +87,7 @@ export function BiomeDialog() {
   const close = () => set({ dialog: null, biomeDraft: null });
   const own = [...session.assets.values()];
   const textures = [...TEXTURES.map(([id, n]) => ({ id, name: say(n) })), ...own.filter((a) => a.kind === 'texture').map((a) => ({ id: `user:${a.id}`, name: a.name }))];
-  const growing = [...Object.keys(TALL), ...own.filter((a) => a.kind === 'drawing').map((a) => `user:${a.id}`)];
+  const growing = [...Object.keys(PLANT_M), ...own.filter((a) => a.kind === 'drawing').map((a) => `user:${a.id}`)];
   const bring = async (f: File, kind: 'texture' | 'drawing') => {
     try {
       const a = await session.bring(f, kind, f.name.replace(/\.\w+$/, ''));
@@ -174,7 +151,7 @@ export function BiomeDialog() {
             {growing
               .filter((id) => !b.plants.some((p) => p.art === id))
               .map((id) => (
-                <button key={id} title={name(id)} onClick={() => put({ plants: [...b.plants, { art: id, share: 3, heightM: TALL[id] ?? 12 }] })}>
+                <button key={id} title={name(id)} onClick={() => put({ plants: [...b.plants, { art: id, share: 3, heightM: PLANT_M[id] ?? 12 }] })}>
                   <img src={session.artUrl(id) ?? ''} alt="" />
                   <Plus size={11} />
                 </button>
