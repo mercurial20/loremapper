@@ -1,4 +1,4 @@
-import { track } from '../../analytics';
+import { realmBand, track } from '../../analytics';
 import { history } from '../../model/history';
 import type { MapDocument } from '../../model/types';
 import { useDoc } from '../../store/docStore';
@@ -84,7 +84,7 @@ export async function generateWorld(o: GenerateOptions, opts: { sample?: boolean
     });
     useEditor.getState().notify(whole ? t('World generated') : t('Land generated in view'));
     track('world_generated', { preset: presetOf(o), realism: o.realism, generator: o.generator ?? DEFAULT_GENERATOR });
-    if (peopled !== null) track('world_peopled', { realms: peopled === 0 ? '0' : peopled === 1 ? '1' : peopled < 5 ? '2-4' : '5+' });
+    if (peopled !== null) track('world_peopled', { realms: realmBand(peopled) });
   } catch (e) {
     if (e instanceof Cancelled) useEditor.getState().notify(t('Generation cancelled — the map is unchanged'));
     else {

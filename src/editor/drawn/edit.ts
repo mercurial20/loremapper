@@ -4,6 +4,7 @@ import { movedPlace, withoutPlace } from '../../model/drawn/places';
 import { seenDoc } from '../../model/drawn/seen';
 import { boxOf, type DrawnBiome, type DrawnDoc, type DrawnLabel, type DrawnLine, type DrawnPlace, type Pt, type Stamp } from '../../model/drawn/types';
 import { picksOf, useDrawn, type Pick } from '../../store/drawn';
+import { countSecret } from './counted';
 
 /** The steps a drawn map is changed by, beside the brushes' own. */
 
@@ -51,6 +52,13 @@ export function changePicked(label: string, f: (v: Things[Pick['kind']]) => obje
   const list = o.any ? picksOf(S()) : freePicks();
   if (list.length) S().apply(label, (d) => changedAll(d, list, f), o.key);
 }
+/** Everything picked locked, hidden or kept from the players, or no longer. */
+export function markPicked(label: string, key: 'locked' | 'hidden' | 'secret', on: boolean) {
+  const { doc } = S();
+  if (key === 'secret' && doc) countSecret(doc, picksOf(S()), on);
+  changePicked(label, () => ({ [key]: on || undefined }), { any: true });
+}
+
 /** The same while a slider is dragged. */
 export function changedAll(d: DrawnDoc, list: Pick[], f: (v: Things[Pick['kind']]) => object): DrawnDoc {
   const out = { ...d };

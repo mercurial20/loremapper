@@ -262,7 +262,7 @@ function useKeys() {
         else s.setTask('realms');
       }
       else if (e.code === 'Digit0') st?.fit();
-      else if (e.code === 'KeyF' && s.doc?.kind === 'planet') s.set({ planet: true });
+      else if (e.code === 'KeyF' && s.doc?.kind === 'planet') session.showPlanet();
       else if (e.code === 'Equal' || e.code === 'NumpadAdd') st?.zoom(0.6);
       else if (e.code === 'Minus' || e.code === 'NumpadSubtract') st?.zoom(1.67);
       else if (BY_KEY[e.code]) s.setTool(BY_KEY[e.code]);
@@ -316,7 +316,7 @@ export default function DrawnApp({ id }: { id: string }) {
               <Maximize size={16} />
             </button>
             {round && (
-              <button className="icon-btn" onClick={() => useDrawn.setState({ planet: true })} title={`${say('As a planet')} (F)`} aria-label={say('As a planet')}>
+              <button className="icon-btn" onClick={() => session.showPlanet()} title={`${say('As a planet')} (F)`} aria-label={say('As a planet')}>
                 <Globe2 size={16} />
               </button>
             )}

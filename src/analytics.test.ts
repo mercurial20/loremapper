@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { toolName } from './editor/drawn/counted';
 import { DRAWN_STYLES } from './render/drawn/styles';
 import { DRAWN_TASK_TOOLS } from './store/drawn';
 import { SCALES } from './terrain/drawn/scale';
@@ -172,15 +173,32 @@ describe('event counting', () => {
   });
 });
 
-describe('what is counted of drawn maps', () => {
-  it('knows every world, shape, size, tool and style there is', () => {
-    for (const { id } of WORLDS) expect(cleanProps('drawn_generated', { world: id })).toEqual({ world: id });
-    for (const { id } of SHAPES) expect(cleanProps('drawn_generated', { shape: id })).toEqual({ shape: id });
-    for (const { id } of SCALES) expect(cleanProps('drawn_created', { size: id })).toEqual({ size: id });
-    for (const tool of Object.values(DRAWN_TASK_TOOLS).flat()) expect(cleanProps('drawn_tool_used', { tool })).toEqual({ tool });
-    for (const style of Object.keys(DRAWN_STYLES)) expect(cleanProps('drawn_style_changed', { style })).toEqual({ style });
+describe('the two kinds of maps', () => {
+  it('are told apart on every event, by the page or by the event itself', async () => {
+    const capture = vi.fn();
+    const track = createTracker(true, async () => ({ capture }), () => 'drawn');
+    track('first_edit');
+    track('tool_used', { tool: 'river' });
+    track('map_created', { map_type: 'world', kind: 'flat', start: 'trace' });
+    await flush();
+    expect(capture.mock.calls).toEqual([
+      ['first_edit', { map_type: 'drawn' }],
+      ['tool_used', { tool: 'river', map_type: 'drawn' }],
+      ['map_created', { kind: 'flat', start: 'trace', map_type: 'world' }],
+    ]);
   });
-  it('tells nothing of the map itself', () => {
-    expect(cleanProps('drawn_generated', { world: 'My secret world', seed: 7, name: 'Isteraria' })).toEqual({ world: 'other' });
+  it('are named from a fixed list like all else, and the name passes the last check', () => {
+    expect(cleanProps('first_edit', { map_type: 'My World' })).toEqual({ map_type: 'other' });
+    expect(scrub({ event: 'first_edit', properties: { token: 't', map_type: 'drawn' } })?.properties).toEqual({ token: 't', map_type: 'drawn', $process_person_profile: false });
+  });
+  it('have every world, shape, size, tool and style of drawn maps known', () => {
+    for (const { id } of WORLDS) expect(cleanProps('world_generated', { world: id })).toEqual({ world: id });
+    for (const { id } of SHAPES) expect(cleanProps('world_generated', { shape: id })).toEqual({ shape: id });
+    for (const { id } of SCALES) expect(cleanProps('map_created', { size: id })).toEqual({ size: id });
+    for (const tool of Object.values(DRAWN_TASK_TOOLS).flat()) expect(cleanProps('tool_used', { tool: toolName(tool) })).toEqual({ tool: toolName(tool) });
+    for (const style of Object.keys(DRAWN_STYLES)) expect(cleanProps('style_changed', { style })).toEqual({ style });
+  });
+  it('tell nothing of the map itself', () => {
+    expect(cleanProps('world_generated', { world: 'My secret world', seed: 7, name: 'Isteraria' })).toEqual({ world: 'other' });
   });
 });

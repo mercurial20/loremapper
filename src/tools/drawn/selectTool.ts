@@ -1,3 +1,4 @@
+import { track } from '../../analytics';
 import { plotAt } from '../../editor/drawn/build';
 import { changedAll, freePicks, movedThings, pickAll, withThing } from '../../editor/drawn/edit';
 import { pickRegion } from '../../editor/drawn/region';
@@ -89,11 +90,14 @@ function pressBuilt(a: At, st: Stage): boolean {
   const over = pickAt(st, a, true);
   if (over && over.kind !== 'line') return false;
   const house = houseAt(a);
-  if (house && !(over && Math.hypot(house.b.x - a.x, house.b.y - a.y) > Math.hypot(house.b.w, house.b.d) / 2)) pressHouse(a, house);
-  else {
+  if (house && !(over && Math.hypot(house.b.x - a.x, house.b.y - a.y) > Math.hypot(house.b.w, house.b.d) / 2)) {
+    pressHouse(a, house);
+    track('select_built', { what: 'building' });
+  } else {
     const plot = over ? null : plotAt(a.x, a.y);
     if (!plot) return false;
     pressPlot(a, plot);
+    track('select_built', { what: 'plot' });
   }
   S().set({ pick: null, group: null, region: null });
   return true;
@@ -118,6 +122,7 @@ function framedPicks(h: Hold & { by: 'frame' }, f: Box) {
     const have = new Set(h.houses.map((r) => r.id));
     const houses = Object.values(d.places).flatMap((p) => p.buildings.filter((b) => in_(b.x, b.y) && !have.has(b.id)).map((b) => ({ place: p.id, id: b.id })));
     if (houses.length) {
+      track('select_built', { what: 'frame' });
       set({ pick: null, group: null });
       return setBuild({ picked: [...h.houses, ...houses], plot: null });
     }
@@ -284,6 +289,6 @@ export const select: Tool = {
     }
     if (under && under.kind !== 'place') return;
     const place = under ? doc.places[under.id] : Object.values(doc.places).find((p) => a.x >= p.x && a.x <= p.x + p.w && a.y >= p.y && a.y <= p.y + p.h && size(p) > 40);
-    if (place && place.id !== S().inside) enterPlace(place.id);
+    if (place && place.id !== S().inside) enterPlace(place.id, 'double_click');
   },
 };

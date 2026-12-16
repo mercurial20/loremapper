@@ -1,3 +1,4 @@
+import { track } from '../../analytics';
 import { Download, ImagePlus, Pencil, Plus, Trash2 } from 'lucide-react';
 import { removeBiome } from '../../editor/drawn/edit';
 import { isLandform } from '../../model/drawn/landforms';
@@ -325,7 +326,14 @@ function Options({ tool }: { tool: DrawnTool }) {
         />
         <Slider label={say('Width')} value={hand.roadM} min={1} max={40} log format={(v) => formatLength(v / 1000, units)} onChange={(roadM) => setHand({ roadM })} />
         <Slider label={say('Winding')} value={hand.roadWind} min={0} max={1} step={0.05} format={pct} onChange={(roadWind) => setHand({ roadWind })} />
-        <Toggle label={say('Snap to gates and roads')} checked={hand.roadSnap} onChange={(roadSnap) => setHand({ roadSnap })} hint={say('Alt while drawing: the other way about')} />
+        <Toggle
+          label={say('Snap to gates and roads')}
+          checked={hand.roadSnap}
+          onChange={(roadSnap) => {
+            track('snap_switched', { what: 'roads', to: roadSnap ? 'on' : 'off' });
+            setHand({ roadSnap });
+          }}
+          hint={say('Alt while drawing: the other way about')} />
         <Toggle label={say('Straight from point to point')} checked={hand.roadStraight} onChange={(roadStraight) => setHand({ roadStraight })} />
         <Toggle label={say('Like the road it begins on')} checked={hand.roadInherit} onChange={(roadInherit) => setHand({ roadInherit })} />
       </>

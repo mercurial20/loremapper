@@ -55,10 +55,10 @@ function ExportDialog({ onClose }: { onClose: () => void }) {
       const blob = await session.picture({ ...o, onProgress: setDone });
       if (!blob) throw new Error(say('the picture is too large for this browser'));
       downloadBlob(blob, `${safeFileName(doc.name)}-${w}.${type === 'image/png' ? 'png' : 'jpg'}`);
-      track('drawn_exported', { format: 'image', audience: doc.view.players ? 'players' : 'master', secrets: secrets ? 'some' : 'none' });
+      track('map_exported', { format: 'image', projection: 'flat', audience: doc.view.players ? 'players' : 'master', secrets: secrets ? 'some' : 'none' });
       onClose();
     } catch (e) {
-      track('drawn_failed', { op: 'export' });
+      track('operation_failed', { op: 'export' });
       notify(say('Export failed: {error}', { error: errorText(e) }), 'error');
     } finally {
       setDone(null);
@@ -213,7 +213,7 @@ function GenerateDialog({ onClose }: { onClose: () => void }) {
       await regenerate({ wish: askedOf(wish, sheet), build: wish.build, made: made ?? undefined, onProgress: (n, of) => setWorking([n, of]) });
       onClose();
     } catch (e) {
-      track('drawn_failed', { op: 'generate' });
+      track('operation_failed', { op: 'generate' });
       notify(errorText(e), 'error');
       setWorking(null);
     }

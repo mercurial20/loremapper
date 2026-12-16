@@ -1,7 +1,7 @@
 import { Copy, Drama, Eye, EyeOff, ImagePlus, LocateFixed, Lock, LockOpen, LogIn, LogOut, PaintBucket, RefreshCw, Trash2, Type, X } from 'lucide-react';
 import { useEffect, useRef, type KeyboardEvent } from 'react';
 import { formatArea, formatLength } from '../../core/units';
-import { areaOf, changedAll, changePicked, changeThing, duplicatePicked, freePicks, liveThing, nameRealm, removePicked, turnPicked, writeRealm } from '../../editor/drawn/edit';
+import { areaOf, changedAll, changePicked, changeThing, duplicatePicked, freePicks, liveThing, markPicked, nameRealm, removePicked, turnPicked, writeRealm } from '../../editor/drawn/edit';
 import { coverRegion, nameOf, nameRegion, removeRegion } from '../../editor/drawn/region';
 import { session } from '../../editor/drawn/session';
 import { enterPlace, leavePlace } from '../../editor/drawn/settle';
@@ -225,7 +225,7 @@ function PlaceForm({ v }: { v: DrawnPlace }) {
         {formatLength(v.w / 1000, units)} × {formatLength(v.h / 1000, units)} · {built(v.buildings)}
       </p>
       <div className="btn-row">
-        <button className="btn small primary" onClick={() => (inside ? leavePlace() : enterPlace(v.id))} title={say('Inside it a settlement is generated, or built by hand')}>
+        <button className="btn small primary" onClick={() => (inside ? leavePlace() : enterPlace(v.id, 'panel'))} title={say('Inside it a settlement is generated, or built by hand')}>
           {inside ? <LogOut size={13} /> : <LogIn size={13} />} {inside ? say('Leave') : say('Enter')}
         </button>
         <button className="btn small" onClick={() => session.stage?.fly(coreBox(v))}>
@@ -249,7 +249,7 @@ function KeptRow({ v }: { v: Kept & { id: string } }) {
     <div className="dm-kept">
       <div className="btn-row">
         {marks.map((m) => (
-          <button key={m.key} className={'icon-btn small' + (m.on ? ' active' : '')} aria-pressed={!!m.on} title={m.label} aria-label={m.label} onClick={() => changePicked(m.label, () => ({ [m.key]: m.on ? undefined : true }), { any: true })}>
+          <button key={m.key} className={'icon-btn small' + (m.on ? ' active' : '')} aria-pressed={!!m.on} title={m.label} aria-label={m.label} onClick={() => markPicked(m.label, m.key, !m.on)}>
             <m.icon size={15} />
           </button>
         ))}
@@ -314,7 +314,7 @@ function ManyForm() {
         {marks.map((m) => {
           const on = all.every((v) => v[m.key]);
           return (
-            <button key={m.key} className={'icon-btn small' + (on ? ' active' : '')} aria-pressed={on} title={m.label} aria-label={m.label} onClick={() => changePicked(m.label, () => ({ [m.key]: on ? undefined : true }), { any: true })}>
+            <button key={m.key} className={'icon-btn small' + (on ? ' active' : '')} aria-pressed={on} title={m.label} aria-label={m.label} onClick={() => markPicked(m.label, m.key, !on)}>
               <m.icon size={15} />
             </button>
           );

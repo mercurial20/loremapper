@@ -1,5 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { pageIsOf } from './analytics';
 import { drawnInAddress } from './editor/drawn/address';
 import { i18nReady } from './i18n';
 import { watchActivity } from './online';
@@ -16,6 +17,7 @@ watchActivity();
 const drawn = drawnInAddress();
 const root = createRoot(document.getElementById('root')!);
 if (drawn) {
+  pageIsOf('drawn');
   const { default: DrawnApp } = await import('./ui/drawn/DrawnApp');
   root.render(<DrawnApp id={drawn} />);
 } else {

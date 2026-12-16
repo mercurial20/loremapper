@@ -1,3 +1,4 @@
+import { track } from '../../analytics';
 import { uid } from '../../core/math';
 import { say } from '../../i18n/drawn';
 import { groundOf, type Ground } from '../../model/drawn/ground';
@@ -64,6 +65,8 @@ export function layRiver(pts: Pt[], free: boolean) {
       ...('into' in c && c.into ? { into: c.into } : {}),
     }));
   if (!made.length) return S().notify(say('A river runs over land: draw it from its spring to the water.'));
+  const last = made[made.length - 1];
+  track('river_drawn', { into: last.into ? 'river' : (riverTarget(d, last.pts[last.pts.length - 1], needs(d, width))?.kind ?? 'land') });
   apply(say('River'), (doc) => ({ ...doc, lines: { ...doc.lines, ...Object.fromEntries(made.map((l) => [l.id, l])) } }));
   pickAll(made.map((l) => ({ kind: 'line', id: l.id })));
 }

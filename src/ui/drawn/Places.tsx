@@ -1,3 +1,4 @@
+import { track } from '../../analytics';
 import { LocateFixed, LogIn, LogOut, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import { session } from '../../editor/drawn/session';
@@ -108,7 +109,13 @@ export function PlaceList() {
       {all.length > SEARCH_FROM && (
         <div className="search-field">
           <Search size={14} />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={say('Find a place')} aria-label={say('Find a place')} />
+          <input
+            value={query}
+            onChange={(e) => {
+              if (!query && e.target.value) track('places_list', { action: 'search' });
+              setQuery(e.target.value);
+            }}
+            placeholder={say('Find a place')} aria-label={say('Find a place')} />
           {query && (
             <button type="button" className="icon-btn small" onClick={() => setQuery('')} aria-label={say('Clear')}>
               <X size={13} />
@@ -120,11 +127,11 @@ export function PlaceList() {
         {list.map((p) => (
           <li key={p.id} className={inside === p.id ? 'here' : ''}>
             <div>
-              <button className={'dm-row' + (pick?.id === p.id || inside === p.id ? ' on' : '')} onClick={() => show(p)} onDoubleClick={() => enterPlace(p.id)} title={say('Click to show on the map, double-click to work inside')}>
+              <button className={'dm-row' + (pick?.id === p.id || inside === p.id ? ' on' : '')} onClick={() => show(p)} onDoubleClick={() => enterPlace(p.id, 'panel')} title={say('Click to show on the map, double-click to work inside')}>
                 <b>{p.name}</b>
                 <small>{built(p.buildings)}</small>
               </button>
-              <button className="icon-btn small" onClick={() => (inside === p.id ? leavePlace() : enterPlace(p.id))} title={inside === p.id ? say('Leave') : say('Enter')} aria-label={inside === p.id ? say('Leave') : say('Enter')}>
+              <button className="icon-btn small" onClick={() => (inside === p.id ? leavePlace() : enterPlace(p.id, 'panel'))} title={inside === p.id ? say('Leave') : say('Enter')} aria-label={inside === p.id ? say('Leave') : say('Enter')}>
                 {inside === p.id ? <LogOut size={14} /> : <LogIn size={14} />}
               </button>
             </div>

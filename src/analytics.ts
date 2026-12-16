@@ -27,13 +27,20 @@
  * from a map's contents; anything else becomes 'other'.
  */
 const SCHEMA = {
-  map_created: { kind: ['planet', 'flat'], start: ['generate', 'builtin', 'real', 'empty'] },
+  // (`trace`: over a picture of another map or of one's own; `size`: a drawn map's)
+  map_created: { kind: ['planet', 'flat'], start: ['generate', 'builtin', 'real', 'empty', 'trace'], size: ['world', 'continent', 'country', 'region', 'valley'] },
   // (a map of a region of the real Earth made: which region, by its id in presets/realWorld.ts)
   real_world: { region: ['europe', 'mediterranean', 'caucasus', 'levant', 'central-asia', 'cis', 'india', 'east-asia', 'southeast-asia', 'oceania', 'africa', 'north-america', 'central-america', 'south-america'] },
   world_generated: {
     preset: ['continents', 'pangaea', 'twoWorlds', 'innerSea', 'polar', 'shattered', 'mainland', 'oceanWorld', 'part', 'coast', 'peninsula', 'inland', 'isle', 'crater', 'island', 'archipelago', 'sand', 'snow', 'builtin'],
     realism: ['easy', 'medium', 'high', 'ultra'],
     generator: ['procedural', 'earth'],
+    // (a drawn map's: of what world and shape of land, how large, its settlements built or left as frames; `anew`: an open map made over)
+    world: ['earth', 'islands', 'volcanoes', 'meteors', 'frozen', 'desert', 'jungle', 'mushrooms', 'crystal', 'ashes', 'patchwork'],
+    shape: ['continents', 'continent', 'twolands', 'part', 'coast', 'bay', 'peninsula', 'strait', 'island', 'archipelago', 'inland', 'land', 'shards', 'ring', 'spiral'],
+    size: ['world', 'continent', 'country', 'region', 'valley'],
+    built: ['yes', 'no'],
+    anew: ['yes', 'no'],
   },
   project_reopened: {},
   first_edit: {},
@@ -48,11 +55,13 @@ const SCHEMA = {
   reference_image_added: {},
   share_clicked: {},
   projection_viewed: { projection: ['mercator', 'mollweide', 'equalEarth', 'orthographic', 'azimuthal', 'gott'] },
-  style_changed: { style: ['parchment', 'atlas', 'political', 'relief', 'anime', 'strategy', 'pixel', 'antique'] },
+  style_changed: { style: ['parchment', 'atlas', 'political', 'relief', 'anime', 'strategy', 'pixel', 'antique', 'chronicle', 'plan'] },
   tool_used: {
-    tool: ['select', 'info', 'pan', 'raise', 'lower', 'ridge', 'smooth', 'flatten', 'paint', 'erase', 'river', 'lake', 'road', 'border', 'object', 'label', 'territory', 'fog', 'peak', 'measure', 'area', 'building'],
+    tool: ['select', 'info', 'pan', 'raise', 'lower', 'ridge', 'smooth', 'flatten', 'paint', 'erase', 'river', 'lake', 'road', 'border', 'object', 'label', 'territory', 'fog', 'peak', 'measure', 'area', 'building',
+      // (a drawn map's own; a tool both kinds of maps have bears one name, see editor/drawn/counted.ts)
+      'land', 'water', 'mountains', 'slope', 'route'],
   },
-  operation_failed: { op: ['generate', 'export', 'import', 'settle'] },
+  operation_failed: { op: ['generate', 'export', 'import', 'settle', 'create'] },
   // (a settlement built in a place: what, a town's size, whose it is and what faith it keeps; `by`: its people chosen by the user or left to the land)
   settlement_generated: {
     what: ['village', 'town', 'country', 'farm', 'fort', 'castle', 'monastery', 'camp'],
@@ -94,48 +103,31 @@ const SCHEMA = {
     end: ['done', 'stopped'],
   },
   // (a thing kept from the players or no longer; fog laid over a secret; the lists of hidden and secret things used)
-  secret_marked: { kind: ['territory', 'path', 'object', 'label', 'several'], action: ['keep', 'end'] },
+  secret_marked: { kind: ['territory', 'path', 'object', 'label', 'place', 'several'], action: ['keep', 'end'] },
   fog_cover: { kind: ['territory', 'path', 'object', 'label', 'several'] },
   set_aside: { action: ['show', 'show_all', 'go'] },
-  // ---- drawn maps, painted by hand: counted apart from the worlds' maps
-  // (one made: a planet or a flat sheet, its size, and what it was begun from)
-  drawn_created: { kind: ['planet', 'flat'], size: ['world', 'continent', 'country', 'region', 'valley'], start: ['generate', 'blank', 'trace'] },
-  // (one generated: of what world and shape of land, its settlements built or left as frames; `anew`: an open map made over)
-  drawn_generated: {
-    world: ['earth', 'islands', 'volcanoes', 'meteors', 'frozen', 'desert', 'jungle', 'mushrooms', 'crystal', 'ashes', 'patchwork'],
-    shape: ['continents', 'continent', 'twolands', 'part', 'coast', 'bay', 'peninsula', 'strait', 'island', 'archipelago', 'inland', 'land', 'shards', 'ring', 'spiral'],
-    size: ['world', 'continent', 'country', 'region', 'valley'],
-    built: ['yes', 'no'],
-    anew: ['yes', 'no'],
-  },
-  drawn_opened: {},
-  drawn_first_edit: {},
-  drawn_tool_used: { tool: ['select', 'pan', 'erase', 'measure', 'land', 'water', 'mountains', 'river', 'slope', 'biome', 'road', 'route', 'border', 'place', 'build', 'stamp', 'label'] },
-  drawn_style_changed: { style: ['chronicle', 'atlas', 'plan'] },
-  drawn_exported: { format: ['image', 'project'], audience: ['master', 'players'], secrets: ['none', 'some'] },
-  drawn_imported: {},
-  // (a picture of one's own brought in: to set down, for a ground, to trace from; a biome of one's own made or changed)
-  drawn_picture: { as: ['drawing', 'texture', 'underlay'] },
-  drawn_biome: { action: ['made', 'changed'] },
-  // (a settlement: its sites asked for, its ground drawn, another plan looked at, given up, or built, and then what)
-  drawn_settlement: {
-    action: ['sites', 'ground', 'another_plan', 'cancel', 'build', 'remove'],
-    what: ['village', 'town', 'farm', 'fort', 'castle', 'monastery', 'camp'],
-    size: ['town', 'city', 'metropolis'],
-  },
-  drawn_failed: { op: ['generate', 'export', 'create'] },
+  // ---- what only a drawn map has
+  // (a picture of one's own brought in: to set down, or for a ground; a biome of one's own made or changed)
+  picture_added: { as: ['drawing', 'texture'] },
+  biome_made: { action: ['made', 'changed'] },
+  // (a lake, a sea, an island or a land taken as one thing: named, taken away, painted with a biome)
+  region_changed: { what: ['water', 'land'], action: ['name', 'remove', 'biome'] },
   whats_new: { action: ['shown', 'close', 'ideas', 'real', 'cities', 'peopled', 'shores', 'marks', 'straight', 'places', 'fields', 'walls', 'group', 'ground', 'snap', 'secrets', 'settle', 'towns', 'peoples', 'steads', 'land', 'workspace', 'realms', 'areas', 'roads'] },
 } as const;
+
+/** What every event may carry: which kind of map it is of, a world's, modelled with heights, or a drawn one, painted by hand. */
+const COMMON = { map_type: ['world', 'drawn'] } as const;
+export type MapType = (typeof COMMON.map_type)[number];
 
 type Schema = typeof SCHEMA;
 export type ProductEvent = keyof Schema;
 /** The properties of an event, typed from its schema (all optional). */
-export type EventProps<E extends ProductEvent> = { [K in keyof Schema[E]]?: Schema[E][K] extends readonly (infer V)[] ? V : never };
+export type EventProps<E extends ProductEvent> = { [K in keyof Schema[E]]?: Schema[E][K] extends readonly (infer V)[] ? V : never } & { map_type?: MapType };
 
 /** Counted at most once per page load (whatever their properties). */
-const ONCE: ReadonlySet<ProductEvent> = new Set<ProductEvent>(['project_reopened', 'first_edit', 'drawn_opened', 'drawn_first_edit']);
+const ONCE: ReadonlySet<ProductEvent> = new Set<ProductEvent>(['project_reopened', 'first_edit']);
 /** Counted at most once per page load for each value (which tools, styles, projections, lists were used in a visit). */
-const ONCE_PER_VALUE: ReadonlySet<ProductEvent> = new Set<ProductEvent>(['tool_used', 'style_changed', 'projection_viewed', 'set_aside', 'select_built', 'drawn_tool_used', 'drawn_style_changed']);
+const ONCE_PER_VALUE: ReadonlySet<ProductEvent> = new Set<ProductEvent>(['tool_used', 'style_changed', 'projection_viewed', 'set_aside', 'select_built']);
 /** Technical fields PostHog needs to accept an anonymous event. */
 const KEEP = ['token', 'distinct_id', '$lib', '$lib_version', '$process_person_profile'] as const;
 
@@ -144,7 +136,7 @@ export function cleanProps(event: string, props: Record<string, unknown> | undef
   const schema = (SCHEMA as Record<string, Record<string, readonly string[]>>)[event];
   const out: Record<string, string> = {};
   if (!schema || !props) return out;
-  for (const [k, allowed] of Object.entries(schema)) {
+  for (const [k, allowed] of Object.entries<readonly string[]>({ ...schema, ...COMMON })) {
     if (!(k in props)) continue;
     const v = props[k];
     out[k] = typeof v === 'string' && allowed.includes(v) ? v : 'other';
@@ -197,12 +189,12 @@ export interface AnalyticsClient {
   capture(event: string, properties?: Record<string, string>): unknown;
 }
 
-/** Event counting with a lazily loaded client; repeated events are deduplicated per page load where that's the point. */
-export function createTracker(enabled: boolean, load: () => Promise<AnalyticsClient | null>) {
+/** Event counting with a lazily loaded client; repeated events are deduplicated per page load where that's the point. `mapType`: of which kind of map an event is that does not say so itself. */
+export function createTracker(enabled: boolean, load: () => Promise<AnalyticsClient | null>, mapType?: () => MapType) {
   const fired = new Set<string>();
   let client: Promise<AnalyticsClient | null> | null = null;
   return <E extends ProductEvent>(event: E, props?: EventProps<E>) => {
-    const clean = cleanProps(event, props as Record<string, unknown> | undefined);
+    const clean = cleanProps(event, mapType ? { map_type: mapType(), ...props } : (props as Record<string, unknown> | undefined));
     if (ONCE.has(event) || ONCE_PER_VALUE.has(event)) {
       const key = ONCE.has(event) ? event : event + JSON.stringify(clean);
       if (fired.has(key)) return;
@@ -258,5 +250,15 @@ async function loadPostHog(): Promise<AnalyticsClient | null> {
 
 const allowed = typeof window !== 'undefined' && analyticsAllowed(env, window.location, navigator as Navigator & { globalPrivacyControl?: boolean });
 
-/** Count a product event (a no-op outside the official site). */
-export const track = createTracker(allowed, loadPostHog);
+// (the two kinds of maps are two pages, see main.tsx: a page is of one kind for as long as it is open)
+let page: MapType = 'world';
+export const pageIsOf = (type: MapType) => void (page = type);
+
+/**
+ * Count a product event (a no-op outside the official site). It says of itself which kind of map
+ * the open page is of; what is done from here to a map of the other kind gives its own `map_type`.
+ */
+export const track = createTracker(allowed, loadPostHog, () => page);
+
+/** How many realms, as it is counted. */
+export const realmBand = (n: number): '0' | '1' | '2-4' | '5+' => (n === 0 ? '0' : n === 1 ? '1' : n < 5 ? '2-4' : '5+');

@@ -63,9 +63,9 @@ class DrawnSession {
       last = s.doc;
       if (before.view.style !== s.doc.view.style) void this.pack.dress(s.doc.view.style).then(() => this.stage?.scene.dress());
       if (before.underlay?.asset !== s.doc.underlay?.asset) void this.readUnderlay();
-      if (before.view.style !== s.doc.view.style) track('drawn_style_changed', { style: s.doc.view.style });
+      if (before.view.style !== s.doc.view.style) track('style_changed', { style: s.doc.view.style });
       if (s.before) return;
-      track('drawn_first_edit');
+      track('first_edit');
       this.schedule();
     });
     window.addEventListener('beforeunload', this.leaving);
@@ -113,6 +113,12 @@ class DrawnSession {
     }
   }
 
+  /** The map as a ball, asked for by hand. */
+  showPlanet() {
+    useDrawn.setState({ planet: true });
+    track('projection_viewed', { projection: 'orthographic' });
+  }
+
   async remove(id: string) {
     if (useDrawn.getState().doc?.id === id) {
       clearTimeout(this.timer);
@@ -151,7 +157,8 @@ class DrawnSession {
     const a: DrawnAsset = { id: crypto.randomUUID(), map: doc.id, kind, name, blob, aspect: size.w / size.h, flat };
     await putDrawnAsset(a);
     await this.take(a);
-    track('drawn_picture', { as: kind });
+    if (kind === 'underlay') track('reference_image_added');
+    else track('picture_added', { as: kind });
     if (kind !== 'underlay') {
       this.stage?.scene.dress([`user:${a.id}`]);
       useDrawn.setState((s) => ({ packs: s.packs + 1 }));

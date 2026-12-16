@@ -1,3 +1,4 @@
+import { track } from '../../analytics';
 import { Castle, Copy, Replace, Stamp, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -161,7 +162,14 @@ export function BuildOptions() {
         </>
       )}
       <BuildingPack marked={h.inHand ? (h.shape.kind ?? 'house') : null} onChoose={takeKind} />
-      <Toggle label={say('Draw to roads and neighbours')} checked={h.snap} onChange={(snap) => setBuild({ snap })} hint={say('A house stands in a row along a road, or wall to wall with the one beside it. With Alt it is the other way about.')} />
+      <Toggle
+        label={say('Draw to roads and neighbours')}
+        checked={h.snap}
+        onChange={(snap) => {
+          track('snap_switched', { what: 'buildings', to: snap ? 'on' : 'off' });
+          setBuild({ snap });
+        }}
+        hint={say('A house stands in a row along a road, or wall to wall with the one beside it. With Alt it is the other way about.')} />
       {!h.picked.length && h.inHand && <BuildingShapeFolds cur={h.shape} change={(patch) => setBuild({ shape: { ...h.shape, ...patch } })} ground={null} />}
     </>
   );

@@ -34,7 +34,7 @@ function EnterOffer({ id }: { id: string }) {
     <div className="projection-banner place-bar enter-offer" role="status">
       <SquareDashed size={14} /> <b>{name}</b>
       <span>{say('is made. Enter it to generate a settlement or to build by hand')}</span>
-      <button className="btn small primary" onClick={() => enterPlace(id)} title={say('A double click on it with Select does the same')}>
+      <button className="btn small primary" onClick={() => enterPlace(id, 'offer')} title={say('A double click on it with Select does the same')}>
         <LogIn size={13} /> {say('Enter')}
       </button>
       <button className="icon-btn" onClick={() => set({ offer: null })} aria-label={say('Close')} title={say('Close')}>
@@ -176,7 +176,7 @@ export function PlaceBar() {
         <Pencil size={13} /> {plan.one.ground ? say('Change the ground') : say('Draw its ground')}
       </button>
       {!plan.one.ground && (
-        <button className="btn small" disabled={!!busy} onClick={() => void offerSites()} title={say('Choose another site')}>
+        <button className="btn small" disabled={!!busy} onClick={() => void offerSites('another_place')} title={say('Choose another site')}>
           {say('Another place')}
         </button>
       )}

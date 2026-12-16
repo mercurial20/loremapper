@@ -53,6 +53,7 @@ export async function worldOverDrawing(): Promise<void> {
   under.reference = { assetId: ref.id, x: (model.W - w) / 2, y: (model.H - w * a) / 2, w, h: w * a, opacity: 0.5, visible: true, locked: true, inExport: false };
   await putProjectRecord(meta, under, model);
   await setSetting('lastProject', meta.id);
+  track('map_created', { map_type: 'world', kind: 'flat', start: 'trace' });
   await session.save();
   goToWorlds();
 }
@@ -76,12 +77,22 @@ export async function exportDrawnFile() {
     list.assets.push({ ...a, file, mime: blob.type });
   }
   z['drawn.json'] = strToU8(JSON.stringify(list));
-  track('drawn_exported', { format: 'project' });
+  track('map_exported', { format: 'project' });
   downloadBlob(new Blob([zipSync(z, { level: 6 }) as BlobPart], { type: 'application/zip' }), `${safeFileName(doc.name)}.loredraw`);
 }
 
 /** Reads such a file in as a new map; its id. */
 export async function importDrawnFile(f: Blob): Promise<string> {
+  try {
+    return await readIn(f);
+  } catch (e) {
+    // (it may be read in from a world's page)
+    track('operation_failed', { op: 'import', map_type: 'drawn' });
+    throw e;
+  }
+}
+
+async function readIn(f: Blob): Promise<string> {
   let files: Record<string, Uint8Array>;
   try {
     files = unzipSync(new Uint8Array(await f.arrayBuffer()));

@@ -1,3 +1,4 @@
+import { track } from '../../analytics';
 import { uid } from '../../core/math';
 import { buildingsNear, refusalText, whyNot, withBuilt } from '../../editor/drawn/build';
 import { say } from '../../i18n/drawn';
@@ -73,6 +74,7 @@ function click(a: At) {
   if (!got) return void endWall();
   if (got.no) return S().notify(got.no, 'error');
   S().apply(say('Wall'), (d) => withBuilt(d, got.made));
+  if (!corners) track('building_edit', { action: 'wall' });
   corners++;
   if (began && same(to, began) && corners > 1) return void endWall();
   from = got.next;

@@ -112,7 +112,7 @@ export function BiomeDialog() {
           <button
             className="btn primary"
             onClick={() => {
-              track('drawn_biome', { action: draft ? 'changed' : 'made' });
+              track('biome_made', { action: draft ? 'changed' : 'made' });
               saveBiome({ ...b, name: b.name.trim() || say('My biome') });
               setHand({ biome: b.id });
               if (useDrawn.getState().tool !== 'biome') useDrawn.getState().setTool('biome');

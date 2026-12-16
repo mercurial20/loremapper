@@ -1,3 +1,4 @@
+import { track } from '../../analytics';
 import { simplifyPath, uid } from '../../core/math';
 import { pickAll, withThing } from '../../editor/drawn/edit';
 import { layRiver, riverMagnet } from '../../editor/drawn/riverDraw';
@@ -134,6 +135,8 @@ export const road = lineTool({
     // (no bend of it is sharper than its breadth can take)
     const pts = simplifyPath(raw, Math.max(1.6 * mpp(), width * 0.3)) as Pt[];
     const road: Omit<DrawnLine, 'id'> = { kind: 'road', pts: free ? pts : squared(S().doc!, caughtEnds(pts), width), width, wind: roadStraight ? 0 : roadWind, ...(roadStraight ? { sharp: true } : {}), ...(rank ? { rank } : {}), ...(like?.paved ? { paved: true } : {}) };
+    const end = !free && !!catchRoad(...raw[raw.length - 1])?.road;
+    track('road_drawn', { snap: on ? (end ? 'both' : 'start') : end ? 'end' : 'none', kind: like ? 'as_joined' : 'own', lay: roadStraight ? 'straight' : 'curve' });
     put(say('Road'), road, fieldsParted);
   },
 });

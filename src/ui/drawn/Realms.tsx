@@ -1,3 +1,5 @@
+import { track } from '../../analytics';
+import { countSecret } from '../../editor/drawn/counted';
 import { Eye } from 'lucide-react';
 import { formatArea } from '../../core/units';
 import { areaOf, pickAll } from '../../editor/drawn/edit';
@@ -61,7 +63,9 @@ export function PutAway() {
   const name = useThingName();
   const hidden = thingsThat(doc, (v) => v.hidden);
   const secret = thingsThat(doc, (v) => v.secret);
-  const without = (list: Pick[], key: 'hidden' | 'secret', label: string) =>
+  const without = (list: Pick[], key: 'hidden' | 'secret', label: string, all = false) => {
+    if (key === 'secret') countSecret(doc, list, false);
+    else track('set_aside', { action: all ? 'show_all' : 'show' });
     apply(label, (d) => {
       const tables = { stamp: 'stamps', line: 'lines', label: 'labels', place: 'places' } as const;
       const out = { ...d };
@@ -73,6 +77,7 @@ export function PutAway() {
       }
       return out;
     });
+  };
   const rows = (list: Pick[], key: 'hidden' | 'secret', label: string) => (
     <ul className="dm-list">
       {list.slice(0, 60).map((p) => (
@@ -81,6 +86,7 @@ export function PutAway() {
             <button
               className="dm-row"
               onClick={() => {
+                track('set_aside', { action: 'go' });
                 useDrawn.getState().setTool('select');
                 pickAll([p]);
               }}
@@ -101,7 +107,7 @@ export function PutAway() {
         <Part
           title={`${say('Hidden')} · ${hidden.length}`}
           action={
-            <button className="btn small" onClick={() => without(hidden, 'hidden', say('Show all'))}>
+            <button className="btn small" onClick={() => without(hidden, 'hidden', say('Show all'), true)}>
               {say('Show all')}
             </button>
           }

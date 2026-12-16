@@ -145,10 +145,10 @@ export async function storeProjectFile(file: File): Promise<{ id: string; name: 
     if (!useAssets.getState().ready) await assetLibrary.init();
     await assetLibrary.importRecords(assets);
     await writeFullProject(record, tiles);
-    track('project_imported');
+    track('project_imported', { map_type: 'world' });
     return { id, name: record.meta.name };
   } catch (e) {
-    track('operation_failed', { op: 'import' });
+    track('operation_failed', { op: 'import', map_type: 'world' });
     throw e;
   }
 }

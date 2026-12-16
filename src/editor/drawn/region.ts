@@ -1,3 +1,4 @@
+import { track } from '../../analytics';
 import { uid } from '../../core/math';
 import { say } from '../../i18n/drawn';
 import { nearestTurn, onSheet } from '../../model/drawn/around';
@@ -21,6 +22,7 @@ const inRing = ([x, y]: Pt, ring: Pt[]) => ring.reduce((is, [ax, ay], i) => {
 }, false);
 
 const isWater = (r: Region) => r.kind === 'lake' || r.kind === 'sea';
+const count = (r: Region, action: 'name' | 'remove' | 'biome') => track('region_changed', { what: isWater(r) ? 'water' : 'land', action });
 
 /** The name that stands in a region, if one does. */
 export function nameOf(d: DrawnDoc, r: Region): DrawnLabel | null {
@@ -36,6 +38,7 @@ export function nameRegion(r: Region) {
   if (!l) {
     const broad = Math.min(r.box.x1 - r.box.x0, Math.sqrt(r.area) * 1.6);
     const made: DrawnLabel = (l = { id: uid('n-'), text: say('New name'), x: onSheet(doc, r.heart[0]), y: r.heart[1], look: isWater(r) ? 'water' : 'land', size: Math.max(broad / 12, doc.w / 400), rot: 0, arc: 0 });
+    count(r, 'name');
     apply(say('Name'), (d) => ({ ...d, labels: { ...d.labels, [made.id]: made } }));
   }
   set({ pick: { kind: 'label', id: l.id }, region: null });
@@ -54,6 +57,7 @@ function laid(r: Region): { id: string; r: number; pts: Pt[]; ring?: boolean }[]
 export function removeRegion(r: Region) {
   const kind: GroundStroke['kind'] = isWater(r) ? 'land' : 'water';
   const name = nameOf(S().doc!, r);
+  count(r, 'remove');
   S().apply(isWater(r) ? say('Fill in') : say('Sink'), (d) => {
     const labels = { ...d.labels };
     if (name) delete labels[name.id];
@@ -64,5 +68,6 @@ export function removeRegion(r: Region) {
 
 /** The whole of an island or a land is painted with a biome; null: what is painted there is rubbed out. */
 export function coverRegion(r: Region, biome: string | null) {
+  count(r, 'biome');
   S().apply(say('Biome'), (d) => ({ ...d, cover: [...d.cover, ...laid(r).map((s): BiomeStroke => ({ ...s, biome, density: S().hand.density }))] }));
 }

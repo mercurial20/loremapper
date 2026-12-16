@@ -59,7 +59,7 @@ export function NewDrawn({ onBack, tracing, trace = false }: { onBack?: () => vo
       const shot = how === 'trace' && tracing ? await tracing.take({ region, names: names === 'yes' }) : null;
       goToDrawn(await createDrawn({ name: name.trim() || (shot ? tracing!.name : say('New drawn map')), w: shot ? shot.w : sheet.w, h: shot ? shot.h : sheet.h, planet: !shot && sheet.round, base, picture: shot?.blob }));
     } catch (e) {
-      track('drawn_failed', { op: how === 'generate' ? 'generate' : 'create' });
+      track('operation_failed', { op: how === 'generate' ? 'generate' : 'create', map_type: 'drawn' });
       setError(e instanceof Error ? e.message : String(e));
       setWorking(false);
       setBuilt(null);

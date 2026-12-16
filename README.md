@@ -420,12 +420,13 @@ uses two small analytics services and a counter, only so we can see whether the 
 - [Cloudflare Web Analytics](https://www.cloudflare.com/web-analytics/) counts
   visits, where visitors come from (referrers, countries) and page load speed.
 - [PostHog](https://posthog.com/) counts a few actions, each sent as just its name, its
-  time and a few fixed labels:
+  time and a few fixed labels. Every event also says which kind of map it is of: a world's or
+  a drawn one.
 
   | Event | Labels (always from a fixed list) |
   |---|---|
-  | a map was created | planet or flat; generated, built-in world, real world or empty |
-  | a world was generated | the kind of world (e.g. continents, sand planet, built-in world), the realism level and which generator made it (procedural or real land) |
+  | a map was created | planet or flat; generated, built-in world, real world, empty or traced; a drawn map's size (world, continent, country, region, valley) |
+  | a world was generated | the kind of world (e.g. continents, sand planet, built-in world), the realism level and which generator made it (procedural or real land); a drawn map's: the kind of world, the shape of its land and its size from the fixed lists, whether its settlements were built, and whether an open map was made anew |
   | a map was edited, a saved map reopened (once per visit each) | — |
   | a map was exported | image, heightmap or project; the image's projection; whether it was made for the master or for the players, and whether the map had anything marked secret (yes or no) |
   | a project was imported, a reference image added, *Share on r/LoreMapper* clicked | — |
@@ -444,17 +445,12 @@ uses two small analytics services and a counter, only so we can see whether the 
   | a town the generator marked was built | its size (village, town, city, great city), and whether it was built |
   | a map of the real world was made | which region |
   | a land was settled | how many places (1–9, 10–29, 30 or more), how densely, its people and faith, whether the work was stopped |
-  | a thing was marked secret or no longer, or covered with fog | what kind of thing (realm, line, map symbol, name, or several) |
+  | a thing was marked secret or no longer, or covered with fog | what kind of thing (realm, line, map symbol, name, place, or several) |
   | the lists of hidden and secret things were used (once per visit for each) | which: show, show all, go to |
-  | a drawn map was made, generated or generated anew | planet or flat sheet, its size (world, continent, country, region, valley), generated, clean or traced; the kind of world and shape of land from the fixed lists, whether its settlements were built |
-  | a drawn map was opened, edited (once per visit each) or read in from a file | — |
-  | a tool or a style of the drawn maps was used (once per visit for each) | its name |
-  | a drawn map was exported | image or project; for the master or for the players, and whether it had anything marked secret |
-  | a picture or a biome of your own was added to a drawn map | a drawing, a texture or a picture to trace; the biome made or changed (never its name or the picture) |
-  | a settlement of a drawn map was planned | the step (sites asked for, ground drawn, another plan, given up, built, removed), what it is and a town's size |
-  | generating, exporting or creating a drawn map failed | which of the three |
+  | a picture or a biome of your own was added to a drawn map | a drawing or a texture; the biome made or changed (never its name or the picture) |
+  | a lake, a sea, an island or a land of a drawn map was changed as one thing | water or land; named, removed, or painted with a biome |
   | *What's new* was shown, closed, or one of its buttons pressed | which card or button |
-  | generating, exporting, importing or settling failed | which of the four (never the error message) |
+  | creating, generating, exporting, importing or settling failed | which of them (never the error message) |
 
 - The **Real land** generator (alpha), when you choose it, reads the relief of real
   places from the open [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)

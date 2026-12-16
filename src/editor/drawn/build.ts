@@ -1,3 +1,4 @@
+import { track } from '../../analytics';
 import { uid } from '../../core/math';
 import { say } from '../../i18n/drawn';
 import { GAP_M, HAND_GAP_M, refusal, rowAlong, runOf, type Refusal, type RoadLine } from '../../model/buildingRules';
@@ -253,6 +254,7 @@ export function removeBuilt(): boolean {
   const { build, apply, setBuild } = S();
   if (build.picked.length) {
     const gone = new Set(build.picked.map((r) => r.id));
+    if (gone.size > 1) track('building_edit', { action: 'group_remove' });
     apply(say('Delete'), (d) => withBuilt(d, [], [], gone));
   } else if (build.plot) {
     const { place, id } = build.plot;
@@ -313,6 +315,7 @@ export function duplicateBuilt(): boolean {
     const copies = list.map(({ b }): Building => ({ ...b, id: ids.get(b.id)!, x: b.x + dx, y: b.y + dy }));
     if (mayStand(copies, new Set())) continue;
     const plots = [...new Set(list.map((p) => p.place))].flatMap((id) => doc.places[id].plots.filter((q) => q.house && ids.has(q.house)).map((q): Plot => ({ ...q, id: uid('plot-'), house: ids.get(q.house!)!, x: q.x + dx, y: q.y + dy })));
+    track('building_edit', { action: 'duplicate' });
     apply(say('Duplicate'), (d) => withBuilt(d, copies, plots));
     const now = S().doc!;
     setBuild({ picked: copies.map((b) => ({ place: placeAt(now, b.x, b.y)?.id ?? list[0].place, id: b.id })) });

@@ -1,3 +1,4 @@
+import { track } from '../../analytics';
 import { uid } from '../../core/math';
 import { addBuilding, addPlot, buildingAt, buildingsNear, fittedPlot, mayStand, pickedBuildings, plotAt, refusalText, roadsNear, rowBeside, turnInHand, whyNot, withBuilt, withPatched, withPlot, type Picked } from '../../editor/drawn/build';
 import { say } from '../../i18n/drawn';
@@ -107,7 +108,10 @@ export function letGo(toggle = false): boolean {
   if (!held) return false;
   const h = held;
   held = null;
-  if (h.moved) S().commit(say('Move'));
+  if (h.moved) {
+    S().commit(say('Move'));
+    if (h.kind === 'houses' && h.group.length > 1) track('building_edit', { action: 'group_move' });
+  }
   // (a click on one of several: it alone stays picked)
   else if (h.kind === 'houses' && h.mine && h.group.length > 1) S().setBuild({ picked: [refOf(h.hit)] });
   else if (toggle && h.mine) S().setBuild({ picked: [], plot: null });
@@ -145,6 +149,7 @@ function setDown(b: Building, into: Building[]) {
   const no = whyNot(b, [], undefined, new Set(into.map((w) => w.id)));
   if (no) return notify(refusalText(no, b), 'error');
   if (into.length) {
+    track('building_edit', { action: 'joint' });
     const joint = { ...b, id: uid('bld-') };
     apply(say('Building'), (d) => withBuilt(d, [joint, ...into.flatMap((w) => cutWall(w, joint, FLAT, () => uid('bld-')))], [], new Set(into.map((w) => w.id))));
     return;
@@ -172,6 +177,7 @@ export const build: Tool = {
       if (h.plotInHand) {
         const { x, y, ...shape } = plotInHand(a);
         addPlot({ x, y }, shape);
+        track('building_edit', { action: 'plot' });
       }
       return;
     }
@@ -218,12 +224,14 @@ export const build: Tool = {
       if (!n || !doc) return;
       const have = new Set(p.kept!.map((r) => r.id));
       const in_ = Object.values(doc.places).flatMap((q) => q.buildings.filter((b) => b.x >= n.x0 && b.x <= n.x1 && b.y >= n.y0 && b.y <= n.y1 && !have.has(b.id)).map((b) => ({ place: q.id, id: b.id })));
+      if (in_.length > 1) track('building_edit', { action: 'frame' });
       return setBuild({ picked: [...p.kept!, ...in_], plot: null, inHand: false, mode: 'houses' });
     }
     ghost(null);
     if (p.act === 'row') {
       const list = row ?? rowBeside(p.here!.road!, h.shape);
       if (!list.length) return notify(say('There is no room for houses along this road.'), 'error');
+      track('building_edit', { action: 'row' });
       apply(say('A row of houses'), (d) => withBuilt(d, list.map((b) => ({ ...b, id: uid('bld-') }))));
       return notify(say('{n} houses are set along the road.', { n: list.length }));
     }

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { track } from '../../analytics';
+import { countTool } from '../../editor/drawn/counted';
 import { session } from '../../editor/drawn/session';
 import { nearestTurn, onSheet } from '../../model/drawn/around';
 import { useDrawn, type DrawnTool } from '../../store/drawn';
@@ -59,7 +59,7 @@ export function Canvas({ id, onMissing }: { id: string; onMissing: () => void })
       // (the map has the keys now, not the field of the panel that was last written in)
       (document.activeElement as HTMLElement | null)?.blur?.();
       drawing = true;
-      track('drawn_tool_used', { tool: useDrawn.getState().tool });
+      countTool(useDrawn.getState().tool);
       toolNow().down?.(at(e), st);
     };
     const move = (e: PointerEvent) => {
