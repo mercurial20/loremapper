@@ -13,7 +13,7 @@ import type { DrawKind, Territory } from '../model/territory';
  * one before is kept, which is all there is to undo.
  */
 
-export type DrawnTool = 'select' | 'pan' | 'erase' | 'measure' | 'land' | 'water' | 'mountains' | 'river' | 'slope' | 'biome' | 'road' | 'route' | 'border' | 'place' | 'build' | 'stamp' | 'label';
+export type DrawnTool = 'select' | 'pan' | 'erase' | 'measure' | 'land' | 'water' | 'mountains' | 'river' | 'slope' | 'biome' | 'road' | 'route' | 'border' | 'place' | 'build' | 'stamp' | 'label' | 'fog';
 export type DrawnTask = 'land' | 'water' | 'biomes' | 'realms' | 'places' | 'drawings' | 'names' | 'show';
 export interface Pick {
   kind: PickKind;
@@ -30,7 +30,7 @@ export const DRAWN_TASK_TOOLS: Record<DrawnTask, DrawnTool[]> = {
   places: ['place', 'build', 'road'],
   drawings: ['stamp'],
   names: ['label'],
-  show: [],
+  show: ['fog'],
 };
 
 export type DrawnDialog = 'maps' | 'new' | 'generate' | 'export' | 'biome' | 'shortcuts' | 'place' | null;
@@ -70,6 +70,10 @@ export interface Hand extends HandSizes {
   borderColor: string;
   borderDash: BorderDash;
   borderFill: number;
+  /** The fog brush lays fog, or clears it; how dense; how soft its edge. */
+  fogHide: boolean;
+  fogDense: number;
+  fogSoft: number;
   eraseBiomes: boolean;
   eraseStamps: boolean;
   look: LabelLook;
@@ -296,6 +300,9 @@ export const useDrawn = create<DrawnState>()((set, get) => ({
     borderColor: '#8c2f24',
     borderDash: 'mixed',
     borderFill: 0.09,
+    fogHide: true,
+    fogDense: 1,
+    fogSoft: 0.6,
     eraseBiomes: true,
     eraseStamps: true,
     look: 'land',

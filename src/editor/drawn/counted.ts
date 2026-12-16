@@ -40,11 +40,15 @@ const SAME: Partial<Record<DrawnTool, Value<'tool_used', 'tool'>>> = { biome: 'p
 export const toolName = (tool: DrawnTool) => SAME[tool] ?? (tool as Value<'tool_used', 'tool'>);
 export const countTool = (tool: DrawnTool) => track('tool_used', { tool: toolName(tool) });
 
+/** What sort of things these are. */
+export function kindOf(doc: DrawnDoc, list: Pick[]): Value<'secret_marked', 'kind'> {
+  const kinds = new Set(list.map((p): Value<'secret_marked', 'kind'> => (p.kind === 'line' ? (isRealm(doc.lines[p.id]) ? 'territory' : 'path') : p.kind === 'stamp' ? 'object' : p.kind)));
+  return kinds.size > 1 ? 'several' : [...kinds][0];
+}
+
 /** Things kept from the players, or no longer. */
 export function countSecret(doc: DrawnDoc, list: Pick[], keep: boolean) {
-  if (!list.length) return;
-  const kinds = new Set(list.map((p): Value<'secret_marked', 'kind'> => (p.kind === 'line' ? (isRealm(doc.lines[p.id]) ? 'territory' : 'path') : p.kind === 'stamp' ? 'object' : p.kind)));
-  track('secret_marked', { kind: kinds.size > 1 ? 'several' : [...kinds][0], action: keep ? 'keep' : 'end' });
+  if (list.length) track('secret_marked', { kind: kindOf(doc, list), action: keep ? 'keep' : 'end' });
 }
 
 /** A settlement built, and what was asked for it: its people and faith where the user chose them. */

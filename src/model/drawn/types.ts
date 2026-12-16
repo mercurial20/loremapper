@@ -45,6 +45,28 @@ export interface BiomeStroke {
   ring?: boolean;
 }
 
+/** Fog of war laid with a brush or cleared away. */
+export interface FogStroke {
+  id: string;
+  /** Fog is laid; else it is cleared. */
+  hide: boolean;
+  /** The brush's radius, metres. */
+  r: number;
+  pts: Pt[];
+  /** How much of what is under it is hidden, or of the fog cleared, 0 … 1. */
+  dense: number;
+  /** How much of the brush is its soft edge, 0 … 1. */
+  soft: number;
+  /** Its points are a closed outline: all within it is covered, and `r` past it. */
+  ring?: boolean;
+}
+
+export interface Fog {
+  /** How dense it is all over the map, before any stroke. */
+  all: number;
+  strokes: FogStroke[];
+}
+
 /** The things of a map that may be picked. */
 export type PickKind = 'stamp' | 'line' | 'label' | 'place';
 
@@ -256,7 +278,8 @@ export interface DrawnView {
   roads: boolean;
   places: boolean;
   biomes: boolean;
-  /** As the players are to see it: without what is secret. */
+  fog: boolean;
+  /** As the players are to see it: without what is secret, and nothing to be seen through the fog. */
   players: boolean;
 }
 
@@ -283,6 +306,8 @@ export interface DrawnDoc {
   labels: Record<string, DrawnLabel>;
   places: Record<string, DrawnPlace>;
   underlay: Underlay | null;
+  /** The fog of war over all of it; none: there is none. */
+  fog?: Fog;
   view: DrawnView;
 }
 
@@ -331,6 +356,6 @@ export function emptyDrawn(name: string, w: number, h: number, base: 'water' | '
     labels: {},
     places: {},
     underlay: null,
-    view: { style: 'chronicle', tilt: 0.6, labels: true, trees: true, borders: true, marks: 'symbol', drawings: true, rivers: true, roads: true, places: true, biomes: true, players: false },
+    view: { style: 'chronicle', tilt: 0.6, labels: true, trees: true, borders: true, marks: 'symbol', drawings: true, rivers: true, roads: true, places: true, biomes: true, fog: true, players: false },
   };
 }

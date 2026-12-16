@@ -14,7 +14,7 @@ import type { PlaceWish } from '../../model/drawn/types';
 import { useDrawn } from '../../store/drawn';
 import { useEditor } from '../../store/editorStore';
 import type { Sketch } from '../../terrain/drawn/sketch';
-import { Segmented, Select, TextField, Toggle } from '../controls/controls';
+import { Hint, Segmented, Select, TextField, Toggle } from '../controls/controls';
 import { Modal } from '../dialogs/Modal';
 import { BiomeDialog } from './BiomeDialog';
 import { askedOf, firstWish, GenerateDrawn } from './GenerateDrawn';
@@ -37,6 +37,7 @@ function ExportDialog({ onClose }: { onClose: () => void }) {
   const [region, setRegion] = useState<'map' | 'view'>('map');
   const [width, setWidth] = useState<(typeof WIDTHS)[number]>('4096');
   const [type, setType] = useState<'image/png' | 'image/jpeg'>('image/png');
+  const [reader, setReader] = useState<'master' | 'players'>(doc.view.players ? 'players' : 'master');
   const [done, setDone] = useState<number | null>(null);
   const image = async () => {
     const st = session.stage!;
@@ -49,13 +50,13 @@ function ExportDialog({ onClose }: { onClose: () => void }) {
     const w = Math.round(Math.min(Number(width), tall > 1 ? 16000 / tall : 16000));
     setDone(0);
     try {
-      const o = { w, box, type, u: region === 'view' ? w / st.width : Math.max(1, w / 1800) };
+      const o = { w, box, type, reader, u: region === 'view' ? w / st.width : Math.max(1, w / 1800) };
       // (once to learn which greater drawings it needs, once with them)
       await session.picture({ ...o, w: Math.min(w, 2048), u: (o.u * Math.min(w, 2048)) / w });
       const blob = await session.picture({ ...o, onProgress: setDone });
       if (!blob) throw new Error(say('the picture is too large for this browser'));
-      downloadBlob(blob, `${safeFileName(doc.name)}-${w}.${type === 'image/png' ? 'png' : 'jpg'}`);
-      track('map_exported', { format: 'image', projection: 'flat', audience: doc.view.players ? 'players' : 'master', secrets: secrets ? 'some' : 'none' });
+      downloadBlob(blob, `${safeFileName(doc.name)}${reader === 'players' ? '-player' : ''}-${w}.${type === 'image/png' ? 'png' : 'jpg'}`);
+      track('map_exported', { format: 'image', projection: 'flat', audience: reader, secrets: secrets ? 'some' : 'none' });
       onClose();
     } catch (e) {
       track('operation_failed', { op: 'export' });
@@ -87,7 +88,24 @@ function ExportDialog({ onClose }: { onClose: () => void }) {
           onChange={setType}
         />
       </div>
-      {secrets > 0 && <Toggle label={say('Without what is secret: for the players')} checked={doc.view.players} onChange={(players) => useDrawn.getState().apply(say('Display'), (d) => ({ ...d, view: { ...d.view, players } }))} hint={say('Secret things on this map: {n}', { n: secrets })} />}
+      <Segmented
+        label={say('The map is for')}
+        value={reader}
+        onChange={setReader}
+        options={[
+          { value: 'master', label: say('The master (all of it)') },
+          { value: 'players', label: say('The players') },
+        ]}
+      />
+      <Hint>
+        {reader === 'master'
+          ? secrets
+            ? say('Master’s map: no fog over it, and its secret things on it ({n}).', { n: secrets })
+            : say('Master’s map: the whole map, no fog over it.')
+          : secrets
+            ? say('Players’ map: fogged areas are covered, and the secret things are left out ({n}).', { n: secrets })
+            : say('Players’ map: fogged areas are covered. Nothing on this map is marked secret.')}
+      </Hint>
       {doc.underlay && (
         <Toggle
           label={say('With the picture to trace from')}

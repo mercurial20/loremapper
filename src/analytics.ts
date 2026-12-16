@@ -104,7 +104,7 @@ const SCHEMA = {
   },
   // (a thing kept from the players or no longer; fog laid over a secret; the lists of hidden and secret things used)
   secret_marked: { kind: ['territory', 'path', 'object', 'label', 'place', 'several'], action: ['keep', 'end'] },
-  fog_cover: { kind: ['territory', 'path', 'object', 'label', 'several'] },
+  fog_cover: { kind: ['territory', 'path', 'object', 'label', 'place', 'several'] },
   set_aside: { action: ['show', 'show_all', 'go'] },
   // ---- what only a drawn map has
   // (a picture of one's own brought in: to set down, or for a ground; a biome of one's own made or changed)

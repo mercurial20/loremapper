@@ -1,7 +1,8 @@
-import { Copy, Drama, Eye, EyeOff, ImagePlus, LocateFixed, Lock, LockOpen, LogIn, LogOut, PaintBucket, RefreshCw, Trash2, Type, X } from 'lucide-react';
+import { CloudFog, Copy, Drama, Eye, EyeOff, ImagePlus, LocateFixed, Lock, LockOpen, LogIn, LogOut, PaintBucket, RefreshCw, Trash2, Type, X } from 'lucide-react';
 import { useEffect, useRef, type KeyboardEvent } from 'react';
 import { formatArea, formatLength } from '../../core/units';
 import { areaOf, changedAll, changePicked, changeThing, duplicatePicked, freePicks, liveThing, markPicked, nameRealm, removePicked, turnPicked, writeRealm } from '../../editor/drawn/edit';
+import { coverPicked } from '../../editor/drawn/fog';
 import { coverRegion, nameOf, nameRegion, removeRegion } from '../../editor/drawn/region';
 import { session } from '../../editor/drawn/session';
 import { enterPlace, leavePlace } from '../../editor/drawn/settle';
@@ -254,6 +255,7 @@ function KeptRow({ v }: { v: Kept & { id: string } }) {
           </button>
         ))}
       </div>
+      {v.secret && <CoverButton />}
       {v.note !== undefined ? (
         <div onBlur={commit} onKeyDown={(e) => e.key === 'Escape' && (e.target as HTMLElement).blur()}>
           <TextField multiline label={say('Your note')} value={v.note} onChange={(note) => liveThing(useDrawn.getState().pick!.kind, v.id, { note })} />
@@ -264,6 +266,16 @@ function KeptRow({ v }: { v: Kept & { id: string } }) {
         </button>
       )}
     </div>
+  );
+}
+
+/** What is kept secret may be covered with fog as well. */
+function CoverButton() {
+  const say = useSay();
+  return (
+    <button className="btn small" onClick={coverPicked} title={say('Lay fog of war over it, as the Fog brush would: the players’ map shows fog there')}>
+      <CloudFog size={14} /> {say('Cover with fog')}
+    </button>
   );
 }
 
@@ -320,6 +332,7 @@ function ManyForm() {
           );
         })}
       </div>
+      {all.every((v) => v.secret) && <CoverButton />}
       <p className="hint">{say('Drag any of them to move them all.')}</p>
       <div className="btn-row">
         <button className="btn small" onClick={duplicatePicked}>

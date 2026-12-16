@@ -5,6 +5,7 @@ import type { Box, DrawnDoc, DrawnPlace, Settled, Underlay } from '../../model/d
 import { aroundDoc } from '../../model/drawn/around';
 import { seenDoc } from '../../model/drawn/seen';
 import { Pack } from '../../render/drawn/pack';
+import type { View } from '../../render/drawn/scene/gl';
 import { paintNames } from '../../render/drawn/names';
 import { Stage } from '../../render/drawn/Stage';
 import { DRAWN_STYLES } from '../../render/drawn/styles';
@@ -26,6 +27,10 @@ export interface PictureWish {
   /** Pixels to a css pixel: how large the pen and the letters are. */
   u?: number;
   names?: boolean;
+  /** With the fog of war, as the map has it shown. */
+  fog?: boolean;
+  /** For whom it is: the players' has fog over it and nothing secret on it, the master's has all and no fog. None: as the map is looked at now. */
+  reader?: 'players' | 'master';
   onProgress?: (f: number) => void;
 }
 
@@ -225,9 +230,11 @@ class DrawnSession {
 
   /** The same as a canvas, to be drawn on or with. */
   async painted(o: PictureWish): Promise<HTMLCanvasElement | null> {
-    const { doc } = useDrawn.getState();
+    const { doc: open } = useDrawn.getState();
     const stage = this.stage;
-    if (!doc || !stage) return null;
+    if (!open || !stage) return null;
+    const doc: DrawnDoc = o.reader ? { ...open, view: { ...open.view, players: o.reader === 'players', fog: true } } : open;
+    const seen = aroundDoc(seenDoc(doc));
     const b = o.box ?? { x0: 0, y0: 0, x1: doc.w, y1: doc.h };
     const mpp = (b.x1 - b.x0) / o.w;
     const h = Math.max(1, Math.round((b.y1 - b.y0) / mpp));
@@ -239,9 +246,17 @@ class DrawnSession {
     const side = 1024;
     const parts: [number, number][] = [];
     for (let y = 0; y < h; y += side) for (let x = 0; x < o.w; x += side) parts.push([x, y]);
-    for (const [k, [x, y]] of parts.entries()) {
-      ctx.putImageData(await stage.scene.picture({ x0: b.x0 + x * mpp, y0: b.y0 + y * mpp, mpp, w: Math.min(side, o.w - x), h: Math.min(side, h - y), u }), x, y);
-      o.onProgress?.((k + 1) / parts.length);
+    const windows = parts.map(([x, y]): View => ({ x0: b.x0 + x * mpp, y0: b.y0 + y * mpp, mpp, w: Math.min(side, o.w - x), h: Math.min(side, h - y), u }));
+    // (the screen's own map is laid again after, if this is another reader's)
+    const other = seen !== aroundDoc(seenDoc(open));
+    if (other) stage.scene.show(seen);
+    try {
+      for (const [k, [x, y]] of parts.entries()) {
+        ctx.putImageData(await stage.scene.picture(windows[k]), x, y);
+        o.onProgress?.((k + 1) / parts.length);
+      }
+    } finally {
+      if (other && this.stage === stage) stage.scene.show(aroundDoc(seenDoc(open)));
     }
     const lay = doc.underlay;
     if (lay?.visible && lay.inExport && stage.underlay) {
@@ -249,8 +264,12 @@ class DrawnSession {
       ctx.drawImage(stage.underlay, (lay.x - b.x0) / mpp, (lay.y - b.y0) / mpp, lay.w / mpp, lay.h / mpp);
       ctx.globalAlpha = 1;
     }
-    const seen = aroundDoc(seenDoc(doc));
     if (o.names !== false) for (const by of doc.kind === 'planet' ? [-1, 0, 1] : [0]) paintNames({ ctx, x0: b.x0 - by * doc.w, y0: b.y0, mpp, u, w: o.w, h }, seen, this.pack.art, DRAWN_STYLES[doc.view.style]);
+    if (o.reader ? o.reader === 'players' : o.fog)
+      for (const [k, [x, y]] of parts.entries()) {
+        const fog = stage.fog(windows[k], doc, doc.kind === 'planet' ? [b.x0, b.x1] : undefined);
+        if (fog) ctx.drawImage(fog, x, y);
+      }
     return canvas;
   }
 }

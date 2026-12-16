@@ -3,6 +3,7 @@ import { countSecret } from '../../editor/drawn/counted';
 import { Eye } from 'lucide-react';
 import { formatArea } from '../../core/units';
 import { areaOf, pickAll } from '../../editor/drawn/edit';
+import { showPlayers } from '../../editor/drawn/fog';
 import { session } from '../../editor/drawn/session';
 import { useSay } from '../../i18n/drawn';
 import { thingsThat } from '../../model/drawn/seen';
@@ -116,7 +117,7 @@ export function PutAway() {
         </Part>
       )}
       <Part title={`${say('Secrets')} · ${secret.length}`}>
-        <Toggle label={say('As the players see it')} checked={doc.view.players} onChange={(players) => apply(say('Display'), (d) => ({ ...d, view: { ...d.view, players } }))} />
+        <Toggle label={say('As the players see it')} checked={doc.view.players} onChange={showPlayers} hint={say('Without what is secret, and with fog that is not seen through')} />
         {secret.length ? rows(secret, 'secret', say('No longer a secret')) : <Hint>{say('Anything picked can be marked as a secret with the mask button. The players’ view and its picture leave it out.')}</Hint>}
       </Part>
     </>

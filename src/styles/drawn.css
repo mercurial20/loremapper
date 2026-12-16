@@ -37,8 +37,13 @@
 .drawn .topbar:is([data-fit='1'], [data-fit='2'], [data-fit='3'], [data-fit='4'], [data-fit='5']) .dm-style label span,
 .drawn .topbar:is([data-fit='3'], [data-fit='4'], [data-fit='5']) .dm-saved,
 .drawn .topbar:is([data-fit='4'], [data-fit='5']) .dm-mode,
+.drawn .topbar:is([data-fit='4'], [data-fit='5']) .chip span,
 .drawn .topbar[data-fit='5'] .btn.primary span {
   display: none;
+}
+/* (the fog's button has no second place in a menu here, so it stays, as its signs alone if need be) */
+.drawn .topbar .chip {
+  display: inline-flex;
 }
 .drawn .project-name input {
   text-overflow: ellipsis;

@@ -119,6 +119,6 @@ export async function regenerate(o: { wish: SketchWish; build: boolean; made?: S
   // (the map may have been closed or changed meanwhile)
   if (useDrawn.getState().doc?.id !== open.id) return;
   const { seed, wish, base, ground, cover, stamps, lines, labels, places } = doc;
-  useDrawn.getState().apply(say('Generation'), (d) => ({ ...d, seed, wish, base, ground, cover, stamps, lines, labels, places }));
+  useDrawn.getState().apply(say('Generation'), (d) => ({ ...d, seed, wish, base, ground, cover, stamps, lines, labels, places, fog: undefined }));
   countGenerated(useDrawn.getState().doc!, true);
 }

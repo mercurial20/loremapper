@@ -1,6 +1,7 @@
 import type { Box, DrawnDoc, DrawnLine, Pt } from '../../model/drawn/types';
 import { broadWay } from '../../model/drawn/lines';
 import { aroundDoc, nearestTurn } from '../../model/drawn/around';
+import { hasFog } from '../../model/drawn/fog';
 import { seenDoc } from '../../model/drawn/seen';
 import type { Territory } from '../../model/territory';
 import { outline, toWorld, type Building } from '../../model/buildings';
@@ -12,8 +13,10 @@ import { drawBuilding } from './house';
 import { labelSize, paintNames, signAt, signHeight } from './names';
 import { coreBox, markOf, signShows } from './mass';
 import type { Pack } from './pack';
+import type { View } from './scene/gl';
 import { signHalf } from './signs';
 import { DRAWN_STYLES } from './styles';
+import { FogLayer } from './scene/FogLayer';
 import { Scene, turnsIn } from './scene/Scene';
 
 /** A handle of a thing that is picked, css pixels: `heart` is what it is grown and turned about. */
@@ -50,6 +53,8 @@ const GROUND = { built: '#e0562b', fields: '#f2cf45', wall: '#9a8f80', centre: '
 export class Stage {
   readonly cam: Camera = { x: 0, y: 0, mpp: 1 };
   readonly scene: Scene;
+  /** Made when a map first has fog on it. */
+  private mist: FogLayer | null = null;
   private ctx: CanvasRenderingContext2D;
   private raf = 0;
   /** Where the scale is going, and the point of the screen that stays where it is. */
@@ -93,6 +98,7 @@ export class Stage {
     cancelAnimationFrame(this.raf);
     for (const f of this.off) f();
     this.scene.destroy();
+    this.mist?.destroy();
     this.scene.canvas.remove();
   }
 
@@ -294,6 +300,11 @@ export class Stage {
       paintNames({ ctx, x0: x0 - east, y0, mpp: px, u: dpr, w: W, h: H }, doc, this.pack.art, style, going.fade);
       ctx.restore();
     }
+    const fog = this.fog({ x0, y0, mpp: px, w: W, h: H, u: dpr }, doc, [shown[0], shown[1]]);
+    if (fog) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(fog, 0, 0);
+    }
     // the sheet's edge: a double line of the pen; a planet's has only its poles
     const [ax, ay] = [(0 - x0) / px, (0 - y0) / px];
     const [bx, by] = [(doc.w - x0) / px, (doc.h - y0) / px];
@@ -328,6 +339,13 @@ export class Stage {
     this.inHand();
     this.frameMs = performance.now() - t0;
     if (soft || going.on || this.goal || this.flight) this.invalidate();
+  }
+
+  /** The fog of war over a view, as the map has it shown: seen through by the map maker, and not by the players. Null: there is none. */
+  fog(v: View, doc: DrawnDoc, part?: [number, number]): HTMLCanvasElement | null {
+    if (!doc.view.fog || !hasFog(doc.fog)) return null;
+    this.mist ??= new FogLayer(() => this.invalidate());
+    return this.mist.draw(v, doc, DRAWN_STYLES[doc.view.style], !doc.view.players, part);
   }
 
   /** The turns of a planet that are in view and what of each is shown, metres; a flat map has one. */
@@ -530,7 +548,7 @@ export class Stage {
     if (this.pointer && !s.frame) {
       const { tool, hand } = s;
       const [x, y] = this.pointer;
-      const ring = tool === 'land' || tool === 'water' || tool === 'biome' || tool === 'erase' || tool === 'mountains' ? sizeNow(s, 'brushM') / this.cam.mpp : 0;
+      const ring = tool === 'land' || tool === 'water' || tool === 'biome' || tool === 'fog' || tool === 'erase' || tool === 'mountains' ? sizeNow(s, 'brushM') / this.cam.mpp : 0;
       if (ring) {
         ctx.beginPath();
         ctx.arc(x, y, ring, 0, Math.PI * 2);

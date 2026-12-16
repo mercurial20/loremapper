@@ -14,6 +14,7 @@ import { formatLength } from '../../core/units';
 import { useEditor } from '../../store/editorStore';
 import { ColorField, Hint, Segmented, Select, Slider, Toggle } from '../controls/controls';
 import { BuildOptions } from './BuildPanel';
+import { FogOptions } from './FogOptions';
 import { ArtGrid, FileButton, Part } from './common';
 import { PlaceList, PlaceOptions } from './Places';
 import { PutAway, RealmList } from './Realms';
@@ -218,6 +219,7 @@ function Display() {
         <Toggle label={say('Roads and routes')} checked={doc.view.roads} onChange={(roads) => view({ roads })} />
         <Toggle label={say('Borders')} checked={doc.view.borders} onChange={(borders) => view({ borders })} />
         <Toggle label={say('Places')} checked={doc.view.places} onChange={(places) => view({ places })} />
+        <Toggle label={say('Fog of war')} checked={doc.view.fog} onChange={(fog) => view({ fog })} />
         <Select label={say('Settlements from afar')} value={doc.view.marks} options={marks} onChange={(m) => view({ marks: m })} />
         <div onPointerUp={() => commit(say('Display'))} onKeyUp={() => commit(say('Display'))}>
           <Slider label={say('Houses: from above or from the side')} value={doc.view.tilt} min={0} max={1} step={0.05} format={pct} onChange={(tilt) => live((d) => ({ ...d, view: { ...d.view, tilt } }))} />
@@ -373,6 +375,7 @@ function Options({ tool }: { tool: DrawnTool }) {
         <HandSizeSlider of="labelM" label={say('Height of the letters')} />
       </>
     );
+  if (tool === 'fog') return <FogOptions size={<BrushSize />} />;
   if (tool === 'erase')
     return (
       <>

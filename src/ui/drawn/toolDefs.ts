@@ -1,4 +1,4 @@
-import { Castle, ChevronsDown, Compass, Droplets, Eraser, Eye, Flag, Hand, House, Image, LandPlot, Map, Mountain, MousePointer2, Paintbrush, Route, Ruler, Stamp, Trees, Type, Waves, type LucideIcon } from 'lucide-react';
+import { Castle, ChevronsDown, CloudFog, Compass, Droplets, Eraser, Eye, Flag, Hand, House, Image, LandPlot, Map, Mountain, MousePointer2, Paintbrush, Route, Ruler, Stamp, Trees, Type, Waves, type LucideIcon } from 'lucide-react';
 import { W_ } from '../../i18n/drawn';
 import { DRAWN_TASK_TOOLS, type DrawnTask, type DrawnTool } from '../../store/drawn';
 
@@ -27,6 +27,7 @@ export const TOOL_DEFS: Record<DrawnTool, Def<DrawnTool> & { key: string }> = {
   build: { id: 'build', icon: House, key: 'J', name: W_('Buildings'), help: W_('Houses, walls, gardens and fields one by one, in a settlement or on empty ground.') },
   stamp: { id: 'stamp', icon: Stamp, key: 'O', name: W_('Drawing'), help: W_('Click to set one down; draw along to set down a row.') },
   label: { id: 'label', icon: Type, key: 'T', name: W_('Name'), help: W_('Click where the name is to be, then type it.') },
+  fog: { id: 'fog', icon: CloudFog, key: 'X', name: W_('Fog of war'), help: W_('Paint fog to hide areas, or switch to reveal. Shift/Alt inverts.') },
 };
 
 export const UNIVERSAL: DrawnTool[] = ['select', 'pan', 'erase', 'measure'];
@@ -41,5 +42,5 @@ export const TASK_DEFS: Def<DrawnTask>[] = [
   { id: 'places', icon: Castle, name: W_('Places'), help: W_('Towns, villages and castles with their streets and houses.') },
   { id: 'drawings', icon: Image, name: W_('Drawings'), help: W_('Single drawings: trees, ruins, ships, and pictures of your own.') },
   { id: 'names', icon: Type, name: W_('Names'), help: W_('Names of lands, seas and places.') },
-  { id: 'show', icon: Eye, name: W_('Display'), help: W_('The style of the map, what it shows, a picture to trace from.') },
+  { id: 'show', icon: Eye, name: W_('Display'), help: W_('The style of the map, what it shows, fog of war, a picture to trace from.') },
 ];

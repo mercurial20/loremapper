@@ -165,7 +165,7 @@ export function PlanetView() {
     void (async () => {
       for (const w of WIDTHS) {
         const wide = Math.min(w, Math.round((w * doc.w) / doc.h));
-        const made = await session.painted({ w: wide, u: wide / 1500, names });
+        const made = await session.painted({ w: wide, u: wide / 1500, names, fog: true });
         if (!on || !made) return;
         globe.current?.wear(made);
         again.current();

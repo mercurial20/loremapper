@@ -1,11 +1,13 @@
-import { ChevronDown, Download, Globe2, Keyboard, Maximize, Minus, Plus, Redo2, Undo2, WandSparkles } from 'lucide-react';
+import { ChevronDown, CloudFog, Download, Eye, EyeOff, Globe2, Keyboard, Maximize, Minus, Plus, Redo2, Undo2, WandSparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { formatArea, formatLength, KM_PER_MI } from '../../core/units';
 import { duplicateBuilt, nudge, removeBuilt, turnInHand } from '../../editor/drawn/build';
 import { duplicatePicked, nudgePicked, pickEverything, removePicked, turnPicked } from '../../editor/drawn/edit';
+import { showPlayers } from '../../editor/drawn/fog';
 import { session } from '../../editor/drawn/session';
 import { giveUp, leavePlace, sketchGround } from '../../editor/drawn/settle';
 import { useSay } from '../../i18n/drawn';
+import { fogAt } from '../../model/drawn/fog';
 import { BIOME_PACK } from '../../model/drawn/biomes';
 import { DRAWN_STYLES } from '../../render/drawn/styles';
 import type { DrawnStyleId } from '../../model/drawn/types';
@@ -40,6 +42,7 @@ function TopBar() {
   const saved = useDrawn((s) => s.saved);
   const { set, undo, redo, apply } = useDrawn.getState();
   const style = doc?.view.style ?? 'chronicle';
+  const players = !!doc?.view.players;
   return (
     <header className="topbar" ref={header}>
       <div className="brand">
@@ -89,6 +92,9 @@ function TopBar() {
       <button className="btn" onClick={() => set({ dialog: 'generate' })} disabled={!doc} title={say('Generate the map anew')}>
         <WandSparkles size={16} /> <span>{say('Generation')}</span>
       </button>
+      <button className={'chip' + (players ? '' : ' on')} onClick={() => showPlayers(!players)} disabled={!doc} title={say('Show content hidden by fog (editor only)')}>
+        {players ? <EyeOff size={14} /> : <Eye size={14} />} <CloudFog size={14} /> <span>{players ? say('Player view') : say('See through fog')}</span>
+      </button>
       <div className="spacer" />
       <span className="dm-saved">{saved ? say('Saved') : say('Saving…')}</span>
       <UnitsSwitch />
@@ -136,6 +142,7 @@ function StatusBar() {
   const say = useSay();
   const units = useEditor((s) => s.units);
   const { cursor, mpp, doc, tool, measure, line } = useDrawn();
+  const fog = doc && cursor ? fogAt(doc, ...cursor) : 0;
   let way = 0;
   for (let i = 1; i < (measure?.length ?? 0); i++) way += Math.hypot(measure![i][0] - measure![i - 1][0], measure![i][1] - measure![i - 1][1]);
   return (
@@ -146,6 +153,7 @@ function StatusBar() {
         </span>
       )}
       <span className="sb-item">{say(TOOL_DEFS[tool].name)}</span>
+      {fog > 0.02 && <span className="sb-item">{say('Fog {n}%', { n: Math.round(fog * 100) })}</span>}
       {way > 0 && <span className="sb-item land">{say('Distance {len}', { len: formatLength(way / 1000, units) })}</span>}
       {line && line.length > 0 && <span className="sb-item muted">{say('Enter or a double click ends the line, Esc drops it, Backspace takes back a point')}</span>}
       <span className="spacer" />

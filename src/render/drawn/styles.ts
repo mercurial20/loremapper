@@ -32,6 +32,8 @@ export interface DrawnStyle {
   /** The pack's drawings coloured: saturation, light, and a tint with its amount. */
   art: { saturate: number; light: number; tint: Rgb; amount: number };
   roofs: Record<RoofCover, string[]>;
+  /** The fog of war: its tops and its hollows. */
+  fog: [light: Rgb, shade: Rgb];
   walls: { light: string; shade: string };
   label: Record<'land' | 'water' | 'place' | 'note', { color: string; halo: string }>;
 }
@@ -77,6 +79,7 @@ export const DRAWN_STYLES: Record<DrawnStyleId, DrawnStyle> = {
     biome: 1,
     shade: 0.055,
     art: { saturate: 1, light: 1, tint: [255, 255, 255], amount: 0 },
+    fog: [[240, 232, 212], [165, 152, 130]],
     roofs: ROOFS,
     walls: { light: '#eedfbb', shade: '#c3a77b' },
     label: { land: { color: '#3a2717', halo: '#f0e0b6' }, water: { color: '#24494b', halo: '#b9cdbb' }, place: { color: '#2f1f12', halo: '#f3e5c0' }, note: { color: '#6a3322', halo: '#f0e0b6' } },
@@ -97,6 +100,7 @@ export const DRAWN_STYLES: Record<DrawnStyleId, DrawnStyle> = {
     biome: 1.2,
     shade: 0.045,
     art: { saturate: 1.45, light: 1.06, tint: [255, 255, 255], amount: 0 },
+    fog: [[230, 233, 238], [154, 163, 178]],
     roofs: bright(1.45),
     walls: { light: '#f7ecd0', shade: '#cdb48a' },
     label: { land: { color: '#26301c', halo: '#f2f6dc' }, water: { color: '#0f4868', halo: '#bfe6ee' }, place: { color: '#201a14', halo: '#fff8e4' }, note: { color: '#6a2c1e', halo: '#fff3da' } },
@@ -117,6 +121,7 @@ export const DRAWN_STYLES: Record<DrawnStyleId, DrawnStyle> = {
     biome: 0.34,
     shade: 0.01,
     art: { saturate: 0.12, light: 1.12, tint: [58, 78, 98], amount: 0.16 },
+    fog: [[233, 236, 239], [184, 190, 198]],
     roofs: bright(0.22),
     walls: { light: '#fbfbf8', shade: '#ccd3d8' },
     label: { land: { color: '#2d3a47', halo: '#f6f6f1' }, water: { color: '#3d6379', halo: '#d8e4ea' }, place: { color: '#1f2a34', halo: '#ffffff' }, note: { color: '#8a2f25', halo: '#ffffff' } },

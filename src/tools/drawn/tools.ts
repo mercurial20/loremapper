@@ -3,6 +3,7 @@ import { withThing } from '../../editor/drawn/edit';
 import { session } from '../../editor/drawn/session';
 import { addOutline, askPlace, keepPlan, PLACE_LEAST_M, PLACE_MOST_M, planSketch, tryAt } from '../../editor/drawn/settle';
 import { say } from '../../i18n/drawn';
+import { NO_FOG } from '../../model/drawn/fog';
 import { landformOf, withLandforms } from '../../model/drawn/landforms';
 import type { DrawnDoc, DrawnLabel, Pt, Stamp } from '../../model/drawn/types';
 import { useDrawn, type DrawnTool } from '../../store/drawn';
@@ -72,6 +73,17 @@ const biome = brush(() => say('Biome'), (d, id, pts, r, a) => {
   const what = a.shift ? null : hand.biome;
   if (!what && !d.cover.length) return d;
   return { ...d, cover: last(d.cover, { id, biome: what, r, pts, density: hand.density }) };
+});
+
+const fog = brush(() => say('Fog of war'), (d, id, pts, r, a) => {
+  const { hand } = S();
+  const was = d.fog ?? NO_FOG;
+  return {
+    ...d,
+    fog: { ...was, strokes: last(was.strokes, { id, hide: hand.fogHide !== (a.shift || a.alt), r, pts, dense: hand.fogDense, soft: hand.fogSoft }) },
+    // (what is being done is to be seen)
+    view: d.view.fog ? d.view : { ...d.view, fog: true },
+  };
 });
 
 const erase = brush(() => say('Eraser'), (d, id, pts, r, a) => {
@@ -279,9 +291,9 @@ const measure: Tool = {
   },
 };
 
-export const DRAWN_TOOLS: Record<DrawnTool, Tool> = { select, pan, erase, measure, land: ground('land'), water: ground('water'), mountains, slope, river, biome, road, route, border, place, build, stamp, label };
+export const DRAWN_TOOLS: Record<DrawnTool, Tool> = { select, pan, erase, measure, land: ground('land'), water: ground('water'), mountains, slope, river, biome, road, route, border, place, build, stamp, label, fog };
 
-const SIZED: Partial<Record<DrawnTool, HandSize>> = { land: 'brushM', water: 'brushM', biome: 'brushM', erase: 'brushM', mountains: 'brushM', stamp: 'stampM', label: 'labelM', slope: 'slopeM' };
+const SIZED: Partial<Record<DrawnTool, HandSize>> = { land: 'brushM', water: 'brushM', biome: 'brushM', fog: 'brushM', erase: 'brushM', mountains: 'brushM', stamp: 'stampM', label: 'labelM', slope: 'slopeM' };
 /** Makes the hand `k` times as large, as far as the view allows. False: the tool has no size. */
 export function resizeHand(k: number): boolean {
   const s = S();
