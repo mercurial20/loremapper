@@ -1,6 +1,7 @@
 import { colour, MIPS, MIPS_AT_ONCE, type Art, type ArtRole, type Texture } from './art';
 import { DRAWN_STYLES } from './styles';
 import type { DrawnStyleId } from '../../model/drawn/types';
+import { getAll, tryAgain } from './fetching';
 
 /*
  * The pack of drawings, as the page holds it: read from its list (public/drawn/<pack>/pack.json),
@@ -61,17 +62,35 @@ export class Pack {
   /** Reads the list and the drawings. */
   load(style: DrawnStyleId): Promise<void> {
     // (asked for twice at once, it is fetched once)
-    this.loading ??= this.fetched();
+    this.loading ??= this.fetched().catch((e) => {
+      // (nothing could be got at all: the next to ask tries anew)
+      this.loading = null;
+      throw e;
+    });
     return this.loading.then(() => this.dress(style));
   }
   private loading: Promise<void> | null = null;
 
   private async fetched() {
-    this.list = (await (await fetch(BASE + 'pack.json')).json()) as PackList;
-    await Promise.all([
-      ...Object.entries(this.list.roles).map(async ([id, r]) => this.images.set(id, await Promise.all(r.files.map((f) => loadImage(BASE + f))))),
-      ...Object.entries(this.list.textures).map(async ([id, f]) => this.art.textures.set(id, texel(await loadImage(BASE + f), false))),
-    ]);
+    const list = await tryAgain(async () => {
+      const r = await fetch(BASE + 'pack.json');
+      if (!r.ok) throw new Error(`pack.json: ${r.status}`);
+      return (await r.json()) as PackList;
+    });
+    this.list = list;
+    const textures = Object.entries(list.textures);
+    const files = [...Object.values(list.roles).flatMap((r) => r.files), ...textures.map(([, f]) => f)];
+    const images = await getAll(files, (f) => loadImage(BASE + f));
+    const got = new Map(files.map((f, i) => [f, images[i]]));
+    // (a drawing that could not be got is left out: its others stand for it, and the map is shown without it at the worst)
+    for (const [id, r] of Object.entries(list.roles)) {
+      const own = r.files.map((f) => got.get(f)).filter((i) => !!i);
+      if (own.length) this.images.set(id, own);
+    }
+    for (const [id, f] of textures) {
+      const img = got.get(f);
+      if (img) this.art.textures.set(id, texel(img, false));
+    }
   }
 
   /** The address of a role's drawing, for the interface. */
