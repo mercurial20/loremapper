@@ -1,11 +1,12 @@
 import { mulberry32 } from '../../core/math';
 import { say } from '../../i18n/drawn';
 import { emptyDrawn, PLAIN_WISH, type DrawnDoc, type DrawnPlace, type LabelLook } from '../../model/drawn/types';
-import { saveDrawn } from '../../persistence/drawnMaps';
+import { saveFresh } from '../../persistence/drawnMaps';
 import { useDrawn, withPlan } from '../../store/drawn';
 import type { Nameable, Sketch } from '../../terrain/drawn/sketch';
 import type { SketchWish } from '../../terrain/drawn/wish';
 import { makeName } from '../generation/placeNames';
+import { countGenerated } from './counted';
 import { session } from './session';
 import { placeSide } from './settle';
 import type { SketchAnswer, SketchAsk } from './sketch.worker';
@@ -106,7 +107,7 @@ export async function builtUp(doc: DrawnDoc, onProgress?: (done: number, of: num
 export async function generateDrawn(o: { name: string; wish: SketchWish; build: boolean; made?: Sketch; onProgress?: (done: number, of: number) => void }): Promise<string> {
   let doc = mapOf(o.name, o.wish, o.made ?? (await sketch(o.wish)));
   if (o.build) doc = await builtUp(doc, o.onProgress);
-  await saveDrawn(doc);
+  await saveFresh(doc, 'generate');
   return doc.id;
 }
 
@@ -119,4 +120,5 @@ export async function regenerate(o: { wish: SketchWish; build: boolean; made?: S
   if (useDrawn.getState().doc?.id !== open.id) return;
   const { seed, wish, base, ground, cover, stamps, lines, labels, places } = doc;
   useDrawn.getState().apply(say('Generation'), (d) => ({ ...d, seed, wish, base, ground, cover, stamps, lines, labels, places }));
+  countGenerated(useDrawn.getState().doc!, true);
 }

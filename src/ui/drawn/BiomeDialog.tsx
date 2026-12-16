@@ -2,6 +2,7 @@ import { ImagePlus, Plus, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { uid } from '../../core/math';
 import { saveBiome } from '../../editor/drawn/edit';
+import { track } from '../../analytics';
 import { session } from '../../editor/drawn/session';
 import { W_, useSay } from '../../i18n/drawn';
 import { BIOME_PACK, PLANT_M } from '../../model/drawn/biomes';
@@ -111,6 +112,7 @@ export function BiomeDialog() {
           <button
             className="btn primary"
             onClick={() => {
+              track('drawn_biome', { action: draft ? 'changed' : 'made' });
               saveBiome({ ...b, name: b.name.trim() || say('My biome') });
               setHand({ biome: b.id });
               if (useDrawn.getState().tool !== 'biome') useDrawn.getState().setTool('biome');

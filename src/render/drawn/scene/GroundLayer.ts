@@ -25,6 +25,8 @@ export interface FieldPiece {
 
 const LAYERS = 352;
 const GRAIN = 512;
+/** The finest scale of a piece: a shore told by every twelfth of a metre has nothing more to show from nearer. */
+const FINEST = -4;
 const ROWS = 128;
 /** A texture's point on the screen at its coarsest, css pixels. */
 const POINT = 1.06;
@@ -164,7 +166,7 @@ export class GroundLayer {
   plan(cells: Cells<FieldPiece>, v: View, doc: DrawnDoc, box: Box, now: number, instant: boolean, crew: Crew, want: { now: Job[]; soon: Job[] }) {
     const g = Math.log2(cssMpp(v)) + 0.35;
     const top = GroundLayer.top(doc);
-    const target = cells.aim(g);
+    const target = cells.aim(Math.max(FINEST, g));
     const ask = (level: number, i: number, j: number) => ({ kind: 'field', level, i, j }) as const;
     const [a0, a1, b0, b1] = this.pieces.span(Math.max(top, target), { x0: 0, y0: 0, x1: doc.w, y1: doc.h }, doc.w, doc.h);
     for (let j = b0; j <= b1; j++)

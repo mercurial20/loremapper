@@ -1,6 +1,7 @@
 import { Download, Globe2, LoaderCircle, WandSparkles } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { track } from '../../analytics';
 import { exportDrawnFile, worldOverDrawing } from '../../editor/drawn/create';
 import { regenerate } from '../../editor/drawn/generate';
 import { makePlace, nameFor } from '../../editor/drawn/settle';
@@ -17,7 +18,7 @@ import { Segmented, Select, TextField, Toggle } from '../controls/controls';
 import { Modal } from '../dialogs/Modal';
 import { BiomeDialog } from './BiomeDialog';
 import { askedOf, firstWish, GenerateDrawn } from './GenerateDrawn';
-import { TOOL_DEFS } from './toolDefs';
+import { OFFERED_TOOLS } from './toolDefs';
 import { usePlaceWords } from './words';
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -54,8 +55,10 @@ function ExportDialog({ onClose }: { onClose: () => void }) {
       const blob = await session.picture({ ...o, onProgress: setDone });
       if (!blob) throw new Error(say('the picture is too large for this browser'));
       downloadBlob(blob, `${safeFileName(doc.name)}-${w}.${type === 'image/png' ? 'png' : 'jpg'}`);
+      track('drawn_exported', { format: 'image', audience: doc.view.players ? 'players' : 'master', secrets: secrets ? 'some' : 'none' });
       onClose();
     } catch (e) {
+      track('drawn_failed', { op: 'export' });
       notify(say('Export failed: {error}', { error: errorText(e) }), 'error');
     } finally {
       setDone(null);
@@ -112,7 +115,7 @@ function ExportDialog({ onClose }: { onClose: () => void }) {
 function Shortcuts({ onClose }: { onClose: () => void }) {
   const say = useSay();
   const rows: [string, string][] = [
-    ...Object.values(TOOL_DEFS).map((d): [string, string] => [d.key, say(d.name)]),
+    ...OFFERED_TOOLS.map((d): [string, string] => [d.key, say(d.name)]),
     ['[ ]', say('A smaller or larger brush')],
     ['Shift', say('The brush the other way: water for land, rubbing out for a biome')],
     [say('Space'), say('Move the map with any tool')],
@@ -210,6 +213,7 @@ function GenerateDialog({ onClose }: { onClose: () => void }) {
       await regenerate({ wish: askedOf(wish, sheet), build: wish.build, made: made ?? undefined, onProgress: (n, of) => setWorking([n, of]) });
       onClose();
     } catch (e) {
+      track('drawn_failed', { op: 'generate' });
       notify(errorText(e), 'error');
       setWorking(null);
     }

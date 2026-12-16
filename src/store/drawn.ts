@@ -22,7 +22,8 @@ export interface Pick {
 
 /** The tools of each task, the first of them taken up with it. */
 export const DRAWN_TASK_TOOLS: Record<DrawnTask, DrawnTool[]> = {
-  land: ['land', 'water', 'mountains', 'slope'],
+  // (slopes are put by for now: a map that has some keeps them, but no new ones are drawn)
+  land: ['land', 'water', 'mountains'],
   water: ['river', 'water'],
   biomes: ['biome'],
   realms: ['border', 'road', 'route'],

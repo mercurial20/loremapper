@@ -1,5 +1,5 @@
 import { groundField, readField, riverHalf, type Lattice } from '../../model/drawn/fields';
-import { alongOf, wayOf, windOf } from '../../model/drawn/lines';
+import { alongOf, bendGap, broadWay, windOf } from '../../model/drawn/lines';
 import type { Box, DrawnDoc, DrawnLine, Pt } from '../../model/drawn/types';
 
 /*
@@ -51,7 +51,7 @@ export function ribbons(doc: DrawnDoc, level: number, box: Box, ink: { border: s
       if ((l.kind === 'route' ? 'road' : l.kind) !== kind || l.place) continue;
       // (a road broad enough is not drawn here, nor a river that is cut into the ground all along)
       if (kind === 'road' && l.width / 2 / css > 4) continue;
-      const runs = wayOf(l, box, gap);
+      const runs = broadWay(l, box, gap);
       if (!runs) continue;
       if (kind === 'river' && !land) land = groundField({ ...doc, lines: {} }, g, { reach: 12 * css, riverFrom: Infinity });
       const along = alongOf(l);
@@ -94,7 +94,7 @@ function slopeAt(l: DrawnLine, along: (t: number) => number, t: number): number 
 function calmer(l: DrawnLine, p: Pt, t: number, gap: number): Pt {
   if (l.wind <= 0) return [0, 0];
   // (the point is moved already: where it was is near enough to ask at)
-  const fine = windOf(l, p, t, gap);
-  const broad = windOf(l, p, t, gap * 2);
+  const fine = windOf(l, p, t, bendGap(l, gap));
+  const broad = windOf(l, p, t, bendGap(l, gap * 2));
   return [broad[0] - fine[0], broad[1] - fine[1]];
 }

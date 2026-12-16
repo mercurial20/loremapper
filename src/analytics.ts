@@ -97,6 +97,33 @@ const SCHEMA = {
   secret_marked: { kind: ['territory', 'path', 'object', 'label', 'several'], action: ['keep', 'end'] },
   fog_cover: { kind: ['territory', 'path', 'object', 'label', 'several'] },
   set_aside: { action: ['show', 'show_all', 'go'] },
+  // ---- drawn maps, painted by hand: counted apart from the worlds' maps
+  // (one made: a planet or a flat sheet, its size, and what it was begun from)
+  drawn_created: { kind: ['planet', 'flat'], size: ['world', 'continent', 'country', 'region', 'valley'], start: ['generate', 'blank', 'trace'] },
+  // (one generated: of what world and shape of land, its settlements built or left as frames; `anew`: an open map made over)
+  drawn_generated: {
+    world: ['earth', 'islands', 'volcanoes', 'meteors', 'frozen', 'desert', 'jungle', 'mushrooms', 'crystal', 'ashes', 'patchwork'],
+    shape: ['continents', 'continent', 'twolands', 'part', 'coast', 'bay', 'peninsula', 'strait', 'island', 'archipelago', 'inland', 'land', 'shards', 'ring', 'spiral'],
+    size: ['world', 'continent', 'country', 'region', 'valley'],
+    built: ['yes', 'no'],
+    anew: ['yes', 'no'],
+  },
+  drawn_opened: {},
+  drawn_first_edit: {},
+  drawn_tool_used: { tool: ['select', 'pan', 'erase', 'measure', 'land', 'water', 'mountains', 'river', 'slope', 'biome', 'road', 'route', 'border', 'place', 'build', 'stamp', 'label'] },
+  drawn_style_changed: { style: ['chronicle', 'atlas', 'plan'] },
+  drawn_exported: { format: ['image', 'project'], audience: ['master', 'players'], secrets: ['none', 'some'] },
+  drawn_imported: {},
+  // (a picture of one's own brought in: to set down, for a ground, to trace from; a biome of one's own made or changed)
+  drawn_picture: { as: ['drawing', 'texture', 'underlay'] },
+  drawn_biome: { action: ['made', 'changed'] },
+  // (a settlement: its sites asked for, its ground drawn, another plan looked at, given up, or built, and then what)
+  drawn_settlement: {
+    action: ['sites', 'ground', 'another_plan', 'cancel', 'build', 'remove'],
+    what: ['village', 'town', 'farm', 'fort', 'castle', 'monastery', 'camp'],
+    size: ['town', 'city', 'metropolis'],
+  },
+  drawn_failed: { op: ['generate', 'export', 'create'] },
   whats_new: { action: ['shown', 'close', 'ideas', 'real', 'cities', 'peopled', 'shores', 'marks', 'straight', 'places', 'fields', 'walls', 'group', 'ground', 'snap', 'secrets', 'settle', 'towns', 'peoples', 'steads', 'land', 'workspace', 'realms', 'areas', 'roads'] },
 } as const;
 
@@ -106,9 +133,9 @@ export type ProductEvent = keyof Schema;
 export type EventProps<E extends ProductEvent> = { [K in keyof Schema[E]]?: Schema[E][K] extends readonly (infer V)[] ? V : never };
 
 /** Counted at most once per page load (whatever their properties). */
-const ONCE: ReadonlySet<ProductEvent> = new Set<ProductEvent>(['project_reopened', 'first_edit']);
+const ONCE: ReadonlySet<ProductEvent> = new Set<ProductEvent>(['project_reopened', 'first_edit', 'drawn_opened', 'drawn_first_edit']);
 /** Counted at most once per page load for each value (which tools, styles, projections, lists were used in a visit). */
-const ONCE_PER_VALUE: ReadonlySet<ProductEvent> = new Set<ProductEvent>(['tool_used', 'style_changed', 'projection_viewed', 'set_aside', 'select_built']);
+const ONCE_PER_VALUE: ReadonlySet<ProductEvent> = new Set<ProductEvent>(['tool_used', 'style_changed', 'projection_viewed', 'set_aside', 'select_built', 'drawn_tool_used', 'drawn_style_changed']);
 /** Technical fields PostHog needs to accept an anonymous event. */
 const KEEP = ['token', 'distinct_id', '$lib', '$lib_version', '$process_person_profile'] as const;
 

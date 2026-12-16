@@ -1,5 +1,6 @@
 import { ArrowLeft, Brush, Globe2, LoaderCircle, Square, WandSparkles } from 'lucide-react';
 import { useState } from 'react';
+import { track } from '../../analytics';
 import { formatLength } from '../../core/units';
 import { goToDrawn } from '../../editor/drawn/address';
 import { createDrawn } from '../../editor/drawn/create';
@@ -35,7 +36,7 @@ export function NewDrawn({ onBack, tracing, trace = false }: { onBack?: () => vo
   const units = useEditor((s) => s.units);
   const [name, setName] = useState('');
   // (as with a world's map: a whole planet, or a flat sheet of some size)
-  const [kind, setKind] = useState<'planet' | 'flat'>('planet');
+  const [kind, setKind] = useState<'planet' | 'flat'>('flat');
   const [radius, setRadius] = useState(EARTH_KM);
   const [flat, setFlat] = useState({ w: 3000, h: 2000 });
   const sheet: SheetSize = kind === 'planet' ? { ...sheetOf(radius * 1000), round: true } : { w: flat.w * 1000, h: flat.h * 1000, round: false };
@@ -58,6 +59,7 @@ export function NewDrawn({ onBack, tracing, trace = false }: { onBack?: () => vo
       const shot = how === 'trace' && tracing ? await tracing.take({ region, names: names === 'yes' }) : null;
       goToDrawn(await createDrawn({ name: name.trim() || (shot ? tracing!.name : say('New drawn map')), w: shot ? shot.w : sheet.w, h: shot ? shot.h : sheet.h, planet: !shot && sheet.round, base, picture: shot?.blob }));
     } catch (e) {
+      track('drawn_failed', { op: how === 'generate' ? 'generate' : 'create' });
       setError(e instanceof Error ? e.message : String(e));
       setWorking(false);
       setBuilt(null);

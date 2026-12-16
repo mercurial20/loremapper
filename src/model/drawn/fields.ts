@@ -1,5 +1,5 @@
 import { hash2 } from '../../core/math';
-import { wayOf } from './lines';
+import { broadWay } from './lines';
 import { shoreDistance } from './shoreDistance';
 import { boxOf, meets, type Box, type BiomeStroke, type DrawnDoc, type DrawnLine, type GroundStroke, type Pt } from './types';
 
@@ -208,12 +208,17 @@ function thin(pts: Pt[], gap: number): Pt[] {
 
 /**
  * The least distance of each point of the lattice to a line, less the line's half breadth there,
- * into `d` (which holds what is nearer already); only where that is under `reach`.
+ * into `d` (which holds what is nearer already); only where that is under `reach`. Of a long line
+ * only the stretches that may be the nearest to some point of the lattice are asked: a window on
+ * the bank of a great river is in reach of kilometres of it, and by far the most of them are
+ * farther from all of the window than its nearest stretch is.
  */
 function near(g: Lattice, d: Float32Array, pts: Pt[], half: (i: number) => number, reach: number, swing: { dx: Float32Array; dy: Float32Array } | null, amount: number, sway: number) {
   const { nx, ny, x0, y0, step } = g;
   const n = pts.length;
+  const may = n > 8 ? nearest(g, pts, half, swing, amount) : null;
   for (let s = 0; s < Math.max(1, n - 1); s++) {
+    if (may && !may[s]) continue;
     const [ax, ay] = pts[s];
     const [bx, by] = pts[Math.min(n - 1, s + 1)];
     const ra = half(s);
@@ -246,6 +251,45 @@ function near(g: Lattice, d: Float32Array, pts: Pt[], half: (i: number) => numbe
       }
     }
   }
+}
+
+/** Which stretches of a line may be the nearest to some point of a lattice: those that at its middle are no farther than the nearest there by more than the lattice is wide. */
+function nearest(g: Lattice, pts: Pt[], half: (i: number) => number, swing: { dx: Float32Array; dy: Float32Array } | null, amount: number): Uint8Array {
+  // (where the points of the lattice lie once they are moved)
+  let [u0, v0, u1, v1] = [0, 0, 0, 0];
+  if (swing) {
+    [u0, v0, u1, v1] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let k = 0; k < swing.dx.length; k++) {
+      const u = swing.dx[k] * amount;
+      const v = swing.dy[k] * amount;
+      if (u < u0) u0 = u;
+      if (u > u1) u1 = u;
+      if (v < v0) v0 = v;
+      if (v > v1) v1 = v;
+    }
+  }
+  const [w, h] = [(g.nx - 1) * g.step, (g.ny - 1) * g.step];
+  const cx = g.x0 + (w + u0 + u1) / 2;
+  const cy = g.y0 + (h + v0 + v1) / 2;
+  const r = Math.hypot(w + u1 - u0, h + v1 - v0) / 2;
+  const n = pts.length - 1;
+  const least = new Float64Array(n);
+  let best = Infinity;
+  for (let s = 0; s < n; s++) {
+    const [ax, ay] = pts[s];
+    const ex = pts[s + 1][0] - ax;
+    const ey = pts[s + 1][1] - ay;
+    const len = Math.hypot(ex, ey);
+    const ra = half(s);
+    const more = half(s + 1) - ra;
+    const t = len > 0 ? Math.max(0, Math.min(1, ((cx - ax) * ex + (cy - ay) * ey) / (len * len))) : 0;
+    const v = Math.hypot(cx - ax - ex * t, cy - ay - ey * t) - ra - more * t;
+    // (from one point to another the distance changes by no more than the way between them, and the breadth by its slope)
+    const over = r * (1 + (len > 0 ? Math.abs(more) / len : 0));
+    least[s] = v - over;
+    if (v + over < best) best = v + over;
+  }
+  return Uint8Array.from(least, (v) => (v <= best ? 1 : 0));
 }
 
 /** The edges of an outline by the rows they cross, so that a point asks only those beside it. */
@@ -360,7 +404,7 @@ function withRivers(doc: DrawnDoc, g: Lattice, { reach, riverFrom }: FieldNeeds,
   for (const id in doc.lines) {
     const l = doc.lines[id];
     if (l.kind !== 'river' || l.width < riverFrom) continue;
-    const way = wayOf(l, win, g.step * 2);
+    const way = broadWay(l, win, g.step * 2);
     if (!way) continue;
     if (!d) {
       f = land.slice();

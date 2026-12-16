@@ -7,7 +7,7 @@ import type { Sketch } from '../../terrain/drawn/sketch';
 import type { DrawnDoc } from '../../model/drawn/types';
 import { fitted, scaleOf } from '../../terrain/drawn/scale';
 import { CLIMATES, SHAPES, type Shape, type ShapeId, type SketchWish } from '../../terrain/drawn/wish';
-import { WORLDS, worldOf, type World } from '../../terrain/drawn/worlds';
+import { OFFERED, worldOf, type World } from '../../terrain/drawn/worlds';
 import { Segmented, Select, Slider, Toggle } from '../controls/controls';
 import { PresetGlyph } from '../dialogs/generate/PresetGlyph';
 import { Ball } from './Ball';
@@ -27,7 +27,11 @@ const anySeed = () => 1 + Math.floor(Math.random() * 99999);
 const natural = (w: World) => ({ sea: 0.5, mountains: 0.5, rivers: 0.5, towns: 0.5, ...w.best });
 
 /** What is asked at first: a map like the Earth, or what the open one was asked to be. */
-export const firstWish = (had?: DrawnDoc['wish']): Wished => ({ seed: anySeed(), world: 'earth', names: true, build: true, ...natural(worldOf('earth')), ...(had as Partial<Wished> | undefined) });
+export function firstWish(had?: DrawnDoc['wish']): Wished {
+  const plain: Wished = { seed: anySeed(), world: 'earth', names: true, build: true, ...natural(worldOf('earth')) };
+  const of = had as Partial<Wished> | undefined;
+  return of && OFFERED.some((w) => w.id === of.world) ? { ...plain, ...of } : plain;
+}
 
 /** The same as the generator is asked it, for a sheet of some size. */
 export function askedOf({ build: _build, ...wish }: Wished, { round, ...sides }: SheetSize): SketchWish {
@@ -97,7 +101,7 @@ export function GenerateDrawn({ wish, sheet, onWish, onMade }: { wish: Wished; s
   return (
     <div className="dm-gen">
       <div className="dm-worlds" role="radiogroup" aria-label={say('World')}>
-        {WORLDS.map((q) => (
+        {OFFERED.map((q) => (
           <button key={q.id} role="radio" aria-checked={q.id === wish.world} className={q.id === wish.world ? 'on' : ''} title={say(q.about)} onClick={() => put({ world: q.id, ...natural(q) })}>
             <i style={{ backgroundImage: `url("${session.textureUrl(q.texture) ?? ''}")` }}>
               {q.art.map((a) => (

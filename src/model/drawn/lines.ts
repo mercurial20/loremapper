@@ -110,8 +110,9 @@ export const spansOf = (l: DrawnLine) => (l.closed ? l.pts.length : l.pts.length
 /**
  * The stretches of a line that come into a window, its points about `gap` metres apart. Null: none.
  * `whole`: out of the window it is told coarsely instead of left out, so a ring stays one.
+ * `off`: how far the told way may leave the true one between two points, metres.
  */
-export function wayOf(l: DrawnLine, win: Box, gap: number, whole = false): Run[] | null {
+export function wayOf(l: DrawnLine, win: Box, gap: number, whole = false, off = gap): Run[] | null {
   const n = l.pts.length;
   const spans = spansOf(l);
   if (n < 2 || !meets(lineBox(l), win)) return null;
@@ -139,7 +140,7 @@ export function wayOf(l: DrawnLine, win: Box, gap: number, whole = false): Run[]
       else run = null;
       return;
     }
-    if ((len <= gap && aside <= gap) || deep > 22) {
+    if ((len <= gap && aside <= off) || deep > 22) {
       if (!run) put(a, (i + t0) / spans);
       put(b, (i + t1) / spans);
       return;
@@ -155,6 +156,18 @@ export function wayOf(l: DrawnLine, win: Box, gap: number, whole = false): Run[]
   }
   return runs.length ? runs : null;
 }
+
+/**
+ * The same, for a picture whose points lie `step` metres apart: told no more closely than it
+ * bends. The windings of a broad line are broad, so near a great river its way is as true to the
+ * picture with a point every few metres as with one every few centimetres, of which there would
+ * be a hundred thousand.
+ */
+export function broadWay(l: DrawnLine, win: Box, step: number, whole = false): Run[] | null {
+  return wayOf(l, win, bendGap(l, step), whole, step);
+}
+/** How far apart the points of a line may lie to leave its windings by far less than `step`. */
+export const bendGap = (l: DrawnLine, step: number) => (step < l.width / 2 ? Math.sqrt((step * l.width) / 2) : step);
 
 /**
  * A line laid beside a run, `aside` from it (below nought: on its other side). On the inner side of
@@ -230,7 +243,7 @@ export interface OnLine {
 
 /** The nearest point of a line to a point. */
 export function nearestOn(l: DrawnLine, x: number, y: number, gap: number, within: number): OnLine | null {
-  const runs = wayOf(l, { x0: x - within, y0: y - within, x1: x + within, y1: y + within }, gap);
+  const runs = broadWay(l, { x0: x - within, y0: y - within, x1: x + within, y1: y + within }, gap);
   let best: OnLine | null = null;
   for (const run of runs ?? [])
     for (let k = 0; k < run.pts.length - 1; k++) {

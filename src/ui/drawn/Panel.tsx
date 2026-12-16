@@ -1,5 +1,6 @@
 import { Download, ImagePlus, Pencil, Plus, Trash2 } from 'lucide-react';
 import { removeBiome } from '../../editor/drawn/edit';
+import { isLandform } from '../../model/drawn/landforms';
 import { session } from '../../editor/drawn/session';
 import { useSay } from '../../i18n/drawn';
 import { BIOME_SHELVES } from '../../model/drawn/biomes';
@@ -135,7 +136,8 @@ function DrawingsLibrary() {
   const name = useArtName();
   const { hand, setHand, notify } = useDrawn();
   useDrawn((s) => s.packs);
-  const roles = Object.entries(session.pack.list?.roles ?? {});
+  // (craters are dug with slopes, and put by with them)
+  const roles = Object.entries(session.pack.list?.roles ?? {}).filter(([id]) => !isLandform(id));
   const groups = [
     { id: 'places', title: say('Places') },
     { id: 'plants', title: say('Plants') },

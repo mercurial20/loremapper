@@ -1,5 +1,5 @@
 import type { Box, DrawnDoc, DrawnLine, Pt } from '../../model/drawn/types';
-import { wayOf } from '../../model/drawn/lines';
+import { broadWay } from '../../model/drawn/lines';
 import { aroundDoc, nearestTurn } from '../../model/drawn/around';
 import { seenDoc } from '../../model/drawn/seen';
 import type { Territory } from '../../model/territory';
@@ -668,7 +668,7 @@ export class Stage {
     const [x0, y0] = this.toMap(0, 0);
     const [x1, y1] = this.toMap(this.size.w, this.size.h);
     ctx.beginPath();
-    for (const r of wayOf(l, { x0, y0, x1, y1 }, 5 * this.cam.mpp) ?? []) r.pts.forEach((p, i) => (i ? ctx.lineTo(...this.toScreen(...p)) : ctx.moveTo(...this.toScreen(...p))));
+    for (const r of broadWay(l, { x0, y0, x1, y1 }, 5 * this.cam.mpp) ?? []) r.pts.forEach((p, i) => (i ? ctx.lineTo(...this.toScreen(...p)) : ctx.moveTo(...this.toScreen(...p))));
   }
 
   /** The outline of a thing on the screen, css pixels: for picking it and for showing that it is picked. */

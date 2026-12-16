@@ -41,6 +41,8 @@ export interface World {
   strewn?: { art: string; count: number; size: number }[];
   /** Every part of it has a biome of its own, whatever the climate. */
   patches?: string[];
+  /** Not offered for now. */
+  putBy?: boolean;
 }
 
 const EARTH: World['ground'] = [
@@ -55,7 +57,7 @@ const EARTH: World['ground'] = [
 const EARTHEN: Pick<World, 'shores' | 'rock' | 'mountains'> = { shores: { cliff: 'cliffs', beach: 'beach', cool: 'shingle' }, rock: 'rocky', mountains: ['peak', 'mountain'] };
 
 export const WORLDS: World[] = [
-  { id: 'earth', name: W_('Like the Earth'), about: W_('Woods, steppes, deserts and ice, each in its own climate.'), art: ['broadleaf', 'mountain', 'conifer'], texture: 'grass', best: { shape: 'continents', climate: 'belts' }, ground: EARTH, ...EARTHEN },
+  { id: 'earth', name: W_('Like the Earth'), about: W_('Woods, steppes, deserts and ice, each in its own climate.'), art: ['broadleaf', 'mountain', 'conifer'], texture: 'grass', best: { shape: 'part', climate: 'belts' }, ground: EARTH, ...EARTHEN },
   {
     id: 'islands',
     name: W_('Southern seas'),
@@ -84,6 +86,7 @@ export const WORLDS: World[] = [
   },
   {
     id: 'meteors',
+    putBy: true,
     name: W_('Planet of meteors'),
     about: W_('Dust beaten by stones from the sky: craters of every size, some of them lakes, some full of crystals.'),
     art: ['crater', 'rock', 'crystal'],
@@ -170,7 +173,6 @@ export const WORLDS: World[] = [
     shores: { cliff: 'basalt', beach: 'shingle', cool: 'shingle' },
     rock: 'rocky',
     mountains: ['mountain', 'mountain'],
-    craters: { count: 9, largest: 0.06, water: 0.4, holds: 'lava' },
     spots: [{ biome: 'meadow', count: 5, size: 5, near: 'water' }],
     strewn: [{ art: 'ruins', count: 34, size: 1 }, { art: 'battle', count: 6, size: 0.7 }],
   },
@@ -186,5 +188,8 @@ export const WORLDS: World[] = [
     patches: ['jungle', 'snow', 'lava', 'meadow', 'fungus', 'dunes', 'crystal', 'spruce', 'autumn', 'blossom', 'swamp', 'savanna', 'ice', 'birch', 'salt', 'burnt', 'olive', 'taiga', 'dust', 'wood'],
   },
 ];
+
+/** The worlds a new map may be of. */
+export const OFFERED = WORLDS.filter((w) => !w.putBy);
 
 export const worldOf = (id: WorldId): World => WORLDS.find((w) => w.id === id) ?? WORLDS[0];

@@ -446,6 +446,13 @@ uses two small analytics services and a counter, only so we can see whether the 
   | a land was settled | how many places (1–9, 10–29, 30 or more), how densely, its people and faith, whether the work was stopped |
   | a thing was marked secret or no longer, or covered with fog | what kind of thing (realm, line, map symbol, name, or several) |
   | the lists of hidden and secret things were used (once per visit for each) | which: show, show all, go to |
+  | a drawn map was made, generated or generated anew | planet or flat sheet, its size (world, continent, country, region, valley), generated, clean or traced; the kind of world and shape of land from the fixed lists, whether its settlements were built |
+  | a drawn map was opened, edited (once per visit each) or read in from a file | — |
+  | a tool or a style of the drawn maps was used (once per visit for each) | its name |
+  | a drawn map was exported | image or project; for the master or for the players, and whether it had anything marked secret |
+  | a picture or a biome of your own was added to a drawn map | a drawing, a texture or a picture to trace; the biome made or changed (never its name or the picture) |
+  | a settlement of a drawn map was planned | the step (sites asked for, ground drawn, another plan, given up, built, removed), what it is and a town's size |
+  | generating, exporting or creating a drawn map failed | which of the three |
   | *What's new* was shown, closed, or one of its buttons pressed | which card or button |
   | generating, exporting, importing or settling failed | which of the four (never the error message) |
 

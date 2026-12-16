@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyPatch, changeOf } from './changes';
-import { coverField, groundField, readField, type Lattice } from './fields';
-import { wayOf, nearestOn } from './lines';
+import { clearField, coverField, groundField, readField, type Lattice } from './fields';
+import { broadWay, nearestOn, wayOf } from './lines';
 import { emptyDrawn, meets, type DrawnDoc, type DrawnLine, type Stamp } from './types';
 
 const doc = (p: Partial<DrawnDoc> = {}): DrawnDoc => ({ ...emptyDrawn('test', 10000, 8000), ...p });
@@ -47,6 +47,38 @@ describe('the ground of a drawn map', () => {
     const share = (d: DrawnDoc) => coverField(d, g, () => 0.2).share.reduce((s, f) => s + readField(f, g, 5000, 4000), 0);
     expect(share(doc({ cover: [lay] }))).toBeGreaterThan(0.95);
     expect(share(doc({ cover: [lay, { ...lay, id: 'd', biome: null }] }))).toBeLessThan(0.05);
+  });
+});
+
+describe('a great river from near by', () => {
+  const river: DrawnLine = { id: 'r', kind: 'river', width: 2500, wind: 0.5, pts: [[0, 20000], [15000, 26000], [30000, 18000], [60000, 30000]] };
+  const way = broadWay(river, { x0: 0, y0: 0, x1: 60000, y1: 40000 }, 1);
+  const bank = (): [number, number] => {
+    const run = way![0];
+    const k = run.pts.length >> 1;
+    const [a, b] = [run.pts[k - 1], run.pts[k + 1]];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    return [run.pts[k][0] - ((b[1] - a[1]) / l) * 1250, run.pts[k][1] + ((b[0] - a[0]) / l) * 1250];
+  };
+  const [x, y] = bank();
+  const win = { x0: x - 10, y0: y - 10, x1: x + 10, y1: y + 10 };
+
+  it('is told by few points, and in the same place as by many', () => {
+    const few = broadWay(river, win, 0.1)!;
+    expect(few.reduce((s, r) => s + r.pts.length, 0)).toBeLessThan(6000);
+    const g = grid(x - 10, y - 10, 0.5, 41);
+    const away = (runs: { pts: [number, number][] }[]) => clearField(g, 50, runs.map((r) => ({ pts: r.pts, half: () => 1250 })));
+    const [a, b] = [away(few), away(wayOf(river, win, 1)!)];
+    for (let k = 0; k < a.length; k++) expect(Math.abs(a[k] - b[k])).toBeLessThan(0.1);
+  });
+  it('lies as far from each point when only the stretches near by are asked', () => {
+    const g = grid(x - 10, y - 10, 0.5, 41);
+    const { pts, t } = broadWay(river, win, 0.5)![0];
+    const half = (i: number) => 300 + 950 * t[i];
+    const all = clearField(g, 50, [{ pts, half }]);
+    // (so short a line is asked whole)
+    const each = clearField(g, 50, pts.slice(1).map((p, i) => ({ pts: [pts[i], p], half: (k: number) => half(i + k) })));
+    expect([...all]).toEqual([...each]);
   });
 });
 

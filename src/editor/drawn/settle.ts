@@ -1,3 +1,4 @@
+import { track } from '../../analytics';
 import { uid } from '../../core/math';
 import { say } from '../../i18n/drawn';
 import { groundField } from '../../model/drawn/fields';
@@ -95,6 +96,9 @@ function next(p: DrawnPlace): Settled {
   return { ...wish, id: id(), seed: Math.floor(Math.random() * 1e6) };
 }
 
+/** A step on the way to a settlement, counted. */
+const count = (action: 'sites' | 'ground' | 'another_plan' | 'cancel' | 'build' | 'remove', of: Pick<PlaceWish, 'what' | 'size'>) => track('drawn_settlement', { action, what: of.what, ...(of.what === 'town' ? { size: of.size } : {}) });
+
 /** Asks the planner; null: something else was asked since, or the place was left. */
 async function ask(place: DrawnPlace, one: Settled, kind: 'plan' | 'sites', text: string) {
   const { doc } = S();
@@ -112,6 +116,7 @@ export async function offerSites() {
   const p = here();
   if (!p) return;
   const { anew } = S();
+  count('sites', S().wish);
   S().setTool('select');
   S().set({ pick: null, anew });
   S().setBuild({ picked: [], plot: null });
@@ -175,7 +180,9 @@ export function anotherPlan() {
   const { trial } = S();
   const had = trial?.plans[trial.at];
   const p = here();
-  if (had && p) void lay(placeOf(p, had), { ...had.one, seed: trial!.plans[trial!.plans.length - 1].one.seed + 1 }, { add: true, look: false });
+  if (!had || !p) return;
+  count('another_plan', had.one);
+  void lay(placeOf(p, had), { ...had.one, seed: trial!.plans[trial!.plans.length - 1].one.seed + 1 }, { add: true, look: false });
 }
 /** The place as it is, with the frame its plan has (ground drawn past the frame makes it wider). */
 const placeOf = (p: DrawnPlace, { place: q }: Plan): DrawnPlace => ({ ...p, x: q.x, y: q.y, w: q.w, h: q.h });
@@ -212,6 +219,7 @@ export function keepPlan() {
   const place = { ...plan.place, name: p.name, symbol: p.symbol, sign: p.sign, mark: p.mark };
   apply(trial.anew ? say('Laid out anew') : say('A settlement built'), (d) => withPlan(d, { ...plan, place }));
   set({ trial: null, sketch: null, sites: null, anew: null });
+  count('build', plan.one);
   S().notify(say('{name} is built: {n} buildings. Any of them can be changed by hand.', { name: place.name, n: place.buildings.filter(isOf(plan.one.id)).length }));
 }
 
@@ -220,8 +228,17 @@ export function dropPlan() {
   S().set({ trial: null, sketch: null, sites: null, anew: null, busy: null, line: null });
 }
 
+/** The user gives up what was being planned. */
+export function giveUp() {
+  const { trial, wish } = S();
+  count('cancel', trial?.plans[trial.at]?.one ?? wish);
+  dropPlan();
+}
+
 /** One of a place's settlements taken away, with the villages of its country. */
 export function removeSettled(place: string, id: string) {
+  const one = S().doc?.places[place]?.settled.find((s) => s.id === id);
+  if (one) count('remove', one);
   S().apply(say('Settlement removed'), (d) => withoutSettled(d, place, id));
   S().setBuild({ picked: [], plot: null });
 }
@@ -305,6 +322,7 @@ export function dropOutline() {
 export function planSketch() {
   const { sketch, wish, doc } = S();
   if (!sketch || !doc || !drawnAny(sketch)) return;
+  count('ground', wish);
   const { kind: _kind, ...ground }: { kind: DrawKind } & Territory = sketch;
   const marks = [ground.centre, ground.citadel, ground.harbour].filter((p): p is Pt => !!p);
   let box: Box | null = null;

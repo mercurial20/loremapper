@@ -1,4 +1,5 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
+import { track } from '../../analytics';
 import { assetLibrary } from '../../assets/library';
 import { flatMap } from '../../core/planet';
 import { say } from '../../i18n/drawn';
@@ -6,7 +7,7 @@ import { emptyDrawn, type DrawnDoc } from '../../model/drawn/types';
 import { emptyDocument } from '../../model/types';
 import { normalizeMeta } from '../../persistence/serialization';
 import { setSetting } from '../../persistence/db';
-import { adoptDrawn, putDrawnAsset, readDrawn, saveDrawn, type DrawnAsset } from '../../persistence/drawnMaps';
+import { adoptDrawn, putDrawnAsset, readDrawn, saveFresh, type DrawnAsset } from '../../persistence/drawnMaps';
 import { putProjectRecord } from '../../persistence/projects';
 import { TerrainModel } from '../../terrain/TerrainModel';
 import { useDrawn } from '../../store/drawn';
@@ -31,7 +32,7 @@ export async function createDrawn(o: { name: string; w: number; h: number; plane
     doc.underlay = { asset: a.id, w, h: w / a.aspect, x: (o.w - w) / 2, y: (o.h - w / a.aspect) / 2, opacity: 0.5, visible: true, locked: true, inExport: false };
     await putDrawnAsset(a);
   }
-  await saveDrawn(doc);
+  await saveFresh(doc, o.picture ? 'trace' : 'blank');
   return doc.id;
 }
 
@@ -75,6 +76,7 @@ export async function exportDrawnFile() {
     list.assets.push({ ...a, file, mime: blob.type });
   }
   z['drawn.json'] = strToU8(JSON.stringify(list));
+  track('drawn_exported', { format: 'project' });
   downloadBlob(new Blob([zipSync(z, { level: 6 }) as BlobPart], { type: 'application/zip' }), `${safeFileName(doc.name)}.loredraw`);
 }
 
@@ -92,5 +94,6 @@ export async function importDrawnFile(f: Blob): Promise<string> {
   return adoptDrawn(
     doc,
     list.assets.flatMap(({ file, mime, ...a }) => (files[file] ? [{ ...a, map: doc.id, blob: new Blob([files[file] as BlobPart], { type: mime }) }] : [])),
+    'imported',
   );
 }

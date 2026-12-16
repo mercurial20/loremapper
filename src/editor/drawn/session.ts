@@ -1,5 +1,6 @@
+import { track } from '../../analytics';
 import { say } from '../../i18n/drawn';
-import { deleteDrawn, loadDrawn, putDrawnAsset, saveDrawn, type DrawnAsset } from '../../persistence/drawnMaps';
+import { deleteDrawn, loadDrawn, noLongerFresh, putDrawnAsset, saveDrawn, type DrawnAsset } from '../../persistence/drawnMaps';
 import type { Box, DrawnDoc, DrawnPlace, Settled, Underlay } from '../../model/drawn/types';
 import { aroundDoc } from '../../model/drawn/around';
 import { seenDoc } from '../../model/drawn/seen';
@@ -8,6 +9,7 @@ import { paintNames } from '../../render/drawn/names';
 import { Stage } from '../../render/drawn/Stage';
 import { DRAWN_STYLES } from '../../render/drawn/styles';
 import { useDrawn } from '../../store/drawn';
+import { countOpened } from './counted';
 import type { PlanAnswer, PlanAsk } from './plan.worker';
 
 /*
@@ -46,6 +48,8 @@ class DrawnSession {
     const stage = new Stage(canvas, this.pack);
     this.stage = stage;
     useDrawn.getState().open(had.doc);
+    countOpened(had.doc, had.fresh);
+    if (had.fresh) await noLongerFresh(id);
     await this.pack.load(had.doc.view.style);
     for (const a of had.assets) await this.take(a);
     if (this.stage !== stage) return true;
@@ -59,7 +63,10 @@ class DrawnSession {
       last = s.doc;
       if (before.view.style !== s.doc.view.style) void this.pack.dress(s.doc.view.style).then(() => this.stage?.scene.dress());
       if (before.underlay?.asset !== s.doc.underlay?.asset) void this.readUnderlay();
-      if (!s.before) this.schedule();
+      if (before.view.style !== s.doc.view.style) track('drawn_style_changed', { style: s.doc.view.style });
+      if (s.before) return;
+      track('drawn_first_edit');
+      this.schedule();
     });
     window.addEventListener('beforeunload', this.leaving);
     document.addEventListener('visibilitychange', this.leaving);
@@ -144,6 +151,7 @@ class DrawnSession {
     const a: DrawnAsset = { id: crypto.randomUUID(), map: doc.id, kind, name, blob, aspect: size.w / size.h, flat };
     await putDrawnAsset(a);
     await this.take(a);
+    track('drawn_picture', { as: kind });
     if (kind !== 'underlay') {
       this.stage?.scene.dress([`user:${a.id}`]);
       useDrawn.setState((s) => ({ packs: s.packs + 1 }));

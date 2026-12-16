@@ -23,6 +23,9 @@ const ACROSS = 256;
 const DOWN = 8;
 const SMALL = 128;
 
+/** A drawing seen no longer ago than this keeps its place, milliseconds. */
+const KEPT_MS = 1500;
+
 export class Drawings {
   private gl: GL;
   private pack: Pack;
@@ -38,7 +41,7 @@ export class Drawings {
   private data = new Float32Array(ACROSS * 2 * DOWN * 4);
   readonly table: WebGLTexture;
   private making = false;
-  private wanted = new Map<string, { id: number; tier: number }>();
+  private wanted = new Map<string, { id: number; tier: number; since: number }>();
   /** When the table was begun, milliseconds: times are told to the card from here. */
   readonly since = performance.now();
 
@@ -145,13 +148,18 @@ export class Drawings {
       const at = this.data[id * 8 + (k ? 4 : 2)];
       if (at >= 0) t.seen[at] = now;
       else {
+        const key = `${id}/${k}`;
+        if (now < (this.noRoom.get(key) ?? 0)) return;
         all = false;
-        this.wanted.set(`${id}/${k}`, { id, tier: k });
+        if (!this.wanted.has(key)) this.wanted.set(key, { id, tier: k, since: now });
       }
     });
     if (!all) this.make();
     return all;
   }
+
+  /** Drawings there was no place for among those in view, and until when they are not asked for again. */
+  private noRoom = new Map<string, number>();
 
   private make() {
     if (this.making || !this.wanted.size) return;
@@ -168,7 +176,22 @@ export class Drawings {
       let at = t.held.length < t.count ? t.held.length : -1;
       if (at < 0) {
         const oldest = t.seen.reduce((a, v, i) => (v < t.seen[a] ? i : a), 0);
-        if (now - t.seen[oldest] > 1500) at = oldest;
+        if (now - t.seen[oldest] > KEPT_MS) at = oldest;
+        else if (now - next.since < KEPT_MS * 1.5) {
+          // (all places are taken, by drawings that may have just left the view: it is looked again when they have aged)
+          this.wanted.set(key, next);
+          this.making = true;
+          setTimeout(() => {
+            this.making = false;
+            this.changed();
+            this.make();
+          }, 250);
+          return;
+        } else {
+          // (they are all in view: it stays as it is for a while)
+          this.noRoom.set(key, now + 4000);
+          this.changed();
+        }
       }
       if (at >= 0) {
         const was = t.held[at];

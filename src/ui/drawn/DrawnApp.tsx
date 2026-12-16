@@ -4,7 +4,7 @@ import { formatArea, formatLength, KM_PER_MI } from '../../core/units';
 import { duplicateBuilt, nudge, removeBuilt, turnInHand } from '../../editor/drawn/build';
 import { duplicatePicked, nudgePicked, pickEverything, removePicked, turnPicked } from '../../editor/drawn/edit';
 import { session } from '../../editor/drawn/session';
-import { dropPlan, leavePlace, sketchGround } from '../../editor/drawn/settle';
+import { giveUp, leavePlace, sketchGround } from '../../editor/drawn/settle';
 import { useSay } from '../../i18n/drawn';
 import { BIOME_PACK } from '../../model/drawn/biomes';
 import { DRAWN_STYLES } from '../../render/drawn/styles';
@@ -24,7 +24,7 @@ import { Inspector } from './Inspector';
 import { Panel, Rail } from './Panel';
 import { PlaceBar } from './PlaceBar';
 import { PlanetView } from './PlanetView';
-import { TOOL_DEFS } from './toolDefs';
+import { OFFERED_TOOLS, TOOL_DEFS } from './toolDefs';
 
 /** The page of a drawn map: the same bars and panels as a world's map has, with what a drawing needs in them. */
 
@@ -180,7 +180,7 @@ function Notice() {
   ) : null;
 }
 
-const BY_KEY = Object.fromEntries(Object.values(TOOL_DEFS).map((d) => [`Key${d.key}`, d.id])) as Record<string, DrawnTool>;
+const BY_KEY = Object.fromEntries(OFFERED_TOOLS.map((d) => [`Key${d.key}`, d.id])) as Record<string, DrawnTool>;
 
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 /** The keys that turn what is picked or in hand, and by how many degrees; with Shift. The same as a world's map has. */
@@ -236,7 +236,7 @@ function useKeys() {
         // (one thing at a time: the line being drawn, then the plan or its ground, then what is picked)
         if (s.line || s.frame || s.measure) s.set({ line: null, frame: null, measure: null });
         else if (s.sketch) sketchGround(false);
-        else if (s.trial || s.sites || s.busy) dropPlan();
+        else if (s.trial || s.sites || s.busy) giveUp();
         else if (!toolNow().escape?.()) {
           if (s.pick) s.set({ pick: null, group: null });
           else if (s.inside) leavePlace();

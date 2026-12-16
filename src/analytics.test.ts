@@ -1,4 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
+import { DRAWN_STYLES } from './render/drawn/styles';
+import { DRAWN_TASK_TOOLS } from './store/drawn';
+import { SCALES } from './terrain/drawn/scale';
+import { SHAPES } from './terrain/drawn/wish';
+import { WORLDS } from './terrain/drawn/worlds';
 import { analyticsAllowed, cleanProps, createTracker, OFFICIAL_SITE, scrub, type ProductEvent } from './analytics';
 
 const env = { prod: true, token: 'phc_test', host: 'https://us.i.posthog.com' };
@@ -164,5 +169,18 @@ describe('event counting', () => {
     }));
     expect(() => throwing('map_exported')).not.toThrow();
     await flush();
+  });
+});
+
+describe('what is counted of drawn maps', () => {
+  it('knows every world, shape, size, tool and style there is', () => {
+    for (const { id } of WORLDS) expect(cleanProps('drawn_generated', { world: id })).toEqual({ world: id });
+    for (const { id } of SHAPES) expect(cleanProps('drawn_generated', { shape: id })).toEqual({ shape: id });
+    for (const { id } of SCALES) expect(cleanProps('drawn_created', { size: id })).toEqual({ size: id });
+    for (const tool of Object.values(DRAWN_TASK_TOOLS).flat()) expect(cleanProps('drawn_tool_used', { tool })).toEqual({ tool });
+    for (const style of Object.keys(DRAWN_STYLES)) expect(cleanProps('drawn_style_changed', { style })).toEqual({ style });
+  });
+  it('tells nothing of the map itself', () => {
+    expect(cleanProps('drawn_generated', { world: 'My secret world', seed: 7, name: 'Isteraria' })).toEqual({ world: 'other' });
   });
 });

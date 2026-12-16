@@ -1,6 +1,6 @@
 import { Castle, ChevronsDown, Compass, Droplets, Eraser, Eye, Flag, Hand, House, Image, LandPlot, Map, Mountain, MousePointer2, Paintbrush, Route, Ruler, Stamp, Trees, Type, Waves, type LucideIcon } from 'lucide-react';
 import { W_ } from '../../i18n/drawn';
-import type { DrawnTask, DrawnTool } from '../../store/drawn';
+import { DRAWN_TASK_TOOLS, type DrawnTask, type DrawnTool } from '../../store/drawn';
 
 export interface Def<T> {
   id: T;
@@ -30,6 +30,8 @@ export const TOOL_DEFS: Record<DrawnTool, Def<DrawnTool> & { key: string }> = {
 };
 
 export const UNIVERSAL: DrawnTool[] = ['select', 'pan', 'erase', 'measure'];
+/** The tools that may be taken up: those of every task, and of some task. */
+export const OFFERED_TOOLS = Object.values(TOOL_DEFS).filter((d) => UNIVERSAL.includes(d.id) || Object.values(DRAWN_TASK_TOOLS).some((t) => t.includes(d.id)));
 
 export const TASK_DEFS: Def<DrawnTask>[] = [
   { id: 'land', icon: Map, name: W_('Land'), help: W_('Land and water with a brush, mountains as drawings.') },

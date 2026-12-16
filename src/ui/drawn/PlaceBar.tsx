@@ -1,6 +1,6 @@
 import { Check, ChevronLeft, ChevronRight, House, LogIn, LogOut, MapPin, Pencil, Shuffle, SquareDashed, Undo2, Wand2, X } from 'lucide-react';
 import { useEffect } from 'react';
-import { anotherPlan, askFor, drawnSizeOf, dropOutline, dropPlan, enterPlace, keepPlan, leavePlace, offerSites, planSketch, sketchGround, sketchKind, tryAt, turnPlan } from '../../editor/drawn/settle';
+import { anotherPlan, askFor, drawnSizeOf, dropOutline, enterPlace, giveUp, keepPlan, leavePlace, offerSites, planSketch, sketchGround, sketchKind, tryAt, turnPlan } from '../../editor/drawn/settle';
 import { useSay, W_ } from '../../i18n/drawn';
 import { isOf } from '../../model/drawn/places';
 import type { PlaceWish } from '../../model/drawn/types';
@@ -145,7 +145,7 @@ export function PlaceBar() {
         <button className="btn small" onClick={() => sketchGround(true)} title={say('Draw by hand where it is built, where its fields, its middle, its harbour and its wall are')}>
           <Pencil size={13} /> {say('Draw its ground')}
         </button>
-        <button className="btn small" onClick={dropPlan} title="Esc">
+        <button className="btn small" onClick={giveUp} title="Esc">
           {say('Cancel')}
         </button>
       </div>
@@ -180,7 +180,7 @@ export function PlaceBar() {
           {say('Another place')}
         </button>
       )}
-      <button className="btn small" onClick={dropPlan} title="Esc">
+      <button className="btn small" onClick={giveUp} title="Esc">
         {say('Cancel')}
       </button>
       <span className="site-pick-own">{say('or click another place on the map')}</span>

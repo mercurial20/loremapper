@@ -1,5 +1,5 @@
 import { bridgesOf, type Bridge } from '../../model/drawn/bridges';
-import { beside, wayOf, type Run } from '../../model/drawn/lines';
+import { beside, broadWay, type Run } from '../../model/drawn/lines';
 import type { Box, DrawnDoc, DrawnLine, Pt } from '../../model/drawn/types';
 import type { Art, Texture } from './art';
 import { drawBridge, offBridges } from './bridge';
@@ -47,13 +47,13 @@ export function paintBuilt(win: Window, needs: PaintNeeds): OffscreenCanvas | nu
   for (const l of all) {
     // (a street is seen once it is a line among houses; a road of the country is a row of dashes until it is broad)
     if (l.kind !== 'road' || l.width * perM < (l.place ? 0.35 : 1.4)) continue;
-    const runs = wayOf(l, wide, 3 * css);
+    const runs = broadWay(l, wide, 3 * css);
     if (!runs) continue;
     const half = l.width / 2 / mpp;
     const bridges = half >= BROAD * u ? bridgesOf(doc, l, wide) : [];
     strips.push({ line: l, runs: offBridges(runs, bridges), half, bridges });
   }
-  const realms = doc.view.borders ? all.flatMap((l) => (l.kind === 'border' && l.closed ? [{ l, runs: wayOf(l, wide, 3 * css, true) }] : [])).filter((r) => r.runs) : [];
+  const realms = doc.view.borders ? all.flatMap((l) => (l.kind === 'border' && l.closed ? [{ l, runs: broadWay(l, wide, 3 * css, true) }] : [])).filter((r) => r.runs) : [];
   if (!places.length && !strips.length && !realms.length) return null;
 
   const canvas = new OffscreenCanvas(w, h);

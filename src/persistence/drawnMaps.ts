@@ -20,12 +20,17 @@ export interface DrawnAsset {
   flat: boolean;
 }
 
+/** How a map that was not opened yet came to be. */
+export type FreshMap = 'generate' | 'blank' | 'trace' | 'imported';
+
 interface DrawnRecord {
   id: string;
   name: string;
   updatedAt: number;
   doc: DrawnDoc;
   thumb?: Blob;
+  /** Told until the map is first opened. */
+  fresh?: FreshMap;
 }
 
 export type DrawnSummary = Omit<DrawnRecord, 'doc'>;
@@ -58,11 +63,22 @@ export function readDrawn(raw: DrawnDoc): DrawnDoc {
   return raw.format < 4 ? readLandforms(read) : read;
 }
 
-export async function loadDrawn(id: string): Promise<{ doc: DrawnDoc; assets: DrawnAsset[] } | null> {
+export async function loadDrawn(id: string): Promise<{ doc: DrawnDoc; assets: DrawnAsset[]; fresh?: FreshMap } | null> {
   const d = await db();
   const r = await d.get('maps', id);
   if (!r) return null;
-  return { doc: readDrawn(r.doc), assets: await d.getAllFromIndex('assets', 'map', id) };
+  return { doc: readDrawn(r.doc), assets: await d.getAllFromIndex('assets', 'map', id), fresh: r.fresh };
+}
+
+/** A map made but not opened yet. */
+export async function saveFresh(doc: DrawnDoc, fresh?: FreshMap) {
+  await (await db()).put('maps', { id: doc.id, name: doc.name, updatedAt: Date.now(), doc, fresh });
+}
+/** It is opened now. */
+export async function noLongerFresh(id: string) {
+  const d = await db();
+  const r = await d.get('maps', id);
+  if (r?.fresh) await d.put('maps', { ...r, fresh: undefined });
 }
 
 /** `changed` false: only its small picture is new, and it was last edited when it was. */
@@ -96,13 +112,13 @@ export async function duplicateDrawn(id: string, name: string): Promise<string |
 }
 
 /** Stores a map from elsewhere as a new one: it and its pictures get ids of their own. */
-export async function adoptDrawn(doc: DrawnDoc, assets: DrawnAsset[]): Promise<string> {
+export async function adoptDrawn(doc: DrawnDoc, assets: DrawnAsset[], fresh?: FreshMap): Promise<string> {
   const id = crypto.randomUUID();
   const renamed = new Map(assets.map((a) => [a.id, crypto.randomUUID()]));
   // (pictures are named within the map by `user:<id>` and, the trace picture, by the id alone)
   let text = JSON.stringify({ ...doc, id });
   for (const [a, b] of renamed) text = text.replaceAll(a, b);
-  await saveDrawn(JSON.parse(text) as DrawnDoc);
+  await saveFresh(JSON.parse(text) as DrawnDoc, fresh);
   for (const a of assets) await putDrawnAsset({ ...a, id: renamed.get(a.id)!, map: id });
   return id;
 }

@@ -2,7 +2,7 @@ import { hash2 } from '../../core/math';
 import { BARE, STRAND, underfoot } from '../../model/drawn/biomes';
 import { clearField, noise, paintedFields, readField, riverHalf, type CoverField, type Lattice } from '../../model/drawn/fields';
 import { bridgesOf } from '../../model/drawn/bridges';
-import { wayOf } from '../../model/drawn/lines';
+import { broadWay } from '../../model/drawn/lines';
 import { meets, type BiomePlant, type Box, type DrawnBiome, type DrawnDoc } from '../../model/drawn/types';
 import { footed, gladeOf, placesIn, RIVER_CUT, softly, thinWoods, yardsOf } from './field';
 import type { Bound } from './plots';
@@ -143,7 +143,7 @@ function soilOf(doc: DrawnDoc, s: Sort, level: number, box: Box): Soil {
   for (const id in doc.lines) {
     const l = doc.lines[id];
     if (l.kind === 'border' || l.kind === 'route' || (l.place && l.width / css < 0.35)) continue;
-    for (const r of wayOf(l, wide, 3 * css) ?? []) taken.push({ pts: r.pts, half: l.kind === 'slope' ? () => Math.min(l.width * 0.35, 40 * css) : l.kind === 'river' ? (i) => Math.max(riverHalf(l, r.t[i]), 0.8 * css) + 3 * css : () => Math.max(l.width / 2 + 2, (l.place ? 1 : 4) * css) });
+    for (const r of broadWay(l, wide, 3 * css) ?? []) taken.push({ pts: r.pts, half: l.kind === 'slope' ? () => Math.min(l.width * 0.35, 40 * css) : l.kind === 'river' ? (i) => Math.max(riverHalf(l, r.t[i]), 0.8 * css) + 3 * css : () => Math.max(l.width / 2 + 2, (l.place ? 1 : 4) * css) });
   }
   for (const id in doc.stamps) {
     const t = doc.stamps[id];
