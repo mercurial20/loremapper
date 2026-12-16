@@ -112,7 +112,7 @@ const SCHEMA = {
   biome_made: { action: ['made', 'changed'] },
   // (a lake, a sea, an island or a land taken as one thing: named, taken away, painted with a biome)
   region_changed: { what: ['water', 'land'], action: ['name', 'remove', 'biome'] },
-  whats_new: { action: ['shown', 'close', 'ideas', 'real', 'cities', 'peopled', 'shores', 'marks', 'straight', 'places', 'fields', 'walls', 'group', 'ground', 'snap', 'secrets', 'settle', 'towns', 'peoples', 'steads', 'land', 'workspace', 'realms', 'areas', 'roads'] },
+  whats_new: { action: ['shown', 'close', 'ideas', 'drawn', 'drawnWorlds', 'drawnStreets', 'drawnOwn', 'real', 'cities', 'peopled', 'shores', 'marks', 'straight', 'places', 'fields', 'walls', 'group', 'ground', 'snap', 'secrets', 'settle', 'towns', 'peoples', 'steads', 'land', 'workspace', 'realms', 'areas', 'roads'] },
 } as const;
 
 /** What every event may carry: which kind of map it is of, a world's, modelled with heights, or a drawn one, painted by hand. */

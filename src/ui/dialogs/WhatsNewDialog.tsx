@@ -20,7 +20,7 @@ import { Modal } from './Modal';
 
 interface News {
   /** What the card is about; "Try it" takes its user there (see `tryIt`). */
-  id: 'real' | 'cities' | 'peopled' | 'shores' | 'marks' | 'straight' | 'places' | 'fields' | 'walls' | 'group' | 'ground' | 'snap' | 'secrets' | 'settle' | 'towns' | 'peoples' | 'steads' | 'land' | 'workspace' | 'realms' | 'areas' | 'roads';
+  id: 'drawn' | 'drawnWorlds' | 'drawnStreets' | 'drawnOwn' | 'real' | 'cities' | 'peopled' | 'shores' | 'marks' | 'straight' | 'places' | 'fields' | 'walls' | 'group' | 'ground' | 'snap' | 'secrets' | 'settle' | 'towns' | 'peoples' | 'steads' | 'land' | 'workspace' | 'realms' | 'areas' | 'roads';
   title: string;
   text: string;
   image: string;
@@ -32,19 +32,61 @@ interface News {
 /** What the latest release has brought (NEWS_SINCE), at the head of the dialog. */
 const LATEST: News[] = [
   {
-    id: 'real',
-    title: N_('Maps of the real world'),
+    id: 'drawn',
+    title: N_('Drawn maps'),
     text: N_(
-      'Begin with a region of the real Earth: Europe, the Mediterranean, the Caucasus, the Levant, Central, East and Southeast Asia, India, Oceania, Africa or the Americas. Heights, seas, rivers and named summits are in their true places; there are no towns or borders, so the history is yours. New map → Real world.',
+      'A second kind of map, painted by hand. Lay land, seas and forests with a brush, set mountains, ships and monsters as drawings, draw rivers, roads and realms, or have the whole map generated and change what you like. There are no heights, and nothing is simulated: the map is what you draw. New map → Drawn map.',
     ),
-    image: 'whats-new/real.jpg',
+    image: 'whats-new/drawn.jpg',
     alpha: true,
     chief: true,
+  },
+  {
+    id: 'drawnWorlds',
+    title: N_('Ten kinds of drawn worlds'),
+    text: N_(
+      'Like the Earth, islands, volcanoes, ice, deserts, jungles, giant mushrooms, crystals, ashes or a patchwork of all. From a valley to a whole planet that turns as a ball, with rivers, realms, roads and settlements. Do not like it? Generate it anew.',
+    ),
+    image: 'whats-new/drawn-worlds.jpg',
+    alpha: true,
+  },
+  {
+    id: 'drawnStreets',
+    title: N_('From the planet down to the streets'),
+    text: N_(
+      'Zoom in on a drawn map and it is drawn anew for every scale, down to the houses on a market square. Towns, villages and castles are generated as on the other maps, with walls, harbours and fields, and may be built house by house.',
+    ),
+    image: 'whats-new/drawn-streets.jpg',
+    alpha: true,
+  },
+  {
+    id: 'drawnOwn',
+    title: N_('Your own biomes and drawings'),
+    text: N_(
+      'Make a biome with its own ground, colour and trees, and bring in your own pictures. Or trace: put a snapshot of one of your worlds, or any picture, under the sheet and draw over it. Secrets, fog of war and a map for the players work here too.',
+    ),
+    image: 'whats-new/drawn-own.jpg',
+    alpha: true,
   },
 ];
 
 /** The releases before that one, the latest first: their cards stay, each release's under its own heading. */
 const BEFORE: { in: string; news: News[] }[] = [
+  {
+    in: '1.5.5',
+    news: [
+      {
+        id: 'real',
+        title: N_('Maps of the real world'),
+        text: N_(
+          'Begin with a region of the real Earth: Europe, the Mediterranean, the Caucasus, the Levant, Central, East and Southeast Asia, India, Oceania, Africa or the Americas. Heights, seas, rivers and named summits are in their true places; there are no towns or borders, so the history is yours. New map → Real world.',
+        ),
+        image: 'whats-new/real.jpg',
+        alpha: true,
+        chief: true,
+      },
+    ],
+  },
   {
     in: '1.5.4',
     news: [
@@ -264,8 +306,8 @@ export function WhatsNewDialog() {
     void setSetting(ANNOUNCEMENT_KEY, ANNOUNCEMENT);
     track('whats_new', { action: n.id });
     const st = useEditor.getState();
-    // (a map of the real world begins in the New map dialog, the real land is offered in the Generate dialog; the rest are a task's tools)
-    set({ dialog: n.id === 'real' ? 'newProject' : n.id === 'land' || n.id === 'peopled' ? 'generate' : null });
+    // (a drawn map and a map of the real world begin in the New map dialog, the real land is offered in the Generate dialog; the rest are a task's tools)
+    set({ dialog: n.id === 'real' || n.id.startsWith('drawn') ? 'newProject' : n.id === 'land' || n.id === 'peopled' ? 'generate' : null });
     if (n.id === 'workspace') st.set({ task: 'world', taskPanelOpen: true });
     else if (n.id === 'realms') st.setTool('territory');
     else if (n.id === 'areas') {

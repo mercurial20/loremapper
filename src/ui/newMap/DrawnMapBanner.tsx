@@ -32,6 +32,7 @@ export function DrawnMapBanner({ onClick }: { onClick: () => void }) {
       <span className="start-banner-text">
         <b>
           <Brush size={18} /> {say('Drawn map')}
+          <span className="alpha-badge static">{t('alpha')}</span>
           {fresh && <em>{t('New')}</em>}
         </b>
         <small>{say('Paint a world with a brush, or let one be generated: lands, forests, mountains and towns as drawings, from a whole planet down to the streets.')}</small>

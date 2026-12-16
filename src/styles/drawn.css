@@ -38,6 +38,7 @@
 .drawn .topbar:is([data-fit='3'], [data-fit='4'], [data-fit='5']) .dm-saved,
 .drawn .topbar:is([data-fit='4'], [data-fit='5']) .dm-mode,
 .drawn .topbar:is([data-fit='4'], [data-fit='5']) .chip span,
+.drawn .topbar[data-fit='5'] .stage,
 .drawn .topbar[data-fit='5'] .btn.primary span {
   display: none;
 }

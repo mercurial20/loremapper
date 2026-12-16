@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.6-alpha.1] — 2026-12-17
+
+### Added
+
+- **Drawn maps, a second kind of map (alpha).** *New map → Drawn map* begins a map painted by hand. Land and water are laid with a brush, and so are some thirty biomes, each wood with its own trees; mountains, ships, ruins and monsters are drawings; rivers, roads, borders and sea routes are lines. There are no heights and nothing is simulated: the map is what is drawn. Worlds and drawn maps stand in one list, each with a mark of its kind, and neither is turned into the other.
+- **Drawn worlds, generated.** Ten kinds of them: like the Earth, islands, volcanoes, frozen, desert, jungle, giant mushrooms, crystals, ashes, and a patchwork of all. What comes out goes by the size chosen, from a valley to a world, with coasts of beaches and cliffs, rivers, realms, roads and settlements. An open map can be generated anew.
+- **A drawn planet.** Its sheet meets itself in the west and the east, one draws over the seam, and from afar it is a ball.
+- **A drawn map down to the streets.** Near or far, the map is drawn anew for the scale, with nothing blurred: from afar a town is a mark, then a shape of its own, then streets, houses, gardens and fields seen from aside. Settlements are laid out with the same choices as on the other maps, their plan shown before it is built, their ground drawn by hand if one likes, and then changed house by house.
+- **Rivers and roads that meet, on drawn maps.** A river is led to the lake, the sea or the river it comes near; a road finds its way round water and over bridges and enters a town by its gates. <kbd>Alt</kbd> draws freely.
+- **Your own biomes and drawings.** A biome of one's own has its ground, colour and trees; pictures and textures may be brought in; three styles of map are offered. A picture, or a snapshot of a world, is put under the sheet to be traced.
+- **Secrets, fog of war and a map for the players, on drawn maps.** The fog is painted or wiped away with a brush, as dense and as soft as one likes, or covers the whole map at once. *See through fog* and *Player view* are in the top bar. *Export → The map is for* saves a picture for the master or for the players.
+
+### Changed
+
+- **The counts of what is done in the app say which kind of map it was**, a world or a drawn one. As before, they hold no names, no texts and no maps; the README lists them all.
+
 ## [1.5.5-alpha.3] — 2026-12-11
 
 ### Added

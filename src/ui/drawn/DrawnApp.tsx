@@ -13,6 +13,7 @@ import { DRAWN_STYLES } from '../../render/drawn/styles';
 import type { DrawnStyleId } from '../../model/drawn/types';
 import { useDrawn, type DrawnTool } from '../../store/drawn';
 import { useEditor } from '../../store/editorStore';
+import { APP_VERSION } from '../../version';
 import { resizeHand, toolNow } from '../../tools/drawn/tools';
 import '../../styles/drawn.css';
 import { ErrorBoundary } from '../ErrorBoundary';
@@ -48,6 +49,9 @@ function TopBar() {
       <div className="brand">
         <CompassRose size={26} />
         <span>Loremapper</span>
+        <em className="stage" title={`v${APP_VERSION}`}>
+          alpha
+        </em>
         <em className="dm-mode" title={say('A prototype: what is drawn is kept, but much may still change')}>
           {say('Drawn map')}
         </em>

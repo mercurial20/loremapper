@@ -10,7 +10,7 @@ A free fantasy map editor that runs in your browser.<br/>
 Sculpt real terrain, paint forests and deserts, draw rivers, roads and borders,<br/>
 drop in castles and dragons, and hide the unexplored under fog of war.
 
-[![Version](https://img.shields.io/badge/version-1.4.0--alpha.1-e6a94f)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.5.6--alpha.1-e6a94f)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-3f8f5a)](LICENSE)
 [![Try it online](https://img.shields.io/badge/try%20it-online-e6a94f?logo=github)](https://mercurial20.github.io/loremapper/)
 [![Self-hosted](https://img.shields.io/badge/self--hosted-docker%20compose%20up-2f5d9a)](#b-docker)
@@ -318,6 +318,20 @@ overlay, a latitude/longitude grid, peak markers and coastal ripples.
 | **Planet map** | A whole round world: an equirectangular map that wraps east–west, with poles, latitude and longitude. **View → Repeat map horizontally** shows it once instead of repeating it sideways; the planet itself stays continuous. |
 | **Flat map** | A rectangle of fixed size with the same scale everywhere: a kingdom, a region, a continent. No poles or wrapping; distances and areas are plain plane measurements. Every tool works on it. The generator builds continents, rivers and climates on it too, with a **Climate** zone from tropical to polar. |
 
+### Drawn maps (alpha)
+
+A second kind of map, painted by hand: *New map → Drawn map*. It has no heights and simulates nothing; the map is what you draw.
+
+| | |
+|---|---|
+| **A brush and drawings** | Lay land, water and some thirty biomes with a brush, each wood with its own trees. Set mountains, ships, ruins and monsters as drawings, and draw rivers, roads, borders and sea routes as lines that meet. |
+| **Or a world generated** | Ten kinds of worlds, from one like the Earth to mushrooms and crystals, from a valley to a whole planet, with rivers, realms, roads and settlements. An open map can be generated anew. |
+| **Down to the streets** | The map is drawn anew for every scale. Towns, villages and castles are laid out as on the other maps, and can be built by hand. |
+| **Your own art** | Biomes of your own with their ground, colour and trees, your own pictures, and three styles. Put a picture, or a snapshot of one of your worlds, under the sheet and trace it. |
+| **For game masters** | Secrets, fog of war, and a picture saved for the players. |
+
+A drawn map and a world are not turned into each other: only a picture of one goes under the other. A drawn map is saved as a `.loredraw` file.
+
 ### Metric or imperial
 
 The **km / mi** switch in the top bar changes every measurement, and the choice is remembered:
@@ -388,6 +402,7 @@ You can name it there and write the name on the map as a normal label. **Lands &
 | **Map image** | PNG up to 12,288 px wide: current view or whole planet, complete or revealed-only; planets also in Equal Earth, Mollweide, Mercator, globe, polar azimuthal or Gott double-sided projections | ✗ |
 | **Heightmap** | 16- or 8-bit greyscale PNG of the elevation, for game engines and 3D tools | ✗ |
 | **Editable project** | A `.loremap` file with everything, including your custom images | ✓ |
+| **Editable drawn map** | A `.loredraw` file with the drawn map, its biomes and your pictures | ✓ |
 
 </td>
 </tr>
