@@ -308,6 +308,7 @@ export class Stage {
       this.lastDoc = doc;
       this.scene.show(doc);
     }
+    if (whole) this.scene.pick(s.region, whole, { x0, y0, x1: x0 + W * px, y1: y0 + H * px }, cam.mpp);
     const soft = this.scene.draw({ x0, y0, mpp: px, w: W, h: H, u: dpr, east: this.gone }, t0);
     if (!doc || !this.scene.ready) return;
     const going = this.naming(t0);
@@ -451,16 +452,6 @@ export class Stage {
       ctx.beginPath();
       ctx.rect(x, y, (b.x1 - b.x0) / this.cam.mpp, (b.y1 - b.y0) / this.cam.mpp);
     };
-    if (s.region) {
-      ctx.beginPath();
-      for (const ring of s.region.rings) {
-        ring.forEach((p, i) => (i ? ctx.lineTo(...this.toScreen(...p)) : ctx.moveTo(...this.toScreen(...p))));
-        ctx.closePath();
-      }
-      ctx.fillStyle = 'rgba(226,182,92,.16)';
-      ctx.fill('evenodd');
-      both(1.6);
-    }
     const picked = picksOf(s);
     if (s.over) {
       if (s.over.kind === 'line') {

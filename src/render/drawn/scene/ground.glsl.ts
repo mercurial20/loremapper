@@ -78,6 +78,14 @@ uniform vec4 uShadeO1; uniform vec2 uShadeS1; uniform float uShadeQ1;
 uniform vec4 uShadeO2; uniform vec2 uShadeS2; uniform float uShadeQ2;
 uniform vec4 uFineO; uniform vec2 uFineS; uniform float uFineQ;
 uniform vec4 uRagO; uniform vec2 uRagS; uniform float uRagQ;
+// the picked land (1) or water (-1), 0 for none: its points on two lattices, the near one finer (see PickedShore.ts)
+uniform float uPicked;
+uniform sampler2D uPickedFar;
+uniform sampler2D uPickedNear;
+uniform vec4 uPickedFarAt;
+uniform vec4 uPickedNearAt;
+uniform float uPickedFarTurn;
+uniform float uPickedNearTurn;
 out vec4 color;
 ${NOISE}
 vec2 px;
@@ -91,6 +99,24 @@ vec3 grain(int row) {
   // (two pictures laid over one another are paler than either: the light and dark of them are given back)
   vec3 m = texelFetch(uTable, ivec2(4, row), 0).rgb;
   return clamp(m + (c - m) / sqrt(q * q + (1. - q) * (1. - q)), 0., 1.);
+}
+vec2 pickedIn(vec4 at, float turn) {
+  vec2 p = at.xy + px * at.zw;
+  return vec2(turn > 0. ? p.x - turn * floor(p.x / turn) : p.x, p.y);
+}
+bool within(vec2 p) { return p.x >= 0. && p.y >= 0. && p.x <= 1. && p.y <= 1.; }
+// the picked region over the ground: a breath of gold on it, and its shore lit on the very line the shore is drawn by
+vec3 picked(vec3 c, float d) {
+  vec2 near = pickedIn(uPickedNearAt, uPickedNearTurn);
+  vec2 far = pickedIn(uPickedFarAt, uPickedFarTurn);
+  vec2 m = within(near) ? texture(uPickedNear, near).rg : within(far) ? texture(uPickedFar, far).rg : vec2(0.);
+  float mine = smoothstep(.35, .55, m.r);
+  if (mine <= 0.) return c;
+  if (d * uPicked > 0.) c = mix(c, vec3(.886, .714, .361), .16 * mine);
+  float shore = mine * smoothstep(.1, .4, m.g);
+  float e = abs(d);
+  c = mix(c, vec3(.078, .055, .031), clamp((1.9 - e) * uU + .5, 0., 1.) * .65 * shore);
+  return mix(c, vec3(.886, .714, .361), clamp((.95 - e) * uU + .5, 0., 1.) * shore);
 }
 vec3 biomes(vec3 c, vec2 at, float layer, float rag) {
   vec3 uv = vec3((at * ${(points - 1).toFixed(1)} + .5) / ${points.toFixed(1)}, layer);
@@ -152,6 +178,7 @@ void main() {
   float e = abs(d);
   float t = uPen * (.82 + .42 * fine);
   c = mix(c, uInk, clamp((t - e) * uU + .5, 0., 1.) * .94);
+  if (uPicked != 0.) c = picked(c, d);
   color = vec4(c, 1.);
 }
 `;

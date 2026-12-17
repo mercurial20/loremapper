@@ -1,4 +1,5 @@
 import { changeOf } from '../../../model/drawn/changes';
+import type { Region } from '../../../model/drawn/regions';
 import type { Box, DrawnDoc } from '../../../model/drawn/types';
 import type { Pack } from '../pack';
 import { DRAWN_STYLES } from '../styles';
@@ -84,7 +85,7 @@ export class Scene {
     const { gl } = this;
     const noise = noiseTexture(gl);
     const drawings = new Drawings(gl, this.pack, () => this.changed());
-    return { ground: new GroundLayer(gl, noise), lines: new LineLayer(gl), built: new BuiltLayer(gl, (w) => void this.greater(w)), drawings, growth: new GrowthLayer(gl, drawings) };
+    return { ground: new GroundLayer(gl, noise, () => this.changed()), lines: new LineLayer(gl), built: new BuiltLayer(gl, (w) => void this.greater(w)), drawings, growth: new GrowthLayer(gl, drawings) };
   }
 
   private lost = (e: Event) => e.preventDefault();
@@ -101,6 +102,7 @@ export class Scene {
   destroy() {
     this.gone = true;
     this.crew.destroy();
+    this.kit.ground.picked.destroy();
     this.canvas.removeEventListener('webglcontextlost', this.lost);
     this.canvas.removeEventListener('webglcontextrestored', this.restored);
     // (the card gives back what the page no longer draws with only when told to)
@@ -160,6 +162,11 @@ export class Scene {
     growth.stale(boxes, this.crew);
     lines.rev++;
     this.changed();
+  }
+
+  /** The region picked on the map (`doc`: the map it was found on), and the part of the map in view. */
+  pick(region: Region | null, doc: DrawnDoc, view: Box, css: number) {
+    if (!this.gl.isContextLost()) this.kit.ground.picked.look(region, doc, view, css);
   }
 
   /** Draws a view on the canvas. True: something is still going over, another frame is wanted. */
@@ -236,7 +243,7 @@ export class Scene {
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      kit.ground.draw(look.ground, v, doc, style, now);
+      kit.ground.draw(look.ground, v, doc, style, now, !instant);
       kit.lines.draw(look.lines, v, doc, style, look.ground.coarsest(now));
       kit.built.draw(look.built, v, now);
       all = kit.growth.draw(look.growth, v, style, box, now);

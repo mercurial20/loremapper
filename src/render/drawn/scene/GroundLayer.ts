@@ -10,6 +10,7 @@ import { partOf } from './Cells';
 import type { Crew, Job } from './Crew';
 import { cssMpp, hold, program, rows, smooth, wrap, wrapped, type GL, type Program, type View } from './gl';
 import { GROUND_VERTEX, groundFragment } from './ground.glsl';
+import { PickedShore } from './PickedShore';
 import { Pieces } from './Pieces';
 
 /*
@@ -49,6 +50,8 @@ export function noiseTexture(gl: GL): WebGLTexture {
 
 export class GroundLayer {
   readonly pieces: Pieces<FieldPiece>;
+  /** The picked region, whose shore is lit. */
+  readonly picked: PickedShore;
   private free: number[] = Array.from({ length: LAYERS }, (_, i) => LAYERS - 1 - i);
   private gl: GL;
   private p: Program;
@@ -69,8 +72,10 @@ export class GroundLayer {
   private cells = new Float32Array(0);
   private tableData = new Float32Array(5 * ROWS * 4);
 
-  constructor(gl: GL, noise: WebGLTexture) {
+  /** `changed`: the picture is to be drawn again. */
+  constructor(gl: GL, noise: WebGLTexture, changed: () => void) {
     this.gl = gl;
+    this.picked = new PickedShore(gl, changed);
     this.noise = noise;
     this.p = program(gl, GROUND_VERTEX, groundFragment(FIELD_POINTS));
     this.quads = rows(gl, this.p, [['aRect', 4], ['aPartA', 4], ['aPartB', 4], ['aMix', 1]], true);
@@ -200,7 +205,8 @@ export class GroundLayer {
     return true;
   }
 
-  draw(cells: Cells<FieldPiece>, v: View, doc: DrawnDoc, style: DrawnStyle, now: number) {
+  /** `lit`: with the picked region's shore lit (a picture to be saved is without). */
+  draw(cells: Cells<FieldPiece>, v: View, doc: DrawnDoc, style: DrawnStyle, now: number, lit: boolean) {
     const { gl, p } = this;
     if (!this.grain || cells.level === null) return;
     const css = cssMpp(v);
@@ -224,6 +230,7 @@ export class GroundLayer {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quads.buffer);
     gl.bufferData(gl.ARRAY_BUFFER, out.subarray(0, n * STRIDE), gl.STREAM_DRAW);
     this.tell(v, css, doc, style);
+    this.picked.light(p, v, doc, lit);
     hold(gl, p, 'uDeep', 0, gl.TEXTURE_2D_ARRAY, this.deep);
     for (let k = 0; k < BIOMES_TOLD / 4; k++) hold(gl, p, `uShare${k}`, 8 + k, gl.TEXTURE_2D_ARRAY, this.share[k] ?? this.share[0]);
     gl.uniform1i(p.at('uTold'), this.share.length * 4);

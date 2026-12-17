@@ -1,6 +1,6 @@
-import { aroundDoc } from './around';
 import { groundField, type Lattice } from './fields';
 import { outlines, ringArea } from './outlines';
+import { bareGround, groundRound, maskOf, type RegionMask } from './regionMask';
 import { boxOf, type Box, type DrawnDoc, type Pt } from './types';
 
 /*
@@ -26,6 +26,9 @@ export interface Region {
   heart: Pt;
   /** How finely the shores were told, metres. */
   step: number;
+  water: boolean;
+  /** Its points, for its shore to be lit where the map draws it. */
+  own: RegionMask;
 }
 
 const POINTS = 220;
@@ -34,7 +37,7 @@ export function regionAt(doc: DrawnDoc, x: number, y: number, step: number): Reg
   // (a planet has no west and east side: what goes over the seam is one)
   const round = doc.kind === 'planet';
   if ((!round && (x < 0 || x > doc.w)) || y < 0 || y > doc.h) return null;
-  const bare: DrawnDoc = { ...aroundDoc(doc), lines: {} };
+  const bare = bareGround(doc);
   const whole = Math.max(doc.w, doc.h) / (POINTS - 4);
   // ---- how far it goes: a window about the point, twice as broad each time until all of it is inside
   let s = Math.min(whole, step);
@@ -71,6 +74,8 @@ export function regionAt(doc: DrawnDoc, x: number, y: number, step: number): Reg
     rings,
     heart: heartOf(found),
     step: g.step,
+    water,
+    own: maskOf(g, found.mask, found.f, water),
   };
 }
 
@@ -84,23 +89,6 @@ interface Spread {
   open: boolean;
   edge: boolean;
   box: Box;
-}
-
-/** The ground of a window that may reach over a planet's seam: each turn of it is asked for the columns that lie in it. */
-function groundRound(doc: DrawnDoc, g: Lattice, reach: number): Float32Array {
-  const needs = { reach, riverFrom: Infinity };
-  if (doc.kind !== 'planet' || (g.x0 >= 0 && g.x0 + (g.nx - 1) * g.step <= doc.w)) return groundField(doc, g, needs);
-  const out = new Float32Array(g.nx * g.ny);
-  for (let i = 0; i < g.nx; ) {
-    const by = Math.floor((g.x0 + i * g.step) / doc.w) * doc.w;
-    let e = i + 1;
-    while (e < g.nx && g.x0 + e * g.step < by + doc.w) e++;
-    const part: Lattice = { ...g, x0: g.x0 + i * g.step - by, nx: e - i };
-    const f = groundField(doc, part, needs);
-    for (let j = 0; j < g.ny; j++) out.set(f.subarray(j * part.nx, (j + 1) * part.nx), j * g.nx + i);
-    i = e;
-  }
-  return out;
 }
 
 function spread(doc: DrawnDoc, g: Lattice, x: number, y: number): Spread | null {
