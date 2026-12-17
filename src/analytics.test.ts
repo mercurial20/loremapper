@@ -5,7 +5,7 @@ import { DRAWN_TASK_TOOLS } from './store/drawn';
 import { SCALES } from './terrain/drawn/scale';
 import { SHAPES } from './terrain/drawn/wish';
 import { WORLDS } from './terrain/drawn/worlds';
-import { analyticsAllowed, cleanProps, createTracker, OFFICIAL_SITE, scrub, type ProductEvent } from './analytics';
+import { fenceOfKind, analyticsAllowed, cleanProps, createTracker, OFFICIAL_SITE, scrub, type ProductEvent } from './analytics';
 
 const env = { prod: true, token: 'phc_test', host: 'https://us.i.posthog.com' };
 const site = { hostname: OFFICIAL_SITE.hostname, pathname: OFFICIAL_SITE.path };
@@ -97,6 +97,7 @@ describe('event properties', () => {
     expect(cleanProps('settlement_plan', { action: 'mark', mark: 'citadel', x: 12, y: 40 })).toEqual({ action: 'mark', mark: 'citadel' });
     expect(cleanProps('road_drawn', { snap: 'end', kind: 'own', lay: 'straight', id: 'path-1', length: 248 })).toEqual({ snap: 'end', kind: 'own', lay: 'straight' });
     expect(cleanProps('snap_switched', { what: 'buildings', to: 'off' })).toEqual({ what: 'buildings', to: 'off' });
+    expect(cleanProps('building_edit', { action: 'fence', fence: fenceOfKind('fence-hedge'), id: 'bld-1' })).toEqual({ action: 'fence', fence: 'hedge' });
     expect(cleanProps('river_drawn', { follow: 'on', carve: 'off', into: 'river', name: 'Arn' })).toEqual({ follow: 'on', carve: 'off', into: 'river' });
     expect(cleanProps('select_built', { what: 'plot', id: 'h-3' })).toEqual({ what: 'plot' });
     // (a generator's world peopled and one of its towns built: how many realms, what size, never their names)

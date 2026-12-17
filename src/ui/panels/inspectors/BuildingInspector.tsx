@@ -5,7 +5,7 @@ import { track } from '../../../analytics';
 import { groundOf, nameSettlement } from '../../../editor/buildings';
 import { duplicatePicked, patchPicked, pickedBuildings, removePicked, type Picked } from '../../../editor/buildingPick';
 import { rebuildSettlement, removeSettlement, wholeOf } from '../../../editor/settlements';
-import { kindOf, shapeOf, type BuildingShape } from '../../../model/buildings';
+import { retyped, shapeOf, type BuildingShape } from '../../../model/buildings';
 import { namesOf } from '../../../model/settlements';
 import { useDoc } from '../../../store/docStore';
 import { useEditor } from '../../../store/editorStore';
@@ -23,8 +23,8 @@ export function usePicked(): { all: Picked[]; mine: Picked | null; many: boolean
 
 /** A kind of the pack given to the buildings picked: its own size, storeys, roof and figure; the turn and the tone stay. */
 export function retypePicked(cur: BuildingShape, id: string) {
-  const k = kindOf(id);
-  if (k) patchPicked({ ...k.shape, figure: k.shape.figure, rot: cur.rot, tone: cur.tone, kind: id === 'house' ? undefined : id }, 'kind');
+  const patch = retyped(cur, id);
+  if (patch) patchPicked(patch, 'kind');
 }
 
 /**
@@ -71,14 +71,14 @@ export function PickedHead({ where, retype, onRetype }: { where: 'tool' | 'selec
         </button>
       </div>
       {/* (the settlement the building is of, as a whole: taken away or made anew at a stroke) */}
-      {whole && whole.buildings.length >= 3 && (
+      {whole && whole.count >= 3 && (
         <div className="field settlement-whole">
-          <span>{t('Its settlement: {n} buildings', { n: whole.buildings.length })}</span>
+          <span>{t('Its settlement: {n} buildings', { n: whole.count })}</span>
           <div className="row">
             <button type="button" className="btn small" onClick={() => (track('settlement_changed', { action: 'rebuild' }), void rebuildSettlement(whole))} title={t('The settlement is taken away and another is planned where it stood: its plan is shown, to build or to give up (undo brings the old one back)')}>
               <RefreshCw size={13} /> {t('Build anew')}
             </button>
-            <button type="button" className="btn small danger" onClick={() => confirm(t('Remove this settlement: its {n} buildings, their plots, its fields and its streets? One step of undo brings it back.', { n: whole.buildings.length })) && (track('settlement_changed', { action: 'remove' }), removeSettlement(whole))} title={t('Take the whole settlement away')}>
+            <button type="button" className="btn small danger" onClick={() => confirm(t('Remove this settlement: its {n} buildings, their plots, its fields and its streets? One step of undo brings it back.', { n: whole.count })) && (track('settlement_changed', { action: 'remove' }), removeSettlement(whole))} title={t('Take the whole settlement away')}>
               <Trash2 size={13} /> {t('Remove settlement')}
             </button>
           </div>

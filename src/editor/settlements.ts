@@ -1,5 +1,5 @@
 import { t } from '../i18n';
-import { buildingsOf, withBuildings, type Building } from '../model/buildings';
+import { buildingsOf, isFence, withBuildings, type Building } from '../model/buildings';
 import { plotsOf, withPlots } from '../model/plots';
 import { namesOf, settlementsOf, withName, type Settlement } from '../model/settlements';
 import { openGroundOf, steadOf } from '../model/steads';
@@ -22,6 +22,8 @@ export interface Whole {
   area: string;
   settlement: Settlement;
   buildings: string[];
+  /** How many of them are buildings, and not fences. */
+  count: number;
   plots: string[];
   paths: string[];
 }
@@ -54,7 +56,7 @@ export function wholeOf(areaId: string, buildingId: string): Whole | null {
     if (path.kind !== 'road') continue;
     if (path.settlement ? sets.has(path.settlement) : path.id.startsWith('v-') && path.points.every((q) => far(q[0], q[1], settlement) < settlement.reachM + 90)) paths.push(path.id);
   }
-  return { area: areaId, settlement, buildings: [...mine], plots, paths };
+  return { area: areaId, settlement, buildings: [...mine], count: [...mine].filter((id) => bs[id] && !isFence(bs[id])).length, plots, paths };
 }
 
 /**
@@ -96,7 +98,7 @@ export async function removeSettlement(w: Whole): Promise<void> {
 export async function rebuildSettlement(w: Whole): Promise<void> {
   // (what stands alone is built anew as what it is: a farm as a farm, two camps as two camps; see model/steads.ts)
   const all = buildingsOf(useDoc.getState().doc.areas[w.area]);
-  const stead = steadOf(w.buildings.map((id) => all[id]).filter(Boolean));
+  const stead = steadOf(w.buildings.map((id) => all[id]).filter((b) => b && !isFence(b)));
   const town = !stead && (w.settlement.size === 'town' || w.settlement.size === 'city');
   if (town) useEditor.getState().set({ townSize: w.settlement.count > 1500 ? 'metropolis' : w.settlement.count > 700 ? 'city' : 'town' });
   const at: [number, number] = stead ? [stead.x, stead.y] : [w.settlement.x, w.settlement.y];

@@ -1,22 +1,15 @@
 import { planOf, type Plot, type PlotUse } from '../model/plots';
-import { COVER_TONES, ROOF_PITCH, corners, eavesM, onFigure, outline, partsOf, roofFaces, roofRiseM, toWorld, type Building, type RoofCover, type Scale } from '../model/buildings';
+import { COVER_TONES, ROOF_PITCH, corners, eavesM, isFence, isFenceGate, onFigure, outline, partsOf, roofFaces, roofRiseM, toWorld, type Building, type RoofCover, type Scale } from '../model/buildings';
+import { fan, tintOf, type ColourMesh } from './colourMesh';
+import { fenceMesh } from './fenceGeometry';
+
+export type { ColourMesh } from './colourMesh';
 
 /*
  * Buildings as they are drawn from above: for each, the dark line of its eaves, the faces of its
  * roof lit and shaded by the way each faces the sun, and its shadow on the ground. All as plain
  * triangles with a colour to a corner, so that a town is one mesh.
  */
-
-/** Triangles with a colour to each corner: positions in the world's cells (x, y), colours (r, g, b, a, not multiplied by a). */
-export interface ColourMesh {
-  pos: number[];
-  col: number[];
-  idx: number[];
-  /** To each corner, what the surface there is patterned with: metres along the eaves, metres down the slope, and the pattern (0: none; see PATTERN). */
-  pat?: number[];
-  /** To each corner of a plot's ground: the plot's sides, metres, and a number of its own. */
-  ext?: number[];
-}
 
 /** Whence the sun shines: a unit vector towards it, east, south and up (from the north-west, as the map's relief is lit). */
 const SUN: [number, number, number] = (() => {
@@ -54,23 +47,6 @@ const COVER: Record<RoofCover, [number, number, number][]> = {
 };
 /** The pattern each roofing is drawn with close up (see the fragment shader of BuildingLayer): courses of tile, streaks of thatch, and so on; cloth has none. */
 export const PATTERN: Record<RoofCover, number> = { tile: 1, thatch: 2, slate: 3, shingle: 4, turf: 5, canvas: 0, clay: 0, plaster: 0, glaze: 0, felt: 0 };
-
-/** A number in 0 … 1 told by a building's id: each has a tint of its own, the same every time. */
-function tintOf(id: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
-  return ((h >>> 0) % 1000) / 999;
-}
-
-function fan(mesh: ColourMesh, pts: [number, number][], rgba: [number, number, number, number], pat?: [number, number, number][]) {
-  const base = mesh.pos.length / 2;
-  pts.forEach(([x, y], i) => {
-    mesh.pos.push(x, y);
-    mesh.col.push(rgba[0], rgba[1], rgba[2], rgba[3]);
-    if (mesh.pat) mesh.pat.push(...(pat ? pat[i] : [0, 0, 0]));
-  });
-  for (let i = 1; i + 1 < pts.length; i++) mesh.idx.push(base, base + i, base + i + 1);
-}
 
 /** The convex hull of points, round it. */
 function hull(pts: [number, number][]): [number, number][] {
@@ -209,7 +185,12 @@ function unwhole(roofs: ColourMesh, shadows: ColourMesh, whole: Building, b: Bui
 export function buildingMeshes(buildings: Iterable<Building>, scale: (b: Building) => Scale): { roofs: ColourMesh; shadows: ColourMesh } {
   const roofs: ColourMesh = { pos: [], col: [], idx: [], pat: [] };
   const shadows: ColourMesh = { pos: [], col: [], idx: [] };
-  for (const whole of buildings) {
+  const list = [...buildings];
+  // (the fences first: where one comes to a house it goes in under the eaves)
+  // (a gate after them, for its posts stand over the ends of the fence it is in)
+  for (const gates of [false, true]) for (const b of list) if (isFence(b) && isFenceGate(b) === gates) fenceMesh(roofs, shadows, b, scale(b), shadowOf(b, scale(b)));
+  for (const whole of list) {
+    if (isFence(whole)) continue;
     const s = scale(whole);
     const tint = 0.95 + 0.1 * tintOf(whole.id);
     // (a building of several parts: the lower parts first, so a tower stands over a nave)
@@ -287,6 +268,8 @@ const WALL_KINDS: ReadonlySet<string> = new Set(['wall', 'tower', 'roundtower', 
 export function massMeshes(buildings: Iterable<Building>, scale: (b: Building) => Scale): ColourMesh {
   const mesh: ColourMesh = { pos: [], col: [], idx: [] };
   for (const b of buildings) {
+    // (a fence is too thin to be seen from there)
+    if (isFence(b)) continue;
     const s = scale(b);
     const wall = WALL_KINDS.has(b.kind ?? '');
     const base = COVER[b.cover][(b.tone ?? 0) % COVER_TONES];

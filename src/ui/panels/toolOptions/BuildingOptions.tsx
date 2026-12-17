@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { groundOf } from '../../../editor/buildings';
 import { patchPicked } from '../../../editor/buildingPick';
-import { kindOf, type BuildingShape } from '../../../model/buildings';
+import { isFence, isFenceGate, kindOf, type BuildingShape } from '../../../model/buildings';
 import { setSnap, useEditor } from '../../../store/editorStore';
 import { track } from '../../../analytics';
 import { Fold, Hint, Segmented, Toggle } from '../../controls/controls';
@@ -11,6 +11,7 @@ import { PickedHead, retypePicked, usePicked } from '../inspectors/BuildingInspe
 import { BuildingPack } from './BuildingPack';
 import { BuildingShapeFolds } from './BuildingShapeFolds';
 import { PlotOptions } from './PlotOptions';
+import { FenceOptions } from './SnapToggles';
 
 /**
  * The Building tool's settings: the shape of a building (its length along the ridge, its depth,
@@ -36,6 +37,7 @@ export function BuildingOptions() {
   const inHand = useEditor((s) => s.buildingInHand);
   const wallTowers = useEditor((s) => s.wallTowers);
   const snap = useEditor((s) => s.snap.buildings);
+  const snapFences = useEditor((s) => s.snap.fences);
   const set = useEditor((s) => s.set);
   const { mine, many } = usePicked();
   const cur: BuildingShape = mine ? mine.b : shape;
@@ -90,7 +92,7 @@ export function BuildingOptions() {
       {modes}
       {mine ? (
         <PickedHead where="tool" retype={retype} onRetype={(on) => setRetypeFor(on ? mine.b.id : null)} />
-      ) : (
+      ) : inHand && isFence(cur) ? null : (
         <Hint>{inHand ? t('In hand: each click on open ground places one like this, until you press Esc. A click on a building picks it.') : t('Nothing in hand: choose a building below to place it, or click one on the map to pick it.')}</Hint>
       )}
       {/* (a wall in hand: it is laid from corner to corner, see buildingWall.ts) */}
@@ -100,9 +102,12 @@ export function BuildingOptions() {
           <Toggle label={t('A tower at each corner')} checked={wallTowers} onChange={(v) => set({ wallTowers: v })} />
         </>
       )}
+      {!mine && inHand && isFence(cur) && <FenceOptions gate={isFenceGate(cur)} on={snapFences} change={(v) => setSnap('fences', v)} />}
       {/* (the pack: the kind in hand, or the picked one's, is marked; with nothing in hand none) */}
       <BuildingPack marked={mine || inHand ? (cur.kind ?? 'house') : null} onChoose={choose} />
-      {(mine || inHand) && (
+      {/* (a fence is as long as it is laid, and is drawn to what its own switch says) */}
+      {isFence(cur) && (mine || (inHand && isFenceGate(cur))) && <BuildingShapeFolds cur={cur} change={change} ground={null} />}
+      {!isFence(cur) && (mine || inHand) && (
         <>
           <Toggle
             label={t('Snap to roads and neighbours')}

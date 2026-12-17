@@ -133,10 +133,12 @@ interface EditorState {
   plotShape: { w: number; d: number; rot: number; use: PlotUse; crop?: number };
   /**
    * Whether what is put down is drawn to what is near it: a road's point onto a road near it
-   * (`roads`), a building to the road beside it and wall to wall with a neighbour (`buildings`).
+   * (`roads`), a building to the road beside it and wall to wall with a neighbour (`buildings`),
+   * a yard or a garden to a house's wall, another plot or a road (`plots`), a fence to the corners
+   * and sides of houses and yards (`fences`).
    * Alt held does the other way for the while. Remembered in this browser (see setSnap).
    */
-  snap: { roads: boolean; buildings: boolean };
+  snap: { roads: boolean; buildings: boolean; plots: boolean; fences: boolean };
   /** Whether the Building tool, at work on plots, has a plot in hand: a click on open ground lays one. As with a building (see buildingInHand), a use chosen takes one in hand, a plot picked or let go of leaves the hand empty. */
   plotInHand: boolean;
   /** The detail area being worked inside (its relief brushes shape its own grid), if any. */
@@ -301,18 +303,18 @@ function storedPanelHidden(): boolean {
 
 const SNAP_KEY = 'loremapper.snap';
 
-/** Whether roads and buildings are drawn to what is near them, as last set in this browser (both, at first). */
+/** Whether roads, buildings, plots and fences are drawn to what is near them, as last set in this browser (all of them, at first). */
 function storedSnap(): EditorState['snap'] {
   try {
     const kept: unknown = JSON.parse(localStorage.getItem(SNAP_KEY) ?? '{}');
     const k = (kept ?? {}) as Partial<EditorState['snap']>;
-    return { roads: k.roads !== false, buildings: k.buildings !== false };
+    return { roads: k.roads !== false, buildings: k.buildings !== false, plots: k.plots !== false, fences: k.fences !== false };
   } catch {
-    return { roads: true, buildings: true };
+    return { roads: true, buildings: true, plots: true, fences: true };
   }
 }
 
-/** Roads or buildings drawn to what is near them, or not (and the choice remembered in this browser). */
+/** One of them drawn to what is near it, or not (and the choice remembered in this browser). */
 export function setSnap(what: keyof EditorState['snap'], on: boolean) {
   const snap = { ...useEditor.getState().snap, [what]: on };
   useEditor.getState().set({ snap });

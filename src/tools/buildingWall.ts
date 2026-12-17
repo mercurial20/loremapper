@@ -1,10 +1,14 @@
 import { uid } from '../core/math';
-import { kindOf, isWall, type Building } from '../model/buildings';
-import { anchorAt, wallStep, type WallAnchor } from '../model/walls';
+import { kindOf, isFenceRun, isWall, type Building } from '../model/buildings';
+import { fenceAnchor, fenceReach } from '../model/fences';
+import { plotsOf } from '../model/plots';
+import { anchorAt, sameAnchor, wallStep, type WallAnchor } from '../model/walls';
+import { editor } from '../editor/Editor';
 import { allBuildings, changeBuildings, placeAt, refusalText, scaleAt, whyNot } from '../editor/buildings';
-import { track } from '../analytics';
+import { fenceOfKind, track } from '../analytics';
 import { t } from '../i18n';
 import { useEditor } from '../store/editorStore';
+import { snaps } from './reach';
 import type { Gesture, Session } from './session';
 
 /** A press that moves less than this (px) is a click. */
@@ -17,7 +21,9 @@ const CLICK_PX = 5;
  * of a wall, joins the wall to it (Alt: where the pointer is). A drag lays one run, from the
  * press to the release. The wall is done with a click where it last came to, with Enter or with
  * Escape, and of itself when it comes round to where it began. `show`: the ghost of what the
- * next click would lay; `placeFor`: the place a point lies in, made if there is none.
+ * next click would lay. A fence is laid the same way, with no towers: it joins the end of another
+ * fence and, if fences are drawn to what is near them (EditorState.snap), takes hold of the corners
+ * and sides of houses and yards. `placeFor`: the place a point lies in, made if there is none.
  */
 export function wallChain(s: Session, show: (list: Building[] | null, ok: boolean) => void, placeFor: (x: number, y: number) => string | null) {
   /** Where the wall has come to, and where it began; how many corners it has had. */
@@ -26,12 +32,19 @@ export function wallChain(s: Session, show: (list: Building[] | null, ok: boolea
   let corners = 0;
 
   const shape = () => useEditor.getState().buildingShape;
-  const anchor = (x: number, y: number): WallAnchor => (s.alt ? { x, y, joint: null, end: null } : anchorAt(x, y, allBuildings(), scaleAt(y)));
-  const same = (a: WallAnchor, b: WallAnchor) => a.x === b.x && a.y === b.y;
+  function anchor(x: number, y: number): WallAnchor {
+    const free: WallAnchor = { x, y, joint: null, end: null };
+    const sc = scaleAt(y);
+    if (!isFenceRun(shape())) return s.alt ? free : anchorAt(x, y, allBuildings(), sc);
+    const on = useEditor.getState().snap.fences;
+    if (on && s.alt) return free;
+    return fenceAnchor(x, y, allBuildings(), Object.values(plotsOf(placeAt(x, y) ?? undefined)), sc, fenceReach(sc.my / editor.zoom), snaps(on, s.alt));
+  }
+  const towered = () => useEditor.getState().wallTowers && !isFenceRun(shape());
 
   /** What a click at an anchor would lay, and why it may not be laid (null: it may). */
   function next(to: WallAnchor) {
-    const got = wallStep(from!, to, scaleAt(from!.y), shape(), useEditor.getState().wallTowers, corners, () => uid('bld-'));
+    const got = wallStep(from!, to, scaleAt(from!.y), shape(), towered(), corners, () => uid('bld-'));
     if (!got) return null;
     let no: { why: NonNullable<ReturnType<typeof whyNot>>; b: Building } | null = null;
     for (const b of got.made) {
@@ -52,7 +65,7 @@ export function wallChain(s: Session, show: (list: Building[] | null, ok: boolea
     const to = anchor(x, y);
     if (!from) {
       // (not begun: the tower the wall would begin with, where it would stand)
-      const towers = useEditor.getState().wallTowers && !to.joint && !to.end;
+      const towers = towered() && !to.joint && !to.end;
       show(towers ? [{ id: 'ghost', x: to.x, y: to.y, ...kindOf('tower')!.shape, kind: 'tower', rot: shape().rot, cover: shape().cover }] : null, true);
       return;
     }
@@ -78,14 +91,14 @@ export function wallChain(s: Session, show: (list: Building[] | null, ok: boolea
       return;
     }
     if (!placeFor(to.x, to.y) || !got.made.every((b) => placeAt(b.x, b.y))) {
-      st.notify(t('A wall is built in a detail place: this one would run out of it.'), 'error');
+      st.notify(isFenceRun(shape()) ? t('A fence is laid in a detail place: this one would run out of it.') : t('A wall is built in a detail place: this one would run out of it.'), 'error');
       return;
     }
-    changeBuildings(t('Build a wall'), got.made);
-    if (!corners) track('building_edit', { action: 'wall' });
+    changeBuildings(isFenceRun(shape()) ? t('Lay a fence') : t('Build a wall'), got.made);
+    if (!corners) track('building_edit', isFenceRun(shape()) ? { action: 'fence', fence: fenceOfKind(shape().kind) } : { action: 'wall' });
     corners++;
     // (come round to where it began: done)
-    if (began && same(to, began) && corners > 1) return done();
+    if (began && sameAnchor(to, began, scaleAt(to.y)) && corners > 1) return done();
     from = got.next;
   }
 
@@ -117,10 +130,15 @@ export function wallChain(s: Session, show: (list: Building[] | null, ok: boolea
   }
 
   return {
-    /** Whether a wall is in hand: the next building is a length of wall. */
-    active: () => useEditor.getState().buildingMode === 'buildings' && useEditor.getState().buildingInHand && !useEditor.getState().buildingPick.length && isWall(shape()),
+    /** Whether a wall or a fence is in hand: the next building is a length of it. */
+    active: () => useEditor.getState().buildingMode === 'buildings' && useEditor.getState().buildingInHand && !useEditor.getState().buildingPick.length && (isWall(shape()) || isFenceRun(shape())),
     /** Whether a wall is being laid: begun and not done. */
     laying: () => !!from,
+    /** Whether a click at a point would have a fence take hold of something there, and not begin where the pointer is. */
+    takesHold: (x: number, y: number) => {
+      const to = anchor(x, y);
+      return to.x !== x || to.y !== y;
+    },
     hover,
     down,
     done,

@@ -78,13 +78,13 @@ const SCHEMA = {
   settlement_plan: { action: ['offered', 'site_offered', 'site_own', 'site_drawn', 'another_plan', 'another_place', 'build', 'cancel', 'mark'], ground: ['built', 'fields', 'both'], mark: ['centre', 'citadel', 'harbour', 'wall'] },
   settlement_changed: { action: ['remove', 'rebuild'] },
   // (a town drawn by hand with the Building tool: a wall laid from corner to corner (once a wall), a tower or a gatehouse set into a wall, a row drawn out along a stretch of a road, several buildings picked with a frame, moved, taken away, or made again beside themselves; a plot laid by hand)
-  building_edit: { action: ['wall', 'joint', 'row', 'frame', 'group_move', 'group_remove', 'duplicate', 'kind_search', 'kind_recent', 'plot'] },
+  building_edit: { action: ['wall', 'joint', 'row', 'frame', 'group_move', 'group_remove', 'duplicate', 'kind_search', 'kind_recent', 'plot', 'fence', 'gate'], fence: ['rail', 'wattle', 'picket', 'palisade', 'stone', 'hedge'] },
   // (what stands in a place picked with Select, as a road is: a building, a plot, buildings in a frame; once a visit for each)
   select_built: { what: ['building', 'plot', 'frame'] },
   // (a road drawn: which of its ends were put on another road, whether it took the kind of the road it was begun on, and whether it was laid straight from click to click)
   road_drawn: { snap: ['none', 'start', 'end', 'both'], kind: ['own', 'as_joined'], lay: ['curve', 'straight'] },
-  // (roads or buildings no longer drawn to what is near them, or drawn again)
-  snap_switched: { what: ['roads', 'buildings'], to: ['on', 'off'] },
+  // (roads, buildings, plots or fences no longer drawn to what is near them, or drawn again)
+  snap_switched: { what: ['roads', 'buildings', 'plots', 'fences'], to: ['on', 'off'] },
   // (a river drawn: whether it found its way down the land between the points, whether it cut a valley, and where it ended: the sea or a lake, another river, or on land)
   river_drawn: { follow: ['on', 'off'], carve: ['on', 'off'], into: ['water', 'river', 'land'] },
   // (a place entered, and by which way: the offer shown when it is made, a double click on it with Select, its button in the list of places)
@@ -262,3 +262,7 @@ export const track = createTracker(allowed, loadPostHog, () => page);
 
 /** How many realms, as it is counted. */
 export const realmBand = (n: number): '0' | '1' | '2-4' | '5+' => (n === 0 ? '0' : n === 1 ? '1' : n < 5 ? '2-4' : '5+');
+
+type Fence = (typeof SCHEMA.building_edit.fence)[number];
+/** A fence's kind as the events name it: the building pack's own name without what all of them begin with. */
+export const fenceOfKind = (kind?: string): Fence | undefined => SCHEMA.building_edit.fence.find((f) => kind === `fence-${f}`);

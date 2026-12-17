@@ -1,8 +1,10 @@
+import { isFence } from '../../model/buildings';
 import { bridgesOf, type Bridge } from '../../model/drawn/bridges';
 import { beside, broadWay, type Run } from '../../model/drawn/lines';
 import type { Box, DrawnDoc, DrawnLine, Pt } from '../../model/drawn/types';
 import type { Art, Texture } from './art';
 import { drawBridge, offBridges } from './bridge';
+import { standFence } from './fence';
 import { placesIn } from './field';
 import { drawBuilding, lit, tallM, type HouseView } from './house';
 import { joinedWalls } from './joined';
@@ -95,6 +97,10 @@ export function paintBuilt(win: Window, needs: PaintNeeds): OffscreenCanvas | nu
       continue;
     }
     for (const b of joinedWalls(p)) {
+      if (isFence(b)) {
+        standFence(ctx, b, win, style, standing);
+        continue;
+      }
       const r = Math.max(b.w, b.d) / 2;
       const up = tallM(b, hv.rise);
       if (b.x + r + up < box.x0 || b.x - r > box.x1 || b.y + r + 3 < box.y0 || b.y - r - up > box.y1) continue;

@@ -33,4 +33,18 @@ describe('a plot set beside others', () => {
     expect(p.rot).toBeCloseTo(0);
     expect(p.y).toBeCloseTo(13);
   });
+  it('lies against a house’s wall whichever way that is turned, and may have it on its own bound', () => {
+    const house = { ...at(0, 0, 10, 6, 0.75), stands: true };
+    expect(snapPlot(at(-9 * Math.sin(0.75), 9 * Math.cos(0.75), 12, 10), [house], [], s, 3).rot % (Math.PI / 2)).toBeCloseTo(0.75);
+    // the house within the yard, near its northern bound
+    const yard = snapPlot(at(0.5, 6, 20, 20), [{ ...house, rot: 0 }], [], s, 3);
+    expect([yard.x, yard.y]).toEqual([0, 7]);
+    // another yard there does not draw it so
+    expect(snapPlot(at(0.5, 6, 20, 20), [at(0, 0, 10, 6)], [], s, 3).y).toBe(6);
+  });
+  it('is drawn alike where the map is told in cells', () => {
+    const cells = { mx: 40, my: 50 };
+    const p = snapPlot(at(11.4 / 40, 1.2 / 50), [at(0, 0)], [], cells, 3);
+    expect([p.x * 40, p.y * 50]).toEqual([expect.closeTo(10), expect.closeTo(0)]);
+  });
 });

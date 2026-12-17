@@ -1,7 +1,7 @@
 import { uid } from '../core/math';
 import { t } from '../i18n';
 import { withName } from '../model/settlements';
-import { BUILDING_MAX_M, buildingsOf, fitShape, groundUnder, holds, isWall, withBuildings, type Building, type BuildingShape, type Scale } from '../model/buildings';
+import { BUILDING_MAX_M, buildingsOf, fitShape, groundUnder, holds, isFence, isWall, withBuildings, type Building, type BuildingShape, type Scale } from '../model/buildings';
 import { GAP_M, HAND_GAP_M, refusal, rowAlong, runOf, type Refusal, type RoadLine } from '../model/buildingRules';
 import { pathLine } from '../model/curves';
 import { planOf, plotsOf, withPlots, type Plot } from '../model/plots';
@@ -165,6 +165,7 @@ export function whyNot(b: Building, more: Building[] = [], gap = HAND_GAP_M, but
 
 /** Why a building may not stand, in words (`b`: the building, where what it is changes the advice). */
 export function refusalText(r: Refusal, b?: Building): string {
+  if (b && isFence(b)) return r === 'road' ? t('A fence does not cross a road: set a gate on the road and lay the fence up to it.') : t('A fence does not stand in water.');
   if (r === 'steep') return t('Too steep here for a building: level the ground first, or turn the building along the slope.');
   if (r === 'overlap') return t('Another building stands here.');
   if (r === 'water') return t('A building does not stand in water.');

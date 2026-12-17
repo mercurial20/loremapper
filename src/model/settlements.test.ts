@@ -26,6 +26,13 @@ describe('the settlements of a map', () => {
     expect(found[1].members).toEqual(['hut']);
   });
 
+  it('do not count the fences about its houses, which are its own all the same', () => {
+    const found = settlementsOf({ a: place('a', 'Oakham', [house('h', 0, 0), house('f1', 20, 0, { kind: 'fence-rail', w: 40 }), house('far', 1500, 1500, { kind: 'fence-hedge' })]) }, () => s);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ count: 1, size: 'building', members: ['h', 'f1'] });
+    expect(found[0].chief.id).toBe('h');
+  });
+
   it('count a lodge out in the forest with the village it belongs to, not as a settlement of its own', () => {
     const village = Array.from({ length: 20 }, (_, i) => house(`h${i}`, (i % 5) * 60, Math.floor(i / 5) * 60));
     const lodge = house('lodge', 620, 300, { kind: 'lodge' });

@@ -1,4 +1,4 @@
-import { BUILDING_MAX_M, BUILDING_MIN_M, groundUnder, isWall, isWallJoint, toPlan, toWorld, type Building, type BuildingShape, type Scale } from './buildings';
+import { BUILDING_MAX_M, BUILDING_MIN_M, groundUnder, isFence, isFenceGate, isWall, isWallJoint, toPlan, toWorld, type Building, type BuildingShape, type Scale } from './buildings';
 
 /*
  * Where a building may stand, and how it takes its place by a road. A building is drawn to a road
@@ -25,6 +25,9 @@ export const HAND_GAP_M = -0.02;
 export const BESIDE_REACH_M = 2.5;
 /** A building drawn to a neighbour's side comes into line with it where its own side is within this of the neighbour's, metres. */
 const IN_LINE_M = 1;
+
+/** How far onto a road's edge a fence may come, metres. */
+const VERGE_M = 0.6;
 
 /** Why a building may not stand as it is. */
 export type Refusal = 'steep' | 'overlap' | 'road' | 'water';
@@ -477,6 +480,13 @@ export function inWater(b: Building, s: Scale, wetAt: (x: number, y: number) => 
   return false;
 }
 
+/** Whether a fence runs through water: asked along the whole of it, for it may be long and a stream narrow. */
+function ditched(b: Building, s: Scale, wetAt: (x: number, y: number) => boolean): boolean {
+  const n = Math.max(1, Math.ceil(b.w / 3));
+  for (let i = 0; i <= n; i++) if (wetAt(...toWorld(b, s, (i / n - 0.5) * b.w, 0))) return true;
+  return false;
+}
+
 /**
  * A building set down by hand drawn to its neighbour. Where it comes within `reach` metres of
  * another's side, or a little into it, it is moved to stand wall to wall with it; and where a
@@ -490,7 +500,7 @@ export function snapBeside(b: Building, others: Iterable<Building>, s: Scale, tu
   const quarter = Math.PI / 2;
   let best: { b: Building; moved: number } | null = null;
   for (const o of others) {
-    if (o.id === b.id) continue;
+    if (o.id === b.id || isFence(o)) continue;
     const [cu, cv] = toPlan(o, s, b.x, b.y);
     // (too far for any side of it to be near, however it is turned)
     const span = Math.hypot(b.w, b.d) / 2 + reach;
@@ -538,9 +548,11 @@ function roundMeets(round: Building, other: Building, s: Scale, gap: number): bo
  * overlaps). Two lengths of wall are not: a wall's corner is one length run into another. A wall
  * and a round tower are asked of the tower as the round it is, not of the square about it: a
  * wall stands against a round tower from any side, and the square's corners would refuse it
- * from all but four.
+ * from all but four. A fence is in nobody's way when it is set down by hand, nor anyone in its:
+ * it ends at a house's wall or goes in under its eaves.
  */
 function inWay(a: Building, b: Building, s: Scale, gap: number): boolean {
+  if (gap <= 0 && (isFence(a) || isFence(b))) return false;
   if (isWall(a) && isWall(b)) return false;
   if (isWall(a) && isWallJoint(b) && b.figure === 'round') return roundMeets(b, a, s, gap);
   if (isWall(b) && isWallJoint(a) && a.figure === 'round') return roundMeets(a, b, s, gap);
@@ -551,7 +563,7 @@ function inWay(a: Building, b: Building, s: Scale, gap: number): boolean {
  * Why a building may not stand as it is (null: it may): into another building (`others`: those
  * there, itself left out; see inWay), on a road, in water (`wetAt`: whether a point of the world
  * is water: a river, a lake, the sea), or on ground too steep for it. A gatehouse stands on a
- * road: the road goes through its gate.
+ * road, and a fence's gate: the road goes through it.
  */
 export function refusal(
   b: Building,
@@ -563,7 +575,10 @@ export function refusal(
   gap = GAP_M,
 ): Refusal | null {
   for (const o of others) if (o.id !== b.id && inWay(b, o, s, gap)) return 'overlap';
-  if (b.kind !== 'gatehouse' && onRoad(b, roads, s)) return 'road';
+  // (a fence runs along a road's very edge and ends at it, and goes up and down any slope: only one across the road or in the water is refused)
+  const fence = isFence(b);
+  if (b.kind !== 'gatehouse' && !isFenceGate(b) && onRoad(fence ? { ...b, w: b.w - 2 * VERGE_M, d: -2 * VERGE_M } : b, roads, s)) return 'road';
+  if (fence) return ditched(b, s, wetAt) ? 'water' : null;
   if (inWater(b, s, wetAt)) return 'water';
   if (groundUnder(b, s, heightAt).steep) return 'steep';
   return null;

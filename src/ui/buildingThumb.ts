@@ -1,4 +1,4 @@
-import { kindOf, type Building, type RoofCover } from '../model/buildings';
+import { isFenceRun, kindOf, type Building, type RoofCover } from '../model/buildings';
 import { buildingMeshes, type ColourMesh } from '../render/buildingGeometry';
 
 /*
@@ -19,8 +19,8 @@ export function buildingThumb(kind: string, px: number, cover?: RoofCover, tone 
   if (!k || !canvas || !ctx) return '';
   const scale = Math.min(2, window.devicePixelRatio || 1);
   canvas.width = canvas.height = Math.round(px * scale);
-  // (turned a little, as a building on the map seldom lies square to it)
-  const b: Building = { id: `thumb-${kind}`, x: 0, y: 0, ...k.shape, kind: kind === 'house' ? undefined : kind, cover: cover ?? k.shape.cover, tone, rot: -0.3 };
+  // (turned a little, as a building on the map seldom lies square to it; of a fence a short length, for it to be seen what it is made of)
+  const b: Building = { id: `thumb-${kind}`, x: 0, y: 0, ...k.shape, ...(isFenceRun({ kind }) ? { w: 3.2 } : {}), kind: kind === 'house' ? undefined : kind, cover: cover ?? k.shape.cover, tone, rot: -0.3 };
   const { roofs, shadows } = buildingMeshes([b], () => ({ mx: 1, my: 1 }));
   let reach = 1;
   for (const m of [roofs, shadows]) for (const v of m.pos) reach = Math.max(reach, Math.abs(v));
@@ -39,7 +39,14 @@ export function buildingThumb(kind: string, px: number, cover?: RoofCover, tone 
       ctx.stroke();
     }
   };
-  draw(shadows);
+  // (a shadow is one figure, not its triangles: they would be seen where they lie over one another)
+  ctx.fillStyle = `rgba(0, 0, 0, ${shadows.col[3] ?? 0})`;
+  ctx.beginPath();
+  for (let i = 0; i < shadows.idx.length; i += 3) {
+    for (const [k, v] of shadows.idx.slice(i, i + 3).entries()) ctx[k ? 'lineTo' : 'moveTo'](canvas.width / 2 + shadows.pos[v * 2] * fit, canvas.height / 2 + shadows.pos[v * 2 + 1] * fit);
+    ctx.closePath();
+  }
+  ctx.fill();
   draw(roofs);
   const url = canvas.toDataURL();
   kept.set(key, url);

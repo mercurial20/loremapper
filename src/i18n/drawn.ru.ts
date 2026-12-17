@@ -729,4 +729,7 @@ export const RU: Record<string, string> = {
   'Paint fog to hide areas, or switch to reveal. Shift/Alt inverts.': 'Рисуйте туман, чтобы скрыть области, или переключитесь на открытие. Shift/Alt инвертирует.',
   'The style of the map, what it shows, fog of war, a picture to trace from.': 'Стиль карты, что на ней показано, туман войны, картинка для обводки.',
   Hide: 'Скрыть',
+  'A fence does not cross a road: set a gate on the road and lay the fence up to it.': 'Забор не пересекает дорогу: поставьте на дороге калитку и ведите забор до неё.',
+  'A fence does not stand in water.': 'Забор не ставится в воде.',
+  Fence: 'Забор',
 };

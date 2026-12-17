@@ -4,13 +4,14 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { duplicateBuilt, patchPicked, patchPlot, pickedBuildings, pickedPlot, removeBuilt } from '../../editor/drawn/build';
 import { useSay } from '../../i18n/drawn';
-import { kindOf, shapeOf } from '../../model/buildings';
+import { isFence, isFenceGate, retyped, shapeOf } from '../../model/buildings';
 import { useDrawn } from '../../store/drawn';
 import { takeKind } from '../../tools/drawn/build';
 import { Hint, Segmented, Toggle } from '../controls/controls';
 import { BuildingPack } from '../panels/toolOptions/BuildingPack';
 import { BuildingShapeFolds } from '../panels/toolOptions/BuildingShapeFolds';
 import { PLOT_USES, PlotShapeFields } from '../panels/toolOptions/PlotOptions';
+import { FenceOptions, PlotSnap } from '../panels/toolOptions/SnapToggles';
 
 /** The Build tool's panel, and what Select shows of a house or a plot it has picked: the pack of buildings and their settings are the world's maps' own. */
 
@@ -70,8 +71,8 @@ export function PickedHouses() {
         <BuildingPack
           marked={mine.b.kind ?? 'house'}
           onChoose={(id) => {
-            const k = kindOf(id);
-            if (k) patchPicked({ ...k.shape, figure: k.shape.figure, rot: mine.b.rot, tone: mine.b.tone, kind: id === 'house' ? undefined : id }, 'kind');
+            const patch = retyped(mine.b, id);
+            if (patch) patchPicked(patch, 'kind');
             setRetypeFor(null);
           }}
         />
@@ -149,28 +150,31 @@ export function BuildOptions() {
             {h.plotInHand && <PlotShapeFields cur={h.plotShape} uses={false} change={(patch) => setBuild({ plotShape: { ...h.plotShape, ...patch } })} />}
           </>
         )}
+        <PlotSnap on={h.snapPlots} change={(snapPlots) => setBuild({ snapPlots })} />
       </>
     );
+  const fence = !h.picked.length && h.inHand && isFence(h.shape);
   return (
     <>
       {modes}
-      {h.picked.length ? <PickedHouses /> : <Hint>{h.inHand ? say('In hand: each click sets one down, until you press Esc. Drawn out with the button held it is as long as the stroke; with Shift a row is built along a road.') : say('Choose a building to set it down, or click one on the map to change it. Ctrl and a stroke pick all within a frame.')}</Hint>}
+      {h.picked.length ? <PickedHouses /> : !fence && <Hint>{h.inHand ? say('In hand: each click sets one down, until you press Esc. Drawn out with the button held it is as long as the stroke; with Shift a row is built along a road.') : say('Choose a building to set it down, or click one on the map to change it. Ctrl and a stroke pick all within a frame.')}</Hint>}
       {!h.picked.length && h.inHand && h.shape.kind === 'wall' && (
         <>
           <Hint>{say('A wall is laid corner by corner: click where it begins, then each corner. A click on a tower or the end of a wall joins it. Click the last corner again, or press Enter, to end it.')}</Hint>
           <Toggle label={say('A tower at each corner')} checked={h.towers} onChange={(towers) => setBuild({ towers })} />
         </>
       )}
+      {fence && <FenceOptions gate={isFenceGate(h.shape)} on={h.snapFences} change={(snapFences) => setBuild({ snapFences })} />}
       <BuildingPack marked={h.inHand ? (h.shape.kind ?? 'house') : null} onChoose={takeKind} />
-      <Toggle
+      {!fence && <Toggle
         label={say('Draw to roads and neighbours')}
         checked={h.snap}
         onChange={(snap) => {
           track('snap_switched', { what: 'buildings', to: snap ? 'on' : 'off' });
           setBuild({ snap });
         }}
-        hint={say('A house stands in a row along a road, or wall to wall with the one beside it. With Alt it is the other way about.')} />
-      {!h.picked.length && h.inHand && <BuildingShapeFolds cur={h.shape} change={(patch) => setBuild({ shape: { ...h.shape, ...patch } })} ground={null} />}
+        hint={say('A house stands in a row along a road, or wall to wall with the one beside it. With Alt it is the other way about.')} />}
+      {(!fence || isFenceGate(h.shape)) && !h.picked.length && h.inHand && <BuildingShapeFolds cur={h.shape} change={(patch) => setBuild({ shape: { ...h.shape, ...patch } })} ground={null} />}
     </>
   );
 }

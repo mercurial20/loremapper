@@ -1,5 +1,5 @@
 import { N_ } from '../i18n/mark';
-import { buildingsOf, PLACE_FORMAT, type Building, type Scale } from './buildings';
+import { buildingsOf, isFence, PLACE_FORMAT, type Building, type Scale } from './buildings';
 import type { TownHistory } from './townHistory';
 import type { DetailArea } from './types';
 
@@ -42,7 +42,7 @@ export interface Settlement {
   chief: Building;
   /** How far its farthest building is from the chief one, metres. */
   reachM: number;
-  /** Its buildings, by id. */
+  /** Its buildings, by id, and the fences among them, which are not counted. */
   members: string[];
 }
 
@@ -111,7 +111,9 @@ export function settlementsOf(areas: Record<string, DetailArea>, scale: (y: numb
     }
     const out: Settlement[] = [];
     const names = namesOf(a);
-    const bs = Object.values(buildingsOf(a));
+    const stands = Object.values(buildingsOf(a));
+    const fences = stands.filter(isFence);
+    const bs = fences.length ? stands.filter((b) => !isFence(b)) : stands;
     if (!bs.length) continue;
     const s = scale(a.y + a.h / 2);
     // ---- the groups: buildings joined through neighbours within the gap. Told by squares of half the gap's side: two
@@ -120,8 +122,9 @@ export function settlementsOf(areas: Record<string, DetailArea>, scale: (y: numb
     // neighbours within the gap, took seconds
     const side = SETTLEMENT_GAP_M / 2;
     const squares = new Map<string, Building[]>();
+    const squareOf = (b: Building) => `${Math.floor((b.x * s.mx) / side)}/${Math.floor((b.y * s.my) / side)}`;
     for (const b of bs) {
-      const k = `${Math.floor((b.x * s.mx) / side)}/${Math.floor((b.y * s.my) / side)}`;
+      const k = squareOf(b);
       const list = squares.get(k);
       if (list) list.push(b);
       else squares.set(k, [b]);
@@ -145,6 +148,14 @@ export function settlementsOf(areas: Record<string, DetailArea>, scale: (y: numb
       if (list) list.push(...squares.get(k)!);
       else groups.set(g, [...squares.get(k)!]);
     });
+    // (a fence is of the settlement it stands in, and goes with it)
+    const fenced = new Map<Building[], string[]>();
+    for (const f of fences) {
+      const [gx, gy] = squareOf(f).split('/').map(Number);
+      const by = [0, 1, -1].flatMap((dy) => [0, 1, -1].map((dx) => at.get(`${gx + dx}/${gy + dy}`))).find((i) => i !== undefined);
+      const list = by === undefined ? undefined : groups.get(find(by));
+      if (list) fenced.set(list, [...(fenced.get(list) ?? []), f.id]);
+    }
     // ---- each a settlement: the largest of the place bears its name
     const found = [...groups.values()].sort((p, q) => q.length - p.length);
     // (a lodge or two out in the forest are of the settlement they belong to)
@@ -171,7 +182,7 @@ export function settlementsOf(areas: Record<string, DetailArea>, scale: (y: numb
       const chief = members.reduce((best, b) => (weight(b) > weight(best) ? b : best));
       let reachM = 0;
       for (const b of members) reachM = Math.max(reachM, Math.hypot((b.x - chief.x) * s.mx, (b.y - chief.y) * s.my));
-      out.push({ area: a.id, id: n ? `${a.id}#${n}` : a.id, name: names[chief.id] ?? (n ? '' : a.name), size: settlementSize(members.length), count: members.length, x: chief.x, y: chief.y, chief, reachM, members: members.map((b) => b.id) });
+      out.push({ area: a.id, id: n ? `${a.id}#${n}` : a.id, name: names[chief.id] ?? (n ? '' : a.name), size: settlementSize(members.length), count: members.length, x: chief.x, y: chief.y, chief, reachM, members: [...members.map((b) => b.id), ...(fenced.get(members) ?? [])] });
     });
     if (content) kept.set(content, { id: a.id, name: a.name, list: out });
     all.push(...out);

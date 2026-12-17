@@ -1,14 +1,16 @@
 import { nextAreaName, rectAround } from '../model/areas';
 import { uid } from '../core/math';
-import { isWall, isWallJoint, type Building } from '../model/buildings';
-import { nearestOnRoad, overlaps, settleBeside, snapBeside, snapToRoad, type RoadLine } from '../model/buildingRules';
-import { astrideRoad, cutWall, ontoWall } from '../model/walls';
+import { isFenceGate, isFenceRun, isWallJoint, type Building } from '../model/buildings';
+import { nearestOnRoad, settleBeside, snapBeside, snapToRoad, type RoadLine } from '../model/buildingRules';
+import { astrideRoad, cutWall, ontoWall, partedBy, setsInto } from '../model/walls';
 import { track } from '../analytics';
 import { createArea } from '../editor/areas';
 import { addBuilding, addPlot, allBuildings, buildAlongRoad, buildingAt, changeBuildings, placeAt, placeBuildings, plotAt, refusalText, roadLines, rowBeside, scaleAt, updatePlot, whyNot } from '../editor/buildings';
 import { pickedBuildings, pickedPlot, turnInHand } from '../editor/buildingPick';
 import { planOf, type Plot } from '../model/plots';
+import type { Plan } from '../model/plotSnap';
 import { editor } from '../editor/Editor';
+import { fittedPlot } from '../editor/plotFit';
 import { t } from '../i18n';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
@@ -34,7 +36,8 @@ const WHEEL_PER_TURN = 40;
  * the neighbour is, wall to wall with it and in line with its front (Alt: where the pointer is,
  * as it is turned). Shift + click by a road builds along the whole of it; Shift + drag along a
  * road builds a row on the pointer's side of the stretch dragged over. A tower or a gatehouse is
- * drawn onto a wall under the pointer and, placed, is set into it: the wall is parted about it.
+ * drawn onto a wall under the pointer and, placed, is set into it: the wall is parted about it (a
+ * gate into a fence likewise).
  * A gatehouse is drawn astride a road. With a wall in hand a wall is laid from corner to corner
  * (see buildingWall.ts). A building is not placed into another, on a road, or on ground too
  * steep for it: the ghost is marked, and the click says why. The tool is in one of three states.
@@ -65,21 +68,24 @@ export function buildingTool(s: Session) {
    * it; `road`: that road) and, where it would stand into a neighbour there, moved along to
    * beside it, wall to wall where it comes near one. Elsewhere it is drawn to a neighbour it
    * comes near (see snapBeside). With the switch off (EditorState.snap) it is drawn to neither,
-   * but a tower or a gatehouse is still set into a wall; Alt held then draws it to them.
+   * but a tower or a gatehouse is still set into a wall; Alt held then draws it to them. A fence's
+   * gate is set into a fence, or astride a road, as a gatehouse is.
    */
   function settled(b: Building, x: number, y: number, fresh = true): { b: Building; road: RoadLine | null; into: Building[] } {
-    const on = useEditor.getState().snap.buildings;
-    if (on && s.alt) return { b, road: null, into: [] };
+    const gate = isFenceGate(b);
+    const on = useEditor.getState().snap[gate ? 'fences' : 'buildings'];
+    // (a length of fence carried by hand stays where it is put)
+    if ((on && s.alt) || isFenceRun(b)) return { b, road: null, into: [] };
     const sc = scaleAt(y);
-    if (fresh && isWallJoint(b)) {
+    if (fresh && (gate || isWallJoint(b))) {
       const on = ontoWall(b, allBuildings(), sc, x, y);
-      if (on) return { b: on, road: null, into: allBuildings().filter((o) => isWall(o) && overlaps(on, o, sc, 0)) };
+      if (on) return { b: on, road: null, into: partedBy(on, allBuildings(), sc) };
     }
-    if (b.kind === 'gatehouse') {
+    if (gate || b.kind === 'gatehouse') {
       const on = astrideRoad(b, roadLines(), sc, x, y);
       if (on) return { b: on, road: null, into: [] };
     }
-    if (!snaps(on, s.alt)) return { b, road: null, into: [] };
+    if (gate || !snaps(on, s.alt)) return { b, road: null, into: [] };
     const snap = snapToRoad(b, roadLines(), sc, x, y);
     if (snap) {
       const row = settleBeside(snap.b, snap.road, snap.side, snap.along, sc, (c) => !whyNot(c)) ?? snap.b;
@@ -113,11 +119,11 @@ export function buildingTool(s: Session) {
   const wall = wallChain(s, showGhosts, placeFor);
   // (one carried takes its place as one placed does, but is not set into a wall it is carried over)
   const picking = buildingPicking(s, (b, x, y) => settled(b, x, y, false).b);
-  /** With a wall in hand the pointer lays wall, but over a length of wall with none being laid: that is picked, as any building is. A tower or a gatehouse under it is what the wall is joined to. */
+  /** With a wall in hand the pointer lays wall, but over a length of wall with none being laid: that is picked, as any building is. A tower or a gatehouse under it is what the wall is joined to; a fence, what is under it that it takes hold of. */
   const laysWall = (x: number, y: number): boolean => {
     if (!wall.active()) return false;
     const hit = buildingAt(x, y);
-    return !hit || wall.laying() || isWallJoint(hit.b);
+    return !hit || wall.laying() || (isFenceRun(useEditor.getState().buildingShape) ? wall.takesHold(x, y) : isWallJoint(hit.b));
   };
 
   /**
@@ -128,7 +134,7 @@ export function buildingTool(s: Session) {
   function pickAt(x: number, y: number) {
     // (the one under the pointer, else the one nearest it within a few pixels)
     const hit = buildingAt(x, y) ?? buildingAt(x, y, (BUILDING_PICK_PX / editor.zoom) * scaleAt(y).my);
-    return hit && !s.alt && isWall(hit.b) && isWallJoint(useEditor.getState().buildingShape) ? null : hit;
+    return hit && !s.alt && setsInto(useEditor.getState().buildingShape, hit.b) ? null : hit;
   }
 
   /** The pointer moves with nothing held: the ghost follows it, but over a building, which a click would pick. */
@@ -169,7 +175,8 @@ export function buildingTool(s: Session) {
       move: (ev, mx, my) => {
         if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < CLICK_PX) return;
         moved = true;
-        updatePlot(hit.area, hit.p.id, { x: mx - off[0], y: my - off[1] }, key);
+        const { x: px, y: py, rot } = laidPlot({ ...hit.p, x: mx - off[0], y: my - off[1] }, hit.p.id);
+        updatePlot(hit.area, hit.p.id, { x: px, y: py, rot }, key);
       },
       end: () => {
         if (!moved && mine && toggle) useEditor.getState().set({ plot: null });
@@ -177,11 +184,14 @@ export function buildingTool(s: Session) {
     };
   }
 
+  /** A plot where it would lie: drawn to the house, the plot or the road it comes near, if plots are (EditorState.snap; Alt: the other way). */
+  const laidPlot = <T extends Plan>(p: T, but?: string): T => (snaps(useEditor.getState().snap.plots, s.alt) ? fittedPlot(p, but) : p);
+
   /** The plot in hand at a point: its ghost, where a click would lay it (none: nothing in hand, or it would not be laid there). */
   function plotGhostAt(x: number, y: number, over: boolean): Building | null {
     const st = useEditor.getState();
     if (!st.plotInHand || st.plot || !placeAt(x, y) || (!over && plotPickAt(x, y))) return null;
-    return planOf({ id: 'ghost', x, y, ...st.plotShape });
+    return planOf({ id: 'ghost', ...laidPlot({ x, y, ...st.plotShape }) });
   }
 
   /**
@@ -189,7 +199,7 @@ export function buildingTool(s: Session) {
    * A click on a plot picks it (of two, the smaller), held and moved it is carried. With one
    * picked a click on open ground lets go of it; with a plot in hand it lays one there, in a place
    * (Alt: even over another plot, as a garden within a field), and it stays in hand; with nothing
-   * in hand it does nothing.
+   * in hand it does nothing. One laid or carried is drawn to what it comes near (see laidPlot).
    */
   function plotDown(e: PointerEvent, x: number, y: number) {
     const st = useEditor.getState();
@@ -208,7 +218,8 @@ export function buildingTool(s: Session) {
       st.notify(t('A plot is laid in a detail place: make one here first, or set a building down.'), 'error');
       return;
     }
-    addPlot(place.id, { x, y }, st.plotShape);
+    const { x: px, y: py, ...shape } = laidPlot({ x, y, ...st.plotShape });
+    addPlot(place.id, { x: px, y: py }, shape);
     track('building_edit', { action: 'plot' });
   }
 
@@ -301,9 +312,10 @@ export function buildingTool(s: Session) {
         if (into.length) {
           const sc = scaleAt(by);
           const joint: Building = { ...b, id: uid('bld-') };
-          changeBuildings(t('Set into a wall'), [joint, ...into.flatMap((w) => cutWall(w, joint, sc, () => uid('bld-')))], into);
-          track('building_edit', { action: 'joint' });
+          changeBuildings(isFenceGate(b) ? t('Set a gate') : t('Set into a wall'), [joint, ...into.flatMap((w) => cutWall(w, joint, sc, () => uid('bld-')))], into);
+          if (!isFenceGate(b)) track('building_edit', { action: 'joint' });
         } else addBuilding(area, { x: bx, y: by }, shape);
+        if (isFenceGate(b)) track('building_edit', { action: 'gate' });
         // (none is picked: it stays in hand, the next click places the next one, and what is chosen in the options is the
         // next one's. A drawn one's length and turn are the next one's too)
         useEditor.getState().set({ buildingPick: [], buildingInHand: true, ...(drawn ? { buildingShape: { ...st.buildingShape, w: shape.w, rot: shape.rot } } : {}) });

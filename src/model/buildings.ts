@@ -58,10 +58,31 @@ const WALL_JOINTS = new Set(['tower', 'roundtower', 'watchtower', 'gatehouse']);
 export const isWall = (b: { kind?: string }): boolean => b.kind === WALL_KIND;
 export const isWallJoint = (b: { kind?: string }): boolean => !!b.kind && WALL_JOINTS.has(b.kind);
 
+/**
+ * The kinds a fence's lengths are of, and how high each stands, metres. A fence is kept with the
+ * buildings and laid as a wall is, corner by corner (see fences.ts), but it is no house: it is as
+ * thin as its kind is, has neither storeys nor a roof, and is not counted among a settlement's.
+ */
+const FENCE_M = { 'fence-rail': 1.1, 'fence-wattle': 1.3, 'fence-picket': 1.2, 'fence-palisade': 2.4, 'fence-stone': 1.1, 'fence-hedge': 1.5, 'fence-gate': 1.4 };
+export type FenceKind = keyof typeof FENCE_M;
+export const isFence = (b: { kind?: string }): boolean => !!b.kind && Object.hasOwn(FENCE_M, b.kind);
+/** The gate of a fence, which is set into one or astride a road as a gatehouse is; and a length of fence itself. */
+export const isFenceGate = (b: { kind?: string }): boolean => b.kind === 'fence-gate';
+export const isFenceRun = (b: { kind?: string }): boolean => isFence(b) && !isFenceGate(b);
+
 /** The shape of a building that stands: what another is placed with to be its like (which settlement it is of is not part of it). */
 export function shapeOf(b: Building): BuildingShape {
   const { id: _id, x: _x, y: _y, set: _set, ...shape } = b;
   return shape;
+}
+
+/** What a building becomes made another kind: the kind's own shape, its turn and tone kept; a length of fence or of wall made another such stays as long as it is. Null: there is no such kind. */
+export function retyped(cur: BuildingShape, id: string): Partial<BuildingShape> | null {
+  const k = kindOf(id);
+  if (!k) return null;
+  const { w, ...rest } = k.shape;
+  const line = (b: { kind?: string }) => isWall(b) || isFenceRun(b);
+  return { ...rest, ...(line(cur) && line({ kind: id }) ? {} : { w }), figure: k.shape.figure, rot: cur.rot, tone: cur.tone, kind: id === 'house' ? undefined : id };
 }
 
 /** A turn brought within one round: 0 up to, not reaching, two right angles twice over. */
@@ -79,6 +100,8 @@ export const ROOF_PITCH = Math.tan((40 * Math.PI) / 180);
 export const BUILDING_MIN_M = 2;
 export const BUILDING_MAX_M = 80;
 export const STOREYS_MAX = 6;
+/** The shortest length of fence, metres. */
+export const FENCE_SHORTEST_M = 0.5;
 /** The format of a place's content (DetailArea.content.format) that holds buildings. */
 export const PLACE_FORMAT = 1;
 
@@ -89,7 +112,7 @@ export interface Scale {
 }
 
 /** The height of its walls, metres: to the eaves. */
-export const eavesM = (b: BuildingShape): number => b.storeys * STOREY_M;
+export const eavesM = (b: BuildingShape): number => (isFence(b) ? FENCE_M[b.kind as FenceKind] : b.storeys * STOREY_M);
 /** How far its roof rises above the eaves, metres (a flat roof: not at all). */
 export const roofRiseM = (b: BuildingShape): number => (b.roof === 'flat' ? 0 : b.roof === 'dome' ? Math.min(b.w, b.d) / 2 : (Math.min(b.w, b.d) / 2) * ROOF_PITCH);
 /** Its height to the ridge, metres. */
@@ -252,6 +275,8 @@ export function withBuildings(area: DetailArea, buildings: Record<string, Buildi
 
 /** A building's shape kept within what a building may be. */
 export function fitShape(s: BuildingShape): BuildingShape {
+  // (a fence is as thin as its kind is, and may be short)
+  if (isFence(s)) return { ...s, w: Math.min(BUILDING_MAX_M, Math.max(FENCE_SHORTEST_M, s.w)), d: kindOf(s.kind)!.shape.d };
   const side = (m: number) => Math.min(BUILDING_MAX_M, Math.max(BUILDING_MIN_M, m));
   return { ...s, w: side(s.w), d: side(s.d), storeys: Math.min(STOREYS_MAX, Math.max(1, Math.round(s.storeys))) };
 }
@@ -537,6 +562,14 @@ export const BUILDING_PACK: BuildingKind[] = [
   { id: 'roundtower', name: N_('Round tower'), shape: { w: 8, d: 8, rot: 0, storeys: 5, roof: 'hip', cover: 'slate', figure: 'round' } },
   // (a town's wall is built of these: lengths of wall between towers, a gatehouse where a street goes through; a castle on the height)
   { id: 'wall', name: N_('Town wall'), shape: { w: 40, d: 2.6, rot: 0, storeys: 3, roof: 'flat', cover: 'slate' } },
+  // (a fence about a yard, as a wall laid from corner to corner: of rails, of wattle, of pales; of logs side by side; of field stones; a clipped hedge)
+  { id: 'fence-rail', name: N_('Rail fence'), shape: { w: 6, d: 0.3, rot: 0, storeys: 1, roof: 'flat', cover: 'shingle' } },
+  { id: 'fence-wattle', name: N_('Wattle fence'), shape: { w: 6, d: 0.4, rot: 0, storeys: 1, roof: 'flat', cover: 'shingle' } },
+  { id: 'fence-picket', name: N_('Picket fence'), shape: { w: 6, d: 0.3, rot: 0, storeys: 1, roof: 'flat', cover: 'shingle' } },
+  { id: 'fence-palisade', name: N_('Palisade'), shape: { w: 6, d: 0.5, rot: 0, storeys: 1, roof: 'flat', cover: 'shingle' } },
+  { id: 'fence-stone', name: N_('Stone fence'), shape: { w: 6, d: 0.7, rot: 0, storeys: 1, roof: 'flat', cover: 'slate' } },
+  { id: 'fence-gate', name: N_('Gate'), shape: { w: 3, d: 0.3, rot: 0, storeys: 1, roof: 'flat', cover: 'shingle' } },
+  { id: 'fence-hedge', name: N_('Hedge'), shape: { w: 6, d: 1.1, rot: 0, storeys: 1, roof: 'flat', cover: 'turf' } },
   {
     id: 'castle',
     name: N_('Castle'),

@@ -4,11 +4,12 @@ import { aroundDoc, nearestTurn } from '../../model/drawn/around';
 import { hasFog } from '../../model/drawn/fog';
 import { seenDoc } from '../../model/drawn/seen';
 import type { Territory } from '../../model/territory';
-import { outline, toWorld, type Building } from '../../model/buildings';
+import { isFence, outline, toWorld, type Building } from '../../model/buildings';
 import { FLAT } from '../../model/drawn/places';
 import { planOf } from '../../model/plots';
 import { sizeNow } from '../../store/drawnSizes';
 import { picksOf, shownDoc, useDrawn, type Builder, type Pick } from '../../store/drawn';
+import { drawFence } from './fence';
 import { drawBuilding } from './house';
 import { labelSize, paintNames, signAt, signHeight } from './names';
 import { coreBox, markOf, signShows } from './mass';
@@ -641,7 +642,7 @@ export class Stage {
     const [x0, y0] = this.toMap(0, 0);
     const view = { x0, y0, ppm: 1 / this.cam.mpp, u: 1, rise: 0.25 + 0.75 * doc.view.tilt, style: DRAWN_STYLES[doc.view.style] };
     for (const b of h.ghost.list.slice().sort((a, c) => a.y - c.y)) {
-      if (h.mode === 'houses') drawBuilding(ctx, b, view);
+      if (h.mode === 'houses') (isFence(b) ? drawFence : drawBuilding)(ctx, b, view);
       ring(b);
       ctx.fillStyle = h.ghost.ok ? 'rgba(120,190,90,.28)' : 'rgba(214,60,40,.4)';
       ctx.fill();

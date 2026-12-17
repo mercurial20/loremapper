@@ -6,8 +6,9 @@ import { removePlot, updatePlot } from '../../../editor/buildings';
 import { pickedPlot } from '../../../editor/buildingPick';
 import type { Plot, PlotUse } from '../../../model/plots';
 import { useDoc } from '../../../store/docStore';
-import { useEditor } from '../../../store/editorStore';
+import { setSnap, useEditor } from '../../../store/editorStore';
 import { Hint, Select, Slider } from '../../controls/controls';
+import { PlotSnap } from './SnapToggles';
 
 /** What a plot may be, as the tool names it. */
 export const PLOT_USES: { value: PlotUse; label: string }[] = [
@@ -95,9 +96,17 @@ export function PlotOptions() {
   const shape = useEditor((s) => s.plotShape);
   const inHand = useEditor((s) => s.plotInHand);
   const picked = useEditor((s) => s.plot);
+  const snapPlots = useEditor((s) => s.snap.plots);
   const set = useEditor((s) => s.set);
   useDoc((s) => s.doc.areas);
-  if (picked && pickedPlot()) return <PickedPlot where="tool" />;
+  const snap = <PlotSnap on={snapPlots} change={(v) => setSnap('plots', v)} />;
+  if (picked && pickedPlot())
+    return (
+      <>
+        <PickedPlot where="tool" />
+        {snap}
+      </>
+    );
   return (
     <>
       <Hint>{inHand ? t('In hand: each click on open ground of a place lays a plot like this (Alt + click: over another plot), until you press Esc. A click on a plot picks it.') : t('Nothing in hand: choose a use below to lay plots of it, or click a plot on the map to pick it.')}</Hint>
@@ -112,6 +121,7 @@ export function PlotOptions() {
         })}
       </div>
       {inHand && <PlotShapeFields cur={shape} uses={false} change={(patch) => set({ plotShape: { ...shape, ...patch } })} />}
+      {snap}
     </>
   );
 }

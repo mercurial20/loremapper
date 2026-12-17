@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { session } from '../../editor/drawn/session';
 import { askFor, enterPlace, layAnew, leavePlace, removeSettled } from '../../editor/drawn/settle';
 import { useSay } from '../../i18n/drawn';
-import { isWall, isWallJoint, type Building } from '../../model/buildings';
+import { isFence, isWall, isWallJoint, type Building } from '../../model/buildings';
 import { isOf } from '../../model/drawn/places';
 import type { DrawnPlace, PlaceWish } from '../../model/drawn/types';
 import { coreBox } from '../../render/drawn/mass';
@@ -20,9 +20,12 @@ export function useBuiltWords() {
   const say = useSay();
   return (list: readonly Building[]): string => {
     let walls = 0;
-    for (const b of list) if (isWall(b) || isWallJoint(b)) walls++;
-    const n = list.length - walls;
-    if (!list.length) return say('empty');
+    let n = 0;
+    // (a fence is not counted)
+    for (const b of list)
+      if (isWall(b) || isWallJoint(b)) walls++;
+      else if (!isFence(b)) n++;
+    if (!n && !walls) return say('empty');
     return [n && say('{n} buildings', { n }), walls && say('walls and towers: {n}', { n: walls })].filter(Boolean).join(' · ');
   };
 }

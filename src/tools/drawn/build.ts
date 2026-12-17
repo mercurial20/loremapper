@@ -2,15 +2,16 @@ import { track } from '../../analytics';
 import { uid } from '../../core/math';
 import { addBuilding, addPlot, buildingAt, buildingsNear, fittedPlot, mayStand, pickedBuildings, plotAt, refusalText, roadsNear, rowBeside, turnInHand, whyNot, withBuilt, withPatched, withPlot, type Picked } from '../../editor/drawn/build';
 import { say } from '../../i18n/drawn';
-import { nearestOnRoad, overlaps, settleBeside, snapBeside, snapToRoad, type RoadLine } from '../../model/buildingRules';
-import { isWall, isWallJoint, kindOf, type Building } from '../../model/buildings';
+import { nearestOnRoad, settleBeside, snapBeside, snapToRoad, type RoadLine } from '../../model/buildingRules';
+import { isFenceGate, isFenceRun, isWallJoint, kindOf, type Building } from '../../model/buildings';
 import { FLAT } from '../../model/drawn/places';
 import { planOf, type Plot } from '../../model/plots';
-import { astrideRoad, cutWall, ontoWall } from '../../model/walls';
+import { astrideRoad, cutWall, ontoWall, partedBy, setsInto } from '../../model/walls';
 import { HOUSES_FROM } from '../../render/drawn/mass';
 import { useDrawn, type HouseRef } from '../../store/drawn';
+import { snaps } from '../reach';
 import { CLICK_PX, type At, type Tool } from './tool';
-import { endWall, layingWall, wallInHand, wallTool } from './wall';
+import { endWall, fenceTakesHold, layingWall, wallInHand, wallTool } from './wall';
 
 /*
  * Building by hand on a drawn map, by the same hand a world's map has (see tools/buildingTool.ts).
@@ -34,21 +35,22 @@ const ghost = (list: Building[] | null, ok = true) => {
 
 /** A building as it would stand at a point: drawn to a wall, a road or a neighbour. `into`: the lengths of wall it would part. */
 function settled(b: Building, a: At, fresh = true): { b: Building; road: RoadLine | null; into: Building[] } {
-  const on = S().build.snap;
+  const gate = isFenceGate(b);
+  const on = gate ? S().build.snapFences : S().build.snap;
   const { x, y } = a;
-  if (on && a.alt) return { b, road: null, into: [] };
+  if ((on && a.alt) || isFenceRun(b)) return { b, road: null, into: [] };
   const near = buildingsNear(x, y, 180);
   const free = (c: Building) => !whyNot(c);
-  if (fresh && isWallJoint(b)) {
+  if (fresh && (gate || isWallJoint(b))) {
     const to = ontoWall(b, near, FLAT, x, y);
-    if (to) return { b: to, road: null, into: near.filter((o) => isWall(o) && overlaps(to, o, FLAT, 0)) };
+    if (to) return { b: to, road: null, into: partedBy(to, near, FLAT) };
   }
   const roads = roadsNear(x, y, ROAD_REACH_M);
-  if (b.kind === 'gatehouse') {
+  if (gate || b.kind === 'gatehouse') {
     const to = astrideRoad(b, roads, FLAT, x, y);
     if (to) return { b: to, road: null, into: [] };
   }
-  if (on === a.alt) return { b, road: null, into: [] };
+  if (gate || on === a.alt) return { b, road: null, into: [] };
   const by = snapToRoad(b, roads, FLAT, x, y);
   const start = by ? (settleBeside(by.b, by.road, by.side, by.along, FLAT, free) ?? by.b) : b;
   const beside = snapBeside(start, near, FLAT, !by);
@@ -91,7 +93,7 @@ export function carry(a: At): boolean {
   if (held.kind === 'plot') {
     const { ref, p } = held;
     const to = { ...p, x: p.x + dx, y: p.y + dy };
-    const fit = a.alt ? to : fittedPlot(to, p.id);
+    const fit = snaps(S().build.snapPlots, a.alt) ? fittedPlot(to, p.id) : to;
     S().live((d) => withPlot(d, ref, { x: fit.x, y: fit.y, rot: fit.rot }));
   } else {
     const { group, hit } = held;
@@ -130,26 +132,27 @@ let row: Building[] | null = null;
 const pickAt = (a: At) => {
   const hit = houseAt(a);
   // (a tower in hand over a wall is set into it, not picked up)
-  return hit && !a.alt && isWall(hit.b) && S().build.inHand && isWallJoint(S().build.shape) ? null : hit;
+  return hit && !a.alt && S().build.inHand && setsInto(S().build.shape, hit.b) ? null : hit;
 };
 const laysWall = (a: At) => {
   if (!wallInHand()) return false;
   const hit = houseAt(a);
-  return !hit || layingWall() || isWallJoint(hit.b);
+  return !hit || layingWall() || (isFenceRun(S().build.shape) ? fenceTakesHold(a) : isWallJoint(hit.b));
 };
 
 /** The plot in hand as it would lie at the pointer. */
 const plotInHand = (a: At) => {
   const p = { x: a.x, y: a.y, ...S().build.plotShape };
-  return a.alt ? p : fittedPlot(p);
+  return snaps(S().build.snapPlots, a.alt) ? fittedPlot(p) : p;
 };
 
 function setDown(b: Building, into: Building[]) {
   const { notify, apply } = S();
   const no = whyNot(b, [], undefined, new Set(into.map((w) => w.id)));
   if (no) return notify(refusalText(no, b), 'error');
+  if (isFenceGate(b)) track('building_edit', { action: 'gate' });
   if (into.length) {
-    track('building_edit', { action: 'joint' });
+    if (!isFenceGate(b)) track('building_edit', { action: 'joint' });
     const joint = { ...b, id: uid('bld-') };
     apply(say('Building'), (d) => withBuilt(d, [joint, ...into.flatMap((w) => cutWall(w, joint, FLAT, () => uid('bld-')))], [], new Set(into.map((w) => w.id))));
     return;

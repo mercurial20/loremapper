@@ -1,4 +1,4 @@
-import { COVER_TONES, isWall, outline, toWorld, type Building } from '../../model/buildings';
+import { COVER_TONES, isFence, isWall, outline, toWorld, type Building } from '../../model/buildings';
 import { builtBox, FLAT } from '../../model/drawn/places';
 import type { Box, DrawnDoc, DrawnPlace, PlaceMark } from '../../model/drawn/types';
 import { lit } from './house';
@@ -63,6 +63,8 @@ export function mass(ctx: Ctx, p: DrawnPlace, view: { x0: number; y0: number; mp
   const tones = new Map<string, Path2D>();
   const all = new Path2D();
   for (const b of p.buildings) {
+    // (a fence is too thin to be seen from there)
+    if (isFence(b)) continue;
     const r = Math.hypot(b.w, b.d) / 2 + PAD_M;
     if (b.x + r < box.x0 || b.x - r > box.x1 || b.y + r < box.y0 || b.y - r > box.y1) continue;
     const key = dark(b) ? lit(style.ink, 1.16) : b.state === 'site' ? '#b79f76' : b.state === 'ruin' ? '#8a8878' : lit(style.roofs[b.cover][(b.tone ?? 0) % COVER_TONES], 0.9);

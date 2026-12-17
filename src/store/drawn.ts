@@ -138,8 +138,10 @@ export interface Builder {
   plot: HouseRef | null;
   /** A wall is laid with a tower at each corner. */
   towers: boolean;
-  /** Houses are drawn to roads and to their neighbours. */
+  /** Houses are drawn to roads and to their neighbours; yards and gardens to houses, to one another and to roads; a fence to the corners and sides of houses and yards. */
   snap: boolean;
+  snapPlots: boolean;
+  snapFences: boolean;
   /** What the next click would set down, and whether it may stand there. */
   ghost: { list: Building[]; ok: boolean } | null;
   /** The frame drawn about what is to be picked. */
@@ -326,6 +328,8 @@ export const useDrawn = create<DrawnState>()((set, get) => ({
     plot: null,
     towers: true,
     snap: true,
+    snapPlots: true,
+    snapFences: true,
     ghost: null,
     net: null,
   },

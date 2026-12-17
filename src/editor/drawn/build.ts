@@ -2,12 +2,12 @@ import { track } from '../../analytics';
 import { uid } from '../../core/math';
 import { say } from '../../i18n/drawn';
 import { GAP_M, HAND_GAP_M, refusal, rowAlong, runOf, type Refusal, type RoadLine } from '../../model/buildingRules';
-import { BUILDING_MAX_M, corners, fitShape, holds, isWall, roundTurn, STOREY_M, type Building, type BuildingShape } from '../../model/buildings';
+import { BUILDING_MAX_M, corners, eavesM, fitShape, holds, isFence, isWall, roundTurn, type Building, type BuildingShape } from '../../model/buildings';
 import { groundField, readField, type Lattice } from '../../model/drawn/fields';
 import { FLAT, placeAt, roadsIn } from '../../model/drawn/places';
 import { PLAIN_WISH, type Box, type DrawnDoc, type DrawnPlace } from '../../model/drawn/types';
 import { planOf, type Plot } from '../../model/plots';
-import { snapPlot, type Plan } from '../../model/plotSnap';
+import { snapPlot, type Beside, type Plan } from '../../model/plotSnap';
 import { useDrawn, type HouseRef, type PlotShape } from '../../store/drawn';
 import { makeName } from '../generation/placeNames';
 
@@ -29,6 +29,17 @@ export function buildingsNear(x: number, y: number, reach: number, d: DrawnDoc |
     const p = d!.places[id];
     if (p.x > x + reach || p.y > y + reach || p.x + p.w < x - reach || p.y + p.h < y - reach) continue;
     for (const b of p.buildings) if (Math.abs(b.x - x) < reach && Math.abs(b.y - y) < reach) out.push(b);
+  }
+  return out;
+}
+
+/** The plots any of which may come within so many metres of a point. */
+export function plotsNear(x: number, y: number, reach: number, d: DrawnDoc | null = S().doc): Plot[] {
+  const out: Plot[] = [];
+  for (const id in d?.places) {
+    const p = d!.places[id];
+    if (p.x > x + reach + 400 || p.y > y + reach + 400 || p.x + p.w < x - reach - 400 || p.y + p.h < y - reach - 400) continue;
+    for (const q of p.plots) if (Math.hypot(q.x - x, q.y - y) < reach + Math.hypot(q.w, q.d) / 2) out.push(q);
   }
   return out;
 }
@@ -63,6 +74,7 @@ export function whyNot(b: Building, more: Building[] = [], gap = HAND_GAP_M, but
 
 export function refusalText(r: Refusal, b?: Building): string {
   if (r === 'water') return say('A building does not stand in water.');
+  if (b && isFence(b)) return r === 'road' ? say('A fence does not cross a road: set a gate on the road and lay the fence up to it.') : say('A fence does not stand in water.');
   if (r === 'road') return b && isWall(b) ? say('A wall does not cross a road: set a gatehouse on the road and build the wall up to it.') : say('A building does not stand on a road.');
   return say('Another building stands here.');
 }
@@ -78,7 +90,7 @@ export function buildingAt(x: number, y: number, pad = 0): { place: string; b: B
     if (x < p.x - 60 || y < p.y - 90 || x > p.x + p.w + 60 || y > p.y + p.h + 60) continue;
     for (const b of p.buildings) {
       if (Math.abs(b.x - x) > BUILDING_MAX_M || Math.abs(b.y - y) > BUILDING_MAX_M || (best && b.y < best.b.y)) continue;
-      const up = (b.storeys * STOREY_M + Math.min(b.w, b.d) * 0.3) * rise;
+      const up = (eavesM(b) + Math.min(b.w, b.d) * 0.3) * rise;
       if ([0, 0.34, 0.67, 1].some((k) => holds(b, FLAT, x, y + up * k, pad))) best = { place: id, b };
     }
   }
@@ -99,16 +111,12 @@ export function plotAt(x: number, y: number): { place: string; p: Plot } | null 
 
 /** A plot as it would lie at its place: against the plots, the houses and the roads it comes near (see model/plotSnap.ts). `but`: the plot that is being moved. */
 export function fittedPlot<T extends Plan>(plot: T, but?: string): T {
-  const { doc, build, mpp } = S();
-  if (!build.snap || !doc) return plot;
+  const { doc, mpp } = S();
+  if (!doc) return plot;
   const reach = Math.min(8, Math.max(1.5, 12 * mpp));
   const far = Math.hypot(plot.w, plot.d) / 2 + reach;
-  const beside: Plan[] = buildingsNear(plot.x, plot.y, far + BUILDING_MAX_M / 2, doc).filter((b) => !isWall(b));
-  for (const id in doc.places) {
-    const p = doc.places[id];
-    if (p.x > plot.x + far + 400 || p.y > plot.y + far + 400 || p.x + p.w < plot.x - far - 400 || p.y + p.h < plot.y - far - 400) continue;
-    for (const q of p.plots) if (q.id !== but && Math.hypot(q.x - plot.x, q.y - plot.y) < far + Math.hypot(q.w, q.d) / 2) beside.push(q);
-  }
+  const houses = buildingsNear(plot.x, plot.y, far + BUILDING_MAX_M / 2, doc).filter((b) => !isWall(b) && !isFence(b));
+  const beside: Beside[] = [...houses.map((b) => ({ x: b.x, y: b.y, w: b.w, d: b.d, rot: b.rot, stands: true })), ...plotsNear(plot.x, plot.y, far, doc).filter((q) => q.id !== but)];
   return snapPlot(plot, beside, roadsNear(plot.x, plot.y, far + 20), FLAT, reach);
 }
 

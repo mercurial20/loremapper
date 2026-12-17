@@ -6,6 +6,7 @@ import { N_ } from '../i18n/mark';
  */
 export const BUILDING_GROUPS: { title: string; kinds: string[] }[] = [
   { title: N_('Houses'), kinds: ['house', 'house-wing', 'house-outshot', 'house-porch', 'house-two', 'house-cross', 'cottage', 'farmhouse', 'longhouse'] },
+  { title: N_('Fences'), kinds: ['fence-rail', 'fence-wattle', 'fence-picket', 'fence-palisade', 'fence-stone', 'fence-hedge', 'fence-gate'] },
   { title: N_('Farm'), kinds: ['barn', 'shed', 'byre', 'granary', 'stable', 'well'] },
   { title: N_('Forest and water'), kinds: ['lodge', 'smokehouse', 'kiln', 'boathouse', 'shipyard', 'crane', 'mill', 'windmill'] },
   { title: N_('Trades'), kinds: ['smithy', 'inn', 'bakery', 'brewery', 'tannery', 'warehouse', 'customs', 'bathhouse', 'stalls', 'markethall'] },

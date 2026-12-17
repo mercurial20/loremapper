@@ -3,6 +3,7 @@ import { isWall, kindOf, type Building } from '../../model/buildings';
 import type { Plot, PlotUse } from '../../model/plots';
 import type { Box, DrawnPlace, Pt } from '../../model/drawn/types';
 import type { Art } from './art';
+import { drawSpan, spans } from './fence';
 import { setDown, type Ctx, type Standing, type Window } from './standing';
 import type { DrawnStyle } from './styles';
 
@@ -167,61 +168,21 @@ function furnish(ctx: Ctx, q: Plot, win: Window, art: Art, standing: Standing[],
 
 /** A fence of posts and two rails about a plot; a churchyard's is a low wall of stone. */
 function fenceOf(ctx: Ctx, q: Plot, at: (a: number, b: number) => Pt, win: Window, style: DrawnStyle, standing: Standing[]) {
-  const ppm = 1 / win.mpp;
-  const u = win.u;
+  const pen = { ppm: 1 / win.mpp, u: win.u, style };
   const hw = q.w / 2 - 0.15;
   const hd = q.d / 2 - 0.15;
   const ring: Pt[] = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]];
   const stone = q.use === 'churchyard' || q.use === 'cloister' || q.use === 'pleasance';
-  const up = (stone ? 0.8 : 0.95) * 0.7 * ppm;
+  const tall = stone ? 0.8 : 0.95;
   ring.forEach((p, i) => {
-    const r = ring[(i + 1) % 4];
-    const len = Math.hypot(r[0] - p[0], r[1] - p[1]);
-    const n = Math.max(1, Math.round(len / 2.4));
+    const all = spans(at(...p), at(...ring[(i + 1) % 4]), pen.ppm);
     // (a gate is left in the side by the street)
-    const gate = i === 2 && n > 2 ? Math.floor(n / 2) : -1;
-    for (let k = 0; k < n; k++) {
-      if (k === gate) continue;
-      const a = at(p[0] + ((r[0] - p[0]) * k) / n, p[1] + ((r[1] - p[1]) * k) / n);
-      const b = at(p[0] + ((r[0] - p[0]) * (k + 1)) / n, p[1] + ((r[1] - p[1]) * (k + 1)) / n);
-      if (Math.max(a[0], b[0]) < -4 || Math.min(a[0], b[0]) > win.w + 4 || Math.max(a[1], b[1]) < -4 || Math.min(a[1], b[1]) - up > win.h + 4) continue;
-      standing.push({
-        y: Math.max(a[1], b[1]),
-        draw: () => {
-          ctx.lineCap = 'round';
-          ctx.strokeStyle = style.ink;
-          if (stone) {
-            ctx.beginPath();
-            ctx.moveTo(a[0], a[1]);
-            ctx.lineTo(a[0], a[1] - up);
-            ctx.lineTo(b[0], b[1] - up);
-            ctx.lineTo(b[0], b[1]);
-            ctx.closePath();
-            ctx.fillStyle = style.walls.shade;
-            ctx.fill();
-            ctx.lineWidth = Math.max(0.8 * u, 0.06 * ppm);
-            ctx.stroke();
-            return;
-          }
-          const line = (w: number, color: string) => {
-            ctx.strokeStyle = color;
-            ctx.lineWidth = w;
-            ctx.beginPath();
-            for (const t of [0.45, 0.85]) {
-              ctx.moveTo(a[0], a[1] - up * t);
-              ctx.lineTo(b[0], b[1] - up * t);
-            }
-            for (const e of [a, b]) {
-              ctx.moveTo(e[0], e[1]);
-              ctx.lineTo(e[0], e[1] - up * 1.1);
-            }
-            ctx.stroke();
-          };
-          line(Math.max(1.1 * u, 0.15 * ppm), style.ink);
-          if (0.1 * ppm > 1.2 * u) line(0.08 * ppm, '#a98355');
-        },
-      });
-    }
+    const gate = i === 2 && all.length > 2 ? Math.floor(all.length / 2) : -1;
+    all.forEach(([a, b], k) => {
+      if (k === gate) return;
+      if (Math.max(a[0], b[0]) < -4 || Math.min(a[0], b[0]) > win.w + 4 || Math.max(a[1], b[1]) < -4 || Math.min(a[1], b[1]) - tall * pen.ppm > win.h + 4) return;
+      standing.push({ y: Math.max(a[1], b[1]), draw: () => drawSpan(ctx, stone ? 'fence-stone' : 'fence-rail', a, b, tall, 0.3, pen, i * 31 + k) });
+    });
   });
 }
 

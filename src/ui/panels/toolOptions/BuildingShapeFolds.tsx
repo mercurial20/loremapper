@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { formatNumber } from '../../../i18n';
 import { N_ } from '../../../i18n/mark';
-import { BUILDING_MAX_M, BUILDING_MIN_M, COVER_TONES, STOREYS_MAX, ridgeM, type BuildingFigure, type BuildingShape, type BuildingState, type RoofCover, type RoofKind } from '../../../model/buildings';
+import { BUILDING_MAX_M, BUILDING_MIN_M, COVER_TONES, FENCE_SHORTEST_M, STOREYS_MAX, isFence, ridgeM, type BuildingFigure, type BuildingShape, type BuildingState, type RoofCover, type RoofKind } from '../../../model/buildings';
 import { Fold, Segmented, Select, Slider } from '../../controls/controls';
 
 /** What a building's plan, state, roof and roofing may be, as the settings name them. */
@@ -39,19 +39,28 @@ const COVERS: { value: RoofCover; label: string }[] = [
  * its roof, how it stands. `cur`: the shape shown (the picked one's, or the one in hand);
  * `change`: a setting changed (`key` tells the changes that are one step of the history);
  * `ground`: the ground under the one picked, told under its size, and a word where it is steep.
+ * A length of fence has only its length and its turn.
  */
 export function BuildingShapeFolds({ cur, change, ground }: { cur: BuildingShape; change: (patch: Partial<BuildingShape>, key: string) => void; ground: { drop: number; steep: boolean } | null }) {
   const { t } = useTranslation();
   const m = (v: number) => `${formatNumber(v, v < 10 ? 1 : 0)} ${t('m')}`;
   // (a full round: a church's tower is at one end of it, and it is turned end for end too)
   const deg = (((cur.rot * 180) / Math.PI) % 360 + 360) % 360;
+  const turn = <Slider label={t('Turn')} value={deg} min={0} max={359} step={1} format={(v) => `${Math.round(v)}°`} onChange={(v) => change({ rot: (v * Math.PI) / 180 }, 'rot')} />;
+  if (isFence(cur))
+    return (
+      <Fold id="building-size" title={t('Size and turn')} summary={`${m(cur.w)} · ${Math.round(deg)}°`}>
+        <Slider label={t('Length')} value={cur.w} min={FENCE_SHORTEST_M} max={BUILDING_MAX_M} step={0.5} log format={m} onChange={(w) => change({ w }, 'w')} />
+        {turn}
+      </Fold>
+    );
   const label = <T extends string>(list: { value: T; label: string }[], value: T) => t(list.find((o) => o.value === value)?.label ?? '');
   return (
     <>
       <Fold id="building-size" title={t('Size and turn')} summary={`${m(cur.w)} × ${m(cur.d)} · ${Math.round(deg)}°`}>
         <Slider label={t('Length')} value={cur.w} min={BUILDING_MIN_M} max={BUILDING_MAX_M} step={0.5} log format={m} onChange={(w) => change({ w }, 'w')} />
         <Slider label={t('Depth')} value={cur.d} min={BUILDING_MIN_M} max={BUILDING_MAX_M} step={0.5} log format={m} onChange={(d) => change({ d }, 'd')} />
-        <Slider label={t('Turn')} value={deg} min={0} max={359} step={1} format={(v) => `${Math.round(v)}°`} onChange={(v) => change({ rot: (v * Math.PI) / 180 }, 'rot')} />
+        {turn}
         <Slider label={t('Storeys')} value={cur.storeys} min={1} max={STOREYS_MAX} step={1} format={(v) => String(Math.round(v))} onChange={(v) => change({ storeys: Math.round(v) }, 'storeys')} />
         <Segmented<'straight' | BuildingFigure>
           label={t('Figure')}
