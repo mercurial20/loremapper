@@ -4,7 +4,7 @@ import { fan, tintOf, type ColourMesh } from './colourMesh';
 /*
  * A length of fence from above, each kind told by what it is made of: rails between posts, wattle
  * woven about its stakes, pales nailed to a rail, logs set side by side, a low wall of field
- * stones, a clipped hedge; and the gate in it, its two leaves ajar between their posts. 
+ * stones, a clipped hedge; and the gate in it, its two leaves ajar between their posts.
  * On most maps one comes no nearer than half a metre to a pixel, and a pale of ten centimetres is
  * then lost between two of them. So every kind is first a whole line, a body within its dark rim,
  * a pixel broad at least even there; what it is made of is told over that, and shows as one comes nearer.

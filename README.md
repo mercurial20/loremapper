@@ -10,7 +10,7 @@ A free fantasy map editor that runs in your browser.<br/>
 Sculpt real terrain, paint forests and deserts, draw rivers, roads and borders,<br/>
 drop in castles and dragons, and hide the unexplored under fog of war.
 
-[![Version](https://img.shields.io/badge/version-1.5.6--alpha.1-e6a94f)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.5.7--alpha.1-e6a94f)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-3f8f5a)](LICENSE)
 [![Try it online](https://img.shields.io/badge/try%20it-online-e6a94f?logo=github)](https://mercurial20.github.io/loremapper/)
 [![Self-hosted](https://img.shields.io/badge/self--hosted-docker%20compose%20up-2f5d9a)](#b-docker)
@@ -311,6 +311,10 @@ political, shaded relief, cel-shaded anime, strategy game, pixel art or antique
 engraving. You can also toggle contour lines, the height
 overlay, a latitude/longitude grid, peak markers and coastal ripples.
 
+Zoom in on a settlement to see its façades, roofs and walls. On world maps,
+**View → Building depth** starts at 50%. Set it to 0% for a view from above.
+Your browser remembers the setting separately for each map.
+
 ### Planets and flat maps
 
 | | |
@@ -446,7 +450,7 @@ uses two small analytics services and a counter, only so we can see whether the 
   | a map was exported | image, heightmap or project; the image's projection; whether it was made for the master or for the players, and whether the map had anything marked secret (yes or no) |
   | a project was imported, a reference image added, *Share on r/LoreMapper* clicked | — |
   | a tool, map style or projection was used (once per visit for each) | the tool's, style's or projection's name |
-  | a settlement was generated | what it is (village, town, a town with its villages, farm, fort, castle, monastery, camps), a town's size, whether a town was built with its fields and farms or alone, its people and faith from the fixed lists, and whether the people was chosen or left to the land |
+  | a settlement was generated | what it is (village, town, a town with its villages, farm, fort, castle, monastery, camp, aul or khan’s court), a town's size, whether a town was built with its fields and farms or alone, its people and faith from the fixed lists, and whether the people was chosen or left to the land |
   | a step on the way to a settlement | which: sites offered, an offered site or a point of your own chosen, its ground drawn by hand (and what was drawn: the built ground, the fields, or both), a town's part marked (its centre, citadel, harbour or wall), another plan, another place, built, given up |
   | a town was drawn by hand with the Building tool | which: a wall laid, a tower or gatehouse set into it, a row along a road, buildings picked with a frame, moved, removed or copied, a building found by search or among the last chosen, a plot laid, a fence laid and of which kind, a gate set |
   | a building, a plot or a frame of buildings was picked with Select (once per visit for each) | which of the three |
@@ -527,7 +531,7 @@ So far testing has been on macOS. Windows and Linux reports are very welcome.
 
 ## ✅ Testing done for this release
 
-- Lint, type-check, 87 unit tests and the production build all pass. The tests cover:
+- Lint, type-check, 977 automated tests and the production build all pass. The tests cover:
   - deterministic worlds: one seed and one set of settings give the same world;
   - world types that hold, rivers that always run downhill, and the uplift-and-erosion relief;
   - built-in world sketches: land where they draw it, ranges where they put them;

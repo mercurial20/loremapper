@@ -1,4 +1,5 @@
-import { isWall, isWallJoint, type Building } from '../../model/buildings';
+import { isWall, isWallJoint, type Building, type Scale } from '../../model/buildings';
+import { FLAT } from '../../model/drawn/places';
 import type { DrawnPlace } from '../../model/drawn/types';
 import { stopOf } from '../../model/walls';
 
@@ -20,20 +21,20 @@ export function joinedWalls(p: DrawnPlace): Building[] {
   let list = joined.get(p.buildings);
   if (!list) {
     const joints = p.buildings.filter(isWallJoint);
-    list = joints.length ? p.buildings.map((b) => (isWall(b) ? reached(b, joints) : b)) : p.buildings;
+    list = joints.length ? p.buildings.map((b) => (isWall(b) ? reached(b, joints, FLAT) : b)) : p.buildings;
     joined.set(p.buildings, list);
   }
   return list;
 }
 
-function reached(wall: Building, joints: Building[]): Building {
+export function reached(wall: Building, joints: Building[], scale: Scale): Building {
   const cos = Math.cos(wall.rot);
   const sin = Math.sin(wall.rot);
   let from = -wall.w / 2;
   let to = wall.w / 2;
   for (const j of joints) {
-    const dx = j.x - wall.x;
-    const dy = j.y - wall.y;
+    const dx = (j.x - wall.x) * scale.mx;
+    const dy = (j.y - wall.y) * scale.my;
     const along = dx * cos + dy * sin;
     const aside = Math.abs(dy * cos - dx * sin);
     const stop = stopOf(j, wall.rot);
@@ -44,5 +45,5 @@ function reached(wall: Building, joints: Building[]): Building {
   }
   if (from === -wall.w / 2 && to === wall.w / 2) return wall;
   const mid = (from + to) / 2;
-  return { ...wall, x: wall.x + cos * mid, y: wall.y + sin * mid, w: to - from };
+  return { ...wall, x: wall.x + (cos * mid) / scale.mx, y: wall.y + (sin * mid) / scale.my, w: to - from };
 }

@@ -3,6 +3,7 @@ import type { StylePresetId } from '../../model/types';
 import { STYLE_PRESETS } from '../../render/styles';
 import { useDoc } from '../../store/docStore';
 import { useEditor } from '../../store/editorStore';
+import { useDrawProbes } from '../../store/viewInfo';
 import { formatHeight } from '../../core/units';
 import { editor } from '../../editor/Editor';
 import { Segmented, Slider } from '../controls/controls';
@@ -31,6 +32,7 @@ export function ViewMenu() {
   const view = useDoc((s) => s.doc.view);
   const setView = useDoc((s) => s.setView);
   const units = useEditor((s) => s.units);
+  const rise = useDrawProbes((s) => s.buildingRise);
   useDoc((s) => s.meta);
   const flat = !!editor.model?.geo.flat;
   const current = STYLE_PRESETS[view.style] ?? STYLE_PRESETS.parchment;
@@ -93,6 +95,16 @@ export function ViewMenu() {
           onChange={(v) => setView({ contourInterval: Number(v) })}
         />
       )}
+      <Slider
+        label={t('Building depth')}
+        hint={t('Zoom in to see facades. Set to zero for the original overhead view. Saved in this browser for this map.')}
+        value={Math.round(rise * 100)}
+        min={0}
+        max={100}
+        step={5}
+        format={(v) => v === 0 ? t('From above') : `${v}%`}
+        onChange={(v) => useDrawProbes.setState({ buildingRise: v / 100 })}
+      />
       {view.settlements !== 'off' && (
         <Segmented
           label={t('Settlements shown as')}

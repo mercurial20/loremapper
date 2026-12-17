@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.7-alpha.1] — 2026-12-17
+
+### Added
+
+- **Buildings in 2.5D on world maps.** Zoom in to see façades, roofs, towers and walls. Click a roof to select its building. *View → Building depth* starts at 50% on new and existing maps. Set it to 0% for the overhead view. The browser remembers your choice for each map.
+- **More ways to build a settlement on either kind of map.** Northern, Slavic and East Asian buildings join the catalogue. Steppe towns have permanent buildings and walls. Choose an *Aul* for a seasonal camp or a *Khan’s court* for a mobile court. Lay fences and gates, and snap yards and gardens to nearby houses.
+- **120 new drawings** for drawn maps, including fishing villages, forts, trees, street furniture, ships and creatures.
+- **Water in a detailed place.** Use *Run water* to see where water flows as you change the ground. Keep the result on the map or return to the original rivers and lakes. A river with *Follow the land* enabled can find a new course around an obstacle.
+
+### Changed
+
+- **Drawn map generation.** Valleys, water and trade routes help determine where villages and towns grow. Realms spread along travel routes. Rivers vary in width, roads weigh detours against crossings, and place names reflect nearby features. Adjust the era, village density, bridges, ferries and name roots.
+- **Settlement detail on drawn maps.** Choose markers, build as you zoom in, or build every settlement at once. The editor prepares nearby street plans in the background and caches them in your browser.
+- **Project compatibility.** World maps now use format 13 and drawn maps use format 6. Earlier maps open in this version. Keep a backup before saving if you need to use an older version.
+
+### Fixed
+
+- **Loading drawn maps.** The browser can fetch the drawings together. If an individual drawing fails to load, the editor retries and can still open the map.
+
 ## [1.5.6-alpha.1] — 2026-12-17
 
 ### Added
@@ -646,7 +665,9 @@ First public beta.
 - Export to PNG (current view or whole planet, complete map or revealed areas only), 16/8-bit heightmap PNG, and `.loremap` project archives with re-import.
 - Docker image (nginx) and `compose.yaml` for one-command self-hosting.
 
-[Unreleased]: https://github.com/mercurial20/loremapper/compare/v1.5.5-alpha.1...HEAD
+[Unreleased]: https://github.com/mercurial20/loremapper/compare/v1.5.7-alpha.1...HEAD
+[1.5.7-alpha.1]: https://github.com/mercurial20/loremapper/compare/v1.5.6-alpha.1...v1.5.7-alpha.1
+[1.5.6-alpha.1]: https://github.com/mercurial20/loremapper/compare/v1.5.5-alpha.3...v1.5.6-alpha.1
 [1.5.5-alpha.1]: https://github.com/mercurial20/loremapper/compare/v1.5.4-alpha.2...v1.5.5-alpha.1
 [1.5.4-alpha.2]: https://github.com/mercurial20/loremapper/compare/v1.5.4-alpha.1...v1.5.4-alpha.2
 [1.5.4-alpha.1]: https://github.com/mercurial20/loremapper/compare/v1.5.3-alpha.1...v1.5.4-alpha.1

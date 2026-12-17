@@ -1,3 +1,4 @@
+import { frontM } from '../buildingView';
 import { isFence } from '../../model/buildings';
 import { bridgesOf, type Bridge } from '../../model/drawn/bridges';
 import { beside, broadWay, type Run } from '../../model/drawn/lines';
@@ -104,8 +105,7 @@ export function paintBuilt(win: Window, needs: PaintNeeds): OffscreenCanvas | nu
       const r = b.kind === 'windmill' || b.kind === 'crane' ? b.w * 1.15 : Math.hypot(b.w, b.d) / 2;
       const up = tallM(b, hv.rise);
       if (b.x + r + up < box.x0 || b.x - r > box.x1 || b.y + r + 3 < box.y0 || b.y - r - up > box.y1) continue;
-      const front = Math.abs(Math.sin(b.rot)) * b.w * 0.5 + Math.abs(Math.cos(b.rot)) * b.d * 0.5;
-      standing.push({ y: py(b.y + front * 0.5), draw: () => drawBuilding(ctx, b, hv) });
+      standing.push({ y: py(b.y + frontM(b)), draw: () => drawBuilding(ctx, b, hv) });
       byTheHouse(ctx, b, win, art, standing);
     }
   }

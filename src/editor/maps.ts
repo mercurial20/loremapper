@@ -8,6 +8,7 @@ import { normalizeMeta } from '../persistence/serialization';
 import { useDoc } from '../store/docStore';
 import { useDrawn } from '../store/drawn';
 import { useEditor } from '../store/editorStore';
+import { buildingRiseOf, keepBuildingRise } from '../store/viewInfo';
 import { TerrainModel, type RasterLayer } from '../terrain/TerrainModel';
 import { drawnInAddress, goToDrawn, goToWorlds } from './drawn/address';
 import { editor } from './Editor';
@@ -72,15 +73,19 @@ export async function renameMap(m: MapEntry, name: string) {
 
 export async function copyMap(m: MapEntry) {
   const name = say('{name} copy', { name: m.name });
-  if (m.kind === 'world') await duplicateProject(m.id, name);
-  else await duplicateDrawn(m.id, name);
+  if (m.kind === 'world') {
+    const copy = await duplicateProject(m.id, name);
+    if (copy) keepBuildingRise(copy, buildingRiseOf(m.id));
+  } else await duplicateDrawn(m.id, name);
 }
 
 /** Deletes a map. Where it was the open one, another is opened: one of the same kind first. False: there is none left. */
 export async function deleteMap(m: MapEntry): Promise<boolean> {
   const open = m.id === openedMap();
-  if (m.kind === 'world') await deleteProject(m.id);
-  else if (open) await (await import('./drawn/session')).session.remove(m.id);
+  if (m.kind === 'world') {
+    await deleteProject(m.id);
+    keepBuildingRise(m.id, null);
+  } else if (open) await (await import('./drawn/session')).session.remove(m.id);
   else await deleteDrawn(m.id);
   if (!open) return true;
   const left = await listMaps();

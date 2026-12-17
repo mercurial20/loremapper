@@ -30,7 +30,7 @@ const EAVES_M = 0.35;
 const RIM_M = 0.4;
 
 /** What a roof is covered with: its colours in the light, a tone to a variant (see COVER_TONES). */
-const COVER: Record<RoofCover, [number, number, number][]> = {
+export const COVER: Record<RoofCover, [number, number, number][]> = {
   tile: [[0.68, 0.37, 0.27], [0.74, 0.44, 0.28], [0.6, 0.33, 0.26], [0.55, 0.38, 0.3], [0.7, 0.5, 0.36], [0.52, 0.3, 0.24]],
   thatch: [[0.64, 0.55, 0.35], [0.58, 0.5, 0.34], [0.7, 0.62, 0.42], [0.5, 0.46, 0.36], [0.6, 0.52, 0.3], [0.46, 0.42, 0.32]],
   slate: [[0.45, 0.48, 0.53], [0.38, 0.41, 0.47], [0.5, 0.52, 0.52], [0.42, 0.46, 0.44], [0.34, 0.36, 0.4], [0.55, 0.56, 0.6]],

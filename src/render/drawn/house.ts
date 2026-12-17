@@ -5,7 +5,7 @@ import { COVER_TONES, isGatehouse, isWall, isWallJoint, kindOf, onFigure, ROOF_P
 import { lit } from './light';
 import { facade } from './facade';
 import { courses } from './masonry';
-import type { DrawnStyle } from './styles';
+import type { BuildingPalette } from '../buildingView';
 
 /*
  * A building drawn standing up. The map is seen from right above and a building a little from the
@@ -27,7 +27,9 @@ export interface HouseView {
   u: number;
   /** How far up the sheet a metre of height is drawn, as a share of a metre along it. */
   rise: number;
-  style: DrawnStyle;
+  style: BuildingPalette;
+  /** Skip cast shadows when testing the visible silhouette. */
+  shadow?: boolean;
 }
 
 const whole: BuildingPart = { u: 0, v: 0, w: 1, d: 1, storeys: 0, roof: 'gable' };
@@ -146,7 +148,7 @@ export function drawBuilding(ctx: Ctx, b: Building, o: HouseView) {
   // its shadow on the ground, away from the light
   ctx.fillStyle = style.ink;
   ctx.globalAlpha = 0.2;
-  for (const q of parts) {
+  if (o.shadow !== false) for (const q of parts) {
     const len = q.eaves * 0.55 * ppm;
     const ends = q.round ? Array.from({ length: ROUND_SIDES }, (_, k) => [Math.cos((k / ROUND_SIDES) * 2 * Math.PI), Math.sin((k / ROUND_SIDES) * 2 * Math.PI)]) : [[-1, -1], [1, -1], [1, 1], [-1, 1]];
     const f: [number, number][] = ends.map(([a, c]) => q.put((a * q.along) / 2, (c * q.deep) / 2, 0));

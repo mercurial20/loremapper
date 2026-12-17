@@ -18,7 +18,7 @@ import { RiverField } from '../terrain/riverField';
 import { STYLE_PRESETS, hexToNumber } from '../render/styles';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
-import { useDrawProbes, useViewInfo } from '../store/viewInfo';
+import { buildingRiseOf, keepBuildingRise, useDrawProbes, useViewInfo } from '../store/viewInfo';
 import type { ProjectionParams } from '../core/projections';
 import { ProjectedView } from './projectedView';
 import { track } from '../analytics';
@@ -222,6 +222,8 @@ class Editor {
     fineLand.mount(renderer, model);
     coverObjects.mount(renderer, model, this.rivers.grid);
     waterFlow.mount(renderer, model);
+    const buildingRise = buildingRiseOf(meta.id);
+    useDrawProbes.setState({ buildingRise });
     let roadsDrawing = '';
     const probes = (s: { coverRelief: boolean; coverDetail: boolean; coverSet: string }) => {
       renderer.setCoverRelief(s.coverRelief);
@@ -234,7 +236,14 @@ class Editor {
       }
     };
     probes(useDrawProbes.getState());
-    this.unsubs.push(useDrawProbes.subscribe(probes));
+    layers.buildings.setRise(buildingRise);
+    this.unsubs.push(useDrawProbes.subscribe((s, was) => {
+      if (s.buildingRise !== was.buildingRise) {
+        layers.buildings.setRise(s.buildingRise);
+        keepBuildingRise(meta.id, s.buildingRise);
+      }
+      if (s.coverRelief !== was.coverRelief || s.coverDetail !== was.coverDetail || s.coverSet !== was.coverSet) probes(s);
+    }));
     // the fine relief of real land, drawn when zoomed in: off (patches laid over the land read as
     // noise and ignore its rivers; see generator-rethink)
     if (RELIEF_DETAIL)
@@ -358,6 +367,7 @@ class Editor {
     L.names.setStyle(style);
     L.peaks.setStyle(style);
     L.settlements.setStyle(style);
+    L.buildings.setInk(style.ink);
     // names of objects, rivers and roads are map text: shown with the labels, and with what they name
     L.names.setShown(doc.systemLayers.objects.visible, doc.systemLayers.paths.visible, doc.systemLayers.roads.visible);
     L.names.container.visible = doc.systemLayers.labels.visible;

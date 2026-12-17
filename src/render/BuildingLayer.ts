@@ -5,6 +5,7 @@ import { plotsOf, type Plot } from '../model/plots';
 import { buildingMeshes, massMeshes, outlineMesh, plotMeshes, type ColourMesh } from './buildingGeometry';
 import { BLOCK_M } from './buildingDetails';
 import { buildingsOfPieces, changedPieces, PIECE_M, type PieceGrid } from './buildingPieces';
+import { StandingBuildings } from './StandingBuildings';
 import type { WorldLayer } from './MapRenderer';
 import { boxInView, boxOf, type Box, type ViewRect } from './vectorGeometry';
 
@@ -531,7 +532,7 @@ function none(record: object): boolean {
 }
 
 /**
- * The buildings of the map's places, drawn from above: every roof with its slopes lit and shaded
+ * The buildings of the map's places, from above or standing: roofs with their slopes lit and shaded
  * and its shadow on the ground, all the shadows under all the roofs. Over them, the mark of the
  * building picked and the ghost of one about to be placed. Buildings are things of a close view:
  * from afar the layer fades out.
@@ -543,6 +544,11 @@ export class BuildingLayer implements WorldLayer {
   /** All the places' plots under all their buildings' mass, under all the shadows, under all the roofs. */
   private under = { plots: new Container(), mass: new Container(), shadows: new Container(), roofs: new Container() };
   private alphas = { plots: 1, mass: 0, shadows: 1, roofs: 1 };
+  private rise = 0;
+  private ink = '';
+  private standing: StandingBuildings;
+  private raisedDraft: StandingBuildings;
+  private draftGroups = new Map<string, Pick<Group, 'box' | 'buildings'>>();
   private ghost = new Part();
   private ghostShadow = new Part();
   private mark = new Part();
@@ -557,7 +563,26 @@ export class BuildingLayer implements WorldLayer {
   constructor(scale: (y: number) => Scale, redraw: () => void) {
     this.scale = scale;
     this.redraw = redraw;
-    this.container.addChild(this.under.plots, this.under.mass, this.under.shadows, this.ghostShadow.mesh, this.under.roofs, this.ghost.mesh, this.mark.mesh);
+    this.standing = new StandingBuildings(scale);
+    this.raisedDraft = new StandingBuildings(scale);
+    this.container.addChild(this.under.plots, this.under.mass, this.under.shadows, this.ghostShadow.mesh, this.under.roofs,
+      this.standing.container, this.ghost.mesh, this.raisedDraft.container, this.mark.mesh);
+  }
+
+  setRise(rise: number) {
+    if (rise === this.rise) return;
+    this.rise = rise;
+    this.redraw();
+  }
+
+  setInk(ink: string) {
+    if (ink === this.ink) return;
+    this.ink = ink;
+    this.redraw();
+  }
+
+  pickStanding(x: number, y: number) {
+    return this.rise ? this.standing.pick(x, y) : null;
   }
 
   /** The places' buildings changed: each place whose content is another is drawn again (what is made of it), the rest are left. */
@@ -602,7 +627,10 @@ export class BuildingLayer implements WorldLayer {
       group.near = true;
       changed = true;
     }
-    if (changed) this.redraw();
+    if (changed) {
+      this.standing.invalidate();
+      this.redraw();
+    }
   }
 
   /** The roofs and shadows of these pieces of a place made again (made, or taken away where none stands any more). */
@@ -685,6 +713,8 @@ export class BuildingLayer implements WorldLayer {
   setDraft(what: Building | Building[] | null, ok = true) {
     const list = !what ? [] : Array.isArray(what) ? what : [what];
     this.draft = list.length ? { list, ok } : null;
+    this.raisedDraft.invalidate();
+    this.draftGroups.clear();
     if (!list.length) {
       this.ghost.set(null);
       this.ghostShadow.set(null);
@@ -692,6 +722,7 @@ export class BuildingLayer implements WorldLayer {
       const { roofs, shadows } = buildingMeshes(list, (x) => this.scale(x.y));
       this.ghost.set(roofs);
       this.ghostShadow.set(shadows);
+      if (this.ghost.box) this.draftGroups.set('', { box: this.ghost.box, buildings: Object.fromEntries(list.map((b, i) => [i, b])) });
     }
     this.markZoom = 0;
     this.redraw();
@@ -701,7 +732,24 @@ export class BuildingLayer implements WorldLayer {
     // (how wide a metre is on the screen, at the middle of the view)
     const s = this.scale((view.y0 + view.y1) / 2);
     const pxPerM = zoom / s.my;
-    const k = Math.min(1, Math.max(0, (pxPerM - SHOWN_FROM_PX_PER_M) / SHOWN_FROM_PX_PER_M));
+    const now = performance.now();
+    let k = Math.min(1, Math.max(0, (pxPerM - SHOWN_FROM_PX_PER_M) / SHOWN_FROM_PX_PER_M));
+    // Once roofs replace the distant mass, use the standing buildings. A
+    // first visit keeps the town's mass until the whole new sheet is ready.
+    const raised = this.rise > 0 && k > 0;
+    if (raised) {
+      const ready = this.standing.prepare(this.groups, view, pxPerM, this.rise, this.ink, view.whole ? Infinity : now + MAKE_MS);
+      if (!ready) {
+        this.redraw();
+        if (!this.standing.container.visible) k = 0;
+      }
+      this.standing.container.alpha = k;
+      this.raisedDraft.prepare(this.draftGroups, view, pxPerM, this.rise, this.ink);
+      this.raisedDraft.container.alpha = 0.75 * k;
+    } else {
+      this.standing.clear();
+      this.raisedDraft.clear();
+    }
     const far = Math.min(1, Math.max(0, (pxPerM - PLOTS_FROM_PX_PER_M) / PLOTS_FROM_PX_PER_M));
     // (the mass in place of the roofs from afar: it comes as they go)
     const seen = Math.min(1, Math.max(0, (pxPerM - MASS_FROM_PX_PER_M) / MASS_FROM_PX_PER_M));
@@ -723,11 +771,10 @@ export class BuildingLayer implements WorldLayer {
     // (a place may be 10 km across, and close up a few of its pieces are in view).
     this.under.plots.visible = alphas.plots > 0;
     this.under.mass.visible = alphas.mass > 0;
-    this.under.shadows.visible = alphas.shadows > 0;
-    this.under.roofs.visible = alphas.roofs > 0;
+    this.under.shadows.visible = !raised && alphas.shadows > 0;
+    this.under.roofs.visible = !raised && alphas.roofs > 0;
     // ---- what is made: of the places about the view, the sheets drawn at this zoom, a few milliseconds' worth a frame; a sheet not drawn near the view a while is let go of
-    const now = performance.now();
-    const wanted: Record<Sheet, boolean> = { plots: this.container.visible && alphas.plots > 0, mass: this.container.visible && alphas.mass > 0, roofs: this.container.visible && alphas.roofs > 0 };
+    const wanted: Record<Sheet, boolean> = { plots: this.container.visible && alphas.plots > 0, mass: this.container.visible && alphas.mass > 0, roofs: this.under.roofs.visible };
     const ahead = Math.max(view.x1 - view.x0, view.y1 - view.y0) * MAKE_AHEAD;
     let more = false;
     for (const g of this.groups.values()) {
@@ -761,6 +808,8 @@ export class BuildingLayer implements WorldLayer {
       }
     this.ghost.alpha(0.75 * k);
     this.ghostShadow.alpha(0.6 * k);
+    this.ghost.show(!raised);
+    this.ghostShadow.show(!raised);
     this.mark.alpha(1);
     // (the mark is a line of two pixels whatever the zoom: made again when the zoom changes)
     if (zoom !== this.markZoom) {
@@ -781,6 +830,8 @@ export class BuildingLayer implements WorldLayer {
   }
 
   destroy() {
+    this.standing.clear();
+    this.raisedDraft.clear();
     this.container.destroy({ children: true });
   }
 }

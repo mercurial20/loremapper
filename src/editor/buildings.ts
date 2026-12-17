@@ -39,6 +39,8 @@ export function placeAt(x: number, y: number): DetailArea | null {
 
 /** The building under a point of the world, with the place it stands in (the one placed last, where two overlap); `pad`: and this many metres about it. */
 export function buildingAt(x: number, y: number, pad = 0): { area: string; b: Building } | null {
+  const stood = editor.layers?.buildings.pickStanding(x, y);
+  if (stood) return stood;
   let found: { area: string; b: Building } | null = null;
   for (const a of Object.values(useDoc.getState().doc.areas)) for (const b of Object.values(buildingsOf(a))) if (holds(b, scaleAt(b.y), x, y, pad)) found = { area: a.id, b };
   return found;

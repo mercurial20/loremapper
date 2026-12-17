@@ -1,6 +1,6 @@
 import { hash2 } from '../../core/math';
 import { BLOCK_M } from '../buildingDetails';
-import type { DrawnStyle } from './styles';
+import type { BuildingPalette } from '../buildingView';
 
 type Ctx = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
 
@@ -8,7 +8,7 @@ type Ctx = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
  * Dressed stone or running bond, in the surface's own metres. Only the strength of
  * the wash depends on the view: the joints must meet across tiles and zoom levels.
  */
-export function courses(ctx: Ctx, style: DrawnStyle, w: number, h: number, px: number, brick: boolean, side = 0) {
+export function courses(ctx: Ctx, style: BuildingPalette, w: number, h: number, px: number, brick: boolean, side = 0) {
   const [dx, depth] = brick ? BLOCK_M.brick : BLOCK_M.stone;
   const fade = Math.min(1, (px * depth - 1.8) / 3);
   if (fade <= 0) return;

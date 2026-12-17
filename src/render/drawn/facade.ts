@@ -3,7 +3,7 @@ import { isGatehouse, isWall, STOREY_M, type RoofCover } from '../../model/build
 import type { HouseView } from './house';
 import { lit } from './light';
 import { courses } from './masonry';
-import type { DrawnStyle } from './styles';
+import type { BuildingPalette } from '../buildingView';
 
 type Ctx = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
 type Edge = { a: [number, number]; c: [number, number]; side: number; light: number };
@@ -100,7 +100,7 @@ export function facade(ctx: Ctx, view: HouseView, edge: Edge, part: Front) {
   ctx.restore();
 }
 
-function bays(ctx: Ctx, style: DrawnStyle, part: Front, w: number, floors: number, side: number, wood: string, floorPx: number) {
+function bays(ctx: Ctx, style: BuildingPalette, part: Front, w: number, floors: number, side: number, wood: string, floorPx: number) {
   const { kind, stone, cover, height: h } = part;
   const sh = h / floors;
   const fine = floorPx > JOINERY_PX;
@@ -192,7 +192,7 @@ function frame(ctx: Ctx, wood: string, n: number, bay: number, sh: number, floor
   ctx.restore();
 }
 
-function doorway(ctx: Ctx, style: DrawnStyle, wood: string, x: number, w: number, h: number, double: boolean, fine: boolean) {
+function doorway(ctx: Ctx, style: BuildingPalette, wood: string, x: number, w: number, h: number, double: boolean, fine: boolean) {
   const left = x - w / 2;
   ctx.fillStyle = style.ink;
   ctx.fillRect(left - 0.08, 0, w + 0.16, h + 0.09);
@@ -217,7 +217,7 @@ function doorway(ctx: Ctx, style: DrawnStyle, wood: string, x: number, w: number
   ctx.strokeRect(left - 0.13, 0, w + 0.26, 0.16);
 }
 
-function casement(ctx: Ctx, style: DrawnStyle, wood: string, x: number, z: number, w: number, h: number, fine: boolean, shutters: boolean) {
+function casement(ctx: Ctx, style: BuildingPalette, wood: string, x: number, z: number, w: number, h: number, fine: boolean, shutters: boolean) {
   ctx.fillStyle = style.ink;
   ctx.fillRect(x - w / 2, z, w, h);
   if (!fine) return;
@@ -238,7 +238,7 @@ function casement(ctx: Ctx, style: DrawnStyle, wood: string, x: number, z: numbe
   ctx.fillRect(x - w * 0.68, z - 0.13, w * 1.36, 0.13);
 }
 
-function counter(ctx: Ctx, style: DrawnStyle, x: number, sh: number, w: number, fine: boolean) {
+function counter(ctx: Ctx, style: BuildingPalette, x: number, sh: number, w: number, fine: boolean) {
   const left = x - w / 2;
   ctx.fillStyle = style.ink;
   ctx.fillRect(left, sh * 0.28, w, sh * 0.52);
@@ -249,7 +249,7 @@ function counter(ctx: Ctx, style: DrawnStyle, x: number, sh: number, w: number, 
   ctx.strokeRect(left - 0.14, sh * 0.25, w + 0.28, 0.21);
 }
 
-function windowArch(ctx: Ctx, style: DrawnStyle, x: number, z: number, w: number, h: number, pointed: boolean, fine: boolean) {
+function windowArch(ctx: Ctx, style: BuildingPalette, x: number, z: number, w: number, h: number, pointed: boolean, fine: boolean) {
   const r = w / 2;
   const spring = z + h - Math.min(h * 0.45, w * (pointed ? 0.96 : 0.45));
   ctx.beginPath();
@@ -287,7 +287,7 @@ function windowArch(ctx: Ctx, style: DrawnStyle, x: number, z: number, w: number
   if (z > 0) ctx.fillRect(x - r - 0.2, z - 0.13, w + 0.4, 0.16);
 }
 
-function clock(ctx: Ctx, style: DrawnStyle, w: number, h: number, rise: number) {
+function clock(ctx: Ctx, style: BuildingPalette, w: number, h: number, rise: number) {
   const x = w / 2;
   const z = h * 0.84;
   const radius = Math.min(1.65, w * 0.4, h * 0.14 * rise);
@@ -310,7 +310,7 @@ function clock(ctx: Ctx, style: DrawnStyle, w: number, h: number, rise: number) 
   ctx.stroke();
 }
 
-function slits(ctx: Ctx, style: DrawnStyle, w: number, h: number, sh: number, rows: number, fine: boolean) {
+function slits(ctx: Ctx, style: BuildingPalette, w: number, h: number, sh: number, rows: number, fine: boolean) {
   if (w < 0.65) return;
   const bays = Math.max(1, Math.round(w / 4));
   for (let f = 1; f <= rows; f++) {
@@ -329,7 +329,7 @@ function slits(ctx: Ctx, style: DrawnStyle, w: number, h: number, sh: number, ro
 }
 
 /** A ring of wedge-shaped stones, or the lintel of a timber gate. */
-function arch(ctx: Ctx, style: DrawnStyle, x: number, z: number, w: number, h: number, px: number, kind: 'brick' | 'timber' | 'gate' | 'passage', color = style.walls.light) {
+function arch(ctx: Ctx, style: BuildingPalette, x: number, z: number, w: number, h: number, px: number, kind: 'brick' | 'timber' | 'gate' | 'passage', color = style.walls.light) {
   const r = w / 2;
   const fine = px > 4;
   const depth = kind === 'brick' ? Math.min(0.23, w * 0.16) : Math.min(0.48, w * 0.13);

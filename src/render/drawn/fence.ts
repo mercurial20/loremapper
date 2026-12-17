@@ -3,7 +3,7 @@ import { eavesM, isFenceGate, type Building, type FenceKind } from '../../model/
 import type { Pt } from '../../model/drawn/types';
 import { lit } from './house';
 import type { Ctx, Standing, Window } from './standing';
-import type { DrawnStyle } from './styles';
+import type { BuildingPalette } from '../buildingView';
 
 /*
  * Fences as they stand on a drawn map: those laid by hand, each of its own kind, and those that
@@ -24,7 +24,9 @@ const COLOR: Record<FenceKind, string> = { 'fence-rail': '#a98355', 'fence-wattl
 interface Pen {
   ppm: number;
   u: number;
-  style: DrawnStyle;
+  style: BuildingPalette;
+  rise?: number;
+  shadow?: boolean;
 }
 
 /** The spans of a straight run of fence, in pixels. */
@@ -37,7 +39,7 @@ export function spans(a: Pt, b: Pt, ppm: number): [Pt, Pt][] {
 /** One span from a point to another, `tall` metres high and `thick` through; `seed` tells its chances. */
 export function drawSpan(ctx: Ctx, kind: FenceKind, a: Pt, b: Pt, tall: number, thick: number, pen: Pen, seed: number) {
   const { ppm, u, style } = pen;
-  const up = tall * LOOK * ppm;
+  const up = tall * (pen.rise ?? LOOK) * ppm;
   const ink = Math.max(0.8 * u, 0.06 * ppm);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -67,9 +69,11 @@ export function drawSpan(ctx: Ctx, kind: FenceKind, a: Pt, b: Pt, tall: number, 
     return;
   }
   if (kind === 'fence-rail') return rails(ctx, a, b, up, pen);
-  ctx.fillStyle = 'rgba(46,30,14,.17)';
-  quad(ctx, [a, b, [b[0] + up * 0.6, b[1] + up * 0.25], [a[0] + up * 0.6, a[1] + up * 0.25]]);
-  ctx.fill();
+  if (pen.shadow !== false) {
+    ctx.fillStyle = 'rgba(46,30,14,.17)';
+    quad(ctx, [a, b, [b[0] + up * 0.6, b[1] + up * 0.25], [a[0] + up * 0.6, a[1] + up * 0.25]]);
+    ctx.fill();
+  }
   ctx.lineWidth = ink;
   if (kind === 'fence-stone') return stones(ctx, a, b, up, thick, pen, seed);
   if (kind === 'fence-wattle') return wattle(ctx, a, b, up, thick, pen);
@@ -231,8 +235,9 @@ function hedge(ctx: Ctx, a: Pt, b: Pt, up: number, thick: number, { ppm, u, styl
 /** How far a gate's leaves stand open, radians. */
 const AJAR = 0.6;
 /** A gate: two leaves, each two bars and a brace, ajar between their posts. */
-function gate(ctx: Ctx, a: Pt, b: Pt, tall: number, { ppm, u, style }: Pen, cart: boolean) {
-  const up = tall * LOOK * ppm;
+function gate(ctx: Ctx, a: Pt, b: Pt, tall: number, pen: Pen, cart: boolean) {
+  const { ppm, u, style } = pen;
+  const up = tall * (pen.rise ?? LOOK) * ppm;
   const [x, y] = [b[0] - a[0], b[1] - a[1]];
   ctx.lineCap = 'round';
   const trace = (post: number, leaf: number, color: string) => {
@@ -303,7 +308,7 @@ function thread(ctx: Ctx, b: Building, a: Pt, z: Pt, { ppm, u, style }: Pen) {
 }
 
 /** A length of fence laid by hand, put among what stands on the sheet. */
-export function standFence(ctx: Ctx, b: Building, win: Window, style: DrawnStyle, standing: Standing[]) {
+export function standFence(ctx: Ctx, b: Building, win: Window, style: BuildingPalette, standing: Standing[]) {
   const ppm = 1 / win.mpp;
   const pen: Pen = { ppm, u: win.u, style };
   const [a, z] = ends(b, win.x0, win.y0, ppm);

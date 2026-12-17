@@ -295,6 +295,7 @@
   "Build ranges": "Как строить хребты",
   "Build this settlement where its mark stands, as it was planned, with the villages of its country about it": "Построить это поселение на месте отметки, каким оно задумано, с деревнями его округи",
   "Building": "Здание",
+  "Building depth": "Объём зданий",
   "Building village {n} of {m}…": "Строю деревню {n} из {m}…",
   "Building…": "Строю…",
   "Buildings": "Здания",
@@ -765,6 +766,7 @@
   "Frame: {w} × {h}": "Рамка: {w} × {h}",
   "Free the outline": "Отвязать контур",
   "From a source": "Из истока",
+  "From above": "Сверху",
   "From afar a road is a line no thicker than its class allows (trails fade out first); close up, once it is a few pixels wide, it is drawn as itself, as wide as it truly is.": "Издалека дорога — линия не толще, чем позволяет её класс (тропы исчезают первыми); вблизи, когда она шире нескольких пикселей, рисуется сама дорога в настоящую ширину.",
   "From Alaska to Mexico, with the Rockies and the Great Lakes": "От Аляски до Мексики, со Скалистыми горами и Великими озёрами",
   "From discharge": "По расходу воды",
@@ -2157,5 +2159,6 @@
   "Yurt with an awning": "Юрта-мастерская",
   "Zoom at cursor": "Масштаб у курсора",
   "Zoom in on a drawn map and it is drawn anew for every scale, down to the houses on a market square. Towns, villages and castles are generated as on the other maps, with walls, harbours and fields, and may be built house by house.": "Приближайте рисованную карту, и она рисуется заново для каждого масштаба, вплоть до домов на рыночной площади. Города, деревни и замки генерируются как на обычных картах, со стенами, гаванями и полями, а строить можно и дом за домом.",
+  "Zoom in to see facades. Set to zero for the original overhead view. Saved in this browser for this map.": "Приблизьте карту, чтобы увидеть фасады. При нулевом объёме здания видны сверху. Настройка хранится в этом браузере отдельно для каждой карты.",
   "Zoom in to see the banks. Point at the water to read its depth and speed. Water updates automatically after you reshape the ground.": "Приблизьте карту, чтобы увидеть берега. Наведите указатель на воду, чтобы узнать глубину и скорость течения. После правки рельефа вода пересчитается автоматически."
 }

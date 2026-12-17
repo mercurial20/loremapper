@@ -295,6 +295,7 @@
   "Build ranges": "Build ranges",
   "Build this settlement where its mark stands, as it was planned, with the villages of its country about it": "Build this settlement where its mark stands, as it was planned, with the villages of its country about it",
   "Building": "Building",
+  "Building depth": "Building depth",
   "Building village {n} of {m}…": "Building village {n} of {m}…",
   "Building…": "Building…",
   "Buildings": "Buildings",
@@ -765,6 +766,7 @@
   "Frame: {w} × {h}": "Frame: {w} × {h}",
   "Free the outline": "Free the outline",
   "From a source": "From a source",
+  "From above": "From above",
   "From afar a road is a line no thicker than its class allows (trails fade out first); close up, once it is a few pixels wide, it is drawn as itself, as wide as it truly is.": "From afar a road is a line no thicker than its class allows (trails fade out first); close up, once it is a few pixels wide, it is drawn as itself, as wide as it truly is.",
   "From Alaska to Mexico, with the Rockies and the Great Lakes": "From Alaska to Mexico, with the Rockies and the Great Lakes",
   "From discharge": "From discharge",
@@ -2157,5 +2159,6 @@
   "Yurt with an awning": "Yurt with an awning",
   "Zoom at cursor": "Zoom at cursor",
   "Zoom in on a drawn map and it is drawn anew for every scale, down to the houses on a market square. Towns, villages and castles are generated as on the other maps, with walls, harbours and fields, and may be built house by house.": "Zoom in on a drawn map and it is drawn anew for every scale, down to the houses on a market square. Towns, villages and castles are generated as on the other maps, with walls, harbours and fields, and may be built house by house.",
+  "Zoom in to see facades. Set to zero for the original overhead view. Saved in this browser for this map.": "Zoom in to see facades. Set to zero for the original overhead view. Saved in this browser for this map.",
   "Zoom in to see the banks. Point at the water to read its depth and speed. Water updates automatically after you reshape the ground.": "Zoom in to see the banks. Point at the water to read its depth and speed. Water updates automatically after you reshape the ground."
 }
