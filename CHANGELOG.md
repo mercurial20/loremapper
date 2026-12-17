@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.7-alpha.2] — 2026-12-17
+
+### Fixed
+
+- **The outline of a picked sea, lake, island or land on a drawn map** follows the shore at any zoom. Close up it used to run in straight lines across bays and over land.
+
 ## [1.5.7-alpha.1] — 2026-12-17
 
 ### Added
