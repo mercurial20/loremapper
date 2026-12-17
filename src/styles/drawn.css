@@ -552,6 +552,12 @@
   display: grid;
   gap: 8px;
 }
+@media (min-width: 761px) and (min-height: 660px) {
+  .dm-gen-view {
+    position: sticky;
+    top: 0;
+  }
+}
 .dm-gen-view > * {
   margin: 0;
 }
@@ -579,6 +585,14 @@
   grid-row: 1 / 3;
   width: 34px;
   height: 34px;
+}
+.dm-society > summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 5px 0;
+}
+.dm-society[open] > summary {
+  margin-bottom: 5px;
 }
 .dm-gen-how {
   display: grid;

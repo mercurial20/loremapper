@@ -1,6 +1,7 @@
+import { HeightCache } from './detailCache';
 import { gridOf } from '../model/areas';
 import { builtOn } from '../model/plots';
-import { riverNet, riverShape } from '../model/rivers';
+import { riverNet, riverShape, sectionStep } from '../model/rivers';
 import type { DetailArea, PathFeature, Vec2 } from '../model/types';
 import { RiverField } from './riverField';
 import { bedDepthM, cutBeds, enlarge, KERNEL_V1, type AreaFrame, type KernelRiver } from './detail/v1';
@@ -78,13 +79,18 @@ function middleArea(world: TerrainModel, area: DetailArea): DetailArea | null {
   if (y0 < 0 || y1 > world.H || (!world.geo.wraps && (x0 < 0 || x1 > world.W))) return null;
   return { id: `${area.id}~m`, name: area.name, kind: area.kind, x: x0, y: y0, w: x1 - x0, h: y1 - y0, cells: Math.round(Math.max(x1 - x0, y1 - y0) * lattice), lattice, createdAt: area.createdAt };
 }
-/** The step along a river at which its line and widths are worked out for areas, world cells. */
-const RIVER_STEP = 0.05;
+
 /**
  * Rivers up to this wide on an area's grid (cells) are drawn by the rivers' field, as in the world;
  * wider ones (its work grows with the square of the width) as water standing in their beds.
  */
 const FIELD_MAX_CELLS = 24;
+
+/** The stretch inside the place, with its position along the parent river for the inflow. */
+export interface AreaRiver extends KernelRiver {
+  id: string;
+  along: number[];
+}
 
 const samePoints = (a: Vec2[], b: Vec2[]) => a.length === b.length && a.every(([x, y], i) => x === b[i][0] && y === b[i][1]);
 const sameValues = (a: number[], b: number[]) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -174,7 +180,7 @@ export class AreaLand {
   /** (On the lattice.) Tiles whose heights were written to since their hand detail was last told from them (see `settle`). */
   private loose = new Set<number>();
   /** (On the lattice.) The kernel's relief of the tiles lately asked for, the latest last. */
-  private bases = new Map<number, Float32Array>();
+  private bases = new HeightCache<number>();
   /** (On the lattice.) The rivers' lines its relief is made by now. */
   private paths: Record<string, PathFeature> = {};
 
@@ -957,14 +963,14 @@ export class AreaLand {
   }
 
   /** The world's river lines last cut for the area, and the pieces cut from them (kept while the rivers stay as they are). */
-  private riverCache: { src: PathFeature[]; water: { x: number; y: number; open: boolean }[]; field: Record<string, PathFeature>; kernel: KernelRiver[]; wide: KernelRiver[] } | null = null;
+  private riverCache: { src: PathFeature[]; water: { x: number; y: number; open: boolean }[]; field: Record<string, PathFeature>; kernel: AreaRiver[]; wide: KernelRiver[] } | null = null;
 
   /**
    * The rivers over the area: each river's line and widths as the map draws them (worked out in the
    * world, at a fixed step), cut to the stretches over the area and laid on its grid. Only the
    * stretches over it: a river hundreds of km long is a few km of line here.
    */
-  private riverPieces(paths: Record<string, PathFeature>): { field: Record<string, PathFeature>; kernel: KernelRiver[]; wide: KernelRiver[] } {
+  private riverPieces(paths: Record<string, PathFeature>): { field: Record<string, PathFeature>; kernel: AreaRiver[]; wide: KernelRiver[] } {
     const geo = this.world.geo;
     const r = this.rect;
     // the rivers that come near, with the rivers they flow into (their joins and widths need them)
@@ -1005,18 +1011,19 @@ export class AreaLand {
     };
     const net = riverNet(near);
     const field: Record<string, PathFeature> = {};
-    const kernel: KernelRiver[] = [];
+    const kernel: AreaRiver[] = [];
     const wide: KernelRiver[] = [];
     // Rerunning a source removes and reinserts its paths. Keep piece order stable.
     touching.sort((a, b) => a.id.localeCompare(b.id));
     for (const p of touching) {
       // (a fixed step in the world's cells: where a river runs does not depend on the area)
-      const shape = riverShape(p, near, net, RIVER_STEP, p.outlet?.kind === 'water', wet);
+      const step = sectionStep(p);
+      const shape = riverShape(p, near, net, step, p.outlet?.kind === 'water', wet);
       if (!shape) continue;
       const n = shape.hw.length;
       let maxHw = 0;
       for (let i = 0; i < n; i++) maxHw = Math.max(maxHw, shape.hw[i]);
-      const m = maxHw + 2 / Math.min(this.sx, this.sy) + RIVER_STEP;
+      const m = maxHw + 2 / Math.min(this.sx, this.sy) + step;
       // the stretches over the area (with a point past each end)
       let run: number[] = [];
       const runs: number[][] = [];
@@ -1035,6 +1042,7 @@ export class AreaLand {
         const last = Math.min(n - 1, idx[idx.length - 1] + 1);
         const points: [number, number][] = [];
         const widths: number[] = [];
+        const along: number[] = [];
         // (points no closer than a quarter of the river's width, in the world's terms: a wide river's
         // bed is not cut over the same cells again and again)
         let lx = NaN;
@@ -1042,15 +1050,17 @@ export class AreaLand {
         for (let i = first; i <= last; i++) {
           const x = shape.pts[i * 2];
           const y = shape.pts[i * 2 + 1];
-          if (i !== last && i !== first && Math.hypot(geo.deltaX(lx, x), y - ly) < Math.max(RIVER_STEP, shape.hw[i] / 2)) continue;
+          if (i !== last && i !== first && Math.hypot(geo.deltaX(lx, x), y - ly) < Math.max(step * 0.99, shape.hw[i] / 2)) continue;
           lx = x;
           ly = y;
           points.push(this.toArea(x, y));
           widths.push(shape.hw[i] * 2 * this.sx);
+          along.push(Math.min(1, i / Math.max(1, shape.end)));
         }
         if (points.length < 2) return;
         const old = c?.kernel[kernel.length];
-        const piece = old && samePoints(old.points, points) && sameValues(old.widths, widths) ? old : { points, widths, cellM: this.cellKm * 1000 };
+        const same = old && old.id === p.id && sameValues(old.along, along) && samePoints(old.points, points) && sameValues(old.widths, widths);
+        const piece = same ? old : { id: p.id, along, points, widths, cellM: this.cellKm * 1000 };
         kernel.push(piece);
         const wMax = Math.max(...widths);
         // (a place on the lattice draws its rivers by the world's own field, as the world does: see
@@ -1089,6 +1099,38 @@ export class AreaLand {
   /** The rivers as the kernel cuts their beds. */
   private kernelRivers(paths: Record<string, PathFeature>): KernelRiver[] {
     return this.riverPieces(paths).kernel;
+  }
+
+  get channels(): readonly AreaRiver[] {
+    return this.pieces().kernel;
+  }
+
+  /** Sample the whole place without asking for all its metre tiles. The two levels of hand
+   * work are offsets from the same kernel. Channel beds are cut on the water grid afterwards. */
+  waterGround(w: number, h: number) {
+    const frame = { ...this.rect, sx: w / this.rect.w, sy: h / this.rect.h };
+    const ground = enlargeOf(this.kernelVersion, this)((x, y) => this.world.height.get(x, y), frame, w, h);
+    const unedited = ground.slice();
+    const dx = this.nx / w, dy = this.ny / h;
+    const mid = this.middle;
+    if (mid?.inner) {
+      const offset = enlarge((x, y) => mid.liveDetail(x, y), { x: mid.inner.x0, y: mid.inner.y0, sx: MIDDLE_RATIO / dx, sy: MIDDLE_RATIO / dy }, w, h);
+      for (let k = 0; k < ground.length; k++) ground[k] += offset[k];
+    }
+    const water = new Float32Array(w * h);
+    const g = this.model.height;
+    for (let j = 0; j < h; j++) {
+      const y = Math.floor((j + 0.5) * dy);
+      for (let i = 0; i < w; i++) {
+        const x = Math.floor((i + 0.5) * dx), k = j * w + i;
+        if (this.sparse) ground[k] += this.liveDetail(x, y);
+        else if (this.base) ground[k] += g.get(x, y) - this.base[y * g.W + x];
+        const own = this.own.get(g.key(Math.floor(x / g.TS), Math.floor(y / g.TS)));
+        const v = own?.[(y % g.TS) * g.TS + x % g.TS] ?? NO_WATER;
+        water[k] = v !== NO_WATER ? v : this.world.lake.get(Math.floor(this.rect.x + x / this.sx), Math.floor(this.rect.y + y / this.sy));
+      }
+    }
+    return { ground, water, unedited };
   }
 
   /** Its rivers drawn again from the world's lines (nothing to do while they stay as they were). */
@@ -1767,6 +1809,7 @@ export class AreaLand {
   }
 
   dispose() {
+    this.bases.clear();
     this.rivers.dispose();
     this.middle?.dispose();
   }

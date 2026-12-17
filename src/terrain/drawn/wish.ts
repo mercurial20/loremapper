@@ -1,3 +1,4 @@
+import type { Society } from './society';
 import { W_ } from '../../i18n/drawn';
 
 /*
@@ -10,7 +11,7 @@ export type WorldId = 'earth' | 'islands' | 'volcanoes' | 'meteors' | 'frozen' |
 export type ShapeId = 'continents' | 'continent' | 'twolands' | 'part' | 'island' | 'archipelago' | 'inland' | 'coast' | 'bay' | 'peninsula' | 'strait' | 'ring' | 'shards' | 'spiral' | 'land';
 export type ClimateId = 'belts' | 'cold' | 'mild' | 'hot';
 
-export interface SketchWish {
+export interface SketchWish extends Partial<Society> {
   seed: number;
   /** The map's sides, metres. */
   w: number;
@@ -28,6 +29,8 @@ export interface SketchWish {
   /** Realms the land is parted into; 0: none. */
   realms: number;
   names: boolean;
+  naming?: number;
+  detail?: 'near' | 'all' | 'none';
 }
 
 /** A patch of a shape's small picture: an ellipse of land, or of water in it, the picture being 100 by 50. */

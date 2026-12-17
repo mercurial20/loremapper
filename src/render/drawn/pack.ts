@@ -38,6 +38,18 @@ export interface OwnArt {
 const BASE = `${import.meta.env.BASE_URL}drawn/chronicle/`;
 const TEXTURE = 512;
 
+// A production build has a sheet. Loose packs and older hosts need only the files.
+async function readSheet(): Promise<Record<string, string>> {
+  if (!import.meta.env.PROD) return {};
+  try {
+    const response = await fetch(BASE + 'drawings.json');
+    if (response.ok) return await response.json();
+  } catch {
+    // The individual drawings below still have their usual retries.
+  }
+  return {};
+}
+
 const loadImage = async (src: string): Promise<HTMLImageElement> => {
   const img = new Image();
   img.src = src;
@@ -72,6 +84,7 @@ export class Pack {
   private loading: Promise<void> | null = null;
 
   private async fetched() {
+    const sheet = readSheet();
     const list = await tryAgain(async () => {
       const r = await fetch(BASE + 'pack.json');
       if (!r.ok) throw new Error(`pack.json: ${r.status}`);
@@ -80,7 +93,17 @@ export class Pack {
     this.list = list;
     const textures = Object.entries(list.textures);
     const files = [...Object.values(list.roles).flatMap((r) => r.files), ...textures.map(([, f]) => f)];
-    const images = await getAll(files, (f) => loadImage(BASE + f));
+    const svg = await sheet;
+    const images = await getAll(files, async (file) => {
+      if (svg[file]) {
+        try {
+          return await loadImage('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg[file]));
+        } catch {
+          delete svg[file];
+        }
+      }
+      return loadImage(BASE + file);
+    });
     const got = new Map(files.map((f, i) => [f, images[i]]));
     // (a drawing that could not be got is left out: its others stand for it, and the map is shown without it at the worst)
     for (const [id, r] of Object.entries(list.roles)) {
@@ -96,7 +119,9 @@ export class Pack {
   /** The address of a role's drawing, for the interface. */
   url = (role: string, variant = 0): string | null => {
     const r = this.list?.roles[role];
-    return r ? BASE + r.files[variant % r.files.length] : null;
+    if (!r?.files.length) return null;
+    const index = variant % r.files.length;
+    return this.images.get(role)?.[index]?.src ?? BASE + r.files[index];
   };
   textureUrl = (id: string): string | null => (this.list?.textures[id] ? BASE + this.list.textures[id] : null);
 

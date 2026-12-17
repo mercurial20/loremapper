@@ -1,18 +1,21 @@
 import { BIOMES } from '../../core/planet';
 import type { RoadLine } from '../../model/buildingRules';
 import { biomeOf, SOFTNESS, worldBiome } from '../../model/drawn/biomes';
-import { coverField, groundField, readField, type Lattice } from '../../model/drawn/fields';
+import { coverSampler, groundField, readField, settlementFields, type Lattice } from '../../model/drawn/fields';
 import { wayOf } from '../../model/drawn/lines';
 import { chiefOf, FLAT, roadsIn, streetsOf, withoutSettled, withPlace } from '../../model/drawn/places';
-import { PLAIN_WISH, type Box, type DrawnDoc, type DrawnLine, type DrawnPlace, type PlaceWish, type Pt, type Settled } from '../../model/drawn/types';
+import { PLAIN_WISH, type Box, type DrawnDoc, type DrawnLine, type DrawnPlace, type PlaceWish, type Pt, type Settled, type StreetPlan } from '../../model/drawn/types';
 import { planSettlement } from '../../model/planSettlement';
 import { CAMP_NEED, CASTLE_NEED, chooseSites, CITY_NEED, FARM_NEED, FORT_NEED, METROPOLIS_NEED, MONASTERY_NEED, surroundings, survey, TOWN_NEED, VILLAGE_NEED, type SiteNeed, type Survey } from '../../model/site';
-import type { SettlementKind } from '../../model/steads';
-import { styleOf } from '../../model/styles';
+import { isEncampment, type SettlementKind } from '../../model/steads';
+import { become, styleOf } from '../../model/styles';
 import { drawnAny, drawnGround } from '../../model/territory';
 import { planFields } from '../../model/village';
 import { lineOf, type VillageEnv } from '../../model/villageStreets';
 import type { Plan, SiteOffer, SiteWhy } from '../../store/drawn';
+import { languageOf } from '../../terrain/drawn/names';
+import type { Role } from '../../model/drawn/settlement';
+import type { Building } from '../../model/buildings';
 import { makeName } from '../generation/placeNames';
 
 /*
@@ -30,9 +33,14 @@ export interface PlanAsk {
   /** The place, and what is to be laid out in it. */
   place: DrawnPlace;
   one: Settled;
+  preview?: boolean;
 }
 /** Why there is no plan: no dry land, no room in the ground drawn, a mark of a town's part too far from it. */
 export type PlanRefusal = 'water' | 'room' | 'ground' | 'centre' | 'harbour';
+export interface PlanProgress {
+  id: number;
+  preview: StreetPlan;
+}
 export interface PlanAnswer {
   id: number;
   plan: Plan | null;
@@ -46,27 +54,38 @@ const ABOUT_M = 800;
 /** Houses keep so far off the open water's edge, metres: what high water covers (quays and boathouses stand there). */
 const SHORE_M = 7;
 
-function plan(full: DrawnDoc, whole: DrawnPlace, one: Settled): Pick<PlanAnswer, 'plan' | 'refused'> {
+const TRADES: Partial<Record<Role, string[]>> = {
+  seaport: ['warehouse', 'warehouse'], riverport: ['warehouse'], crossing: ['inn', 'stable'],
+  caravan: ['stable', 'inn'], pass: ['inn'], mining: ['smithy'], craft: ['smithy', 'warehouse'],
+  market: ['markethall'], farming: ['granary'], frontier: ['stable'], oasis: ['stable'],
+};
+
+/** Refit an ordinary footprint, never a landmark, wall or ceremonial building. */
+function trades(place: DrawnPlace, buildings: Building[]) {
+  const s = place.settlement;
+  if (!s || (place.what !== 'town' && place.what !== 'village')) return;
+  const kinds = TRADES[s.vocation ?? s.role];
+  if (!kinds) return;
+  const room = buildings.filter((b) => b.kind === 'house' || b.kind === 'barn' || b.kind === 'shed')
+    .sort((a, b) => a.w * a.d - b.w * b.d);
+  for (const kind of kinds) {
+    const b = room.pop();
+    if (b) become(b, kind);
+  }
+}
+
+function plan(full: DrawnDoc, whole: DrawnPlace, one: Settled, progress?: (draft: StreetPlan) => void): Pick<PlanAnswer, 'plan' | 'refused'> {
   // (laid out anew, it is planned on the ground as it would be without it)
   const doc = withoutSettled(withPlace(full, whole), whole.id, one.id);
   const place = doc.places[whole.id];
   const step = Math.max(2, Math.min(8, Math.max(place.w, place.h) / 700));
   const g: Lattice = { x0: place.x - 60, y0: place.y - 60, step, nx: Math.ceil((place.w + 120) / step) + 1, ny: Math.ceil((place.h + 120) / step) + 1 };
   const ground = groundField(doc, g, { reach: 60, riverFrom: 2 });
-  const cover = coverField(doc, g, (id) => SOFTNESS[biomeOf(doc, id)?.edge ?? 'soft']);
-  const kinds = cover.ids.map((id) => worldBiome(biomeOf(doc, id)));
+  const coverAt = coverSampler(doc, g, (id) => SOFTNESS[biomeOf(doc, id)?.edge ?? 'soft']);
   const wetAt = (x: number, y: number) => readField(ground, g, x, y) < 0;
   const biomeAt = (x: number, y: number) => {
-    let at = -1;
-    let most = 0.4;
-    cover.share.forEach((s, i) => {
-      const v = readField(s, g, x, y);
-      if (v > most) {
-        most = v;
-        at = i;
-      }
-    });
-    return at < 0 ? 'grass' : kinds[at];
+    const id = coverAt(x, y);
+    return id ? worldBiome(biomeOf(doc, id)) : 'grass';
   };
   const within = (x: number, y: number) => x > place.x + 6 && y > place.y + 6 && x < place.x + place.w - 6 && y < place.y + place.h - 6 && x > 0 && y > 0 && x < doc.w && y < doc.h;
 
@@ -115,15 +134,22 @@ function plan(full: DrawnDoc, whole: DrawnPlace, one: Settled): Pick<PlanAnswer,
     about,
     biomeAt,
     ...(one.form === 'auto' ? {} : { form: one.form }),
+    ...(isEncampment(one.what) ? { size: one.size } : {}),
     ...(one.what === 'town' ? { size: one.size, ...(one.farms ? {} : { country: false }) } : {}),
     ...(one.walls === 'auto' ? {} : { walls: one.walls === 'yes' }),
-    style: styleOf(about, one.culture === 'auto' ? undefined : one.culture, one.faith === 'auto' ? undefined : one.faith),
+    camp: one.camp,
+    outskirts: one.culture === 'nomad' && one.outskirts,
+    style: styleOf(about, isEncampment(one.what) ? 'nomad' : one.culture === 'auto' ? undefined : one.culture, one.faith === 'auto' ? undefined : one.faith),
     drawn: drawn ?? undefined,
   };
-  const made = planSettlement(one.what, env);
+  const made = planSettlement(one.what, env, progress && ((streets, buildings) => progress({
+    streets: streets.map((s) => ({ pts: s.points, main: s.main, width: s.widthM })),
+    buildings: buildings.map(({ x, y, w, d, rot, kind }) => ({ x, y, w, d, rot, kind })),
+  })));
   if (!made) return { plan: null, refused: drawn ? 'room' : 'water' };
+  if (one.id === place.id) trades(place, made.buildings);
   const { strips } = planFields(env, made, [...roads, ...made.streets.map((s) => lineOf(s, FLAT))]);
-  const paved = one.what === 'town' && env.style?.culture !== 'nomad';
+  const paved = one.what === 'town';
   const laid: Settled = { ...one, at: centre };
   const settled = whole.settled.some((v) => v.id === one.id) ? whole.settled.map((v) => (v.id === one.id ? laid : v)) : [...place.settled, laid];
   const chief = chiefOf(settled);
@@ -138,7 +164,7 @@ function plan(full: DrawnDoc, whole: DrawnPlace, one: Settled): Pick<PlanAnswer,
 
 // ------------------------------------------------------------------ where it may stand
 
-const NEED: Record<SettlementKind, SiteNeed> = { village: VILLAGE_NEED, town: TOWN_NEED, farm: FARM_NEED, fort: FORT_NEED, castle: CASTLE_NEED, monastery: MONASTERY_NEED, camp: CAMP_NEED };
+const NEED: Record<SettlementKind, SiteNeed> = { aul: VILLAGE_NEED, orda: TOWN_NEED, village: VILLAGE_NEED, town: TOWN_NEED, farm: FARM_NEED, fort: FORT_NEED, castle: CASTLE_NEED, monastery: MONASTERY_NEED, camp: CAMP_NEED };
 const needOf = (w: Pick<PlaceWish, 'what' | 'size'>) => (w.what === 'town' ? { town: TOWN_NEED, city: CITY_NEED, metropolis: METROPOLIS_NEED }[w.size] : NEED[w.what]);
 
 /** A box of the map surveyed as the world's places are (model/site.ts): level everywhere, its water, biomes and roads as they were drawn.  */
@@ -146,8 +172,7 @@ function surveyed(doc: DrawnDoc, box: Box): Survey {
   const step = Math.max(6, Math.max(box.x1 - box.x0, box.y1 - box.y0) / 240);
   const g: Lattice = { x0: box.x0 - step, y0: box.y0 - step, step, nx: Math.ceil((box.x1 - box.x0) / step) + 3, ny: Math.ceil((box.y1 - box.y0) / step) + 3 };
   // (rivers are told as lines: a brook slips between the lattice's points)
-  const ground = groundField({ ...doc, lines: {} }, g, { reach: step * 3, riverFrom: 2 });
-  const cover = coverField(doc, g, (id) => SOFTNESS[biomeOf(doc, id)?.edge ?? 'soft']);
+  const { ground, cover } = settlementFields({ ...doc, lines: {} }, g, { reach: step * 3, riverFrom: 2 }, (id) => SOFTNESS[biomeOf(doc, id)?.edge ?? 'soft']);
   const kinds = cover.ids.map((id) => BIOMES.findIndex((b) => b.id === worldBiome(biomeOf(doc, id))));
   const plain = BIOMES.findIndex((b) => b.id === 'grass');
   const rivers: RoadLine[] = [];
@@ -261,10 +286,12 @@ function country(full: DrawnDoc, place: DrawnPlace, town: Settled): Pick<PlanAns
   const made = plan(at, clear.places[place.id], { ...town, at: [cx, cy] }).plan ?? alone.plan;
   let now = withPlace(at, made.place, made.streets);
   const around: Plan[] = [];
+  const word = languageOf(String(full.wish?.vocabulary ?? ''), town.seed, Object.values(full.places).map((p) => p.name));
   sites.forEach((v, i) => {
     const id = `${town.id}.v${i}`;
     const wish: PlaceWish = { ...PLAIN_WISH, what: 'village', culture: town.culture, faith: town.faith };
-    const home: DrawnPlace = { ...wish, id, name: makeName('town'), x: v.x - VILLAGE_SIDE / 2, y: v.y - VILLAGE_SIDE / 2, w: VILLAGE_SIDE, h: VILLAGE_SIDE, settled: [], buildings: [], plots: [] };
+    const name = place.settlement ? word(town.culture === 'auto' ? 'west' : town.culture, { ...place.settlement, seed: i, feature: undefined }) : makeName('town');
+    const home: DrawnPlace = { ...wish, id, name, x: v.x - VILLAGE_SIDE / 2, y: v.y - VILLAGE_SIDE / 2, w: VILLAGE_SIDE, h: VILLAGE_SIDE, settled: [], buildings: [], plots: [] };
     const one = plan(now, home, { ...wish, id, at: [v.x, v.y], seed: town.seed + i + 1 }).plan;
     if (!one) return;
     around.push(one);
@@ -277,8 +304,9 @@ self.onmessage = (e: MessageEvent<PlanAsk>) => {
   let answer: PlanAnswer = { id: e.data.id, plan: null };
   try {
     const { id, kind, doc, place, one } = e.data;
+    const progress = e.data.preview ? (preview: StreetPlan) => (self as unknown as Worker).postMessage({ id, preview } satisfies PlanProgress) : undefined;
     if (kind === 'sites') answer = { id, plan: null, sites: sitesFor(doc, place, one) };
-    else answer = { id, ...(one.what === 'town' && one.villages ? country(doc, place, one) : plan(doc, place, one)) };
+    else answer = { id, ...(one.what === 'town' && one.villages ? country(doc, place, one) : plan(doc, place, one, progress)) };
   } catch (err) {
     answer.error = err instanceof Error ? (err.stack ?? err.message) : String(err);
   }

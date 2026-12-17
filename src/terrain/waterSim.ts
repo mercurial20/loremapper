@@ -31,7 +31,7 @@ export interface SourceParams {
   marsh?: (k: number) => boolean;
   /** Water lost into the ground, fraction per 100 km of river. */
   seepage: number;
-  /** Hollows shallower than this (m) are passed through instead of filling with a lake. */
+  /** Hollows shallower than this (m) are passed through instead of filling with a lake. Zero respects even a low dam. */
   carve: number | ((q: number) => number);
   /** Accumulated catchment runoff at a cell, m³/s (no extra drawn tributaries). */
   runoff?: (k: number) => number;
@@ -299,7 +299,7 @@ export function simulateSource(model: TerrainModel, p: SourceParams, joinRiver?:
       const n = Math.floor(at[1]) * W + ((Math.floor(at[0]) % W) + W) % W;
       if (n === k) continue;
       if (!wrap && (at[0] < 0 || at[0] >= W)) return null;
-      return r(n) < r(k) && !passed.has(n) ? { at: [((at[0] % W) + W) % W, at[1]], k: n } : null;
+      return (p.carve !== 0 || h(n) <= h(k)) && r(n) < r(k) && !passed.has(n) ? { at: [((at[0] % W) + W) % W, at[1]], k: n } : null;
     }
     return null;
   };
@@ -379,6 +379,8 @@ export function simulateSource(model: TerrainModel, p: SourceParams, joinRiver?:
     let best = -1;
     let bestSlope = 0;
     for (const n of nb) {
+      // Micro-relief can guide water along a level contour, but cannot hide a real dam.
+      if (p.carve === 0 && h(n) > g) continue;
       const dist = (n % W) !== (c % W) && ((n / W) | 0) !== ((c / W) | 0) ? Math.SQRT2 : 1;
       const s = (r(c) - r(n)) / dist;
       if (s > bestSlope && !passed.has(n)) {
@@ -391,7 +393,7 @@ export function simulateSource(model: TerrainModel, p: SourceParams, joinRiver?:
       continue;
     }
     // a dip shallower than the carving depth: the river cuts through its rim to lower ground
-    const way = breach(c);
+    const way = p.carve === 0 ? null : breach(c);
     if (way) {
       let dried = false;
       for (const k of way.slice(0, -1)) {
@@ -440,7 +442,7 @@ export function simulateSource(model: TerrainModel, p: SourceParams, joinRiver?:
       finish('land');
       break;
     }
-    const lake = basin.closed || !(depth < carveDepth() || basin.cells.length < MIN_LAKE);
+    const lake = basin.closed || (p.carve === 0 ? basin.cells.length > 0 : depth >= carveDepth() && basin.cells.length >= MIN_LAKE);
     // A lake: the river ends where it meets the water, at the shore (its mouth opens there, not
     // somewhere out in the lake, or on through a small one to the far bank)
     let entry = c;

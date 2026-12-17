@@ -21,7 +21,16 @@ interface Tier {
 /** Drawings in a row of the table, and the table's rows. */
 const ACROSS = 256;
 const DOWN = 8;
-const SMALL = 128;
+export const SMALL = 128;
+
+/** A WebGL 2 device may have as few as 256 layers. Pack a row of small
+ * pictures per layer if needed, leaving space for drawings brought later. */
+export function smallLayout(count: number, limit: number) {
+  const room = Math.min(ACROSS * DOWN, count + 32);
+  const columns = Math.ceil(room / limit);
+  const layers = Math.ceil(room / columns);
+  return { columns, layers, room: columns * layers };
+}
 
 /** A drawing seen no longer ago than this keeps its place, milliseconds. */
 const KEPT_MS = 1500;
@@ -34,6 +43,7 @@ export class Drawings {
   private list: { role: string; variant: number; flat: boolean }[] = [];
   private small: WebGLTexture | null = null;
   private room = 0;
+  private columns = 1;
   private tiers: Tier[] = [
     { side: 512, count: 40, texture: null, held: [], seen: [] },
     { side: 1024, count: 12, texture: null, held: [], seen: [] },
@@ -73,6 +83,7 @@ export class Drawings {
     const fresh: number[] = [];
     for (const [role, r] of this.pack.art.roles) {
       if (this.ids.has(role)) continue;
+      if (this.list.length + r.variants.length > ACROSS * DOWN) break;
       this.ids.set(role, { first: this.list.length, count: r.variants.length });
       r.variants.forEach((v, variant) => {
         const id = this.list.length;
@@ -86,26 +97,29 @@ export class Drawings {
     if (this.list.length > this.room) {
       // (room for more: the stack is made anew, somewhat larger)
       if (this.small) gl.deleteTexture(this.small);
-      this.room = Math.min(gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) as number, this.list.length + 32);
-      this.small = this.stack(SMALL, this.room);
+      const layout = smallLayout(this.list.length, gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS));
+      this.room = layout.room;
+      this.columns = layout.columns;
+      this.small = this.stack(SMALL, layout.layers, layout.columns);
       again = this.list.map((_, i) => i);
     }
-    for (const id of again) if (id < this.room) this.lay(this.small!, SMALL, id, id);
+    for (const id of again) this.lay(this.small!, SMALL, Math.floor(id / this.columns), id, id % this.columns);
     this.tell();
     this.changed();
   }
 
-  private stack(side: number, count: number): WebGLTexture {
+  private stack(side: number, count: number, columns = 1): WebGLTexture {
     const { gl } = this;
     const t = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(side) + 1, gl.RGBA8, side, side, count);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(side) + 1, gl.RGBA8, side * columns, side, count);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAX_LEVEL, Math.log2(side));
     wrap(gl, gl.TEXTURE_2D_ARRAY, false, gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR);
     return t;
   }
 
   /** Puts a drawing into a square of a stack, with all its smaller sizes. */
-  private lay(t: WebGLTexture, side: number, layer: number, id: number) {
+  private lay(t: WebGLTexture, side: number, layer: number, id: number, column = 0) {
     const { gl } = this;
     const { role, variant } = this.list[id];
     const img = this.pack.image(role, variant);
@@ -121,7 +135,7 @@ export class Drawings {
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     for (let level = 0; ; level++) {
-      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, level, 0, 0, layer, c.width, c.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, c);
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, level, c.width * column, 0, layer, c.width, c.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, c);
       if (c.width === 1) break;
       const half = document.createElement('canvas');
       half.width = half.height = c.width / 2;

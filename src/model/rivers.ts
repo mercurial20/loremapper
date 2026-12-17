@@ -134,7 +134,9 @@ export function sourceWidth(q: number, cellKm: number, widthM: number | null | u
 
 /** Width along a source's river, following its share of the peak discharge. */
 export function widthAlongFlow(width: number, q: number, peak: number, physical: boolean): number {
-  return Math.max(physical ? 2 * RIVER_HW_MIN : 0.25, width * Math.pow(Math.max(0, q) / Math.max(1e-6, peak), physical ? 0.5 : 0.4));
+  // The packed field rounds at upload. A stream narrower than that still has
+  // its own section on the fine grids, even at the peak of its discharge.
+  return Math.max(physical ? Math.min(width, 2 * RIVER_HW_MIN) : 0.25, width * Math.pow(Math.max(0, q) / Math.max(1e-6, peak), physical ? 0.5 : 0.4));
 }
 
 /** A river's own width `t` of the way from its source (0) to its mouth (1), world units. */
@@ -240,6 +242,17 @@ export interface RiverShape {
   end: number;
 }
 
+/** Keep bends across a sub-cell reach. Long rivers stay bounded by the
+ * resolution of the stored course even when the camera is at street level. */
+export function sectionStep(p: PathFeature): number {
+  let length = 0;
+  for (let i = 1; i < p.points.length; i++) {
+    length += Math.hypot(p.points[i][0] - p.points[i - 1][0], p.points[i][1] - p.points[i - 1][1]);
+    if (length >= 3.2) return 0.05;
+  }
+  return Math.max(1e-5, length / 64);
+}
+
 /**
  * The river as it is drawn: its centre line (a tributary's mouth held on the river it joins),
  * its width along it (the water of tributaries above, a tributary never wider than its river),
@@ -257,7 +270,7 @@ export function riverShape(p: PathFeature, paths: Record<string, PathFeature>, n
     const join = alongCurve(mc, o.t).at;
     ctrl = [...ctrl.slice(0, -1), join];
     // a point drawn right by the join would hook the tributary's end onto it: it is left out
-    while (ctrl.length > 2 && Math.hypot(ctrl[ctrl.length - 2][0] - join[0], ctrl[ctrl.length - 2][1] - join[1]) < 0.3) ctrl.splice(ctrl.length - 2, 1);
+    while (ctrl.length > 2 && Math.hypot(ctrl[ctrl.length - 2][0] - join[0], ctrl[ctrl.length - 2][1] - join[1]) < Math.min(0.3, main.width)) ctrl.splice(ctrl.length - 2, 1);
     mainHw = widthAt(main, o.t, net, curveLengths(mc)[mc.length - 1]) / 2;
   }
   // A mouth can bend into its receiving water before its final control point.
@@ -293,7 +306,7 @@ export function riverShape(p: PathFeature, paths: Record<string, PathFeature>, n
   if (len <= 0) return null;
   const hwEnd = widthAt(p, 1, net, len) / 2;
   // the trumpet of a mouth: over the last few widths the banks open out
-  const flare = toWater ? Math.max(6 * hwEnd, 3) : 0;
+  const flare = toWater ? Math.min(len, Math.max(6 * hwEnd, Math.min(3, len / 4))) : 0;
   const half = (s: number) => {
     let h = widthAt(p, Math.min(1, s / len), net, len) / 2;
     if (mainHw > 0) h = Math.min(h, mainHw * 0.85);

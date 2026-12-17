@@ -10,6 +10,7 @@ import type { BorderFollow } from '../model/borderRoute';
 import type { BuildingShape } from '../model/buildings';
 import type { PlotUse } from '../model/plots';
 import type { SettlementKind } from '../model/steads';
+import { CAMP_DEFAULTS, type CampOptions, type TownForm, type VillageForm } from '../model/villageStreets';
 import type { Culture, Faith } from '../model/styles';
 import type { DrawKind, Territory } from '../model/territory';
 import { t } from '../i18n';
@@ -157,6 +158,11 @@ interface EditorState {
   townFarms: boolean;
   /** Whose the next settlement generated is to be: the people that builds it and the faith it keeps (see model/styles.ts); auto: as its land makes likeliest, the faith as that people's is. */
   settleCulture: Culture | 'auto';
+  campOptions: CampOptions;
+  steppeOutskirts: boolean;
+  townWalls: 'yes' | 'no' | 'auto';
+  townForm: TownForm | 'auto';
+  villageForm: VillageForm | 'auto';
   settleFaith: Faith | 'auto';
   /** A settlement's plan is shown and not yet built (see editor/village.ts, previewSettlement): in which place, what it is, where, which of the plans for that site it is, and how many buildings it has. */
   planPreview: { area: string; what: SettlementKind; at: [number, number]; shuffle: number; buildings: number; drawn?: Territory } | null;
@@ -388,6 +394,11 @@ export const useEditor = create<EditorState>((set, get) => ({
   townSize: 'town',
   townFarms: true,
   settleCulture: 'auto',
+  campOptions: CAMP_DEFAULTS,
+  steppeOutskirts: false,
+  townWalls: 'auto',
+  townForm: 'auto',
+  villageForm: 'auto',
   settleFaith: 'auto',
   planPreview: null,
   areaUnderWorld: 'keep',
@@ -419,11 +430,11 @@ export const useEditor = create<EditorState>((set, get) => ({
   panelHidden: storedPanelHidden(),
   viewProjection: null,
   referenceEdit: false,
-  riverMode: 'path',
+  riverMode: 'source',
   sourceQ: 1,
   sourceWidthM: null,
   activeSource: null,
-  riverCarve: true,
+  riverCarve: false,
   riverFollow: true,
   lakeMode: 'fill',
   lakeDepth: 40,

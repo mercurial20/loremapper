@@ -1,6 +1,9 @@
-import { Check, MapPin, Pencil, Shuffle, SquareDashed, Undo2, Wand2 } from 'lucide-react';
+import { Check, MapPin, Pause, Pencil, Play, RotateCcw, Shuffle, SquareDashed, Undo2, Wand2, Waves } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { formatFlow, formatLength, formatVolume } from '../core/units';
+import { areaLands } from '../editor/areaLands';
+import { placeFlow, usePlaceFlow } from '../editor/placeFlow';
 import { setPlaceKind } from '../editor/buildings';
 import { STEADS } from '../editor/steadKinds';
 import { track } from '../analytics';
@@ -8,12 +11,47 @@ import { buildPreviewed, drawGround, dropOutline, dropPreview, generateCountry, 
 import { formatNumber } from '../i18n';
 import { N_ } from '../i18n/mark';
 import { DRAWN_ACROSS_M, DRAWN_AREA_M2, drawnAny } from '../model/territory';
-import { isStead, type SettlementKind } from '../model/steads';
+import { isEncampment, isStead, type SettlementKind } from '../model/steads';
 import { CULTURES, CULTURE_NAMES, FAITHS, FAITH_NAMES, type Culture, type Faith } from '../model/styles';
 import type { AreaKind } from '../model/types';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import { PLACE_KINDS } from './placeKinds';
+
+function WaterBar({ name }: { name: string }) {
+  const { t } = useTranslation();
+  const units = useEditor((s) => s.units);
+  const { frame, paused, changing } = usePlaceFlow();
+  return (
+    <div className="projection-banner place-bar">
+      <Waves size={14} /> <b>{name}</b>
+      {frame && frame.inflow === 0 && frame.volume === 0 ? (
+        <button className="btn small" onClick={() => {
+          useEditor.getState().set({ riverMode: 'source', activeSource: null });
+          useEditor.getState().setTool('river');
+        }}>
+          {t('Place a spring on dry ground')}
+        </button>
+      ) : frame && (
+        <span className="mono" title={t('Elapsed time, water volume, inflow and outflow. One cell spans {cell}.', { cell: formatLength(frame.cellM / 1000, units) })}>
+          {t('{n} s', { n: formatNumber(frame.seconds) })} · {formatVolume(frame.volume, units)} · {t('In {rate}', { rate: formatFlow(frame.inflow, units) })} · {t('Out {rate}', { rate: formatFlow(frame.outflow, units) })}
+        </span>
+      )}
+      <button className="btn small primary" onClick={() => placeFlow.pause()}>
+        {paused ? <Play size={13} /> : <Pause size={13} />} {paused ? t('Resume') : t('Pause')}
+      </button>
+      <button className="btn small" onClick={() => placeFlow.reset()} title={t('Start again with the rivers and lakes on the map')}>
+        <RotateCcw size={13} /> {t('Restart')}
+      </button>
+      <button className="btn small" disabled={!frame || changing} onClick={() => placeFlow.keep()} title={t('Keep this surface until you replace or remove it. Run water again to continue from here.')}>
+        <Check size={13} /> {t('Keep water on the map')}
+      </button>
+      <button className="btn small" onClick={() => placeFlow.stop()} title={t('Keep terrain and source edits. The moving water is calculated again next time.')}>
+        {t('Stop water')}
+      </button>
+    </div>
+  );
+}
 
 /** What can be generated in a place: a settlement of a kind (see editor/village.ts), or a town with its villages. */
 type Generated = SettlementKind | 'country';
@@ -26,14 +64,16 @@ const GENERATED: { what: Generated; label: string; title?: string }[] = [
   },
   {
     what: 'town',
-    label: N_('Town'),
-    title: N_('A market town is made where the lie of the place suits one best: a market square with its hall, the church and the town hall by it, streets out of it to the roads, some hundreds of houses, close in the middle; and the villages about it are joined to it by road. One step to undo; everything can then be changed by hand.'),
+    label: N_('Permanent town'),
+    title: N_('Choose the size, streets, walls and architecture of the town. You can edit its buildings and roads after generation.'),
   },
   {
     what: 'country',
     label: N_('Town and villages'),
     title: N_('A town is made with its country: the town where the place suits one best, villages about it, as many as the place has room for, and roads joining them all. A place of 6 km and more has room for several villages. One step to undo.'),
   },
+  { what: 'aul', label: N_('Aul'), title: N_('A seasonal camp of herding families around an open space.') },
+  { what: 'orda', label: N_('Khan’s court'), title: N_('A mobile court with a central yurt and rings of households.') },
   { what: 'farm', label: N_('Farm') },
   { what: 'fort', label: N_('Fort') },
   { what: 'castle', label: N_('Castle') },
@@ -58,11 +98,19 @@ export function PlaceBar() {
   const plan = useEditor((s) => s.planPreview);
   const townSize = useEditor((s) => s.townSize);
   const townFarms = useEditor((s) => s.townFarms);
+  const camp = useEditor((s) => s.campOptions);
+  const outskirts = useEditor((s) => s.steppeOutskirts);
+  const walls = useEditor((s) => s.townWalls);
+  const townForm = useEditor((s) => s.townForm);
+  const villageForm = useEditor((s) => s.villageForm);
   const culture = useEditor((s) => s.settleCulture);
   const faith = useEditor((s) => s.settleFaith);
   // (what the user chose to generate, kept while the place and its kind are the same)
   const [chosen, setChosen] = useState<{ area: string; kind: AreaKind | undefined; what: Generated } | null>(null);
+  const kept = useDoc((s) => !!(id && s.doc.areas[id]?.water));
+  const running = usePlaceFlow((s) => s.land !== null);
   if (!id || name === undefined) return null;
+  if (running) return <WaterBar name={name} />;
   // (a settlement's ground is being drawn by hand: what the next stroke draws, what is drawn so far, and on to its plan)
   if (pick && pick.area === id && pick.draw) {
     const draw = pick.draw;
@@ -105,7 +153,7 @@ export function PlaceBar() {
         <span className="site-pick-own" title={t('Ground drawn larger is no larger a place, only more to fill: a village drawn kilometres wide would be thousands of houses. A larger town may be chosen before drawing.')}>
           {pick.what === 'town' && DRAWN_AREA_M2[townSize]
             ? t('built ground up to {area} km², {km} km across', { area: formatNumber(DRAWN_AREA_M2[townSize]! / 1e6, 0), km: formatNumber(DRAWN_ACROSS_M[townSize] / 1000, 1) })
-            : t('built ground up to {km} km across', { km: formatNumber(DRAWN_ACROSS_M[pick.what === 'town' ? townSize : pick.what === 'village' ? 'village' : 'stead'] / 1000, 1) })}
+            : t('built ground up to {km} km across', { km: formatNumber(DRAWN_ACROSS_M[pick.what === 'town' ? townSize : pick.what === 'village' || isEncampment(pick.what) ? 'village' : 'stead'] / 1000, 1) })}
         </span>
         <button className="btn small" disabled={!has} onClick={() => dropOutline()} title={t('Take away the outline drawn last, of the kind chosen; or the wall, or the mark')}>
           <Undo2 size={13} /> {t('Undo outline')}
@@ -126,7 +174,7 @@ export function PlaceBar() {
   if (pick && pick.area === id)
     return (
       <div className="projection-banner place-bar site-pick" role="status">
-        <MapPin size={14} /> <b>{isStead(pick.what) ? t(STEADS[pick.what].where) : pick.what === 'town' ? t('Where is the town to stand?') : t('Where is the village to stand?')}</b>
+        <MapPin size={14} /> <b>{isStead(pick.what) ? t(STEADS[pick.what].where) : isEncampment(pick.what) ? t('Where should the camp stand?') : pick.what === 'town' ? t('Where is the town to stand?') : t('Where is the village to stand?')}</b>
         {pick.sites.map((site, i) => (
           <button key={i} className={i === 0 ? 'btn small primary' : 'btn small'} onClick={() => void pickSite(site.x, site.y, i)} title={i === 0 ? t('The site the lie of the place suits best') : undefined}>
             {i + 1} · {site.why.map((w) => t(w)).join(', ')}
@@ -146,7 +194,7 @@ export function PlaceBar() {
     return (
       <div className="projection-banner place-bar site-pick" role="status">
         <MapPin size={14} />{' '}
-        <b>{isStead(plan.what) ? t(STEADS[plan.what].planned, { n: plan.buildings }) : plan.what === 'town' ? t('The town as planned: {n} buildings', { n: plan.buildings }) : t('The village as planned: {n} buildings', { n: plan.buildings })}</b>
+        <b>{isStead(plan.what) ? t(STEADS[plan.what].planned, { n: plan.buildings }) : isEncampment(plan.what) ? t('Camp plan · {n} buildings', { n: plan.buildings }) : plan.what === 'town' ? t('The town as planned: {n} buildings', { n: plan.buildings }) : t('The village as planned: {n} buildings', { n: plan.buildings })}</b>
         <button className="btn small primary" onClick={() => void buildPreviewed()} title={t('Build it as it is planned')}>
           <Check size={13} /> {t('Build')}
         </button>
@@ -171,6 +219,8 @@ export function PlaceBar() {
   // (what the place is for is offered first: a village in a place of no kind, a town in a city, the camps of two armies on a battle site)
   const own: Generated = kind === 'city' ? 'town' : kind === 'battle' ? 'camp' : kind === 'farm' || kind === 'fort' || kind === 'castle' || kind === 'monastery' ? kind : 'village';
   const what: Generated = chosen && chosen.area === id && chosen.kind === kind ? chosen.what : own;
+  const mobile = isEncampment(what);
+  const city = what === 'town' || what === 'country';
   const title = what !== 'country' && isStead(what) ? t(STEADS[what].title) : t(GENERATED.find((g) => g.what === what)!.title!);
   /** What is chosen, generated: its best sites are offered, and the user chooses one or a place of their own (see editor/village.ts); a town with its villages is made at once. */
   const generate = () => void (what === 'country' ? generateCountry(id) : offerSites(id, what));
@@ -184,39 +234,77 @@ export function PlaceBar() {
           </option>
         ))}
       </select>
-      <select className="place-kind" value={what} onChange={(e) => setChosen({ area: id, kind, what: e.target.value as Generated })} aria-label={t('What to generate')} title={t('What to generate in this place: a village, a town, a town with its villages, or what stands alone (a farm, a fort, a castle with its hamlet, a monastery, the camps of two armies)')}>
+      <select className="place-kind" value={what} onChange={(e) => setChosen({ area: id, kind, what: e.target.value as Generated })} aria-label={t('What to generate')} title={t('Choose a permanent settlement, a mobile camp or a standalone building complex.')}>
         {GENERATED.map((g) => (
           <option key={g.what} value={g.what}>
             {t(g.label)}
           </option>
         ))}
       </select>
-      {(what === 'town' || what === 'country') && (
+      {city && (
         <select className="place-kind" value={townSize} onChange={(e) => set({ townSize: e.target.value as 'town' | 'city' | 'metropolis' })} aria-label={t('How large the town is to be')} title={t('How large the town is to be: a market town of some 400 buildings, a city of about a thousand, a great city of two thousand and more. A city wants a place of 4 km and more, a great city 6 km.')}>
           <option value="town">{t('Market town')}</option>
           <option value="city">{t('City')}</option>
           <option value="metropolis">{t('Great city')}</option>
         </select>
       )}
-      {(what === 'town' || what === 'country') && (
+      {city && (
         <label className="place-toggle" title={t('With its country: fields as far as a town of its size needs, farmsteads among them, hamlets of its own and a grange of barns by a road out of it. Without: the town alone, its gardens behind its houses, the land about it left as it is.')}>
           <input type="checkbox" checked={townFarms} onChange={(e) => set({ townFarms: e.target.checked })} /> {t('Fields and farms')}
         </label>
       )}
-      <select
-        className="place-kind"
-        value={culture}
-        onChange={(e) => set({ settleCulture: e.target.value as Culture | 'auto' })}
-        aria-label={t('Whose it is: the people that builds it')}
-        title={t('Whose it is, and so how it is built. By its land: as the land about its site makes likeliest (sand: a desert people, steppe: nomads, mountains: highlanders, a dry shore: a warm coast). Or a people of your choice, whatever the land: a temperate country builds in timber, thatch and tile; a desert people in clay, flat roofs about courts, with a covered market and a caravanserai; highlanders in stone under slate, with tower houses; a warm coast in whitewash and red tile; nomads pitch felt tents.')}
-      >
-        <option value="auto">{t('People: by its land')}</option>
-        {CULTURES.map((c) => (
-          <option key={c} value={c}>
-            {t(CULTURE_NAMES[c])}
-          </option>
-        ))}
-      </select>
+      {city && (
+        <>
+          <select className="place-kind" aria-label={t('Street layout')} value={townForm} onChange={(e) => set({ townForm: e.target.value as typeof townForm })}>
+            <option value="auto">{t('Streets by terrain')}</option>
+            <option value="market">{t('Market square')}</option>
+            <option value="street">{t('Along a highway')}</option>
+            <option value="grid">{t('Street grid')}</option>
+            <option value="bridge">{t('By a bridge')}</option>
+            <option value="harbour">{t('By a harbour')}</option>
+          </select>
+          <select className="place-kind" aria-label={t('Walls')} value={walls} onChange={(e) => set({ townWalls: e.target.value as typeof walls })}>
+            <option value="auto">{t('Walls by terrain')}</option>
+            <option value="yes">{t('With walls')}</option>
+            <option value="no">{t('Without walls')}</option>
+          </select>
+          {culture === 'nomad' && <label className="place-toggle"><input type="checkbox" checked={outskirts} onChange={(e) => set({ steppeOutskirts: e.target.checked })} />{t('Seasonal camp outside town')}</label>}
+        </>
+      )}
+      {what === 'village' && (
+        <select className="place-kind" aria-label={t('Street layout')} value={villageForm} onChange={(e) => set({ villageForm: e.target.value as typeof villageForm })}>
+          <option value="auto">{t('Streets by terrain')}</option>
+          <option value="street">{t('One street')}</option>
+          <option value="cluster">{t('Clustered houses')}</option>
+          <option value="green">{t('Around a green')}</option>
+          <option value="row">{t('A row of houses')}</option>
+          <option value="waterside">{t('Along the water')}</option>
+          <option value="banks">{t('On both banks')}</option>
+          <option value="hamlets">{t('Several hamlets')}</option>
+          <option value="terraces">{t('Terraces')}</option>
+        </select>
+      )}
+      {mobile ? (
+        <>
+          <select className="place-kind" aria-label={t('Camp size')} value={townSize} onChange={(e) => set({ townSize: e.target.value as typeof townSize })}>
+            <option value="town">{t('Small camp')}</option>
+            <option value="city">{t('Medium camp')}</option>
+            <option value="metropolis">{t('Large camp')}</option>
+          </select>
+          <select className="place-kind" aria-label={t('Family spacing')} value={camp.density} onChange={(e) => set({ campOptions: { ...camp, density: e.target.value as typeof camp.density } })}>
+            <option value="loose">{t('Spacious')}</option>
+            <option value="usual">{t('Regular spacing')}</option>
+            <option value="close">{t('Close together')}</option>
+          </select>
+          <label className="place-toggle"><input type="checkbox" checked={camp.pens} onChange={(e) => set({ campOptions: { ...camp, pens: e.target.checked } })} />{t('Livestock pens')}</label>
+          <label className="place-toggle"><input type="checkbox" checked={camp.market} onChange={(e) => set({ campOptions: { ...camp, market: e.target.checked } })} />{t('Trading stalls')}</label>
+        </>
+      ) : (
+        <select className="place-kind" value={culture} onChange={(e) => set({ settleCulture: e.target.value as Culture | 'auto' })} aria-label={t('Whose it is: the people that builds it')}>
+          <option value="auto">{t('People: by its land')}</option>
+          {CULTURES.map((c) => <option key={c} value={c}>{t(CULTURE_NAMES[c])}</option>)}
+        </select>
+      )}
       <select
         className="place-kind"
         value={faith}
@@ -234,6 +322,14 @@ export function PlaceBar() {
       <button className="btn small" onClick={generate} title={title}>
         <Wand2 size={13} /> {t('Generate')}
       </button>
+      <button className="btn small" onClick={() => areaLands.startWater()} title={t('Run water over the ground in this place. Raise a dam or cut a channel to change the flow.')}>
+        <Waves size={13} /> {t('Run water')}
+      </button>
+      {kept && (
+        <button className="btn small" onClick={() => placeFlow.clear(id)} title={t('Show the original rivers and lakes again. Terrain and sources stay as they are.')}>
+          {t('Remove saved water')}
+        </button>
+      )}
       <button className="btn small" onClick={() => set({ insideArea: null })} title={t('Leave the place (Esc)')}>
         {t('Leave')}
       </button>

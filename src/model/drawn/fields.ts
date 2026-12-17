@@ -328,6 +328,20 @@ function within({ y0, step, edges }: Rows, x: number, y: number): boolean {
 
 /** How far each point of a part of the lattice lies from a stroke's edge, into `d`: below nought inside it, up to `reach`. */
 function strokeEdge(g: Lattice, d: Float32Array, s: GroundStroke | BiomeStroke, rough: number, reach: number, part: [number, number, number, number], swing: Swing) {
+  // A whole town often lies deep inside a single land or biome ring. If no
+  // edge can reach the lattice, even after thinning and displacement, its
+  // signed distance is saturated everywhere. No noise lattice is needed.
+  if (s.ring) {
+    const b = latticeBox(g, reach + reachOf(s.r, rough) + g.step);
+    const crosses = s.pts.some(([x, y], i, pts) => {
+      const [a, c] = pts[(i + 1) % pts.length];
+      return Math.min(x, a) <= b.x1 && Math.max(x, a) >= b.x0 && Math.min(y, c) <= b.y1 && Math.max(y, c) >= b.y0;
+    });
+    if (!crosses) {
+      fillPart(d, g.nx, part, within(rowed(s.pts), g.x0, g.y0) ? -reach : reach);
+      return;
+    }
+  }
   const moved = rough > 0 ? swing.at(topSize(s.r)) : null;
   const sway = moved ? reachOf(s.r, rough) : 0;
   fillPart(d, g.nx, part, reach);
@@ -462,6 +476,45 @@ export function coverField(doc: DrawnDoc, g: Lattice, softOf: (biome: string) =>
   return { ids, share, density };
 }
 
+/** The planner asks for biomes only at a handful of possible trade sites.
+ * Sample small windows of the original lattice, including the next row
+ * and column for interpolation, instead of filling the entire town. */
+export function coverSampler(doc: DrawnDoc, g: Lattice, softOf: (id: string) => number) {
+  const side = 16;
+  const windows = new Map<number, { grid: Lattice; cover: CoverField }>();
+  return (x: number, y: number) => {
+    const u = Math.max(0, Math.min(g.nx - 1.001, (x - g.x0) / g.step));
+    const v = Math.max(0, Math.min(g.ny - 1.001, (y - g.y0) / g.step));
+    const i = Math.floor(u / side) * side;
+    const j = Math.floor(v / side) * side;
+    const key = j * g.nx + i;
+    let part = windows.get(key);
+    if (!part) {
+      const grid = { x0: g.x0 + i * g.step, y0: g.y0 + j * g.step, step: g.step, nx: Math.min(g.nx - i, side + 1), ny: Math.min(g.ny - j, side + 1) };
+      windows.set(key, (part = { grid, cover: coverField(doc, grid, softOf) }));
+    }
+    let best: string | undefined;
+    let most = 0.4;
+    for (let k = 0; k < part.cover.ids.length; k++) {
+      const value = interpolate(part.cover.share[k], part.grid.nx, u - i, v - j);
+      if (value > most) {
+        most = value;
+        best = part.cover.ids[k];
+      }
+    }
+    return best;
+  };
+}
+
+/** A settlement and its survey need both fields on the same lattice. The
+ * shore and the biomes share the noise at all overlapping scales. */
+export function settlementFields(doc: DrawnDoc, g: Lattice, needs: FieldNeeds, softOf: (biome: string) => number) {
+  const swing = new Swing(g, wayRound(doc));
+  const ground = groundField(doc, g, needs, swing);
+  const cover = coverField(doc, g, softOf, swing);
+  return { ground, cover };
+}
+
 /** The ground of a window with true distances to the shore (see shoreDistance.ts), and its biomes: what a picture is painted by. */
 export function paintedFields(doc: DrawnDoc, g: Lattice, needs: FieldNeeds, softOf: (biome: string) => number): { ground: Float32Array; cover: CoverField } {
   const pad = Math.ceil(needs.reach / g.step);
@@ -485,12 +538,16 @@ export function readField(f: Float32Array, g: Lattice, x: number, y: number): nu
   let v = (y - g.y0) / g.step;
   u = u < 0 ? 0 : u > g.nx - 1.001 ? g.nx - 1.001 : u;
   v = v < 0 ? 0 : v > g.ny - 1.001 ? g.ny - 1.001 : v;
+  return interpolate(f, g.nx, u, v);
+}
+
+function interpolate(f: Float32Array, nx: number, u: number, v: number): number {
   const i = Math.floor(u);
   const j = Math.floor(v);
   u -= i;
   v -= j;
-  const k = j * g.nx + i;
+  const k = j * nx + i;
   const a = f[k];
-  const c = f[k + g.nx];
-  return (a + (f[k + 1] - a) * u) * (1 - v) + (c + (f[k + g.nx + 1] - c) * u) * v;
+  const c = f[k + nx];
+  return (a + (f[k + 1] - a) * u) * (1 - v) + (c + (f[k + nx + 1] - c) * u) * v;
 }

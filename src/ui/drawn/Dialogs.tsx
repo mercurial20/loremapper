@@ -3,7 +3,7 @@ import { lazy, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { track } from '../../analytics';
 import { exportDrawnFile, worldOverDrawing } from '../../editor/drawn/create';
-import { regenerate } from '../../editor/drawn/generate';
+import { redrawLayer, regenerate } from '../../editor/drawn/generate';
 import { makePlace, nameFor } from '../../editor/drawn/settle';
 import { session } from '../../editor/drawn/session';
 import { downloadBlob, safeFileName } from '../../editor/png';
@@ -14,9 +14,11 @@ import type { PlaceWish } from '../../model/drawn/types';
 import { useDrawn } from '../../store/drawn';
 import { useEditor } from '../../store/editorStore';
 import type { Sketch } from '../../terrain/drawn/sketch';
-import { Hint, Segmented, Select, TextField, Toggle } from '../controls/controls';
+import { Hint, Segmented, Select, Slider, TextField, Toggle } from '../controls/controls';
 import { Modal } from '../dialogs/Modal';
 import { BiomeDialog } from './BiomeDialog';
+import { Civilization, type Layer } from './Civilization';
+import { scaleOf } from '../../terrain/drawn/scale';
 import { askedOf, firstWish, GenerateDrawn } from './GenerateDrawn';
 import { OFFERED_TOOLS } from './toolDefs';
 import { usePlaceWords } from './words';
@@ -222,13 +224,21 @@ function GenerateDialog({ onClose }: { onClose: () => void }) {
   const { notify } = useDrawn.getState();
   const sheet = { w: doc.w, h: doc.h, round: doc.kind === 'planet' };
   const [wish, setWish] = useState(() => firstWish(doc.wish));
+  const [layer, setLayer] = useState<Layer>('all');
+  const partial = Object.values(doc.places).some((p) => p.settlement);
+  const put = (patch: Partial<typeof wish>) => setWish({ ...wish, ...patch });
   const [made, setMade] = useState<Sketch | null>(null);
   const [working, setWorking] = useState<[number, number] | null>(null);
   const bare = !doc.ground.length && !doc.cover.length && ![doc.stamps, doc.lines, doc.places, doc.labels].some((t) => Object.keys(t).length);
   const go = async () => {
     setWorking([0, 0]);
     try {
-      await regenerate({ wish: askedOf(wish, sheet), build: wish.build, made: made ?? undefined, onProgress: (n, of) => setWorking([n, of]) });
+      if (layer !== 'all') {
+        const ask = askedOf(wish, sheet);
+        if (layer === 'realm') ask.politics = (ask.politics ?? 0) + 1;
+        if (layer === 'names') ask.naming = (ask.naming ?? 0) + 1;
+        await redrawLayer(layer, ask);
+      } else await regenerate({ wish: askedOf(wish, sheet), build: wish.build, made: made ?? undefined, onProgress: (n, of) => setWorking([n, of]) });
       onClose();
     } catch (e) {
       track('operation_failed', { op: 'generate' });
@@ -239,9 +249,20 @@ function GenerateDialog({ onClose }: { onClose: () => void }) {
   return (
     <Modal title={say('Generate the map anew')} wide onClose={working ? () => {} : onClose}>
       <div className="dm-new">
-        <GenerateDrawn wish={wish} sheet={sheet} onWish={setWish} onMade={setMade} />
+        {partial && <Select label={say('Generate again')} value={layer} options={[
+          { value: 'all', label: say('Entire map') },
+          { value: 'journey', label: say('Roads and crossings') },
+          { value: 'realm', label: say('Realms and borders') },
+          { value: 'names', label: say('Place and realm names') },
+        ]} onChange={(v) => { setLayer(v); setMade(null); setWish(firstWish(doc.wish)); }} />}
+        {layer === 'all' ? <GenerateDrawn wish={wish} sheet={sheet} onWish={setWish} onMade={setMade} /> : (
+          <div className="dm-gen-how">
+            {layer === 'realm' && <Slider label={say('Realms')} min={0} max={scaleOf(sheet.w, sheet.h, sheet.round).realms[1]} value={askedOf(wish, sheet).realms} step={1} onChange={(realms) => put({ realms })} />}
+            <Civilization wish={wish} layer={layer} put={put} />
+          </div>
+        )}
         <div className="new-map-foot">
-          <span className="hint">{bare ? '' : say('All that is drawn now gives way to the new map. Undo brings it back.')}</span>
+          <span className="hint">{bare ? '' : layer !== 'all' ? say('Only generated objects in this layer change. Lock any you want to keep.') : say('All that is drawn now gives way to the new map. Undo brings it back.')}</span>
           <button className="btn" onClick={onClose} disabled={!!working}>
             {say('Cancel')}
           </button>

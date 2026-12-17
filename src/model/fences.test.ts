@@ -68,6 +68,16 @@ describe('where a fence may stand', () => {
 describe('a gate', () => {
   const gate: Building = { id: 'g', x: 0, y: 0, ...kindOf('fence-gate')!.shape, kind: 'fence-gate' };
   const run = () => wallStep(open(0, 0), open(2, 0), s, shape, false, 0, newId)!.made[0];
+  it('cuts the two leaves of a cart gate into iron railings', () => {
+    const iron = { ...run(), kind: 'fence-iron' };
+    const cart = { ...gate, ...kindOf('fence-cart')!.shape, kind: 'fence-cart' };
+    const on = ontoWall(cart, [iron], s, iron.x, iron.y)!;
+    expect(partedBy(on, [iron], s)).toEqual([iron]);
+    const parts = cutWall(iron, on, s, newId);
+    expect(parts.map((part) => part.kind)).toEqual(['fence-iron', 'fence-iron']);
+    expect(parts[0].w + parts[1].w).toBeCloseTo(iron.w - cart.w);
+  });
+
   it('is set into a fence, which is parted about it and can be gone on with from its posts', () => {
     const fence = run();
     const side = { ...run(), id: 'side', x: 2, y: 1, rot: Math.PI / 2 };

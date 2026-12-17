@@ -18,7 +18,7 @@ function surface(model: TerrainModel, p: Vec2): number {
   const lake = lakeDepthAt(model, x, p[1]);
   // (in dry lowland, under the sea's level, the surface is the ground)
   if (lake.depth > 0) return lake.level;
-  const ground = model.heightAt(x, p[1]);
+  const ground = model.drawnHeightAt(x, p[1]);
   return model.dryAt(Math.floor(x), Math.floor(p[1])) ? ground : Math.max(model.seaLevel, ground);
 }
 
@@ -183,7 +183,7 @@ export function snapRiver(model: TerrainModel, paths: Record<string, PathFeature
   // drawn from the mouth: rivers run downhill, so a river that starts at other water lower than
   // where it ends was drawn upstream (one leaving a lake runs downhill from it, and stays)
   const lower = (a: Vec2, b: Vec2) => surface(model, a) < surface(model, b);
-  if (orient && startSnap && lower(pts[0], pts[pts.length - 1])) {
+  if (orient && (startSnap || !endSnap) && lower(pts[0], pts[pts.length - 1])) {
     pts = pts.reverse();
     endSnap = startSnap;
   }
@@ -204,7 +204,7 @@ export function snapRiver(model: TerrainModel, paths: Record<string, PathFeature
   }
   if (through) {
     const rest = [through.outAt, ...pts.slice(through.outSeg + 1)];
-    if (lengthOf(rest) > Math.max(3, radius)) {
+    if (lengthOf(rest) > radius) {
       const inflow = pts.slice(0, through.inSeg + 1);
       while (inflow.length > 1 && Math.hypot(inflow[inflow.length - 1][0] - through.inAt[0], inflow[inflow.length - 1][1] - through.inAt[1]) < radius) inflow.pop();
       inflow.push(through.inAt);
@@ -259,5 +259,5 @@ export function snapRiver(model: TerrainModel, paths: Record<string, PathFeature
 
 /** Drop points that fall on the one before them. */
 function dedupe(pts: Vec2[]): Vec2[] {
-  return pts.filter((q, i) => i === 0 || Math.hypot(q[0] - pts[i - 1][0], q[1] - pts[i - 1][1]) > 1e-4);
+  return pts.filter((q, i) => i === 0 || Math.hypot(q[0] - pts[i - 1][0], q[1] - pts[i - 1][1]) > 1e-8);
 }

@@ -23,6 +23,8 @@ export interface RiverNeeds {
   but?: string;
   /** It goes the way it was given. */
   asGiven?: boolean;
+  /** Planning a continent uses the terrain resolution, including for a narrow stream. */
+  resolution?: number;
 }
 
 export interface Course {
@@ -43,7 +45,7 @@ const between = (a: Pt, b: Pt, k: number): Pt => [a[0] + (b[0] - a[0]) * k, a[1]
 /** How far in the water a mouth lies: past all the shore may be moved when it is seen nearer. */
 const inWater = (n: RiverNeeds) => n.ground.step * 1.2 + n.width * 0.25;
 /** How finely the rivers' ways are told. */
-const fine = (n: RiverNeeds, l: DrawnLine) => Math.max(0.5, Math.min(n.ground.step, l.width / 2));
+const fine = (n: RiverNeeds, l: DrawnLine) => Math.max(n.resolution ?? 0.5, Math.min(n.ground.step, l.width / 2));
 
 const riversOf = (doc: DrawnDoc, n: RiverNeeds) => Object.values(doc.lines).filter((l) => l.kind === 'river' && l.id !== n.but);
 

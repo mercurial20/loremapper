@@ -4,6 +4,7 @@ import { RIVER_MIN_PX } from '../model/rivers';
 export const TILE_VERTEX = /* glsl */ `#version 300 es
 in vec2 aPosition;
 out vec2 vWorld;
+out vec2 vClip;
 
 uniform mat3 uProjectionMatrix;
 uniform mat3 uWorldTransformMatrix;
@@ -12,6 +13,7 @@ uniform mat3 uTransformMatrix;
 void main() {
   mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
   gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
+  vClip = gl_Position.xy;
   vWorld = aPosition;
 }
 `;
@@ -101,6 +103,7 @@ float fbmW(vec2 w, float k, float off, int octaves) {
 export const TERRAIN_FRAGMENT = /* glsl */ `#version 300 es
 precision highp float;
 in vec2 vWorld;
+in vec2 vClip;
 out vec4 finalColor;
 
 uniform sampler2D uHeight;
@@ -226,7 +229,7 @@ uniform float uFlowTime;
 // (rg: its way, about a half; b: how far from the river's middle, 1 being two and a half of its
 // half breadths; a: its half breadth, 1 being 510 m, nothing where no broad river is near), over
 // the area's whole frame (see AreaLand.flowField)
-uniform sampler2D uFlow;
+uniform highp sampler2D uFlow;
 uniform float uFlowOn;
 // how much the forest's trees are drawn as objects over the map (0 … 1): by so much its crowns are left out here
 uniform float uCoverObjects;
@@ -1059,7 +1062,51 @@ void main() {
   // a river's bank close up: how far from it, metres (in the water: below zero), and how close the view is (0 from afar)
   float riverM = 1e6;
   float bankK = 0.0;
-  if (uRiverOn > 0.5 && uRiverVis > 0.0) {
+  if (uFlowOn > 1.5) {
+    // Interpolate the stage between wet cells only. Cut the surface with the actual
+    // fine ground: even within one water cell a high bank is dry and a bed is wet.
+    ivec2 size = textureSize(uFlow, 0);
+    // The screen window uses clip coordinates. Subtracting two absolute
+    // longitudes in float32 would move a metre-wide bank by several pixels.
+    vec2 uv = uFlowOn > 3.5 ? uFlowBox.xy + vClip * uFlowBox.zw : (w - uFlowBox.xy) / uFlowBox.zw;
+    vec2 at = uv * vec2(size) - 0.5;
+    vec2 f = fract(at);
+    vec4 sum = vec4(0.0);
+    float column = 0.0;
+    // A place grid may be several pixels across. Interpolate its banks with
+    // the same spline as its terrain. World sections are already pixel sized.
+    bool local = uFlowOn < 3.5;
+    vec4 wx = local ? bspline(f.x) : vec4(1.0 - f.x, f.x, 0.0, 0.0);
+    vec4 wy = local ? bspline(f.y) : vec4(1.0 - f.y, f.y, 0.0, 0.0);
+    int span = local ? 4 : 2;
+    for (int i = 0; i < span * span; i++) {
+      ivec2 off = ivec2(i % span, i / span);
+      ivec2 pos = ivec2(floor(at)) + off - (local ? 1 : 0);
+      vec4 cell = texelFetch(uFlow, clamp(pos, ivec2(0), size - 1), 0);
+      float weight = wx[off.x] * wy[off.y] * smoothstep(0.001, 0.02, cell.g);
+      sum += vec4(cell.r, 1.0, cell.ba) * weight;
+      column += cell.g * weight;
+    }
+    // On the middle terrain level the water grid itself resolves the bed better.
+    float depth = uFlowOn > 2.5 ? column / max(1e-6, sum.g) : sum.r / max(1e-6, sum.g) - h;
+    float mpp = uCellKm * 1000.0 / uZoom;
+    float edge = max((0.35 - sum.g) / max(fwidth(sum.g), 0.001), -depth / max(fwidth(depth), 0.001));
+    if (sum.g > 0.0) {
+      riverPx = edge;
+      riverM = edge * mpp;
+      riverHwPx = clamp(2.0 * sqrt(max(depth, 0.0)) / mpp, 0.5, 4.0);
+      riverA = (1.0 - smoothstep(-0.5, 0.5, edge)) * uRiverVis;
+      bankK = uGroundOn * (1.0 - smoothstep(1.5, 8.0, mpp));
+      float deep = 1.0 - exp(-max(0.0, depth) / 2.8);
+      float thread = 1.0 - smoothstep(1.0, 3.0, riverHwPx);
+      rcol = ramp(1.0, 0.08 + 0.60 * max(deep, 0.65 * thread));
+      rcol *= 1.0 + shade * 0.05 * uHillshade;
+      rcol *= 0.99 + 0.02 * fbmW(wp, 0.3, 100.0, 3);
+      vec2 velocity = sum.ba / sum.g;
+      float running = bankK * smoothstep(0.02, 0.6, length(velocity));
+      if (running > 0.0 && edge < 0.0) rcol = riverCurrent(rcol, -riverM, normalize(velocity), mpp, patM, wp, running);
+    }
+  } else if (uRiverOn > 0.5 && uRiverVis > 0.0) {
     // the nearest bank among the cells around: each holds a piece of a river (two arcs from a point
     // of it, as far as they stay on it); the distance is to the nearest point of the arcs, found by
     // a few Newton steps, or to their ends; estimates near the nearest are blended (over about the
@@ -1249,7 +1296,7 @@ void main() {
   float lakeA = 0.0;
   // pixels from the lake's smooth shore (no fractal detail), positive in the water
   float lakePx0 = -1e6;
-  if (uLakeOn > 0.5) {
+  if (uLakeOn > 0.5 && (uFlowOn < 1.5 || uFlowOn > 3.5)) {
     // Cells under a lake hold its level. The water's edge is where phi, the depth of water over
     // the ground, crosses zero; phi is smoothed like the ground (the same cubic B-spline), so the
     // shore is the ground's own curve at the level, wherever the lake's cells end. Dry ground below
@@ -1322,7 +1369,7 @@ void main() {
       bool sel = own == uLakeSelLevel && wp.x >= uLakeSel.x && wp.y >= uLakeSel.y && wp.x <= uLakeSel.z && wp.y <= uLakeSel.w;
       if (sel) lc = mix(lc, vec3(1.0, 0.92, 0.55), 0.22);
       // (a broad river of a detail area stands in its bed as a lake's water does: it runs all the same)
-      if (uFlowOn > 0.5 && lpx > 0.0) {
+      if (uFlowOn > 0.5 && uFlowOn < 1.5 && lpx > 0.0) {
         float fmpp = uCellKm * 1000.0 / uZoom;
         float fk = uGroundOn * (1.0 - smoothstep(1.5, 8.0, fmpp));
         vec4 fway = texture(uFlow, (w - uFlowBox.xy) / uFlowBox.zw);

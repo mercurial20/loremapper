@@ -63,6 +63,7 @@ class FineLand {
     this.frame = 0;
     this.renderer = null;
     this.model = null;
+    this.pyramid?.drop(null);
     this.pyramid = null;
     this.level = 0;
     this.shown = '';

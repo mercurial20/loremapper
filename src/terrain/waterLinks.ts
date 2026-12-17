@@ -1,5 +1,6 @@
 import { sampleSpline } from '../model/curves';
 import type { PathFeature, Vec2 } from '../model/types';
+import type { AreaLand } from './areaLand';
 import { isOpenWater } from './lakes';
 import { isLake, type TerrainModel } from './TerrainModel';
 
@@ -49,24 +50,41 @@ export interface LakeLinks {
 }
 
 /** The rivers that flow into and out of a lake (its cells). */
-export function lakeLinks(model: TerrainModel, paths: Record<string, PathFeature>, cells: number[]): LakeLinks {
+export function lakeLinks(model: TerrainModel, paths: Record<string, PathFeature>, cells: number[], land?: AreaLand): LakeLinks {
   const W = model.W;
   const set = new Set(cells);
+  const contains = (x: number, y: number) => {
+    if (y < 0 || y >= model.H) return false;
+    const col = model.geo.flat ? x : ((x % W) + W) % W;
+    return col >= 0 && col < W && set.has(y * W + col);
+  };
   const touches = (p: Vec2) => {
-    const cx = Math.floor(model.geo.wrapX(p[0]));
-    const cy = Math.floor(p[1]);
+    const [x, y] = land ? land.toArea(...p) : p;
+    const cx = Math.floor(x), cy = Math.floor(y);
     for (let dy = -NEAR; dy <= NEAR; dy++)
       for (let dx = -NEAR; dx <= NEAR; dx++) {
-        const x = (((cx + dx) % W) + W) % W;
-        if (set.has((cy + dy) * W + x)) return true;
+        if (contains(cx + dx, cy + dy)) return true;
       }
     return false;
   };
-  /** Whether a river's line, as it is drawn, runs over the lake's own cells somewhere between its ends. */
-  const crosses = (p: PathFeature) => {
-    for (const [x, y] of sampleSpline(p.points, 8, false, 6)) if (set.has(Math.floor(y) * W + ((((Math.floor(model.geo.wrapX(x)) % W) + W) % W)))) return true;
-    return false;
-  };
+  // On a metre grid, neighbouring points of the world's spline can lie on opposite
+  // banks. Walk the local bed between them, including when both ends are outside.
+  const through = new Set<string>();
+  if (land) for (const r of land.channels) {
+    if (through.has(r.id)) continue;
+    for (let i = 1; i < r.points.length; i++) {
+      const [x, y] = r.points[i - 1], [u, v] = r.points[i];
+      const steps = Math.max(1, Math.ceil(Math.hypot(u - x, v - y) * 2));
+      for (let j = 0; j <= steps; j++) {
+        if (contains(Math.floor(x + (u - x) * j / steps), Math.floor(y + (v - y) * j / steps))) {
+          through.add(r.id);
+          break;
+        }
+      }
+      if (through.has(r.id)) break;
+    }
+  }
+  const crosses = (p: PathFeature) => land ? through.has(p.id) : sampleSpline(p.points, 8, false, 6).some(([x, y]) => contains(Math.floor(x), Math.floor(y)));
   const inflows: PathFeature[] = [];
   const outflows: PathFeature[] = [];
   for (const p of Object.values(paths)) {

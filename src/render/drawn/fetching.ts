@@ -1,5 +1,5 @@
 /**
- * Fetching the pack's files. They are some three hundred, and a host asked for all of them at once
+ * Fetching the pack's files. A host asked for all of them at once
  * now and then answers one with an error: so few are asked for at a time, and one that fails is asked for again.
  */
 

@@ -15,6 +15,10 @@ import { useEditor } from '../store/editorStore';
 import type { CellRect, TerrainModel, TileChange } from '../terrain/TerrainModel';
 import { AreaLand, joinOwnLakes, MIDDLE_RATIO, type OwnBiomes, type OwnLakes } from '../terrain/areaLand';
 import { patternSeed } from '../terrain/pyramid/shore';
+import { unpackWater } from '../persistence/placeWater';
+import { sampleWater, type FlowFrame } from '../terrain/flowGrid';
+import { SteadyPlaces } from './steadyPlaces';
+import { placeFlow, usePlaceFlow } from './placeFlow';
 import { lakeShapes } from '../terrain/areaLakeShapes';
 
 /** An area is shown with its relief once it is this wide on screen (px); narrower, the world's cells under it show what it holds. */
@@ -31,6 +35,8 @@ const KEEP_OPEN = 3;
 class AreaLands {
   private lands = new Map<string, AreaLand>();
   private loading = new Map<string, Promise<AreaLand | null>>();
+  private surfaces = new Map<string, FlowFrame>();
+  private steady = new SteadyPlaces((land, frame) => this.showWater(land, frame));
   private layer: AreaTerrainLayer | null = null;
   private lakeLayer: AreaLakeLayer | null = null;
   private lakeRecordTimers = new Map<string, number>();
@@ -171,6 +177,7 @@ class AreaLands {
       if (!land) continue;
       // (an area with no detail of its own yet is the kernel's relief, made again whatever the setting)
       const change = land.rebase(paths, land.fresh ? 'keep' : mode);
+      this.waterChanged(land);
       if (change) out.push({ land, change });
     }
     this.stale.clear();
@@ -198,10 +205,14 @@ class AreaLands {
           return;
         }
         if (layer !== 'biome' && layer !== 'lake' && layer !== 'water') return;
-        for (const land of this.lands.values()) if (!rect || this.meets(land, rect)) land.derive(rect);
+        for (const land of this.lands.values()) if (!rect || this.meets(land, rect)) {
+          land.derive(rect);
+          if (layer === 'lake') this.waterChanged(land);
+        }
       }),
       renderer.onView(() => this.schedule()),
       useDoc.subscribe((s, prev) => {
+        if (s.doc.sources !== prev.doc.sources) for (const land of this.lands.values()) this.waterChanged(land);
         if (s.doc.paths !== prev.doc.paths)
           for (const land of this.lands.values())
             // (a river moved over an area moves its bed: its base is made again)
@@ -215,6 +226,7 @@ class AreaLands {
           for (const land of [...this.lands.values()]) {
             const a = s.doc.areas[land.id];
             if (a && (a.x !== land.rect.x || a.y !== land.rect.y || a.w !== land.rect.w || a.h !== land.rect.h)) this.reframe(land, a);
+            else if (a?.water !== prev.doc.areas[land.id]?.water) this.restoreWater(land, a);
           }
         if (s.doc.areas !== prev.doc.areas) this.markKernels();
         if (s.doc.areas !== prev.doc.areas) this.schedule(0);
@@ -227,6 +239,7 @@ class AreaLands {
   }
 
   unmount() {
+    placeFlow.stop();
     clearTimeout(this.timer);
     for (const timer of this.lakeTimers.values()) clearTimeout(timer);
     this.lakeTimers.clear();
@@ -236,6 +249,10 @@ class AreaLands {
     this.watching.clear();
     for (const land of this.lands.values()) land.dispose();
     this.lands.clear();
+    this.steady.dispose();
+    clearTimeout(this.rebaseTimer);
+    this.stale.clear();
+    this.surfaces.clear();
     this.loading.clear();
     this.layer?.destroy();
     this.layer = null;
@@ -257,7 +274,8 @@ class AreaLands {
   private watch(land: AreaLand) {
     this.watching.get(land.id)?.();
     // (its middle level's ground is sculpted too: the project is kept, what shows the land is told)
-    const mid = land.middle?.model.subscribe(() => {
+    const mid = land.middle?.model.subscribe((layer) => {
+      if (layer === 'height' || layer === 'lake') this.waterChanged(land);
       this.onChange?.();
       this.tellShown();
     });
@@ -271,6 +289,7 @@ class AreaLands {
   private watchModel(land: AreaLand): () => void {
     return (
       land.model.subscribe((layer) => {
+        if (layer === 'height' || layer === 'lake') this.waterChanged(land);
         this.onChange?.();
         this.tellShown();
         // (its ground changed: its lakes' shores go by it, made again once the brush rests)
@@ -298,6 +317,7 @@ class AreaLands {
       if (land.fresh && land.id !== this.insideId) this.close(land.id);
       return;
     }
+    if (land === this.inside) placeFlow.stop();
     const shown = !!this.layer?.has(land.id);
     this.layer?.remove(land.id);
     clearTimeout(this.lakeTimers.get(land.id));
@@ -305,6 +325,7 @@ class AreaLands {
     land.reframe(area);
     this.watch(land);
     if (shown) this.layer?.add(land);
+    this.restoreWater(land, area);
     if (land.id === this.insideId) this.renderer?.camera.setBounds(area);
     this.drawLakes();
     this.tellShown();
@@ -510,6 +531,44 @@ class AreaLands {
     this.schedule(0);
   }
 
+  private restoreWater(land: AreaLand, area?: DetailArea) {
+    this.steady.cancel(land);
+    const saved = area?.water && unpackWater(land, area.water);
+    this.showWater(land, saved ?? null);
+    if (!saved && (!land.fresh || land.edited)) this.waterChanged(land);
+  }
+
+  private waterChanged(land: AreaLand) {
+    if (this.layer?.has(land.id)) this.steady.request(land);
+  }
+
+  private showWater(land: AreaLand, frame: FlowFrame | null) {
+    if (frame) this.surfaces.set(land.id, frame);
+    else this.surfaces.delete(land.id);
+    if (usePlaceFlow.getState().land !== land) this.layer?.setWater(land.id, frame);
+  }
+
+  surface(id: string) {
+    return this.surfaces.get(id);
+  }
+
+  /** Undefined beyond a calculated surface. Within it the old course may
+   * have run dry, in which case it must not prevent building there. */
+  waterAt(level: AreaLand | null, x: number, y: number): boolean | undefined {
+    const land = level?.owner ?? level;
+    if (!land?.holds(x, y)) return;
+    const frame = this.surface(land.id);
+    if (!frame) return;
+    const [u, v] = land.toArea(x, y);
+    return !!sampleWater(frame, u / land.nx, v / land.ny, level?.owner ? null : land.model.drawnHeightAt(u, v));
+  }
+
+  startWater() {
+    const land = this.inside;
+    if (!land || !this.layer) return;
+    placeFlow.start(land, (frame) => this.layer?.setWater(land.id, frame ?? this.surface(land.id) ?? null), this.surface(land.id));
+  }
+
   /** The land of the area being worked in, if any. */
   get inside(): AreaLand | null {
     return this.insideId ? (this.lands.get(this.insideId) ?? null) : null;
@@ -594,7 +653,7 @@ class AreaLands {
    * place's houses by the water stood in it as soon as the place was left.
    */
   private own(a: DetailArea): boolean {
-    return !!a.baked || builtOn(a);
+    return !!a.baked || !!a.water || builtOn(a);
   }
 
   /**
@@ -631,9 +690,19 @@ class AreaLands {
     for (const [id, land] of this.lands) {
       const a = areas[id];
       // (an area deleted is hidden, not dropped: undoing the deletion brings it back as it was)
-      if (!a) this.layer.remove(id);
-      else if (land.fresh && id !== this.insideId && !this.held.has(id) && !builtOn(a)) this.close(id);
-      else this.layer.add(land);
+      if (!a || (!this.wanted(a) && id !== this.insideId && !this.held.has(id))) {
+        if (this.layer.has(id)) {
+          this.steady.cancel(land);
+          this.surfaces.delete(id);
+          this.layer.remove(id);
+          if (land.sparse) land.forget();
+          if (land.middle?.sparse) land.middle.forget();
+        }
+      } else if (land.fresh && id !== this.insideId && !this.held.has(id) && !this.own(a)) this.close(id);
+      else if (!this.layer.has(id)) {
+        this.layer.add(land);
+        this.restoreWater(land, a);
+      }
     }
     this.drawLakes();
     // the least lately seen go, unless worked in or edited
@@ -647,8 +716,13 @@ class AreaLands {
     this.tellShown();
     this.watching.get(id)?.();
     this.watching.delete(id);
-    this.lands.get(id)?.dispose();
+    const land = this.lands.get(id);
+    if (land) {
+      this.steady.cancel(land);
+      land.dispose();
+    }
     this.lands.delete(id);
+    this.surfaces.delete(id);
     this.seen = this.seen.filter((x) => x !== id);
   }
 
@@ -698,7 +772,12 @@ class AreaLands {
       land.derive();
       this.watch(land);
       this.lands.set(id, land);
-      if (useDoc.getState().doc.areas[id]) this.layer?.add(land);
+      const current = useDoc.getState().doc.areas[id];
+      if (current) {
+        this.layer?.add(land);
+        this.restoreWater(land, current);
+        this.schedule();
+      }
       // (what the world keeps of its lakes: made again now, and whenever they change)
       land.onLakes = () => this.recordLakesSoon(land);
       this.recordLakes(land);
@@ -746,6 +825,7 @@ class AreaLands {
   leave() {
     const id = this.insideId;
     if (!id) return;
+    placeFlow.stop();
     this.insideId = null;
     this.renderer?.camera.setBounds(null);
     this.renderer?.viewChanged();
@@ -757,7 +837,8 @@ class AreaLands {
     this.worldBrushes = null;
     const land = this.lands.get(id);
     // (entered and left without an edit: it was never kept, and goes, unless something stands in it: see `own`)
-    if (land?.fresh && !builtOn(useDoc.getState().doc.areas[id])) this.close(id);
+    const area = useDoc.getState().doc.areas[id];
+    if (land?.fresh && (!area || !this.own(area))) this.close(id);
     this.schedule(0);
   }
 
@@ -802,7 +883,18 @@ class AreaLands {
     const now = useDoc.getState().doc.areas[place.id];
     const grown = was && now ? { was, now: { x: now.x, y: now.y, w: now.w, h: now.h, cells: now.cells } } : null;
     const kept = this.keptFromNow(place);
-    let bytes = 0;
+    // An explicitly saved preview belongs to the old bed. The same undo
+    // that restores the bed must restore that preview, including after reload.
+    const oldWater = own || changes.some((c) => c.layer === 'height') ? now?.water : undefined;
+    const preview = (restore: boolean) => {
+      if (!oldWater) return;
+      const areas = useDoc.getState().doc.areas;
+      if (!areas[place.id]) return;
+      const { water: _water, ...area } = areas[place.id];
+      setAreas({ ...areas, [place.id]: restore ? { ...area, water: oldWater } : area });
+    };
+    preview(false);
+    let bytes = oldWater?.data.length ?? 0;
     for (const c of changes) for (const v of [...c.before.values(), ...c.after.values()]) bytes += v?.byteLength ?? 0;
     if (own) for (const v of [...own.before.values(), ...own.after.values()]) bytes += v?.byteLength ?? 0;
     if (biomes) for (const v of [...biomes.before.values(), ...biomes.after.values()]) bytes += v?.byteLength ?? 0;
@@ -818,6 +910,7 @@ class AreaLands {
         kept.undo();
         // (last: the stroke's tiles are undone in the frame they were made in)
         if (grown) this.setFrame(place.id, grown.was);
+        preview(true);
       },
       redo: () => {
         if (grown) this.setFrame(place.id, grown.now);
@@ -827,6 +920,7 @@ class AreaLands {
         if (land.sparse) land.settle();
         extra?.redo();
         kept.redo();
+        preview(false);
       },
     });
     this.onChange?.();

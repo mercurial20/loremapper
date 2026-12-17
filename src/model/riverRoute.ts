@@ -104,12 +104,26 @@ export function routeRiver(land: RouteLand, a: Vec2, b: Vec2): Vec2[] {
  * mouth upstream (its first point lower than its last), it is routed the way it will flow and
  * given back as drawn: turning it is for the river's snapping to do.
  */
-export function routeRiverThrough(land: RouteLand, points: Vec2[]): Vec2[] {
+export function routeRiverThrough(land: RouteLand, points: Vec2[], resolution = 1): Vec2[] {
   if (points.length < 2) return points;
   const h = (p: Vec2) => land.heightAt(p[0], p[1]);
   const up = h(points[0]) < h(points[points.length - 1]);
   const pts = up ? points.slice().reverse() : points;
   const out: Vec2[] = [pts[0]];
-  for (let i = 1; i < pts.length; i++) out.push(...routeRiver(land, pts[i - 1], pts[i]).slice(1));
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    const distance = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    // Sample a short reach in local units. Whole-cell routing would miss
+    // a ridge in the middle of a single world cell on a planet.
+    const scale = Math.max(1, Math.min(resolution, 40 / distance));
+    if (scale === 1 || !distance) {
+      out.push(...routeRiver(land, a, b).slice(1));
+      continue;
+    }
+    const fine = { w: land.w * scale, h: land.h * scale, seaLevel: land.seaLevel, heightAt: (x: number, y: number) => land.heightAt(x / scale, y / scale) };
+    const route = routeRiver(fine, [a[0] * scale, a[1] * scale], [b[0] * scale, b[1] * scale]);
+    for (const [x, y] of route.slice(1, -1)) out.push([x / scale, y / scale]);
+    out.push(b);
+  }
   return up ? out.reverse() : out;
 }

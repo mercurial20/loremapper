@@ -1,3 +1,5 @@
+import { isEncampment } from '../../model/steads';
+import { CAMP_DEFAULTS, type CampOptions } from '../../model/villageStreets';
 import { track } from '../../analytics';
 import { LocateFixed, LogIn, LogOut, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
@@ -11,6 +13,7 @@ import { coreBox } from '../../render/drawn/mass';
 import { useDrawn } from '../../store/drawn';
 import { Select, Toggle } from '../controls/controls';
 import { Part } from './common';
+import { ROLE } from './societyWords';
 import { usePlaceWords } from './words';
 
 /** The places of the map in the panel: all of them, with what stands in each, and what is asked of a settlement. */
@@ -41,13 +44,27 @@ export function PlaceOptions() {
   const say = useSay();
   const wish = useDrawn((s) => s.wish);
   const w = usePlaceWords();
+  const camp = wish.camp ?? CAMP_DEFAULTS;
+  const changeCamp = (patch: Partial<CampOptions>) => askFor({ camp: { ...camp, ...patch } });
   return (
     <>
       <Select label={say('What')} value={wish.what} options={w.kinds} onChange={(what) => askFor({ what })} />
       {wish.what === 'town' && <Select label={say('Size')} value={wish.size} options={w.sizes} onChange={(size) => askFor({ size })} />}
       {(wish.what === 'town' || wish.what === 'village') && <Select label={say('Its streets')} value={wish.form} options={w.forms[wish.what]} onChange={(form) => askFor({ form })} />}
       {wish.what === 'town' && <Select label={say('Walls')} value={wish.walls} options={w.walls} onChange={(walls) => askFor({ walls })} />}
-      <Select label={say('People')} value={wish.culture} options={w.cultures} onChange={(culture) => askFor({ culture })} />
+      {isEncampment(wish.what) ? (
+        <>
+          <Select label={say('Size')} value={wish.size} options={[
+            { value: 'town', label: say('Small camp') }, { value: 'city', label: say('Medium camp') }, { value: 'metropolis', label: say('Large camp') },
+          ]} onChange={(size) => askFor({ size })} />
+          <Select label={say('Family spacing')} value={camp.density} options={[
+            { value: 'loose', label: say('Spacious') }, { value: 'usual', label: say('Regular spacing') }, { value: 'close', label: say('Close together') },
+          ]} onChange={(density) => changeCamp({ density })} />
+          <Toggle label={say('Livestock pens')} checked={camp.pens} onChange={(pens) => changeCamp({ pens })} />
+          <Toggle label={say('Trading stalls')} checked={camp.market} onChange={(market) => changeCamp({ market })} />
+        </>
+      ) : <Select label={say('People')} value={wish.culture} options={w.cultures} onChange={(culture) => askFor({ culture })} />}
+      {wish.what === 'town' && wish.culture === 'nomad' && <Toggle label={say('Seasonal camp outside town')} checked={!!wish.outskirts} onChange={(outskirts) => askFor({ outskirts })} />}
       <Select label={say('Faith')} value={wish.faith} options={w.faiths} onChange={(faith) => askFor({ faith })} />
       {wish.what === 'town' && <Toggle label={say('Fields and farms')} checked={wish.farms} onChange={(farms) => askFor({ farms })} hint={say('Off: the town alone, its gardens behind its houses')} />}
       {wish.what === 'town' && <Toggle label={say('Villages about it')} checked={wish.villages} onChange={(villages) => askFor({ villages })} hint={say('Several villages, each a place of its own, joined to the town by roads')} />}
@@ -95,11 +112,13 @@ export function PlaceList() {
   const places = useDrawn((s) => s.doc?.places);
   const pick = useDrawn((s) => s.pick);
   const inside = useDrawn((s) => s.inside);
+  const [limit, setLimit] = useState(60);
+  const kind = useKindWord();
   const [query, setQuery] = useState('');
-  const all = Object.values(places ?? {}).sort((a, b) => a.name.localeCompare(b.name));
+  const all = Object.values(places ?? {}).sort((a, b) => (b.settlement?.people ?? 0) - (a.settlement?.people ?? 0) || a.name.localeCompare(b.name));
   if (!all.length) return null;
   const q = query.trim().toLocaleLowerCase();
-  const list = q ? all.filter((p) => p.name.toLocaleLowerCase().includes(q)) : all;
+  const list = q ? all.filter((p) => p.name.toLocaleLowerCase().includes(q) || (p.settlement && say(ROLE[p.settlement.role]).toLocaleLowerCase().includes(q))) : all;
   const show = (p: DrawnPlace) => {
     const s = useDrawn.getState();
     // (to look at a place is to take nothing in hand; the place one is in stays entered)
@@ -116,6 +135,7 @@ export function PlaceList() {
             value={query}
             onChange={(e) => {
               if (!query && e.target.value) track('places_list', { action: 'search' });
+              setLimit(60);
               setQuery(e.target.value);
             }}
             placeholder={say('Find a place')} aria-label={say('Find a place')} />
@@ -127,12 +147,12 @@ export function PlaceList() {
         </div>
       )}
       <ul className="dm-list">
-        {list.map((p) => (
+        {list.slice(0, limit).map((p) => (
           <li key={p.id} className={inside === p.id ? 'here' : ''}>
             <div>
               <button className={'dm-row' + (pick?.id === p.id || inside === p.id ? ' on' : '')} onClick={() => show(p)} onDoubleClick={() => enterPlace(p.id, 'panel')} title={say('Click to show on the map, double-click to work inside')}>
-                <b>{p.name}</b>
-                <small>{built(p.buildings)}</small>
+                <b>{p.name || kind(p)}</b>
+                <small>{p.settlement ? say(ROLE[p.settlement.role]) + ' · ≈ ' + p.settlement.people.toLocaleString() : built(p.buildings)}</small>
               </button>
               <button className="icon-btn small" onClick={() => (inside === p.id ? leavePlace() : enterPlace(p.id, 'panel'))} title={inside === p.id ? say('Leave') : say('Enter')} aria-label={inside === p.id ? say('Leave') : say('Enter')}>
                 {inside === p.id ? <LogOut size={14} /> : <LogIn size={14} />}
@@ -142,6 +162,7 @@ export function PlaceList() {
           </li>
         ))}
       </ul>
+      {limit < list.length && <button className="btn small" onClick={() => setLimit(limit + 60)}>{say('Show more')} · {list.length - limit}</button>}
       {!list.length && <p className="hint">{say('Nothing is called that.')}</p>}
     </Part>
   );

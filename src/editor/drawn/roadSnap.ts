@@ -1,4 +1,4 @@
-import { corners, type Building } from '../../model/buildings';
+import { corners, isGatehouse, type Building } from '../../model/buildings';
 import { wayOf } from '../../model/drawn/lines';
 import { FLAT } from '../../model/drawn/places';
 import type { Pt } from '../../model/drawn/types';
@@ -30,7 +30,7 @@ export function catchRoad(x: number, y: number, but?: string): RoadCatch | null 
   const reach = REACH_PX * mpp;
   let gate: { b: Building; d: number } | null = null;
   for (const b of buildingsNear(x, y, Math.max(reach, GATE_M) + 12, doc)) {
-    if (b.kind !== 'gatehouse') continue;
+    if (!isGatehouse(b)) continue;
     const d = Math.hypot(b.x - x, b.y - y);
     if (d < Math.max(reach, GATE_M) && (!gate || d < gate.d)) gate = { b, d };
   }

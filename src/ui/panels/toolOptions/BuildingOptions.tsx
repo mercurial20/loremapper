@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { groundOf } from '../../../editor/buildings';
 import { patchPicked } from '../../../editor/buildingPick';
-import { isFence, isFenceGate, kindOf, type BuildingShape } from '../../../model/buildings';
+import { isFence, isFenceGate, isWall, kindOf, type BuildingShape } from '../../../model/buildings';
 import { setSnap, useEditor } from '../../../store/editorStore';
 import { track } from '../../../analytics';
 import { Fold, Hint, Segmented, Toggle } from '../../controls/controls';
@@ -96,7 +96,7 @@ export function BuildingOptions() {
         <Hint>{inHand ? t('In hand: each click on open ground places one like this, until you press Esc. A click on a building picks it.') : t('Nothing in hand: choose a building below to place it, or click one on the map to pick it.')}</Hint>
       )}
       {/* (a wall in hand: it is laid from corner to corner, see buildingWall.ts) */}
-      {!mine && inHand && cur.kind === 'wall' && (
+      {!mine && inHand && isWall(cur) && (
         <>
           <Hint>{t('A wall is laid from corner to corner: click where it begins, then each corner in turn. Click a tower, a gatehouse or the end of a wall to join the wall to it. Click the last corner again, or press Enter or Esc, to end it.')}</Hint>
           <Toggle label={t('A tower at each corner')} checked={wallTowers} onChange={(v) => set({ wallTowers: v })} />

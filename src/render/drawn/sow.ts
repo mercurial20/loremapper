@@ -165,7 +165,7 @@ function soilOf(doc: DrawnDoc, s: Sort, level: number, box: Box): Soil {
   return { k, css, g, ground, cover, biomes: soft.met, clear, bridged };
 }
 /** Drawings of the land's own forms. */
-const LAND = new Set(['mountain', 'peak', 'hill', 'volcano', 'crag', 'crag-basalt', 'stack', 'dune']);
+const LAND = new Set(['mountain', 'peak', 'hill', 'volcano', 'crag', 'crag-basalt', 'stack', 'dune', 'mesa', 'rock-arch', 'glacier', 'cave', 'canyon', 'sinkhole', 'ice-spire', 'floating-island']);
 
 /** The biome that holds a point, and how much of it. */
 function biomeAt({ g, cover, biomes }: Soil, x: number, y: number): { biome: DrawnBiome | undefined; share: number } {

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { overlaps } from './buildingRules';
 import { planSettlement } from './planSettlement';
-import { cultureOf, styleOf, type Style } from './styles';
+import { kindOf, type Building } from './buildings';
+import { cultureOf, localBuildings, styleOf, type Style } from './styles';
 import type { VillageEnv } from './villageStreets';
 
 /*
@@ -110,18 +111,55 @@ describe('a settlement built by a people of a faith', () => {
     expect(high.some((b) => b.cover === 'thatch')).toBe(false);
   });
 
-  it('nomads pitch a camp, not a town: felt tents in rings of kin, no street but the way in, no fields; a lord\u2019s camp is a ring of rings about his great tent', () => {
-    const aul = planSettlement('village', env({ culture: 'nomad', faith: 'sky' }, { form: undefined, walls: undefined }))!;
-    const yurts = (bs: typeof aul.buildings) => count(bs, (b) => b.kind === 'yurt');
+  it('keeps a steppe town permanent, with independent fortifications, religion and an optional seasonal camp', () => {
+    const style: Style = { culture: 'nomad', faith: 'mosque' };
+    const city = planSettlement('town', env(style))!;
+    const ids = city.buildings.map((b) => b.kind);
+    for (const kind of ['steppe-yard', 'steppe-tower', 'wall-pakhsa', 'steppe-gate', 'mosque']) expect(ids).toContain(kind);
+    expect(ids).not.toContain('yurt');
+    expect(city.streets.length).toBeGreaterThan(3);
+    const open = planSettlement('town', env(style, { walls: false, outskirts: true }))!;
+    expect(open.buildings.some((b) => b.kind === 'wall-pakhsa')).toBe(false);
+    expect(open.buildings.some((b) => b.kind === 'yurt')).toBe(true);
+    const walled = planSettlement('town', env(style, { outskirts: true }))!;
+    const radius = (b: Building) => Math.hypot(...m(b.x, b.y));
+    const walls = walled.buildings.filter((b) => b.kind === 'wall-pakhsa');
+    const camp = walled.buildings.filter((b) => b.kind?.startsWith('yurt'));
+    expect(camp.length).toBeGreaterThanOrEqual(3);
+    expect(Math.min(...camp.map(radius))).toBeGreaterThan(Math.max(...walls.map(radius)));
+    const village = planSettlement('village', env(style, { form: 'cluster' }))!;
+    expect(village.buildings.some((b) => b.kind === 'yurt')).toBe(false);
+  });
+
+  it.each([
+    ['north', 'north-turf', 'gate-turf', 'north-tower', 'wall-timber'],
+    ['slavic', 'slav-five', 'gate-log', 'slav-tower', 'wall-timber'],
+    ['east', 'east-shop', 'gate-east', 'east-tower', 'wall-brick'],
+  ] as const)('uses %s homes and fortifications while keeping the chosen faith', (culture, home, gate, tower, wall) => {
+    const city = planSettlement('town', env({ culture, faith: 'mosque' }, { country: false }))!;
+    expect(city.buildings.map((b) => b.kind)).toEqual(expect.arrayContaining([home, gate, tower, wall, 'mosque']));
+  });
+
+  it('can leave out the market and pens without losing the families', () => {
+    const aul = planSettlement('aul', env({ culture: 'nomad', faith: 'sky' }, { camp: { density: 'loose', pens: false, market: false } }))!;
+    expect(aul.buildings.some((b) => b.kind?.startsWith('yurt'))).toBe(true);
+    expect(aul.buildings.some((b) => ['stalls', 'fold-rails'].includes(b.kind ?? ''))).toBe(false);
+    expect(aul.plots.some((p) => p.use === 'pen' || p.use === 'paddock')).toBe(false);
+  });
+
+  it('an explicit aul or mobile court: felt tents in rings of kin, no street but the way in, no fields; a lord\u2019s camp is a ring of rings about his great tent', () => {
+    const aul = planSettlement('aul', env({ culture: 'nomad', faith: 'sky' }, { form: undefined, walls: undefined }))!;
+    const yurts = (bs: typeof aul.buildings) => count(bs, (b) => !!b.kind?.startsWith('yurt'));
     expect(yurts(aul.buildings)).toBeGreaterThanOrEqual(8);
     expect(yurts(aul.buildings)).toBeLessThan(40);
     expect(aul.buildings.some((b) => b.kind === 'ovoo')).toBe(true);
-    expect(aul.buildings.every((b) => ['yurt', 'cart', 'ovoo'].includes(b.kind ?? ''))).toBe(true);
+    expect(aul.buildings.some((b) => b.kind === 'camp-hearth')).toBe(true);
+    expect(aul.buildings.some((b) => b.kind === 'horse-line')).toBe(true);
     expect(aul.plots.some((p) => p.use === 'pen')).toBe(true);
     expect(aul.plots.some((p) => p.use === 'strip' || p.use === 'garden')).toBe(false);
     // (no field lies about it)
     expect(aul.fields.innerM).toBe(aul.fields.rM);
-    const orda = planSettlement('town', env({ culture: 'nomad', faith: 'sky' }, { form: undefined, walls: undefined }))!;
+    const orda = planSettlement('orda', env({ culture: 'nomad', faith: 'sky' }, { form: undefined, walls: undefined }))!;
     expect(count(orda.buildings, (b) => b.kind === 'yurt-great')).toBe(1);
     expect(yurts(orda.buildings)).toBeGreaterThan(150);
     expect(orda.buildings.some((b) => b.kind === 'stalls')).toBe(true);
@@ -136,7 +174,7 @@ describe('a settlement built by a people of a faith', () => {
     for (let i = 0; i < ys.length; i++) for (let j = i + 1; j < ys.length; j++) if (Math.hypot((ys[i].x - ys[j].x) * s.mx, (ys[i].y - ys[j].y) * s.my) < (ys[i].w + ys[j].w) / 2) touching++;
     expect(touching).toBe(0);
     // (a herding people of the mosque keeps a small one by the open ground, and a city\u2019s camp is greater)
-    const moslem = planSettlement('town', env({ culture: 'nomad', faith: 'mosque' }, { form: undefined, walls: undefined, size: 'city' }))!;
+    const moslem = planSettlement('orda', env({ culture: 'nomad', faith: 'mosque' }, { form: undefined, walls: undefined, size: 'city' }))!;
     expect(moslem.buildings.some((b) => b.kind === 'masjid')).toBe(true);
     expect(yurts(moslem.buildings)).toBeGreaterThan(yurts(orda.buildings) * 1.3);
   });
@@ -201,5 +239,25 @@ describe('a settlement built by a people of a faith', () => {
     expect(styleOf(land({ desert: 0.9 }))).toEqual({ culture: 'desert', faith: 'mosque' });
     expect(styleOf(land({ desert: 0.9 }), undefined, 'church')).toEqual({ culture: 'desert', faith: 'church' });
     expect(styleOf(land({ forest: 1 }), 'nomad')).toEqual({ culture: 'nomad', faith: 'sky' });
+  });
+});
+
+describe('local buildings', () => {
+  it.each([
+    ['west', 'house-lobby', 'wall'],
+    ['coast', 'house-stairs', 'wall'],
+    ['highland', 'house-chalet', 'wall-buttress'],
+    ['desert', 'windcatcher', 'wall-adobe'],
+  ] as const)('fits %s buildings within the old plans without shifting a wall', (culture, home, wall) => {
+    const make = (kind: string): Building => ({ ...kindOf(kind)!.shape, id: kind, kind, x: 45, y: 32, rot: 1.1 });
+    const house = make('house');
+    const length = make('wall');
+    const ruin = { ...house, state: 'ruin' as const };
+    localBuildings([house, length, ruin], culture, () => 0);
+    expect(house.kind).toBe(home);
+    expect(house.w).toBeLessThanOrEqual(ruin.w);
+    expect(house.d).toBeLessThanOrEqual(ruin.d);
+    expect(ruin.kind).toBe('house');
+    expect(length).toEqual({ ...make('wall'), kind: wall });
   });
 });

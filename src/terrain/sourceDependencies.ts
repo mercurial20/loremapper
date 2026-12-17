@@ -56,7 +56,11 @@ export function affectedSources(model: TerrainModel, water: Water, changes: Tile
         for (let j = 0; j <= steps; j++) cells.add(Math.floor(a[1] + dy * j / steps) * W + geo.wrapX(Math.floor(a[0] + dx * j / steps)));
       }
     }
-    for (const k of s.made.lakes) for (const cell of lakeAt(model, k % W + 0.5, Math.floor(k / W) + 0.5)) cells.add(cell);
+    for (const k of s.made.lakes) {
+      // Following the brush may already have emptied the lake on this snapshot.
+      cells.add(k);
+      for (const cell of lakeAt(model, k % W + 0.5, Math.floor(k / W) + 0.5)) cells.add(cell);
+    }
     for (const k of cells) if (near.has(k) || (s.catchment && upstreamChanged(k))) return true;
     return false;
   }).map((s) => s.id);

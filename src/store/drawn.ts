@@ -3,7 +3,7 @@ import type { Region } from '../model/drawn/regions';
 import { sizesFor, type HandSizes } from './drawnSizes';
 import type { Building, BuildingShape } from '../model/buildings';
 import { withoutSettled, withPlace } from '../model/drawn/places';
-import { PLAIN_WISH, type Box, type DrawnBiome, type DrawnDoc, type DrawnLine, type DrawnPlace, type BorderDash, type LabelLook, type PickKind, type PlaceWish, type Pt, type RoadRank, type Settled } from '../model/drawn/types';
+import { PLAIN_WISH, type Box, type DrawnBiome, type DrawnDoc, type BorderDash, type LabelLook, type PickKind, type PlaceWish, type Plan, type Pt, type RoadRank } from '../model/drawn/types';
 import type { Plot } from '../model/plots';
 import type { DrawKind, Territory } from '../model/territory';
 
@@ -88,17 +88,7 @@ interface Step {
   key?: string;
 }
 
-/** A settlement laid out but not built yet: it is seen on the map, and is not in it. */
-export interface Plan {
-  /** The place with it in it, and which of the place's settlements it is. */
-  place: DrawnPlace;
-  one: Settled;
-  /** All the place's streets. */
-  streets: DrawnLine[];
-  /** The villages of its country, each with its streets, and the roads that join them to it. */
-  around?: Plan[];
-  roads?: DrawnLine[];
-}
+export type { Plan } from '../model/drawn/types';
 /** What speaks for a site: water by it, a walk off or far, a road, the land about it. */
 export type SiteWhy = 'shore' | 'river' | 'near' | 'dry' | 'road' | 'forest' | 'steppe' | 'farm' | 'grass';
 /** A site offered for a settlement. */

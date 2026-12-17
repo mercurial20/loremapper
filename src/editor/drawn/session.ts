@@ -1,7 +1,7 @@
 import { track } from '../../analytics';
 import { say } from '../../i18n/drawn';
 import { deleteDrawn, loadDrawn, noLongerFresh, putDrawnAsset, saveDrawn, type DrawnAsset } from '../../persistence/drawnMaps';
-import type { Box, DrawnDoc, DrawnPlace, Settled, Underlay } from '../../model/drawn/types';
+import type { Box, DrawnDoc, Underlay } from '../../model/drawn/types';
 import { aroundDoc } from '../../model/drawn/around';
 import { seenDoc } from '../../model/drawn/seen';
 import { Pack } from '../../render/drawn/pack';
@@ -10,8 +10,9 @@ import { paintNames } from '../../render/drawn/names';
 import { Stage } from '../../render/drawn/Stage';
 import { DRAWN_STYLES } from '../../render/drawn/styles';
 import { useDrawn } from '../../store/drawn';
+import { nearbyPlans } from './nearbyPlans';
 import { countOpened } from './counted';
-import type { PlanAnswer, PlanAsk } from './plan.worker';
+import { planner } from './planner';
 
 /*
  * The open drawn map: it is read from the browser, shown, kept as it changes, and let go. One map
@@ -41,9 +42,8 @@ class DrawnSession {
   assets = new Map<string, DrawnAsset>();
   private timer = 0;
   private thumbAt = 0;
-  private planner: Worker | null = null;
-  private asks = new Map<number, (a: PlanAnswer) => void>();
-  private asked = 0;
+  private manual = planner();
+  readonly plan = this.manual.plan;
   private urls = new Map<string, string>();
 
   /** Opens a map on a canvas. False: there is no such map. */
@@ -59,10 +59,13 @@ class DrawnSession {
     for (const a of had.assets) await this.take(a);
     if (this.stage !== stage) return true;
     stage.scene.dress();
+    const detail = nearbyPlans(stage);
+    stage.onView = detail.view;
     stage.fit();
     useDrawn.setState((s) => ({ packs: s.packs + 1, planet: had.doc.kind === 'planet' }));
     let last = had.doc;
-    this.off = useDrawn.subscribe((s) => {
+    const unsubscribe = useDrawn.subscribe((s, prev) => {
+      detail.changed(s, prev);
       if (!s.doc || s.doc === last) return;
       const before = last;
       last = s.doc;
@@ -73,6 +76,7 @@ class DrawnSession {
       track('first_edit');
       this.schedule();
     });
+    this.off = () => { unsubscribe(); detail.stop(); };
     window.addEventListener('beforeunload', this.leaving);
     document.addEventListener('visibilitychange', this.leaving);
     return true;
@@ -81,6 +85,7 @@ class DrawnSession {
 
   close() {
     this.off?.();
+    this.manual.stop();
     this.off = null;
     void this.save();
     window.removeEventListener('beforeunload', this.leaving);
@@ -128,6 +133,7 @@ class DrawnSession {
     if (useDrawn.getState().doc?.id === id) {
       clearTimeout(this.timer);
       this.off?.();
+      this.manual.stop();
       this.off = null;
       useDrawn.setState({ doc: null, saved: true });
     }
@@ -196,28 +202,6 @@ class DrawnSession {
     const lay: Underlay = { asset: a.id, w: k, h: k / a.aspect, x: (doc.w - k) / 2, y: (doc.h - k / a.aspect) / 2, opacity: 0.5, visible: true, locked: true, inExport: false };
     useDrawn.getState().apply(say('Picture to trace from'), (d) => ({ ...d, underlay: lay }));
     await this.readUnderlay();
-  }
-
-  // ---------------------------------------------------------------- settlements
-
-  /** Lays a settlement out in its frame, or tells where in it one may stand. */
-  plan(doc: DrawnDoc, place: DrawnPlace, one: Settled, kind: PlanAsk['kind'] = 'plan'): Promise<PlanAnswer> {
-    if (!this.planner) {
-      this.planner = new Worker(new URL('./plan.worker.ts', import.meta.url), { type: 'module' });
-      this.planner.onmessage = (e: MessageEvent<PlanAnswer>) => {
-        this.asks.get(e.data.id)?.(e.data);
-        this.asks.delete(e.data.id);
-      };
-    }
-    const id = ++this.asked;
-    const ask: PlanAsk = { id, kind, doc, place, one };
-    this.planner.postMessage(ask);
-    return new Promise((done) =>
-      this.asks.set(id, (a) => {
-        if (a.error) console.error('settlement', a.error);
-        done(a);
-      }),
-    );
   }
 
   // ---------------------------------------------------------------- pictures of it

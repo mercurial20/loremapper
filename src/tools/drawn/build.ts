@@ -3,7 +3,7 @@ import { uid } from '../../core/math';
 import { addBuilding, addPlot, buildingAt, buildingsNear, fittedPlot, mayStand, pickedBuildings, plotAt, refusalText, roadsNear, rowBeside, turnInHand, whyNot, withBuilt, withPatched, withPlot, type Picked } from '../../editor/drawn/build';
 import { say } from '../../i18n/drawn';
 import { nearestOnRoad, settleBeside, snapBeside, snapToRoad, type RoadLine } from '../../model/buildingRules';
-import { isFenceGate, isFenceRun, isWallJoint, kindOf, type Building } from '../../model/buildings';
+import { isFenceGate, isGatehouse, isFenceRun, isWallJoint, kindOf, type Building } from '../../model/buildings';
 import { FLAT } from '../../model/drawn/places';
 import { planOf, type Plot } from '../../model/plots';
 import { astrideRoad, cutWall, ontoWall, partedBy, setsInto } from '../../model/walls';
@@ -46,7 +46,7 @@ function settled(b: Building, a: At, fresh = true): { b: Building; road: RoadLin
     if (to) return { b: to, road: null, into: partedBy(to, near, FLAT) };
   }
   const roads = roadsNear(x, y, ROAD_REACH_M);
-  if (gate || b.kind === 'gatehouse') {
+  if (gate || isGatehouse(b)) {
     const to = astrideRoad(b, roads, FLAT, x, y);
     if (to) return { b: to, road: null, into: [] };
   }

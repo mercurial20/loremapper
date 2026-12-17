@@ -1,5 +1,5 @@
 import { N_ } from '../i18n/mark';
-import { buildingsOf, isFence, PLACE_FORMAT, type Building, type Scale } from './buildings';
+import { buildingsOf, GATE_KINDS, isFence, PLACE_FORMAT, type Building, type Scale } from './buildings';
 import type { TownHistory } from './townHistory';
 import type { DetailArea } from './types';
 
@@ -84,8 +84,8 @@ export function chiefOf(buildings: Building[]): Building | undefined {
   return buildings.reduce<Building | undefined>((best, b) => (!best || weight(b) > weight(best) ? b : best), undefined);
 }
 
-const CHIEF: ReadonlySet<string> = new Set(['church', 'hall', 'manor', 'mosque', 'temple', 'yurt-great']);
-const SECOND: ReadonlySet<string> = new Set(['chapel', 'inn', 'tower', 'gatehouse', 'masjid', 'shrine', 'chapel-dome', 'caravanserai']);
+const CHIEF: ReadonlySet<string> = new Set(['church', 'hall', 'manor', 'mosque', 'temple', 'yurt-great', 'steppe-palace', 'east-palace', 'oasis-palace', 'north-feast', 'slav-terem']);
+const SECOND: ReadonlySet<string> = new Set(['chapel', 'inn', 'tower', ...GATE_KINDS, 'masjid', 'shrine', 'chapel-dome', 'caravanserai', 'steppe-caravan', 'yurt-guest']);
 
 /** A building's weight among its neighbours: its floor, storey by storey; a house of prayer, a hall or a manor is the chief of a village whatever its size. */
 function weight(b: Building): number {

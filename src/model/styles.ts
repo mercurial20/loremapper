@@ -1,5 +1,5 @@
 import { N_ } from '../i18n/mark';
-import { COVER_TONES, kindOf, type Building, type BuildingShape, type RoofCover } from './buildings';
+import { COVER_TONES, isWall, isWallJoint, kindOf, type Building, type BuildingShape, type RoofCover } from './buildings';
 import type { Surroundings } from './site';
 
 /*
@@ -19,8 +19,9 @@ import type { Surroundings } from './site';
  *    tower of refuge by the house (Svaneti, the Mani, the Caucasus).
  *  - coast: a warm sea's. Whitewashed cubes under flat roofs among roofs of red tile, the domed
  *    chapel, white windmills (the Cyclades, Dubrovnik, Amalfi).
- *  - nomad: a herding people's camp of felt tents. Laid out by a planner of its own (see
- *    model/nomads.ts); here only what stands for a house where one is dressed.
+ *  - nomad: steppe towns of pakhsa, trading courts and kilns. The mobile aul and
+ *    court are separate settlement kinds (nomads.ts).
+ *  - north, slavic and east: turf and timber, log compounds, and tiled courtyard houses.
  *
  * A faith is which house of prayer a settlement has, which way it is turned, and what stands for
  * a parish's chapel:
@@ -39,9 +40,9 @@ import type { Surroundings } from './site';
  * stood clear still stands clear.
  */
 
-export type Culture = 'west' | 'desert' | 'highland' | 'coast' | 'nomad';
+export type Culture = 'west' | 'desert' | 'highland' | 'coast' | 'nomad' | 'north' | 'slavic' | 'east';
 export type Faith = 'church' | 'mosque' | 'temple' | 'sky';
-export const CULTURES: readonly Culture[] = ['west', 'desert', 'highland', 'coast', 'nomad'];
+export const CULTURES: readonly Culture[] = ['west', 'desert', 'highland', 'coast', 'nomad', 'north', 'slavic', 'east'];
 export const FAITHS: readonly Faith[] = ['church', 'mosque', 'temple', 'sky'];
 
 export interface Style {
@@ -49,7 +50,7 @@ export interface Style {
   faith: Faith;
 }
 
-export const CULTURE_NAMES: Record<Culture, string> = { west: N_('Temperate lands'), desert: N_('Desert people'), highland: N_('Highlanders'), coast: N_('Warm coast'), nomad: N_('Nomads') };
+export const CULTURE_NAMES: Record<Culture, string> = { west: N_('Temperate lands'), desert: N_('Desert people'), highland: N_('Highlanders'), coast: N_('Warm coast'), nomad: N_('Steppe peoples'), north: N_('Northern lands'), slavic: N_('Slavic lands'), east: N_('East Asia') };
 export const FAITH_NAMES: Record<Faith, string> = { church: N_('Church'), mosque: N_('Mosque'), temple: N_('Temple of the old gods'), sky: N_('The open sky') };
 
 /** The style of a settlement: the people and the faith chosen for it, or, of either left open, what its land makes likeliest. */
@@ -59,7 +60,7 @@ export function styleOf(about: Surroundings | undefined, culture?: Culture, fait
 }
 
 /** The faith a people keeps where no one has said otherwise. */
-export const FAITH_OF: Record<Culture, Faith> = { west: 'church', desert: 'mosque', highland: 'church', coast: 'church', nomad: 'sky' };
+export const FAITH_OF: Record<Culture, Faith> = { west: 'church', desert: 'mosque', highland: 'church', coast: 'church', nomad: 'sky', north: 'temple', slavic: 'church', east: 'temple' };
 
 /**
  * The people likeliest to have built on a site, by the land about it: where sand holds the land,
@@ -113,7 +114,7 @@ export const headOf = (style: Style | undefined): number | null => (style ? TEMP
 /** Whether a building is a house of prayer of any faith. */
 export const isTemple = (kind: string | undefined): boolean => !!kind && Object.values(TEMPLES).some((t) => t.great === kind || t.small === kind || kind === 'chapel-dome');
 
-const WALLS: ReadonlySet<string> = new Set(['wall', 'tower', 'roundtower', 'gatehouse', 'castle', 'watchtower']);
+const fortified = (b: Building) => isWall(b) || isWallJoint(b) || b.kind === 'castle';
 const isHouse = (b: Building): boolean => !b.kind || b.kind.startsWith('house') || b.kind.startsWith('townhouse') || b.kind === 'cottage' || b.kind === 'farmhouse' || b.kind === 'longhouse' || b.kind === 'tenement';
 /** The houses a farm is told by (see steads.ts, steadOf): they keep their name whoever builds them. */
 const FARM: ReadonlySet<string> = new Set(['farmhouse', 'longhouse']);
@@ -121,7 +122,7 @@ const FARM: ReadonlySet<string> = new Set(['farmhouse', 'longhouse']);
 const KEPT: ReadonlySet<RoofCover> = new Set<RoofCover>(['canvas', 'felt', 'glaze']);
 
 /** A building given another kind in its place: fitted, in the other kind's own proportions, into the plan it had. */
-function become(b: Building, kind: string): void {
+export function become(b: Building, kind: string): void {
   const to = kindOf(kind);
   if (!to || b.kind === kind) return;
   const k = Math.min(b.w / to.shape.w, b.d / to.shape.d, 1);
@@ -188,11 +189,11 @@ export function dress(buildings: Building[], style: Style | undefined, rnd: () =
       } else if (kindOf(b.kind)?.parts) b.flat = true;
       else if (b.kind !== 'well' && b.kind !== 'fountain' && b.kind !== 'kiln') b.roof = 'flat';
       b.cover = 'clay';
-      b.tone = WALLS.has(b.kind ?? '') ? tones[1] : tone();
+      b.tone = fortified(b) ? tones[1] : tone();
     } else if (culture === 'coast') {
       // (whitewashed cubes among red roofs; walls and towers of pale stone)
       if (KEPT.has(b.cover)) continue;
-      if (WALLS.has(b.kind ?? '') || b.kind === 'windmill' || b.kind === 'lighthouse') {
+      if (fortified(b) || b.kind === 'windmill' || b.kind === 'lighthouse') {
         b.cover = 'plaster';
         b.tone = 1;
       } else if (isHouse(b) && rnd() < 0.62) {
@@ -208,7 +209,7 @@ export function dress(buildings: Building[], style: Style | undefined, rnd: () =
       }
     } else if (culture === 'highland') {
       // (stone under slate, the byre below and the room above; here and there the tower of refuge by the house)
-      if (KEPT.has(b.cover) || WALLS.has(b.kind ?? '')) continue;
+      if (KEPT.has(b.cover) || fortified(b)) continue;
       if (isHouse(b)) {
         if (b.w >= 9 && b.w >= b.d && rnd() < 0.16) become(b, 'towerhouse');
         else b.storeys = Math.max(2, b.storeys);
@@ -218,13 +219,106 @@ export function dress(buildings: Building[], style: Style | undefined, rnd: () =
         b.cover = 'slate';
         b.tone = tone();
       }
-    } else if (culture === 'nomad') {
-      // (a herding people keeps to felt wherever it has pitched: a house is a tent, its sheds wagons)
-      if (isHouse(b)) {
-        const side = Math.min(b.w, b.d, 5.6 + rnd() * 1.2);
-        delete b.kind;
-        Object.assign(b, { kind: 'yurt', w: side, d: side, storeys: 1, roof: 'dome', cover: 'felt', figure: 'round', tone: tone() });
+    } else if (culture === 'nomad' && !KEPT.has(b.cover)) {
+      b.cover = 'clay';
+      b.tone = tone();
+      if (b.roof !== 'dome') b.roof = 'flat';
+      if (kindOf(b.kind)?.parts) b.flat = true;
+    } else if ((culture === 'north' || culture === 'slavic' || culture === 'east') && !KEPT.has(b.cover)) {
+      b.cover = culture === 'east' ? (rnd() < 0.22 ? 'tile' : 'slate')
+        : culture === 'north' && isHouse(b) && rnd() < 0.52 ? 'turf' : 'shingle';
+      b.tone = tone();
+    }
+  }
+}
+
+interface Tradition {
+  homes: string[];
+  urban: string[];
+  replace: Record<string, string[]>;
+  wall?: string;
+  gate?: string;
+  tower?: string;
+}
+
+const LOCAL: Record<Culture, Tradition> = {
+  west: {
+    homes: ['house-lobby', 'house-gallery', 'house-cellar', 'west-timber'],
+    urban: ['townhouse-bay', 'townhouse-arch', 'house-jettied', 'west-gable', 'west-timber'],
+    replace: { guildhall: ['west-guild'], warehouse: ['west-dyer', 'west-cloth'] }, gate: 'gate-clock',
+  },
+  highland: {
+    homes: ['house-chalet', 'house-cellar', 'ridge-byre', 'ridge-terrace'],
+    urban: ['ridge-yard', 'ridge-terrace', 'ridge-byre'],
+    replace: { granary: ['ridge-grain'], shed: ['ridge-dairy'], barracks: ['ridge-post'] }, wall: 'wall-buttress',
+  },
+  coast: {
+    homes: ['house-stairs', 'coast-loggia', 'coast-terrace'], urban: ['coast-terrace', 'coast-loggia'],
+    replace: { boathouse: ['coast-slip'], merchant: ['coast-villa'], brewery: ['coast-wine'], shed: ['coast-press'], warehouse: ['coast-arcade'], castle: ['coast-fort'] },
+  },
+  desert: {
+    homes: ['windcatcher', 'oasis-screen', 'oasis-courts'], urban: ['oasis-high', 'oasis-screen'],
+    replace: { 'townhouse-shop': ['oasis-vault'], stalls: ['oasis-vault'], warehouse: ['oasis-weavers'], fountain: ['oasis-water'], townhall: ['oasis-palace'] },
+    wall: 'wall-adobe', gate: 'gate-niches',
+  },
+  nomad: {
+    homes: ['steppe-yard', 'steppe-iwan', 'steppe-kiln'], urban: ['steppe-merchant', 'steppe-iwan', 'steppe-yard'],
+    replace: { 'townhouse-shop': ['steppe-merchant'], inn: ['steppe-caravan'], markethall: ['steppe-stalls'], stalls: ['steppe-stalls'], smithy: ['steppe-copper'], townhall: ['steppe-palace'], castle: ['steppe-citadel'] },
+    wall: 'wall-pakhsa', gate: 'steppe-gate', tower: 'steppe-tower',
+  },
+  north: {
+    homes: ['north-turf', 'north-hut', 'north-hall'], urban: ['north-stone', 'north-hall'],
+    replace: { boathouse: ['north-shed'], smokehouse: ['north-rack'], granary: ['north-store'], townhall: ['north-feast'], hall: ['north-feast'] },
+    wall: 'wall-timber', gate: 'gate-turf', tower: 'north-tower',
+  },
+  slavic: {
+    homes: ['slav-five', 'slav-cell', 'slav-walk'], urban: ['slav-walk', 'slav-terem'],
+    replace: { bathhouse: ['slav-bath'], granary: ['slav-kiln'], smithy: ['slav-forge'], markethall: ['slav-market'], townhall: ['slav-terem'] },
+    wall: 'wall-timber', gate: 'gate-log', tower: 'slav-tower',
+  },
+  east: {
+    homes: ['east-court', 'east-shop'], urban: ['east-shop', 'east-court'],
+    replace: { boathouse: ['east-water'], 'townhouse-shop': ['east-shop'], inn: ['east-tea'], granary: ['east-grain'], warehouse: ['east-silk'], fountain: ['east-garden'], townhall: ['east-palace'] },
+    wall: 'wall-brick', gate: 'gate-east', tower: 'east-tower',
+  },
+};
+
+/** A separate stream after layout keeps streets, site clearances and the openings at gates. */
+export function localBuildings(buildings: Building[], culture: Culture, rnd: () => number) {
+  const local = LOCAL[culture];
+  const pick = (kinds: string[]) => kinds[Math.floor(rnd() * kinds.length)];
+  const farms = ['henhouse', 'pigsty', 'dovecote', 'sheepfold'];
+  const shops = ['weaving', 'dyehouse', 'pottery', 'glassworks'];
+  for (const b of buildings) {
+    if (b.state) continue;
+    const kind = b.kind ?? 'house';
+    const joint = kind === 'gatehouse' ? local.gate : kind === 'tower' || kind === 'roundtower' ? local.tower : undefined;
+    if (kind === 'wall' || joint) {
+      const next = joint ?? local.wall;
+      if (next) {
+        const shape = kindOf(next)!.shape;
+        b.kind = next;
+        if (joint || culture === 'north' || culture === 'slavic' || culture === 'east' || culture === 'nomad') {
+          b.cover = shape.cover;
+          b.roof = shape.roof;
+          delete b.figure;
+          delete b.flat;
+        }
       }
+      continue;
+    }
+    const choices = local.replace[kind];
+    if (choices) become(b, pick(choices));
+    else if (kind === 'shed' && rnd() < 0.38) become(b, pick(farms));
+    else if (kind === 'warehouse' && rnd() < 0.18) become(b, pick(shops));
+    else if (kind === 'boathouse' && rnd() < 0.22) become(b, 'net-rack');
+    else if ((isHouse(b) || kind === 'courthouse') && !FARM.has(kind) && kind !== 'townhouse-shop' && rnd() < (culture === 'west' ? 0.36 : 0.68)) {
+      become(b, pick(b.storeys > 1 ? local.urban : local.homes));
+    } else continue;
+    if (culture === 'desert' || culture === 'nomad') {
+      b.flat = true;
+      b.roof = 'flat';
+      b.cover = 'clay';
     }
   }
 }

@@ -63,6 +63,23 @@ describe('project serialisation', () => {
     expect(bare.meta.planet.radiusKm).toBe(7410);
   });
 
+  it('keeps an existing place and its lakes when adding optional water surfaces', () => {
+    const area = { id: 'a', name: 'Old valley', kind: 'relief', x: 48, y: 48, w: 5, h: 5, cells: 5120, lattice: 1024, createdAt: 1, lakes: [] };
+    const old = { id: 'x', formatVersion: 11, meta: { name: 'Eleven' }, doc: { areas: { a: area } }, rasterDefaults: {}, updatedAt: 0 };
+    const m = migrateProject(old);
+    expect(m.formatVersion).toBe(FORMAT_VERSION);
+    expect(m.doc.areas.a).toEqual(area);
+    expect(m.doc.areas.a.water).toBeUndefined();
+  });
+
+  it('does not opt existing paths into rerouting when upgrading a saved map', () => {
+    const river = { id: 'r', kind: 'river', points: [[50, 12], [10, 60]], width: 0.003, physicalWidth: true };
+    const old = { id: 'x', formatVersion: 12, meta: { name: 'Twelve' }, doc: { paths: { r: river } }, rasterDefaults: {}, updatedAt: 0 };
+    const m = migrateProject(old);
+    expect(m.doc.paths.r).toEqual(river);
+    expect(m.doc.paths.r.followLand).toBeUndefined();
+  });
+
   it('opens maps from before water sources with none', () => {
     const v4 = { id: 'x', formatVersion: 4, meta: { name: 'Four' }, doc: { ranges: {} }, rasterDefaults: { height: -3800, biome: 0, fog: 0, water: 0, relief: 0, lake: -32768 }, updatedAt: 0 };
     const m = migrateProject(v4);

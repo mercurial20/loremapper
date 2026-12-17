@@ -1,4 +1,5 @@
 import { formatLength } from '../../../core/units';
+import { areaLakeAt, areaLakeInfo, areaLakeRecord } from '../../../editor/areaLakes';
 import { updateFeature } from '../../../editor/commands';
 import { editor } from '../../../editor/Editor';
 import type { NameStyleKey, PathFeature, RoadStyle, RoadClass, RoadSurface } from '../../../model/types';
@@ -170,6 +171,14 @@ export function PathInspector({ p }: { p: PathFeature }) {
       ) : (
         // a river from a source is as wide as the water it carries, and runs the way the water does
         <>
+          {!p.source && !p.oxbow && !p.flow && (
+            <Toggle
+              label={t('Follow the land')}
+              checked={!!p.followLand}
+              onChange={(followLand) => upd({ followLand }, 'followLand')}
+              hint={t('When the terrain changes, the river looks for a lower route around new obstacles.')}
+            />
+          )}
           {!p.flow && <Toggle label={t('Taper from source to mouth')} checked={p.taper} onChange={(v) => upd({ taper: v }, 'taper')} />}
           {tribs.length > 0 && (
             <Toggle
@@ -199,6 +208,11 @@ function flowsInto(p: PathFeature): string {
   if (!model) return '';
   const end = riverEnd(model, paths, p);
   if (end.kind === 'river') return paths[end.id].name || t('another river');
+  const lake = areaLakeAt(...p.points[p.points.length - 1]);
+  if (lake) {
+    const info = areaLakeInfo(lake);
+    return (info && areaLakeRecord(lake, info)?.record.name) || t('a lake');
+  }
   if (end.kind === 'sea') return nameAt(p.points[p.points.length - 1][0], p.points[p.points.length - 1][1]) ?? t('the sea');
   if (end.kind === 'lake') return nameAt((end.cell % model.W) + 0.5, Math.floor(end.cell / model.W) + 0.5) ?? t('a lake');
   return t('nowhere (it ends on land)');

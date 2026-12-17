@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { SystemLayerId } from '../model/types';
 import { TASK_TOOLS, UNIVERSAL_TOOLS, type TaskId, type ToolId } from '../store/tools';
 import { useEditor } from '../store/editorStore';
+import { CACHE_SIZES } from '../terrain/detailCache';
 import { useDrawProbes } from '../store/viewInfo';
 import { Segmented, Toggle } from './controls/controls';
 import { PlacesBack, PlacesBrowser } from './panels/AreasPanel';
@@ -139,6 +140,7 @@ function DisplayPart() {
   const fogPreview = useEditor((s) => s.fogPreview);
   const set = useEditor((s) => s.set);
   const look = useDrawProbes((s) => s.coverSet);
+  const cacheMiB = useDrawProbes((s) => s.cacheMiB);
   const current = useDrawProbes((s) => s.waterFlow);
   return (
     <>
@@ -152,6 +154,12 @@ function DisplayPart() {
           { value: 'ink', label: t('Pen and wash'), title: t('Trees, ground, roads and other things close up are drawn the simple way: pale washes under a pen line') },
         ]}
         onChange={(v) => useDrawProbes.setState({ coverSet: v })}
+      />
+      <Segmented
+        label={t('Detail cache (MiB)')}
+        value={String(cacheMiB)}
+        options={CACHE_SIZES.map((size) => ({ value: String(size), label: String(size), title: t('Limits cached detail tiles. The open map, current view and undo history use additional memory.') }))}
+        onChange={(v) => useDrawProbes.setState({ cacheMiB: Number(v) })}
       />
       <Toggle
         label={t('River current')}

@@ -27,7 +27,7 @@ import { areaLands } from './areaLands';
 import { chiefOf, settlementsOf, withHistory, withName } from '../model/settlements';
 import { planOf, type Plot } from '../model/plots';
 import { biomeIdAt, chooseSite, chooseSites, CITY_NEED, METROPOLIS_NEED, surroundings, TOWN_NEED, VILLAGE_NEED, withBuildings, type SiteNeed, type Survey } from '../model/site';
-import { isStead, openGroundOf, type SettlementKind } from '../model/steads';
+import { isEncampment, isStead, openGroundOf, type SettlementKind } from '../model/steads';
 import { planSettlement } from '../model/planSettlement';
 import { styleOf, type Culture, type Style } from '../model/styles';
 import { acrossM, DRAWN_ACROSS_M, DRAWN_AREA_M2, drawnAny, drawnAreaM2, drawnGround, isMarkKind, MARK_JOIN_M, outlineOf, roundOf, type DrawnSize, type Territory } from '../model/territory';
@@ -496,6 +496,7 @@ export async function clearGround(areaId: string, at: { x: number; y: number }, 
  * set in the place bar.
  */
 function needFor(what: SettlementKind, size: Prepared['size'], culture?: Culture): SiteNeed {
+  if (isEncampment(what)) return what === 'orda' ? TOWN_NEED : VILLAGE_NEED;
   const need = isStead(what) ? STEADS[what].need : what === 'town' ? needOf(size) : VILLAGE_NEED;
   const whose = culture ?? useEditor.getState().settleCulture;
   return whose === 'highland' && !isStead(what) ? { ...need, high: 0.7 } : need;
@@ -505,9 +506,15 @@ function needFor(what: SettlementKind, size: Prepared['size'], culture?: Culture
 export const lastTimes: Record<string, number> = {};
 
 /** What is said while a settlement of a kind is planned, and where a place has no site for one. */
-const planning = (what: SettlementKind): string => (isStead(what) ? t(STEADS[what].planning) : what === 'town' ? t('Planning the town…') : t('Planning the village…'));
+function planning(what: SettlementKind) {
+  if (isStead(what)) return t(STEADS[what].planning);
+  if (isEncampment(what)) return t('Planning the camp…');
+  return what === 'town' ? t('Planning the town…') : t('Planning the village…');
+}
 const noSite = (what: SettlementKind): string =>
-  isStead(what)
+  isEncampment(what)
+    ? t('No room for the camp. Choose a wider stretch of level, dry ground.')
+    : isStead(what)
     ? t(STEADS[what].none)
     : what === 'town'
       ? t('No room for a town in this place: it needs level dry ground some 600 m across with land about it, apart from the settlements that are there. A place of 3 km and more suits a town.')
@@ -546,7 +553,7 @@ async function prepareSettlement(areaId: string, what: SettlementKind, at?: [num
   const town = what === 'town';
   const stead = isStead(what) ? STEADS[what] : null;
   const size = how.size ?? useEditor.getState().townSize;
-  const label = stead ? t(stead.button) : town ? t('Generate a town') : t('Generate a village');
+  const label = stead ? t(stead.button) : what === 'aul' ? t('Aul') : what === 'orda' ? t('Khan’s court') : town ? t('Generate a town') : t('Generate a village');
   const st = useEditor.getState();
   const area = useDoc.getState().doc.areas[areaId];
   const shuffle = how.shuffle ?? 0;
@@ -586,6 +593,8 @@ async function prepareSettlement(areaId: string, what: SettlementKind, at?: [num
   const inPlace = ground?.inPlace ?? within;
   const roads = roadLines();
   const about = surroundings(sv, site.x, site.y);
+  const layout = town ? st.townForm : what === 'village' ? st.villageForm : 'auto';
+  const culture = isEncampment(what) ? 'nomad' : st.settleCulture;
   const env: VillageEnv = {
     centre,
     scale: s,
@@ -601,11 +610,14 @@ async function prepareSettlement(areaId: string, what: SettlementKind, at?: [num
     newId: () => uid('v-'),
     about,
     biomeAt: (x, y) => biomeIdAt(sv, x, y),
-    form,
-    size: town ? size : undefined,
+    form: form ?? (how.style || layout === 'auto' ? undefined : layout),
+    ...(town && !how.style && st.townWalls !== 'auto' ? { walls: st.townWalls === 'yes' } : {}),
+    size: town || isEncampment(what) ? size : undefined,
+    camp: st.campOptions,
+    outskirts: !how.style && st.settleCulture === 'nomad' && st.steppeOutskirts,
     ...(town && how.history ? { history: how.history } : {}),
     ...(town && !st.townFarms ? { country: false } : {}),
-    style: how.style ?? styleOf(about, st.settleCulture === 'auto' ? undefined : st.settleCulture, st.settleFaith === 'auto' ? undefined : st.settleFaith),
+    style: how.style ?? styleOf(about, culture === 'auto' ? undefined : culture, st.settleFaith === 'auto' ? undefined : st.settleFaith),
     drawn: ground ?? undefined,
   };
   const plan = planSettlement(what, env);
@@ -676,7 +688,9 @@ async function buildSettlement(p: Prepared, how: { quiet?: boolean; fly?: boolea
   const st = useEditor.getState();
   const told = { n: plan.buildings.length, m: linked.joined };
   if (!how.quiet) st.notify(
-    stead
+    isEncampment(p.what)
+      ? t('Camp created with {n} buildings. You can move each one by hand.', told)
+      : stead
       ? t(stead.made, told)
       : town
       ? linked.joined
@@ -756,7 +770,7 @@ export async function generateCountry(areaId: string): Promise<number> {
 /** What is counted of a settlement built (see analytics.ts): what it is, a town's size and whether it has its farms, whose it is, and whether its people was the user's choice or the land's. */
 function builtAs(p: Prepared, what: SettlementKind | 'country'): EventProps<'settlement_generated'> {
   const style = p.env.style;
-  return { what, ...(p.town ? { size: p.size, farms: p.env.country === false ? 'no' : 'yes' } : {}), ...(style ? { people: style.culture, faith: style.faith } : {}), by: useEditor.getState().settleCulture === 'auto' ? 'land' : 'user' };
+  return { what, ...(p.town ? { size: p.size, farms: p.env.country === false ? 'no' : 'yes' } : {}), ...(style ? { people: style.culture, faith: style.faith } : {}), by: !isEncampment(what) && useEditor.getState().settleCulture === 'auto' ? 'land' : 'user' };
 }
 
 /** How many sites are offered for a settlement, and how near an offered site's mark a click is its own, px. */
@@ -890,7 +904,7 @@ export function addOutline(stroke: [number, number][]): void {
 
 /** How large a settlement of a kind may be drawn, by the size chosen for a town (see DRAWN_ACROSS_M). */
 export function drawnSizeOf(what: SettlementKind): DrawnSize {
-  return what === 'town' ? useEditor.getState().townSize : what === 'village' ? 'village' : 'stead';
+  return what === 'town' ? useEditor.getState().townSize : what === 'village' || isEncampment(what) ? 'village' : 'stead';
 }
 
 /** Whether built ground drawn is too large for the settlement it is drawn for: if it is, the user is told how large it may be. */

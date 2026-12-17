@@ -1,3 +1,4 @@
+import { detailCache } from '../terrain/detailCache';
 import { BufferImageSource, Container, Geometry, GlProgram, Mesh, Shader, UniformGroup } from 'pixi.js';
 import type { TextureSource } from 'pixi.js';
 import type { CellRect, RasterLayer, TerrainModel } from '../terrain/TerrainModel';
@@ -142,6 +143,7 @@ export class RasterTileLayer {
     for (const k of keys) {
       const t = this.tiles.get(k);
       if (t) {
+        if (t.seen < this.frame - 1) detailCache.release(t);
         t.seen = this.frame;
         if (t.dirty || t.riverDirty) this.anyDirty = true;
       } else {
@@ -152,6 +154,14 @@ export class RasterTileLayer {
     for (const [k, t] of this.tiles) {
       if (keys.has(k)) continue;
       t.mesh.visible = false;
+      if (this.frame - t.seen === 1) {
+        let bytes = 0;
+        for (const s of Object.values(t.own)) if (s) {
+          const bpp = s.format === 'rgba32float' ? 16 : s.format === 'r8unorm' ? 1 : 4;
+          bytes += s.width * s.height * bpp;
+        }
+        detailCache.keep(t, bytes, () => this.dropTile(k, t));
+      }
       if (this.frame - t.seen > KEEP_FRAMES) this.dropTile(k, t);
     }
   }
@@ -162,6 +172,7 @@ export class RasterTileLayer {
   }
 
   private dropTile(key: number, t: TileEntry) {
+    detailCache.release(t);
     this.container.removeChild(t.mesh);
     t.mesh.shader?.destroy(false);
     dropMesh(t.mesh);
@@ -330,7 +341,11 @@ export class RasterTileLayer {
   setFlow(flow: TextureSource | null) {
     if (this.kind !== 'terrain' || flow === this.flow) return;
     this.flow = flow;
-    for (const [key, t] of this.tiles) t.mesh.shader = this.buildShader(key, t.own);
+    for (const [key, t] of this.tiles) {
+      const old = t.mesh.shader;
+      t.mesh.shader = this.buildShader(key, t.own);
+      old?.destroy(false);
+    }
   }
 
   /** Draw the fine relief of real land with these textures. */
@@ -663,6 +678,7 @@ export class RasterTileLayer {
     this.stopLost();
     // shaders first, so no bind group still references a texture being destroyed
     for (const t of this.tiles.values()) {
+      detailCache.release(t);
       t.mesh.shader?.destroy(false);
       dropMesh(t.mesh);
       for (const s of Object.values(t.own)) s?.destroy();

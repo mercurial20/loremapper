@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { kindOf, type Building, type BuildingShape } from './buildings';
+import { GATE_KINDS, WALL_KINDS, isWall, isWallJoint, kindOf, type Building, type BuildingShape } from './buildings';
 import { overlaps, refusal, HAND_GAP_M, type RoadLine } from './buildingRules';
-import { WALL_PIECE_M, anchorAt, astrideRoad, cutWall, ontoWall, stopOf, wallBetween, wallEnds, wallStep, type WallAnchor } from './walls';
+import { WALL_PIECE_M, anchorAt, astrideRoad, cornerTower, cutWall, ontoWall, stopOf, wallBetween, wallEnds, wallStep, type WallAnchor } from './walls';
 
 /*
  * A wall laid by hand from corner to corner: lengths of wall between towers, a tower or a
@@ -22,6 +22,13 @@ const tower = (mx: number, my: number, over: Partial<Building> = {}): Building =
 const far = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(metres(a)[0] - metres(b)[0], metres(a)[1] - metres(b)[1]);
 
 describe('a length of wall between two points', () => {
+  it('raises battered towers at the corners of a pakhsa wall', () => {
+    const wall = { ...kindOf('wall-pakhsa')!.shape, kind: 'wall-pakhsa', tone: 2 };
+    const corner = cornerTower(wall, open(4, 2), 't');
+    expect(corner).toMatchObject({ kind: 'steppe-tower', cover: 'clay', tone: 2 });
+    expect(isWallJoint(corner)).toBe(true);
+  });
+
   it('runs from the one to the other, in pieces no longer than a building may be', () => {
     const run = wallBetween(open(0, 0), open(200, 0), s, shape, ids());
     expect(run.length).toBe(Math.ceil(200 / WALL_PIECE_M));
@@ -195,5 +202,28 @@ describe('a gatehouse set on a road', () => {
     expect(metres(got)[1]).toBeCloseTo(0, 6);
     expect(Math.abs(Math.cos(got.rot))).toBeLessThan(1e-9);
     expect(astrideRoad(gate, [street], s, ...at(80, 30))).toBeNull();
+  });
+});
+
+describe('walls of different materials', () => {
+  it.each(WALL_KINDS)('keeps %s through corners, long runs, towers and gates', (kind) => {
+    const line = { ...kindOf(kind)!.shape, kind };
+    const nextId = ids();
+    const run = wallStep(open(0, 0), open(180, 0), s, line, true, 0, nextId)!;
+    expect(run.made.filter(isWallJoint)).toHaveLength(2);
+    expect(run.made[0]).toEqual(cornerTower(line, open(0, 0), run.made[0].id));
+    const more = wallStep(run.next, open(180, 60), s, line, true, 1, nextId)!;
+    expect(more.made.filter(isWallJoint)).toHaveLength(1);
+    const lengths = [...run.made, ...more.made].filter(isWall);
+    expect(lengths.length).toBeGreaterThan(3);
+    for (const b of lengths) expect(b.kind).toBe(kind);
+    const middle = lengths[1];
+    for (const gate of GATE_KINDS) {
+      const on = ontoWall(tower(0, 0, { ...kindOf(gate)!.shape, kind: gate }), lengths, s, middle.x, middle.y)!;
+      expect(on.rot).toBe(middle.rot);
+      const left = cutWall(middle, on, s, nextId);
+      expect(left.map((b) => b.kind)).toEqual([kind, kind]);
+      expect(left[0].w + left[1].w + on.w).toBeCloseTo(middle.w, 6);
+    }
   });
 });

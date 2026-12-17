@@ -3,9 +3,10 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { track } from '../../../analytics';
 import { kindOf } from '../../../model/buildings';
-import { BUILDING_GROUPS, findKinds, groupOf, withRecent } from '../../buildingGroups';
+import { CULTURES, CULTURE_NAMES, type Culture } from '../../../model/styles';
+import { groupsFor, findKinds, groupOf, withRecent } from '../../buildingGroups';
 import { buildingThumb } from '../../buildingThumb';
-import { Hint } from '../../controls/controls';
+import { Hint, Select } from '../../controls/controls';
 
 /** The kinds lately chosen, kept in this browser: at hand above the pack when it is next shown. */
 const RECENT_KEY = 'loremapper.buildingRecent';
@@ -28,16 +29,21 @@ let turnedTo: { kind: string; group: number } | null = null;
  * none); `onChoose`: a kind chosen. The Building tool takes it in hand with it, or makes the
  * buildings picked that kind; Select, the latter.
  */
-export function BuildingPack({ marked, onChoose }: { marked: string | null; onChoose: (kind: string) => void }) {
+export function BuildingPack({ marked, onChoose, thumb = buildingThumb }: { marked: string | null; onChoose: (kind: string) => void; thumb?: (id: string, size: number) => string }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
   const [recent, setRecent] = useState(recentKinds);
   const [turned, setTurned] = useState(turnedTo);
   const kind = marked ?? 'house';
-  const group = turned && turned.kind === kind ? turned.group : groupOf(kind);
+  const [culture, setCulture] = useState<Culture | 'all'>('all');
+  const groups = groupsFor(culture);
+  const visibleRecent = recent.filter((id) => groups[groupOf(id)].kinds.includes(id));
+  const requested = turned && turned.kind === kind ? turned.group : groupOf(kind);
+  const group = groups[requested].kinds.length ? requested : 0;
   const found = findKinds(query, (id) => t(kindOf(id)?.name ?? id));
   const choose = (id: string, from?: 'kind_search' | 'kind_recent') => {
     if (!kindOf(id)) return;
+    if (from && !groups[groupOf(id)].kinds.includes(id)) setCulture('all');
     onChoose(id);
     const next = withRecent(recent, id);
     setRecent(next);
@@ -54,7 +60,7 @@ export function BuildingPack({ marked, onChoose }: { marked: string | null; onCh
     const on = marked === id;
     return (
       <button key={id} type="button" role="option" aria-selected={on} className={on ? 'building-tile active' : 'building-tile'} title={t(k.name)} onClick={() => choose(id, from)}>
-        <img src={buildingThumb(id, 44)} alt="" width={44} height={44} draggable={false} />
+        <img src={thumb(id, 44)} alt="" width={44} height={44} draggable={false} />
         <span>{t(k.name)}</span>
       </button>
     );
@@ -78,6 +84,10 @@ export function BuildingPack({ marked, onChoose }: { marked: string | null; onCh
           </button>
         )}
       </div>
+      {!query.trim() && (
+        <Select<Culture | 'all'> label={t('Architecture')} value={culture} onChange={setCulture}
+          options={[{ value: 'all', label: t('All traditions') }, ...CULTURES.map((value) => ({ value, label: t(CULTURE_NAMES[value]) }))]} />
+      )}
       {query.trim() ? (
         found.length ? (
           <div className="building-tiles" role="listbox" aria-label={t('Kind')}>
@@ -88,16 +98,16 @@ export function BuildingPack({ marked, onChoose }: { marked: string | null; onCh
         )
       ) : (
         <div className="building-pack">
-          {recent.length > 0 && (
+          {visibleRecent.length > 0 && (
             <>
               <div className="building-group-title">{t('Lately chosen')}</div>
               <div className="building-tiles" role="listbox" aria-label={t('Lately chosen')}>
-                {recent.map((id) => tile(id, 'kind_recent'))}
+                {visibleRecent.map((id) => tile(id, 'kind_recent'))}
               </div>
             </>
           )}
           <div className="chip-row" role="tablist" aria-label={t('Kind')}>
-            {BUILDING_GROUPS.map((g, i) => (
+            {groups.map((g, i) => g.kinds.length > 0 && (
               <button
                 key={g.title}
                 type="button"
@@ -113,9 +123,14 @@ export function BuildingPack({ marked, onChoose }: { marked: string | null; onCh
               </button>
             ))}
           </div>
-          <div className="building-tiles" role="listbox" aria-label={t(BUILDING_GROUPS[group].title)}>
-            {BUILDING_GROUPS[group].kinds.map((id) => tile(id))}
-          </div>
+          {(groups[group].sections ?? [groups[group]]).map((section) => (
+            <div key={section.title}>
+              {groups[group].sections && <div className="building-group-title">{t(section.title)}</div>}
+              <div className="building-tiles" role="listbox" aria-label={t(section.title)}>
+                {section.kinds.map((id) => tile(id))}
+              </div>
+            </div>
+          ))}
         </div>
       )}
     </>

@@ -47,6 +47,17 @@ export function formatHeight(m: number, u: Units, digits = 0): string {
   return u === 'imperial' ? `${num(m * FT_PER_M, digits)} ${t('ft')}` : `${num(m, digits)} ${t('m')}`;
 }
 
+/** A stored volume in cubic metres. Switch to cubic km or miles for large lakes. */
+export function formatVolume(m3: number, u: Units): string {
+  const v = u === 'imperial' ? m3 / (KM_PER_MI * 1000) ** 3 : m3 / 1e9;
+  if (v >= 0.01) return num(v, v >= 1 ? 2 : 3) + ' ' + (u === 'imperial' ? t('mi³') : t('km³'));
+  return u === 'imperial' ? num(m3 * FT_PER_M ** 3) + ' ' + t('ft³') : num(m3) + ' ' + t('m³');
+}
+
+export function formatSpeed(ms: number, u: Units): string {
+  return u === 'imperial' ? num(ms * FT_PER_M, 2) + ' ' + t('ft/s') : num(ms, 2) + ' ' + t('m/s');
+}
+
 /** A discharge (water flowing by): m³/s, or ft³/s. */
 export function formatFlow(m3s: number, u: Units): string {
   const v = u === 'imperial' ? m3s * FT_PER_M ** 3 : m3s;

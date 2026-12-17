@@ -23,7 +23,7 @@ export function ArtGrid({ items, value, onPick }: { items: { id: string; title: 
         const url = session.artUrl(i.id);
         return (
           <button key={i.id} className={value === i.id ? 'on' : ''} onClick={() => onPick(i.id)} title={i.title} aria-label={i.title}>
-            {url && <img src={url} alt="" draggable={false} />}
+            {url && <img src={url} alt="" loading="lazy" draggable={false} />}
           </button>
         );
       })}

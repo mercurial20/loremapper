@@ -1,8 +1,8 @@
-import { nearestOnRoad, onRoad, overlaps, pointAlong, refusal, roadLength, runOf, settleBeside } from './buildingRules';
+import { Near, nearestOnRoad, onRoad, overlaps, pointAlong, refusal, roadLength, runOf, settleBeside } from './buildingRules';
 import { groundUnder, kindOf, toWorld, type Building } from './buildings';
-import { planNomads } from './nomads';
-import { isStead, planStead, type SettlementKind } from './steads';
-import { dress } from './styles';
+import { campOutside, planNomads } from './nomads';
+import { isEncampment, isStead, planStead, type SettlementKind } from './steads';
+import { dress, localBuildings } from './styles';
 import { planTown } from './town';
 import { fieldsReachM, planVillage, type VillagePlan } from './village';
 import { roundOf } from './territory';
@@ -10,24 +10,24 @@ import { lineOf, type VillageEnv } from './villageStreets';
 
 /**
  * A settlement's plan, whatever it is: a village (see village.ts), a town (town.ts) or what
- * stands alone (steads.ts), or a herding people's camp in the place of either (nomads.ts), laid out by its planner and then dressed as the people whose it is
- * builds and prays (see styles.ts). Null: there was no room for it.
+ * stands alone (steads.ts), an aul or a mobile court (nomads.ts). The people and faith
+ * of a settled place determine its buildings (styles.ts). Null: there was no room for it.
  */
-export function planSettlement(what: SettlementKind, env: VillageEnv): VillagePlan | null {
-  // (a herding people pitches a camp where another builds a village or a town: see nomads.ts)
-  const camp = env.style?.culture === 'nomad' && !isStead(what);
-  const plan = camp ? planNomads(env, what === 'town') : isStead(what) ? planStead(what, env) : what === 'town' ? planTown(env) : planVillage(env);
+export function planSettlement(what: SettlementKind, env: VillageEnv, progress?: (streets: VillagePlan['streets'], buildings: Building[]) => void): VillagePlan | null {
+  if (isEncampment(what)) return planNomads(env, what === 'orda');
+  const plan = isStead(what) ? planStead(what, env) : what === 'town' ? planTown(env, progress) : planVillage(env);
   if (!plan) return null;
+  progress?.(plan.streets, plan.buildings);
   // (a coast's people marks its harbour: a light on the point)
   if (env.style?.culture === 'coast' && !isStead(what)) {
     const light = lighthouse(env, plan);
     if (light) plan.buildings.push(light);
   }
   if (env.drawn) plan.fields = drawnRound(env, plan);
-  if (what === 'town' && !camp && env.country === false) {
+  if (what === 'town' && env.country === false) {
     // (the town alone: its fields' round no farther than its own edge, so none are laid)
     plan.fields = { ...plan.fields, rM: plan.fields.innerM ?? 0 };
-  } else if (what === 'town' && !camp) {
+  } else if (what === 'town') {
     // (what the town's own buildings reach, before its country is added: its granges stand just past it)
     const own = plan.buildings.slice();
     hamlets(env, plan);
@@ -35,7 +35,9 @@ export function planSettlement(what: SettlementKind, env: VillageEnv): VillagePl
     granges(env, plan, own);
   }
   dress(plan.buildings, env.style, runOf(env.seed + '-dress'));
-  if (!camp && !isStead(what)) unfinished(env, plan, what === 'town');
+  if (!isStead(what)) unfinished(env, plan, what === 'town');
+  if (env.style && !isStead(what)) localBuildings(plan.buildings, env.style.culture, runOf(env.seed + '-local'));
+  if (what === 'town' && env.outskirts && env.style?.culture === 'nomad') campOutside(env, plan);
   return plan;
 }
 
@@ -205,6 +207,12 @@ function hamlets(env: VillageEnv, plan: VillagePlan): void {
   const within = (x: number, y: number) => env.inPlace(x, y) && farM(x, y) < f.rM - 40;
   const mains = plan.streets.filter((st) => st.main).map((st) => lineOf(st, s));
   const turn = rnd() * 2 * Math.PI;
+  const near = new Near(s);
+  let lines = plan.streets.map((st) => lineOf(st, s));
+  // Bound the search by both half diagonals including the two metre gap.
+  const radius = (b: Building) => Math.hypot(b.w / 2 + 1, b.d / 2 + 1);
+  let largest = 0;
+  for (const b of plan.buildings) largest = Math.max(largest, radius(b));
   const taken: [number, number][] = [...(plan.steads ?? [])];
   const ours: [number, number][] = [];
   for (let k = 0; k < count; k++)
@@ -216,9 +224,8 @@ function hamlets(env: VillageEnv, plan: VillagePlan): void {
       if (!within(x, y) || env.wetAt(x, y)) continue;
       if ([...taken, ...ours].some((p) => Math.hypot((p[0] - x) * s.mx, (p[1] - y) * s.my) < HAMLET_APART_M)) continue;
       if (plan.buildings.some((b) => Math.hypot((b.x - x) * s.mx, (b.y - y) * s.my) < 160)) continue;
-      const lines = plan.streets.map((st) => lineOf(st, s));
       const village = planVillage({ ...env, centre: [x, y], toward: [f.x, f.y], seed: `${env.seed}-hamlet-${k}`, inPlace: within, roads: [...env.roads, ...lines], buildings: [...env.buildings, ...plan.buildings], drawn: undefined, form: undefined, size: undefined, walls: false, newTown: false });
-      if (!village || village.buildings.length < 6 || village.buildings.some((b) => onRoad(b, lines, s) || plan.buildings.some((o) => overlaps(b, o, s, 2)))) continue;
+      if (!village || village.buildings.length < 6 || village.buildings.some((b) => onRoad(b, lines, s) || near.about(b, plan.buildings, largest + radius(b) + 1e-6).some((o) => overlaps(b, o, s, 2)))) continue;
       // (its road to the town: from the end of its streets nearest the town to the nearest street out of it)
       const ends = village.streets.flatMap((st) => [st.points[0], st.points[st.points.length - 1]]);
       const end = ends.reduce((a2, b2) => (farM(...b2) < farM(...a2) ? b2 : a2), ends[0]);
@@ -235,9 +242,11 @@ function hamlets(env: VillageEnv, plan: VillagePlan): void {
         if (!dry) continue;
         tracks.push({ id: env.newId(), points: [end, [(end[0] + best.x) / 2, (end[1] + best.y) / 2], [best.x, best.y]], widthM: 4, main: false });
       }
+      for (const b of village.buildings) largest = Math.max(largest, radius(b));
       plan.buildings.push(...village.buildings);
       plan.plots.push(...village.plots);
       plan.streets.push(...tracks);
+      lines = [...lines, ...tracks.map((st) => lineOf(st, s))];
       ours.push([x, y]);
       break;
     }

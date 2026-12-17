@@ -26,6 +26,25 @@ const bowl = (x: number, y: number) => {
 const params = (over: Partial<Parameters<typeof simulateSource>[1]> = {}) => ({ at: [900, 500] as [number, number], q: 50, aridity: 600, seepage: 0, carve: 5, ...over });
 
 describe('water from a source', () => {
+  it('respects a low dam with cutting off, and drains its pool once a channel opens', () => {
+    const model = new TerrainModel({ ...flatMap(128, 128), gridWidth: 128, gridHeight: 128, cellKm: 1 });
+    const heights = Float32Array.from({ length: model.W * model.H }, (_, k) => {
+      const x = k % model.W, y = Math.floor(k / model.W);
+      return x > 110 ? -2 : 100 - 0.2 * x + Math.abs(y - 64) * 3 + (x === 48 ? 1.5 : 0);
+    });
+    model.height.loadFull(heights);
+    const spring = params({ at: [10.5, 64.5], q: 20, aridity: -800, carve: 0 });
+    const blocked = simulateSource(model, spring);
+    expect(blocked.lakes).toHaveLength(1);
+    expect(blocked.lakes[0].level).toBeCloseTo(91.9);
+    expect(blocked.lakes[0].kind).toBe('open');
+    expect(blocked.end).toBe('sea');
+    expect(simulateSource(model, { ...spring, carve: 4 }).lakes).toHaveLength(0);
+    heights[64 * model.W + 48] -= 1.5;
+    model.height.loadFull(heights);
+    expect(simulateSource(model, spring).lakes).toHaveLength(0);
+  });
+
   it('takes an inlet as far as the lake surface drawn over the smoothed ground', () => {
     const { model, at } = riverScene(5);
     const result = simulateSource(model, params({ at, q: 10, aridity: -800 }));

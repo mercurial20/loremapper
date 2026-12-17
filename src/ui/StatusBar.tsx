@@ -1,5 +1,8 @@
 import { BIOMES } from '../core/planet';
-import { formatArea, formatHeight, formatLatLon, formatLength, formatPosition } from '../core/units';
+import { formatArea, formatHeight, formatSpeed, formatLatLon, formatLength, formatPosition } from '../core/units';
+import { areaLands } from '../editor/areaLands';
+import { usePlaceFlow } from '../editor/placeFlow';
+import { sampleWater } from '../terrain/flowGrid';
 import { editor } from '../editor/Editor';
 import { defaultName, kindLabel, regionName } from '../editor/geography/names';
 import { freshGeography, regionAt } from '../editor/geography/current';
@@ -58,6 +61,12 @@ function FineLandSwitch() {
 export function StatusBar() {
   const { t } = useTranslation();
   const cursor = useEditor((s) => s.cursor);
+  const running = usePlaceFlow();
+  const shown = cursor ? areaLands.shownAt(cursor.x, cursor.y) : null;
+  const land = running.land ?? shown?.owner ?? shown;
+  const frame = running.frame ?? (land ? areaLands.surface(land.id) : null);
+  const here = cursor && land && frame && land.holds(cursor.x, cursor.y) ? land.toArea(cursor.x, cursor.y) : null;
+  const current = here && land && frame && cursor ? sampleWater(frame, here[0] / land.nx, here[1] / land.ny, shown?.owner === land ? null : cursor.elevation + land.world.seaLevel) : cursor ? editor.renderer?.channels.sample(cursor.x, cursor.y) : null;
   const stats = useEditor((s) => s.landStats);
   const zoom = useViewInfo((s) => s.zoom);
   const meta = useDoc((s) => s.meta);
@@ -82,7 +91,11 @@ export function StatusBar() {
                 ? '▲ ' + t('{h} below sea level', { h: formatHeight(-cursor.elevation, units, fine) })
                 : '▼ ' + t('{h} deep', { h: formatHeight(-cursor.elevation, units, fine) })}
           </span>
-          {cursor.lake !== null && model ? (
+          {current ? (
+            <span className="sb-item sea">
+              {t('Water {depth} deep · {speed}', { depth: formatHeight(current.depth, units, 2), speed: formatSpeed(current.speed, units) })}
+            </span>
+          ) : !here && cursor.lake !== null && model ? (
             <span className="sb-item sea">
               {t('Lake: level {level}, {depth} deep', { level: formatHeight(cursor.lake - model.seaLevel, units), depth: formatHeight(cursor.lake - model.seaLevel - cursor.elevation, units) })}
             </span>
@@ -90,7 +103,7 @@ export function StatusBar() {
             <span className="sb-item">{cursor.elevation >= 0 || dry ? (cursor.biome >= 0 ? t(BIOMES[cursor.biome].name) : t('Unpainted land')) : t('Water')}</span>
           )}
           {cursor.fog > 0.02 && <span className="sb-item">{t('Fog {n}%', { n: Math.round(cursor.fog * 100) })}</span>}
-          <RegionUnderCursor x={cursor.x} y={cursor.y} land={cursor.lake === null && (cursor.elevation >= 0 || dry)} />
+          <RegionUnderCursor x={cursor.x} y={cursor.y} land={(here ? !current : cursor.lake === null) && (cursor.elevation >= 0 || dry)} />
         </>
       ) : (
         <span className="sb-item muted">{readOnly ? t('Tap the map to see what is there') : t('Move over the map to inspect elevation and coordinates')}</span>

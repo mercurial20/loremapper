@@ -100,6 +100,14 @@ export function wetAt(x: number, y: number): boolean {
   const place = placeAt(x, y);
   const land = place ? areaLands.get(place.id) : undefined;
   if (land?.holds(x, y) ? isOpenWater(land.model, ...land.toArea(x, y)) : isOpenWater(world, x, y)) return true;
+  if (land) {
+    const wet = areaLands.waterAt(land, x, y);
+    if (wet !== undefined) {
+      if (wet) return true;
+      const d = BANK_M / (1000 * world.geo.kmPerCellY);
+      return !!(areaLands.waterAt(land, x + d, y) || areaLands.waterAt(land, x - d, y) || areaLands.waterAt(land, x, y + d) || areaLands.waterAt(land, x, y - d));
+    }
+  }
   const rivers = editor.rivers;
   return !!rivers && riverDistance(rivers.grid, world.geo.wrapX(x), y) * world.geo.kmPerCellY * 1000 < BANK_M;
 }

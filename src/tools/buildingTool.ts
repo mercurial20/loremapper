@@ -1,6 +1,6 @@
 import { nextAreaName, rectAround } from '../model/areas';
 import { uid } from '../core/math';
-import { isFenceGate, isFenceRun, isWallJoint, type Building } from '../model/buildings';
+import { isFenceGate, isGatehouse, isFenceRun, isWallJoint, type Building } from '../model/buildings';
 import { nearestOnRoad, settleBeside, snapBeside, snapToRoad, type RoadLine } from '../model/buildingRules';
 import { astrideRoad, cutWall, ontoWall, partedBy, setsInto } from '../model/walls';
 import { track } from '../analytics';
@@ -81,7 +81,7 @@ export function buildingTool(s: Session) {
       const on = ontoWall(b, allBuildings(), sc, x, y);
       if (on) return { b: on, road: null, into: partedBy(on, allBuildings(), sc) };
     }
-    if (gate || b.kind === 'gatehouse') {
+    if (gate || isGatehouse(b)) {
       const on = astrideRoad(b, roadLines(), sc, x, y);
       if (on) return { b: on, road: null, into: [] };
     }

@@ -36,8 +36,14 @@ export function pickAt(st: Stage, a: At, only = false): Pick | null {
     .filter((s) => Math.abs(s.x - a.x) < s.size * 2 && Math.abs(s.y - a.y) < s.size * 1.5 && s.size / mpp > 5)
     .sort((p, q) => q.y - p.y);
   for (const s of near) if (on('stamp', s.id)) return { kind: 'stamp', id: own(s.id) };
+  // A generated road ends at the sign, so its pick area would cover it.
+  if (!only) for (const p of Object.values(doc.places)) {
+    if (!p.settlement || p.buildings.length || p.plots.length || Math.abs(a.x - p.x - p.w / 2) > 48 * mpp || Math.abs(a.y - p.y - p.h / 2) > 48 * mpp) continue;
+    if (on('place', p.id)) return { kind: 'place', id: own(p.id) };
+  }
   let line: { d: number; id: string } | null = null;
   for (const l of Object.values(doc.lines)) {
+    if (l.showAt && mpp > l.showAt) continue;
     if (l.kind === 'border' && !doc.view.borders) continue;
     const reach = Math.max(8 * mpp, l.kind === 'border' || l.kind === 'route' || l.kind === 'slope' ? 0 : l.width / 2);
     const n = nearestOn(l, a.x, a.y, 4 * mpp, reach);

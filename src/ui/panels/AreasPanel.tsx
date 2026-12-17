@@ -102,7 +102,7 @@ function PlaceCard({ a }: { a: DetailArea }) {
         {formatLength(wKm, units)} × {formatLength(hKm, units)} · {t('cell {size}', { size: formatCell(cellKm, units) })}
         {/* (no relief yet, no tiles: a place weighs nothing until it is sculpted) */}
         {' · '}
-        {a.baked ? (bytes === null ? '…' : formatBytes(bytes)) : t('empty')}
+        {a.baked && bytes === null ? '…' : a.baked || a.water ? formatBytes((bytes ?? 0) + (a.water?.data.length ?? 0)) : t('empty')}
       </small>
       {stories.map((lines, k) => (
         <p key={k} className="place-history" title={t('How the town grew, as it was planned: each stage it passed through left its mark on it')}>
@@ -140,7 +140,7 @@ function PlaceCard({ a }: { a: DetailArea }) {
           className="icon-btn danger"
           onClick={() => {
             // (a place may hold hours of work: it is asked first)
-            const what = a.baked ? t('Delete “{name}”? Everything made in it goes with it: its relief, lakes and painted biomes. Undo brings it back until the map is closed.', { name: a.name }) : t('Delete “{name}”? Nothing was made in it yet.', { name: a.name });
+            const what = a.baked || a.water ? t('Delete “{name}”? Everything made in it goes with it: its relief, lakes and painted biomes. Undo brings it back until the map is closed.', { name: a.name }) : t('Delete “{name}”? Nothing was made in it yet.', { name: a.name });
             if (confirm(what)) deleteArea(a.id);
           }}
           aria-label={t('Delete')}

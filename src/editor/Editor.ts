@@ -288,6 +288,7 @@ class Editor {
     }
     if (!prev || doc.areas !== prev.areas || doc.nameGroups !== prev.nameGroups || doc.view.settlements !== prev.view.settlements) this.markSettlements();
     if (!prev || doc.paths !== prev.paths) {
+      this.renderer.channels.sync(doc.paths);
       L.paths.sync(doc);
       L.borders.sync(doc);
       const rect = this.rivers?.sync(doc.paths);

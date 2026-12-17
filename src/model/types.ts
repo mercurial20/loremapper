@@ -58,6 +58,8 @@ export interface PathFeature {
   width: number;
   /** Rivers: the width is physical; absent on older, cartographic rivers whose drawing is kept. */
   physicalWidth?: boolean;
+  /** Hand-drawn river that may go round a new obstruction after a ground edit. */
+  followLand?: boolean;
   /** Generated rivers on large maps: hide the smallest ones from afar. */
   lesser?: boolean;
   color: string;
@@ -425,6 +427,20 @@ export interface AreaLake {
   shore: number[][];
 }
 
+/** A water surface kept by hand, over the place's frame at the time. The frame can
+ * subsequently move on the lattice, so a saved flood always stays on the same ground. */
+export interface PlaceWater {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  nx: number;
+  ny: number;
+  seconds: number;
+  /** Deflated float32 cells in row order: level, depth, east and south velocity. */
+  data: string;
+}
+
 export interface DetailArea {
   id: string;
   name: string;
@@ -460,6 +476,8 @@ export interface DetailArea {
   kernel?: number;
   /** The lakes made in the area itself (see AreaLake), if any. */
   lakes?: AreaLake[];
+  /** A calculated water surface, only when explicitly kept. */
+  water?: PlaceWater;
   /** The symbol on the world map this area belongs to (a city's), if any. */
   objectId?: string;
   /** What a kind of area holds beside relief (a city's streets and quarters), in that kind's own format. Not made yet. */

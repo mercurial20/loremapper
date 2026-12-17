@@ -1,3 +1,4 @@
+import type { CrossingKind } from '../../model/drawn/settlement';
 import type { Bridge } from '../../model/drawn/bridges';
 import type { Run } from '../../model/drawn/lines';
 import type { Pt } from '../../model/drawn/types';
@@ -54,8 +55,8 @@ function edge(deck: Pt[], aside: number): Pt[] {
   });
 }
 
-export function drawBridge(ctx: Ctx, b: Bridge, paved: boolean, { px, py, ppm, u, style }: BridgeView) {
-  const stone = paved || b.half >= 2.4;
+export function drawBridge(ctx: Ctx, b: Bridge, paved: boolean, { px, py, ppm, u, style }: BridgeView, crossing?: CrossingKind) {
+  const stone = crossing ? crossing === 'stone' || crossing === 'monumental' : paved || b.half >= 2.4;
   const half = b.half * 1.12 + 0.25;
   const rail = Math.max(0.35, b.half * 0.13);
   const path = (pts: Pt[], close = false) => {
@@ -91,7 +92,17 @@ export function drawBridge(ctx: Ctx, b: Bridge, paved: boolean, { px, py, ppm, u
   }
   ctx.strokeStyle = style.ink;
   // the piers: a pointed foot of stone, or a pair of posts
-  if (ppm > 0.9 * u) {
+  if (crossing === 'pontoon') {
+    ctx.lineWidth = Math.max(0.7 * u, 0.12 * ppm);
+    ctx.fillStyle = dark;
+    stations(3.5, (x, y, dx, dy) => {
+      const float = (a: number, s: number): Pt => [x + dx * a - dy * s, y + dy * a + dx * s];
+      const end = half + 1.2;
+      path([float(-0.8, half), float(0, end), float(0.8, half), float(0.8, -half), float(0, -end), float(-0.8, -half)], true);
+      ctx.fill();
+      ctx.stroke();
+    });
+  } else if (crossing !== 'suspension' && ppm > 0.9 * u) {
     ctx.lineWidth = Math.min(1.1 * u, 0.12 * ppm + 0.5 * u);
     ctx.fillStyle = dark;
     stations(stone ? Math.max(7, half * 2.6) : Math.max(4, half * 2.2), (x, y, dx, dy) => {

@@ -32,6 +32,12 @@ describe('source dependencies on edited ground', () => {
     expect(affectedSources(model, water, [edit(20, 124)], catchment, catchment)).toEqual([]);
   });
 
+  it('remembers the bed of a pond that the terrain edit has just drained', () => {
+    const { model, water, edit } = valleys();
+    water.sources.left.made.lakes = [18 * model.W + 42];
+    expect(affectedSources(model, water, [edit(42, 18)])).toEqual(['left']);
+  });
+
   it('notices both a lost catchment and newly captured land', () => {
     const { model, water, edit } = valleys(), catchment = buildCatchment(model);
     const empty = { ...catchment, end: catchment.start };

@@ -94,8 +94,8 @@ export function planLand(r: Rect, density: Density, style: Style = landStyle(r))
     seed: `${Math.round(r.x)}-${Math.round(r.y)}-${Math.round(r.w)}-${Math.round(r.h)}`,
   };
   const plan = settleLand(env, density);
-  // (a land is one people's: a herding people keeps no castle, no abbey and no lone farm; an abbey is a church's or a temple's)
-  const kept = plan.settled.filter((o) => !(style.culture === 'nomad' && o.kind !== 'town' && o.kind !== 'village') && !(o.kind === 'monastery' && style.faith !== 'church' && style.faith !== 'temple'));
+  // (an abbey is a church's or a temple's)
+  const kept = plan.settled.filter((o) => !(o.kind === 'monastery' && style.faith !== 'church' && style.faith !== 'temple'));
   return kept.length === plan.settled.length ? plan : { ...plan, settled: kept };
 }
 

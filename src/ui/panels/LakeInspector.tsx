@@ -1,7 +1,7 @@
 import { Trash2 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { formatArea, formatHeight } from '../../core/units';
+import { formatArea, formatHeight, formatVolume } from '../../core/units';
 import { areaLakeRecord, nameAreaLake } from '../../editor/areaLakes';
 import { editor } from '../../editor/Editor';
 import { deleteSelectedLake, selectedLake, setLakeLevel } from '../../editor/lakes';
@@ -24,9 +24,13 @@ export function LakeControls({ measured }: { measured: boolean }) {
   const paths = useDoc((s) => s.doc.paths);
   const areas = useDoc((s) => s.doc.areas);
   const info = at ? selectedLake() : null;
+  const links = useMemo(() => {
+    if (!info || readOnly) return null;
+    const land = info.area?.land;
+    const model = land?.model ?? editor.model;
+    return model ? lakeLinks(model, paths, info.cells, land) : null;
+  }, [info, paths, readOnly]);
   if (!info || readOnly) return null;
-  // (a lake made in a detail area lies on the area's grid: the rivers' ends are told on the world's)
-  const links = editor.model && !info.area ? lakeLinks(editor.model, paths, info.cells) : null;
   const sea = editor.model?.seaLevel ?? 0;
   const level = draft?.of === info ? draft.v : info.level;
   const change = (v: number) => {
@@ -65,6 +69,10 @@ export function LakeControls({ measured }: { measured: boolean }) {
           <b>{formatArea(info.areaKm2, units)}</b>
         </div>
       )}
+      <div className="kv">
+        <span>{t('Water volume')}</span>
+        <b>{formatVolume(info.volumeKm3 * 1e9, units)}</b>
+      </div>
       {links && (
         <>
           <div className="kv">

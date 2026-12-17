@@ -66,7 +66,11 @@ export const useDoc = create<DocState>((set, get) => ({
     // (what the step holds that nothing else does: the places whose content it made anew; a city
     // built again holds megabytes, and the history is bounded by what its steps hold)
     let cost = 2048;
-    if (after.areas !== before.areas) for (const [id, a] of Object.entries(after.areas)) if (a.content !== before.areas[id]?.content) cost += contentBytes(a);
+    if (after.areas !== before.areas) for (const [id, a] of Object.entries(after.areas)) {
+      const old = before.areas[id];
+      if (a.content !== old?.content) cost += contentBytes(a);
+      if (a.water !== old?.water) cost += (a.water?.data.length ?? 0) + (old?.water?.data.length ?? 0);
+    }
     history.push({
       label,
       mergeKey,

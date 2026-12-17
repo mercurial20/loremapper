@@ -186,7 +186,7 @@ const DRAWN_MOST_M = { town: DRAWN_ACROSS_M.town / 2, city: DRAWN_ACROSS_M.city 
 const DRAWN_JOIN_M = 450;
 
 /** A town planned about a point (see the file's head). Null: there is no room for one there. */
-export function planTown(env: VillageEnv): VillagePlan | null {
+export function planTown(env: VillageEnv, progress?: (streets: PlannedStreet[], buildings: Building[]) => void): VillagePlan | null {
   const rnd = runOf(env.seed + '-town');
   /** The chances of what varies a town and does not change its plan: which house is of which kind, what is on its plot (drawn apart from `rnd`, so a town's streets and houses stand where they stood). */
   const vary = runOf(env.seed + '-town-vary');
@@ -1446,6 +1446,7 @@ export function planTown(env: VillageEnv): VillagePlan | null {
   const mains = new Set(streets.filter((st) => st.main).map((st) => st.id));
   for (const line of lines.filter((l) => mains.has(l.id))) leadOn(line);
   joinPieces();
+  progress?.(streets, []);
   // (the square's four sides: houses stand along them as along streets, facing the square)
   const corners = [at(-hw, -hd), at(hw, -hd), at(hw, hd), at(-hw, hd)];
   const edges: RoadLine[] = corners.map((from, k) => {

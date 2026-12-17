@@ -6,9 +6,14 @@ import { useDrawn, withPlan } from '../../store/drawn';
 import type { Nameable, Sketch } from '../../terrain/drawn/sketch';
 import type { SketchWish } from '../../terrain/drawn/wish';
 import { makeName } from '../generation/placeNames';
+import { signed } from '../../terrain/drawn/signature';
+import { languageOf } from '../../terrain/drawn/names';
+import { planOne } from './buildGenerated';
 import { countGenerated } from './counted';
 import { session } from './session';
 import { placeSide } from './settle';
+import type { Redraw } from '../../terrain/drawn/layers';
+import type { RedrawAnswer, RedrawAsk } from './redraw.worker';
 import type { SketchAnswer, SketchAsk } from './sketch.worker';
 
 /*
@@ -20,9 +25,15 @@ let worker: Worker | null = null;
 let asked = 0;
 const waiting = new Map<number, { done(s: Sketch): void; fail(e: Error): void }>();
 
-export function sketch(wish: SketchWish): Promise<Sketch> {
+export function sketch(wish: SketchWish, signal?: AbortSignal): Promise<Sketch> {
   if (!worker) {
     worker = new Worker(new URL('./sketch.worker.ts', import.meta.url), { type: 'module' });
+    worker.onerror = (e) => {
+      for (const w of waiting.values()) w.fail(new Error(e.message));
+      waiting.clear();
+      worker?.terminate();
+      worker = null;
+    };
     worker.onmessage = (e: MessageEvent<SketchAnswer>) => {
       const w = waiting.get(e.data.id);
       waiting.delete(e.data.id);
@@ -31,6 +42,16 @@ export function sketch(wish: SketchWish): Promise<Sketch> {
     };
   }
   const ask: SketchAsk = { id: ++asked, wish };
+  signal?.addEventListener('abort', () => {
+    const w = waiting.get(ask.id);
+    if (!w) return;
+    waiting.delete(ask.id);
+    w.fail(new DOMException('Aborted', 'AbortError'));
+    if (!waiting.size) {
+      worker?.terminate();
+      worker = null;
+    }
+  }, { once: true });
   worker.postMessage(ask);
   return new Promise((done, fail) => waiting.set(ask.id, { done, fail }));
 }
@@ -55,14 +76,22 @@ export function mapOf(name: string, wish: SketchWish, s: Sketch): DrawnDoc {
       : what === 'sea'
         ? say('{name} Sea', { name: fresh('realm') })
         : what === 'bay'
-          ? say('{name} Bay', { name: fresh('town') })
+          ? say('{name} Bay', { name: fresh('realm') })
           : what === 'lake'
-            ? say('Lake {name}', { name: fresh('town') })
-            : what === 'range' ? say('{name} Mountains', { name: fresh('castle').replace(/ .*/, '') }) : fresh(what === 'isle' ? 'town' : 'realm');
+            ? say('Lake {name}', { name: fresh('realm') })
+            : what === 'range' ? say('{name} Mountains', { name: fresh('castle').replace(/ .*/, '') }) : fresh('realm');
   const byId = <T extends { id: string }>(list: T[]) => Object.fromEntries(list.map((t) => [t.id, t]));
-  const places = s.places.map(({ wish: w, at }, i): DrawnPlace => {
+  const word = languageOf(wish.vocabulary, wish.naming);
+  const places = s.places.map(({ wish: w, at, info }, i): DrawnPlace => {
+    const name = wish.names ? word(w.culture && w.culture !== 'auto' ? w.culture : 'west', info) : '';
+    const settlement = { ...info, pending: wish.detail === 'near', original: name };
     const side = placeSide(w);
-    return { ...PLAIN_WISH, ...w, id: `p${i}`, name: fresh(w.what === 'castle' || w.what === 'fort' ? 'castle' : 'town'), x: at[0] - side / 2, y: at[1] - side / 2, w: side, h: side, settled: [], buildings: [], plots: [] };
+    return { ...PLAIN_WISH, ...w, id: `p${i}`, name, settlement, x: at[0] - side / 2, y: at[1] - side / 2, w: side, h: side, settled: [], buildings: [], plots: [] };
+  });
+  const labels = s.names.map((n, i) => {
+    const capital = n.polity && places.find((p) => p.settlement?.polity === n.polity && p.settlement?.role === 'capital');
+    const text = capital && capital.settlement ? word(capital.culture === 'auto' ? 'west' : capital.culture, capital.settlement, true) : called(n.what);
+    return { id: `n${i}`, text, original: text, polity: n.polity, x: n.at[0], y: n.at[1], look: LOOKS[n.what], size: n.size, rot: n.rot, arc: n.arc };
   });
   return {
     ...emptyDrawn(name, wish.w, wish.h, s.base),
@@ -72,8 +101,8 @@ export function mapOf(name: string, wish: SketchWish, s: Sketch): DrawnDoc {
     ground: s.ground,
     cover: s.cover,
     stamps: byId(s.stamps),
-    lines: byId(s.lines),
-    labels: byId(s.names.map((n, i) => ({ id: `n${i}`, text: called(n.what), x: n.at[0], y: n.at[1], look: LOOKS[n.what], size: n.size, rot: n.rot, arc: n.arc }))),
+    lines: byId(s.lines.map(signed)),
+    labels: byId(labels),
     places: byId(places),
   };
 }
@@ -90,14 +119,8 @@ export async function builtUp(doc: DrawnDoc, onProgress?: (done: number, of: num
   for (const [i, p] of places.entries()) {
     onProgress?.(i, places.length);
     if (stopped?.()) break;
-    const { what, size, form, walls, farms, villages, culture, faith } = p;
-    const one = { what, size, form, walls, farms, villages, culture, faith, id: p.id, seed: doc.seed + i, at: [p.x + p.w / 2, p.y + p.h / 2] as [number, number] };
-    // (a farmstead wants no fields told of twice: the map without the towns built before is enough for each)
-    let { plan } = await session.plan(doc, p, one);
-    // (no room where it was set: other ground in its frame, then other chances)
-    if (!plan) for (const { at } of (await session.plan(doc, p, one, 'sites')).sites ?? []) if ((plan ??= (await session.plan(doc, p, { ...one, at })).plan)) break;
-    for (let t = 1; !plan && t < 4; t++) ({ plan } = await session.plan(doc, p, { ...one, seed: one.seed + 1000 * t }));
-    if (plan) out = withPlan(out, { ...plan, place: { ...plan.place, name: p.name } });
+    const plan = await planOne(session.plan.bind(session), doc, p, doc.seed + i);
+    if (plan) out = withPlan(out, plan);
   }
   onProgress?.(places.length, places.length);
   return out;
@@ -106,7 +129,7 @@ export async function builtUp(doc: DrawnDoc, onProgress?: (done: number, of: num
 /** A map generated and kept; its id. */
 export async function generateDrawn(o: { name: string; wish: SketchWish; build: boolean; made?: Sketch; onProgress?: (done: number, of: number) => void }): Promise<string> {
   let doc = mapOf(o.name, o.wish, o.made ?? (await sketch(o.wish)));
-  if (o.build) doc = await builtUp(doc, o.onProgress);
+  if (o.build && (o.wish.detail ?? 'all') === 'all') doc = await builtUp(doc, o.onProgress);
   await saveFresh(doc, 'generate');
   return doc.id;
 }
@@ -115,10 +138,37 @@ export async function generateDrawn(o: { name: string; wish: SketchWish; build: 
 export async function regenerate(o: { wish: SketchWish; build: boolean; made?: Sketch; onProgress?: (done: number, of: number) => void }): Promise<void> {
   const open = useDrawn.getState().doc!;
   let doc = mapOf(open.name, o.wish, o.made ?? (await sketch(o.wish)));
-  if (o.build) doc = await builtUp(doc, o.onProgress);
+  if (o.build && (o.wish.detail ?? 'all') === 'all') doc = await builtUp(doc, o.onProgress);
   // (the map may have been closed or changed meanwhile)
   if (useDrawn.getState().doc?.id !== open.id) return;
   const { seed, wish, base, ground, cover, stamps, lines, labels, places } = doc;
   useDrawn.getState().apply(say('Generation'), (d) => ({ ...d, seed, wish, base, ground, cover, stamps, lines, labels, places, fog: undefined }));
   countGenerated(useDrawn.getState().doc!, true);
+}
+
+/** Work on a light copy. Buildings, plots and streets never enter the worker. */
+export async function redrawLayer(layer: Redraw, wish: SketchWish) {
+  const open = useDrawn.getState().doc!;
+  const places = Object.fromEntries(Object.values(open.places).map((p) => [p.id, { ...p, buildings: [], plots: [], settled: [] }]));
+  const doc: DrawnDoc = { ...open, places, cover: [], stamps: {}, fog: undefined, lines: Object.fromEntries(Object.entries(open.lines).filter(([, l]) => !l.place)) };
+  const worker = new Worker(new URL('./redraw.worker.ts', import.meta.url), { type: 'module' });
+  try {
+    const reply = await new Promise<RedrawAnswer>((resolve, reject) => {
+      worker.onmessage = (event: MessageEvent<RedrawAnswer>) => resolve(event.data);
+      worker.onerror = (event) => reject(new Error(event.message));
+      worker.postMessage({ doc, layer, wish } satisfies RedrawAsk);
+    });
+    if ('error' in reply) throw new Error(reply.error);
+    if (useDrawn.getState().doc !== open) return;
+    const patch = reply.patch;
+    for (const p of Object.values(open.places)) {
+      const { settlement, name, form, walls } = patch.places[p.id];
+      patch.places[p.id] = p.settlement && !p.locked ? { ...p, name, settlement, form, walls } : p;
+    }
+    if (layer === 'names') patch.lines = open.lines;
+    else for (const l of Object.values(open.lines)) if (l.place) patch.lines[l.id] = l;
+    useDrawn.getState().apply(say('Generation'), (d) => ({ ...d, ...patch }));
+  } finally {
+    worker.terminate();
+  }
 }

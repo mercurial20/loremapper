@@ -1,12 +1,24 @@
 import { describe, expect, it } from 'vitest';
+import { LOCAL_KINDS } from '../model/architecture';
+import { CULTURES } from '../model/styles';
 import { BUILDING_PACK } from '../model/buildings';
-import { BUILDING_GROUPS, RECENT_KINDS, findKinds, groupOf, withRecent } from './buildingGroups';
+import { BUILDING_GROUPS, RECENT_KINDS, findKinds, groupOf, groupsFor, withRecent } from './buildingGroups';
 
 describe('the pack of buildings as the Building tool shows it', () => {
   it('holds every kind of the pack, each once', () => {
     const shown = BUILDING_GROUPS.flatMap((g) => g.kinds);
     expect([...shown].sort()).toEqual(BUILDING_PACK.map((k) => k.id).sort());
     expect(new Set(shown).size).toBe(shown.length);
+  });
+
+  it('offers every regional kind under its own tradition and keeps common choices in each', () => {
+    expect(groupsFor('all')).toBe(BUILDING_GROUPS);
+    for (const culture of CULTURES) {
+      const groups = groupsFor(culture);
+      const seen = groups.flatMap((g) => g.sections?.flatMap((s) => s.kinds) ?? g.kinds);
+      expect(seen).toEqual(expect.arrayContaining(['house', 'well', 'church', 'mosque', 'temple', 'ovoo']));
+      for (const k of LOCAL_KINDS) expect(seen.includes(k.id), k.id).toBe(k.culture === culture);
+    }
   });
 
   it('a kind is of the group that shows it, and a plain house of the first', () => {
@@ -32,7 +44,7 @@ describe('the pack of buildings as the Building tool shows it', () => {
     expect(findKinds('   ', nameOf)).toEqual([]);
     expect(findKinds('round', nameOf)).toEqual(['roundtower']);
     expect(findKinds('TOWN shop', nameOf)).toEqual(['townhouse-shop']);
-    expect(findKinds('tower', nameOf)).toEqual(['tower', 'roundtower', 'watchtower', 'towerhouse']);
+    expect(findKinds('tower', nameOf)).toEqual(['tower', 'roundtower', 'watchtower', 'steppe-tower', 'north-tower', 'slav-tower', 'east-tower', 'towerhouse']);
     expect(findKinds('zzz', nameOf)).toEqual([]);
   });
 });

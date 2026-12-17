@@ -5,7 +5,7 @@ import { C, INK, pen } from './pen.mjs';
 const lerp = (a, b, t) => a + (b - a) * t;
 
 /** Walls and roofs for one pen; `x` the left edge, `y` the foot. */
-function mason(p) {
+export function mason(p) {
   const o = { shake: 0.22, press: 'even' };
   const box = (pts, w = 2) => p.ink([...pts, pts[0]], w, { ...o, straight: true });
   const slit = (x, y, h = 6, w = 2.6) => p.raw(`<rect x="${(x - w / 2).toFixed(1)}" y="${(y - h).toFixed(1)}" width="${w}" height="${h}" rx="${w / 2}" fill="${INK}"/>`);

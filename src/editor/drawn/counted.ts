@@ -1,5 +1,6 @@
 import { realmBand, track, type EventProps, type ProductEvent } from '../../analytics';
 import type { DrawnDoc, DrawnLine, PlaceWish } from '../../model/drawn/types';
+import { isEncampment } from '../../model/steads';
 import type { FreshMap } from '../../persistence/drawnMaps';
 import type { DrawnTool, Pick } from '../../store/drawn';
 import { scaleOf } from '../../terrain/drawn/scale';
@@ -54,11 +55,12 @@ export function countSecret(doc: DrawnDoc, list: Pick[], keep: boolean) {
 /** A settlement built, and what was asked for it: its people and faith where the user chose them. */
 export function countSettlement(w: PlaceWish) {
   const town = w.what === 'town';
+  const culture = isEncampment(w.what) ? 'nomad' : w.culture;
   track('settlement_generated', {
     what: town && w.villages ? 'country' : w.what,
     ...(town ? { size: w.size, farms: yes(w.farms) } : {}),
-    ...(w.culture === 'auto' ? {} : { people: w.culture }),
+    ...(culture === 'auto' ? {} : { people: culture }),
     ...(w.faith === 'auto' ? {} : { faith: w.faith }),
-    by: w.culture === 'auto' ? 'land' : 'user',
+    by: culture === 'auto' ? 'land' : 'user',
   });
 }

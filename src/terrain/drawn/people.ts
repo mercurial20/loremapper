@@ -1,144 +1,149 @@
 import { CostHeap } from '../../core/heap';
-import { fbm, hash2, smoothstep } from '../../core/math';
-import { BIOME_PACK, worldBiome } from '../../model/drawn/biomes';
-import type { DrawnLine, PlaceWish, Pt } from '../../model/drawn/types';
+import { hash2 } from '../../core/math';
+import type { DrawnLine, Pt } from '../../model/drawn/types';
+import { CULTURES, type Culture } from '../../model/styles';
 import { ringsOf, smoothed, type Grid } from './grid';
 import type { Land } from './land';
-import type { Climate, Clothing } from './nature';
+import type { Site } from './livelihood';
+import { adjacent } from './network';
+import { distance } from './passages';
+import type { Travel } from './roads';
+import { society } from './society';
 import type { Water } from './water';
-import type { Scale } from './scale';
 import type { SketchWish } from './wish';
-
-/*
- * Who lives on a generated map: towns by the mouths of rivers and in the bays, villages between
- * them, castles by the mountains; and the realms, whose borders keep to the mountains and the great rivers.
- */
-
-export interface Site {
-  k: number;
-  wish: Pick<PlaceWish, 'what' | 'size'> & Partial<Pick<PlaceWish, 'culture'>>;
-  /** It stands by the sea. */
-  shore: boolean;
-  /** The chief town of a realm, by its number. */
-  seat?: number;
-}
-
-/** Biomes that are steppe to one who plans a settlement. */
-const STEPPE = new Set(BIOME_PACK.filter((b) => worldBiome(b) === 'steppe').map((b) => b.id));
-
-/** Ground nobody builds on gladly, and ground that feeds. */
-const HARSH: Record<string, number> = { lava: -3, ice: -0.5, dunes: -0.5, salt: -0.5, ash: -0.35, waste: -0.3, snow: -0.2, dust: -0.1, swamp: -0.35, mangrove: -0.4, desert: -0.25, cliffs: -0.2, basalt: -0.3, jungle: -0.15, fertile: 0.35, meadow: 0.2, geysers: 0.1, palmbeach: 0.15 };
-
-export function sitesOf(g: Grid, wish: SketchWish, scale: Scale, land: Land, climate: Climate, water: Water, clothes: Clothing, taken: Uint8Array, steep: Uint8Array): Site[] {
-  const { nx, ny } = g;
-  const long = Math.max(nx, ny);
-  const count = wish.towns > 0 ? Math.round((3 + 44 * Math.pow(wish.towns, 1.35)) * scale.towns) : 0;
-  if (!count) return [];
-  const score = new Float32Array(nx * ny).fill(-9);
-  const cells: number[] = [];
-  for (let j = 8; j < ny - 12; j++)
-    for (let i = 15; i < nx - 15; i++) {
-      const k = j * nx + i;
-      if (land.level[k] <= 0 || land.inland[k] < 1.2 || taken[k] || water.lake[k]) continue;
-      let river = 0;
-      for (const q of [k, k - 1, k + 1, k - nx, k + nx]) river = Math.max(river, water.stream[q]);
-      const by = land.inland[k] < 3.2 ? 1 : 0;
-      const warm = climate.warm[k];
-      score[k] = 0.42 * by + 0.55 * Math.sqrt(river) + (by && river > 0.12 ? 0.3 : 0) + 0.3 * smoothstep(0.12, 0.45, warm) - 0.25 * smoothstep(0.85, 1.1, warm) - 1.4 * land.ridge[k] - (steep[k] ? 1.1 : 0) + (HARSH[clothes.ids[clothes.of[k]] ?? ''] ?? 0) + 0.4 * (fbm((i / long) * 12, (j / long) * 12, wish.seed + 61, 2) - 0.5) + 0.12 * hash2(k, wish.seed);
-      cells.push(k);
-    }
-  cells.sort((a, b) => score[b] - score[a]);
-  const had: Site[] = [];
-  // (the frames of two places do not lie one over the other, however small the map)
-  const least = 4500 / g.step;
-  const free = (k: number, gap: number) => had.every((s) => Math.hypot((s.k % nx) - (k % nx), Math.floor(s.k / nx) - Math.floor(k / nx)) > Math.max(gap, least));
-  const add = (n: number, gap: number, of: (i: number) => Site['wish'], from = cells) => {
-    let i = 0;
-    for (const k of from) {
-      if (i >= n) break;
-      if (free(k, gap)) had.push({ k, wish: of(i++), shore: land.inland[k] < 3.2 });
-    }
-  };
-  const roomy = Math.sqrt(cells.length / count);
-  const [cities, towns, castles] = scale.kinds;
-  const great = Math.max(1, Math.round(count * cities));
-  add(great, Math.min(long * 0.16, roomy * 1.7), (i) => ({ what: 'town', size: i ? 'city' : scale.first === 'metropolis' && count < 12 ? 'city' : scale.first }));
-  // (castles on the high ground's edge, before the towns take it)
-  const hilly = cells.filter((k) => land.ridge[k] > 0.004 && land.ridge[k] < 0.2).sort((a, b) => hash2(a, wish.seed + 3) - hash2(b, wish.seed + 3));
-  add(Math.round(count * castles), roomy * 0.9, () => ({ what: 'castle', size: 'town' }), hilly);
-  add(Math.round(count * towns), roomy * 0.85, () => ({ what: 'town', size: 'town' }));
-  const anywhere = cells.filter((k) => score[k] > 0).sort((a, b) => score[b] + hash2(b, 9) - score[a] - hash2(a, 9));
-  // (the herders of the steppe pitch camps, not cities: one of those was built by a settled people)
-  for (const s of had) {
-    const grass = STEPPE.has(clothes.ids[clothes.of[s.k]] ?? '');
-    if (s.wish.what === 'town' && (s.wish.size !== 'town' || hash2(s.k, 5) < 0.5) && grass) s.wish = { ...s.wish, culture: climate.warm[s.k] > 0.66 ? 'desert' : s.shore && climate.warm[s.k] > 0.5 ? 'coast' : 'west' };
-  }
-  add(count - had.length, roomy * 0.6, (i) => ({ what: i % 7 === 5 ? 'monastery' : i % 7 === 3 ? 'fort' : 'village', size: 'town' }), anywhere);
-  return had;
-}
-
-/** What a step over a cell costs one who walks: much over mountains, something over a river; no way over the sea. */
-export function stepCost(land: Land, water: Water, k: number): number {
-  // (a little by chance, that no road runs as straight as the lattice)
-  return land.level[k] <= 0 || water.lake[k] ? Infinity : 0.6 + 1.1 * hash2(k >> 1, 17) + 16 * land.ridge[k] + (water.stream[k] > 0 ? 1.2 + 3 * water.stream[k] : 0);
-}
-
-/** Spreads from some cells over the lattice, the nearest first, until `to` says it has come; the cell it came to, and each one's way back. */
-export function spread({ nx, ny }: Grid, from: number[], cost: (k: number) => number, to: (k: number, d: number) => boolean) {
-  const d = new Float32Array(nx * ny).fill(Infinity);
-  const back = new Int32Array(nx * ny).fill(-1);
-  const heap = new CostHeap();
-  for (const k of from) {
-    d[k] = 0;
-    heap.push(0, k);
-  }
-  const done = new Uint8Array(nx * ny);
-  while (heap.size) {
-    const k = heap.pop();
-    if (done[k]) continue;
-    done[k] = 1;
-    if (to(k, d[k])) return { end: k, back, d };
-    const i = k % nx;
-    const j = (k - i) / nx;
-    for (let b = -1; b <= 1; b++)
-      for (let a = -1; a <= 1; a++) {
-        if ((!a && !b) || i + a < 0 || j + b < 0 || i + a >= nx || j + b >= ny) continue;
-        const q = k + b * nx + a;
-        const v = d[k] + cost(q) * (a && b ? 1.414 : 1);
-        if (v < d[q]) {
-          d[q] = v;
-          back[q] = k;
-          heap.push(v, q);
-        }
-      }
-  }
-  return { end: -1, back, d };
-}
 
 export interface Realm {
   seat: number;
-  /** Cells it holds. */
   size: number;
 }
 
-/** The land parted among the chief towns: whose each cell is (-1: the open sea), and the lines between them. */
-export function realmsOf(g: Grid, wish: SketchWish, sites: Site[], land: Land, water: Water): { of: Int16Array; realms: Realm[]; borders: DrawnLine[] } {
+/** A second pass after trade. Specialisation affects the street plan and the
+ * same population estimate subsequently affects the choice of capitals. */
+export function prosper(sites: Site[], wish: SketchWish) {
+  const s = society(wish);
+  const centres = sites.filter((p) => p.wish.what === 'town');
+  const roots: Site[] = [];
+  const languages: Culture[] = [];
+  const candidates = centres.length ? centres : sites;
+  while (roots.length < Math.min(s.cultures, candidates.length)) {
+    let best = -1, chosen: Site | undefined;
+    for (const c of candidates) {
+      if (roots.includes(c)) continue;
+      const separation = roots.reduce((d, r) => Math.min(d, distance(c.at, r.at)), Math.max(wish.w, wish.h));
+      const score = separation * (c.weight + 0.25);
+      if (score > best) { chosen = c; best = score; }
+    }
+    if (!chosen) break;
+    roots.push(chosen);
+    const home = chosen.wish.culture;
+    const available = CULTURES.filter((c) => !languages.includes(c));
+    languages.push(home && home !== 'auto' && available.includes(home) ? home : available[Math.floor(hash2(chosen.k, wish.seed) * available.length)]);
+  }
+  for (const p of sites) {
+    if (s.tradition === 'auto' && roots.length) {
+      let best = Infinity, origin = 0;
+      roots.forEach((r, i) => {
+        const d = distance(p.at, r.at) * (languages[i] === p.wish.culture ? 0.62 : 1);
+        if (d < best) { best = d; origin = i; }
+      });
+      p.wish.culture = languages[origin];
+    }
+    const traffic = s.trade * (p.degree + (p.shore ? 0.75 : 0));
+    p.weight += traffic * 0.19;
+    p.info.people = Math.round(p.info.people * (1 + 0.28 * traffic * (0.5 + s.history)));
+    if (p.wish.what === 'village' && p.degree >= 4 && s.urban && p.weight > 0.95) {
+      p.wish.what = 'town';
+      p.info.people = Math.max(1100, p.info.people * 3);
+      p.info.role = 'market';
+      p.info.showAt = Math.max(450, p.info.showAt * 3);
+    }
+    if (p.wish.what === 'town' && p.info.role === 'market' && p.degree <= 2 && p.info.resource === 'timber') p.info.role = 'craft';
+  }
+}
+
+export function specialise(p: Site) {
+  const role = p.info.vocation ?? p.info.role;
+  if (p.wish.what === 'town') {
+    p.wish.form = role === 'seaport' || role === 'riverport' ? 'harbour' :
+      role === 'crossing' && p.info.feature === 'bridge' ? 'bridge' : role === 'caravan' || role === 'pass' ? 'street' :
+      role === 'craft' ? 'grid' : 'market';
+    if (p.info.role === 'capital' || p.info.role === 'frontier' || role === 'citadel') p.wish.walls = 'yes';
+  } else if (p.wish.what === 'village') {
+    p.wish.form = p.info.resource === 'fish' ? 'waterside' : role === 'pass' || role === 'mining' ? 'terraces' :
+      p.degree >= 2 ? 'street' : p.info.resource === 'grain' ? 'green' : 'cluster';
+  }
+}
+
+/** Political influence follows actual supply lines. Unreached islands and
+ * distant hinterlands remain independent. The sea itself is never claimed. */
+export function realmsOf(g: Grid, wish: SketchWish, sites: Site[], land: Land, water: Pick<Water, 'lake' | 'stream'>, travel: Travel): { of: Int16Array; realms: Realm[]; borders: DrawnLine[] } {
   const { nx, ny, step } = g;
   const n = nx * ny;
   const of = new Int16Array(n).fill(-1);
+  const options = society(wish);
   const seats: Site[] = [];
-  // (the greatest first, well apart)
-  for (let gap = Math.max(nx, ny) * 0.32; seats.length < wish.realms && gap > 6; gap *= 0.8) for (const s of sites) if (s.wish.what === 'town' && seats.length < wish.realms && !seats.includes(s) && seats.every((q) => Math.hypot((q.k % nx) - (s.k % nx), Math.floor(q.k / nx) - Math.floor(s.k / nx)) > gap)) seats.push(s);
-  if (seats.length < 2) return { of, realms: [], borders: [] };
-  const { back, d } = spread(g, seats.map((s) => s.k), (k) => (land.level[k] <= 0 ? 2.4 : Math.min(30, stepCost(land, water, k) * (1 + (water.stream[k] > 0.25 ? 1.5 : 0)))), () => false);
-  const order = Array.from(d.keys()).sort((a, b) => d[a] - d[b]);
-  seats.forEach((s, i) => {
-    of[s.k] = i;
-    s.seat = i;
+  if (wish.realms < 2) return { of, realms: [], borders: [] };
+  const power = (p: Site) => (Math.log2(1 + p.info.people) + 3 * p.weight + p.degree) *
+    (0.85 + hash2(p.k, wish.seed + options.politics) * (0.22 + options.history * 0.35));
+  const towns = sites.filter((p) => p.wish.what === 'town' || p.wish.what === 'orda').sort((a, b) => power(b) - power(a));
+  for (let gap = Math.max(wish.w, wish.h) * 0.32; seats.length < wish.realms && gap > step; gap *= 0.72) {
+    for (const t of towns) {
+      if (seats.length >= wish.realms) break;
+      if (seats.every((u) => distance(u.at, t.at) > gap)) seats.push(t);
+    }
+  }
+  if (!seats.length) return { of, realms: [], borders: [] };
+  const heap = new CostHeap();
+  const d = new Float64Array(n).fill(Infinity);
+  const seen = new Uint8Array(n);
+  const reach = Math.max(wish.w, wish.h) / Math.sqrt(seats.length);
+  const limit = reach * (0.4 + options.power * 1.55) * (1.45 - 1.28 * options.frontier);
+  seats.forEach((t, i) => {
+    of[t.k] = i;
+    d[t.k] = -Math.min(0.11 * reach, power(t) * step * 0.36);
+    heap.push(d[t.k], t.k);
+    t.seat = i;
+    t.info.vocation = t.info.role;
+    t.info.role = 'capital';
+    t.info.showAt = 1e7;
   });
-  for (const k of order) if (of[k] < 0 && back[k] >= 0) of[k] = of[back[k]];
+  while (heap.size) {
+    const k = heap.pop();
+    if (seen[k]) continue;
+    seen[k] = 1;
+    const relax = (q: number, metres: number) => {
+      if (seen[q] || land.level[q] <= 0 || water.lake[q]) return;
+      const river = water.stream[q] * 8;
+      const slope = land.ridge[q] * 18;
+      const cost = d[k] + metres * (1 + slope + river) / (1 + travel.road[q] * 0.72);
+      if (cost >= d[q] || cost > limit || (of[q] !== -1 && d[q] < 0 && seats[of[q]].k === q)) return;
+      of[q] = of[k];
+      d[q] = cost;
+      heap.push(cost, q);
+    };
+    adjacent(g, k, (q, metres) => {
+      // Cells that only touch at a corner across a strait are separate islands.
+      if (metres > step) {
+        const a = Math.floor(k / nx) * nx + q % nx;
+        const b = Math.floor(q / nx) * nx + k % nx;
+        if ((land.level[a] <= 0 || water.lake[a]) && (land.level[b] <= 0 || water.lake[b])) return;
+      }
+      relax(q, metres);
+    });
+    for (const q of travel.shipping.get(k) ?? []) relax(q, step * Math.hypot(k % nx - q % nx, Math.floor(k / nx) - Math.floor(q / nx)) * 2);
+  }
   const realms: Realm[] = seats.map((s) => ({ seat: s.k, size: 0 }));
-  for (let k = 0; k < n; k++) if (land.level[k] > 0) realms[of[k]].size++;
+  for (let k = 0; k < n; k++) if (of[k] >= 0) realms[of[k]].size++;
+  for (const site of sites) {
+    const r = of[site.k];
+    if (r < 0) continue;
+    site.info.polity = 'realm-' + seats[r].k;
+    if (site.seat !== undefined || site.wish.what !== 'town') continue;
+    if ([site.k + 1, site.k - 1, site.k + nx, site.k - nx].some((k) => land.level[k] > 0 && !water.lake[k] && of[k] !== r)) {
+      site.info.vocation = site.info.role;
+      site.info.role = 'frontier';
+    }
+  }
   // ---- a border is told once, by the first of the two it parts, and over land only
   const borders: DrawnLine[] = [];
   const f = new Float32Array(n);
@@ -147,10 +152,11 @@ export function realmsOf(g: Grid, wish: SketchWish, sites: Site[], land: Land, w
     for (const ring of ringsOf(g, smoothed(g, f, 4), 4)) {
       const keep = ring.map(([x, y]) => {
         const [i, j] = [Math.round(x / step), Math.round(y / step)];
-        if (i < 1 || j < 1 || i >= nx - 1 || j >= ny - 1 || land.level[j * nx + i] <= 0) return false;
+        if (i < 1 || j < 1 || i >= nx - 1 || j >= ny - 1 || land.level[j * nx + i] <= 0 || water.lake[j * nx + i]) return false;
         for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) {
-          const q = of[Math.max(0, Math.min(ny - 1, j + b)) * nx + Math.max(0, Math.min(nx - 1, i + a))];
-          if (q !== r) return q > r;
+          const k = Math.max(0, Math.min(ny - 1, j + b)) * nx + Math.max(0, Math.min(nx - 1, i + a));
+          if (of[k] === r || land.level[k] <= 0 || water.lake[k]) continue;
+          if (of[k] > r || of[k] < 0) return true;
         }
         return false;
       });
@@ -173,4 +179,4 @@ export function realmsOf(g: Grid, wish: SketchWish, sites: Site[], land: Land, w
   return { of, realms, borders };
 }
 
-const line = (i: number, pts: Pt[], step: number, closed: boolean): DrawnLine => ({ id: `o${i}`, kind: 'border', pts, width: step * 0.9, wind: 0.15, ...(closed ? { closed } : {}) });
+const line = (i: number, pts: Pt[], step: number, closed: boolean): DrawnLine => ({ id: `o${i}`, kind: 'border', generated: 'realm', pts, width: Math.min(220, step * 0.28), wind: 0.15, ...(closed ? { closed } : {}) });

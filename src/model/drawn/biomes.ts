@@ -141,7 +141,7 @@ export const biomeOf = (doc: Pick<DrawnDoc, 'biomes'>, id: string): DrawnBiome |
 export const SOFTNESS: Record<DrawnBiome['edge'], number> = { soft: 0.42, ragged: 0.2, crisp: 0.04 };
 
 /** What stands on a ground and is no plant. */
-const ROCKS = new Set(['rock', 'rock-dark', 'crag', 'crag-basalt', 'stack', 'dune', 'geyser', 'crystal', 'crystal-rose']);
+const ROCKS = new Set(['rock', 'rock-dark', 'crag', 'crag-basalt', 'stack', 'dune', 'geyser', 'crystal', 'crystal-rose', 'mesa', 'rock-arch', 'glacier', 'cave', 'canyon', 'sinkhole', 'ice-spire', 'floating-island']);
 
 /** Which biome of a world's map (core/planet.ts) a drawn one is nearest to: what the planner of settlements asks. */
 export function worldBiome(b: DrawnBiome | undefined): string {

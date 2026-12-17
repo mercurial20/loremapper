@@ -27,6 +27,7 @@ export interface Over {
 /** The drawing a place is from afar. */
 export function symbolOf(p: Pick<DrawnPlace, 'what' | 'size' | 'symbol'>): string {
   if (p.symbol) return p.symbol;
+  if (p.what === 'aul' || p.what === 'orda') return 'nomad-camp';
   if (p.what === 'town') return p.size === 'town' ? 'town' : 'capital';
   return p.what;
 }
@@ -35,7 +36,7 @@ export function symbolOf(p: Pick<DrawnPlace, 'what' | 'size' | 'symbol'>): strin
 const SIGN: Record<string, number> = { capital: 54, town: 42, castle: 46, village: 30, farm: 26, port: 38, monastery: 38, fort: 34, camp: 26 };
 export const signHeight = (p: Pick<DrawnPlace, 'what' | 'size' | 'symbol'>) => SIGN[symbolOf(p)] ?? 36;
 
-const RANK = (p: DrawnPlace) => (p.what === 'town' ? (p.size === 'metropolis' ? 5 : p.size === 'city' ? 4 : 3) : p.what === 'castle' ? 3 : p.what === 'village' ? 1 : 2);
+const RANK = (p: DrawnPlace) => (p.settlement?.role === 'capital' ? 5 : p.what === 'town' ? (p.size === 'metropolis' ? 5 : p.size === 'city' ? 4 : 3) : p.what === 'castle' ? 3 : p.what === 'village' ? 1 : 2);
 
 const family = (f: keyof typeof FONT_STACK) => FONT_STACK[f].map((s) => (s.includes(' ') ? `"${s}"` : s)).join(',');
 const LOOKS: Record<LabelLook, { font: (px: number) => string; caps: boolean; gap: number }> = {
@@ -120,7 +121,9 @@ export function paintNames(o: Over, doc: DrawnDoc, art: Art, style: DrawnStyle, 
   const { ctx, u, mpp } = o;
   const seen = (x: number, y: number, r: number) => x > -r && y > -r && x < o.w + r && y < o.h + r;
   const taken: [number, number, number, number][] = [];
-  const places = Object.values(doc.places).sort((a, b) => a.y + a.h / 2 - (b.y + b.h / 2));
+  const places = Object.values(doc.places)
+    .filter((p) => !p.settlement || p.mark || mpp * u <= p.settlement.showAt)
+    .sort((a, b) => RANK(b) - RANK(a) || a.y + a.h / 2 - (b.y + b.h / 2));
   /** `y`: the middle of its letters; `full`: the settlement fills the view, and needs no name in it. */
   const names: { p: DrawnPlace; x: number; y: number; full: boolean }[] = [];
   const s = style.label.place;
@@ -132,6 +135,8 @@ export function paintNames(o: Over, doc: DrawnDoc, art: Art, style: DrawnStyle, 
     const high = (b.y1 - b.y0) / mpp;
     if (!seen(x, y, high + 200 * u)) continue;
     const mark = markOf(doc, p);
+    if (p.settlement && !p.mark && mpp * u > 20 && taken.some(([x0, y0, x1, y1]) =>
+      x > x0 - 5 * u && x < x1 + 5 * u && y > y0 - 5 * u && y < y1 + 5 * u)) continue;
     const share = signShare(p, 1 / mpp / u, mark);
     // (come nearer it is its own shape, and its name stands over it until that fills the view)
     const over = (b.y0 - o.y0) / mpp - 10 * u;
@@ -159,12 +164,58 @@ export function paintNames(o: Over, doc: DrawnDoc, art: Art, style: DrawnStyle, 
     }
     names.push({ p, x, y: over + (under - over) * share, full: share < 0.5 && high > o.h * 1.1 });
   }
+  // A ferry has a navigable gap instead of a bridge deck. Mark the passage
+  // while the route is visible, leaving the road and settlements legible.
+  if (doc.view.roads && mpp * u <= 55) for (const l of Object.values(doc.lines)) {
+    if (l.kind !== 'route' || !l.crossing || l.pts.length < 2) continue;
+    const [a, b] = l.pts;
+    const x = ((a[0] + b[0]) / 2 - o.x0) / mpp, y = ((a[1] + b[1]) / 2 - o.y0) / mpp;
+    if (!seen(x, y, 12 * u) || taken.some(([x0, y0, x1, y1]) => x > x0 - 8 * u && x < x1 + 8 * u && y > y0 - 8 * u && y < y1 + 8 * u)) continue;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(u, u);
+    ctx.strokeStyle = style.ink;
+    ctx.fillStyle = s.halo;
+    ctx.lineWidth = 1.3;
+    if (l.crossing === 'ford') {
+      ctx.rotate(Math.atan2(b[1] - a[1], b[0] - a[0]));
+      for (const d of [-5, 0, 5]) {
+        ctx.beginPath();
+        ctx.arc(d, 0, 1.7, 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.stroke();
+      }
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(-7, -1);
+      ctx.lineTo(7, -1);
+      ctx.lineTo(4, 3);
+      ctx.lineTo(-4, 3);
+      ctx.closePath();
+      if (l.crossing === 'ferry') ctx.rect(-3, -5, 6, 4);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+    taken.push([x - 8 * u, y - 6 * u, x + 8 * u, y + 5 * u]);
+  }
   if (!doc.view.labels) return;
-  for (const id in doc.labels) {
-    const l = doc.labels[id];
+  const realms: typeof taken = [];
+  const labels = Object.values(doc.labels).sort((a, b) => Number(!!b.polity) - Number(!!a.polity));
+  for (const l of labels) {
     const px = l.size / mpp;
     const a = labelAlpha(px / u);
     if (a <= 0 || !l.text || !seen((l.x - o.x0) / mpp, (l.y - o.y0) / mpp, px * l.text.length)) continue;
+    if (l.original === l.text) {
+      const { w, h } = labelSize(ctx, l);
+      const cx = (l.x - o.x0) / mpp, cy = (l.y - o.y0) / mpp;
+      const dx = (Math.abs(Math.cos(l.rot)) * w + Math.abs(Math.sin(l.rot)) * h) / (2 * mpp);
+      const dy = (Math.abs(Math.sin(l.rot)) * w + Math.abs(Math.cos(l.rot)) * h) / (2 * mpp);
+      if (realms.some(([x0, y0, x1, y1]) => cx + dx > x0 && cx - dx < x1 && cy + dy > y0 && cy - dy < y1)) continue;
+      const box: (typeof taken)[number] = [cx - dx, cy - dy, cx + dx, cy + dy];
+      if (l.polity) realms.push(box);
+      taken.push(box);
+    }
     label(o, l, style, a);
   }
   names.sort((a, b) => RANK(b.p) - RANK(a.p));

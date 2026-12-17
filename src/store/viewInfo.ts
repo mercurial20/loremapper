@@ -1,3 +1,4 @@
+import { CACHE_SIZES, DEFAULT_CACHE, detailCache } from '../terrain/detailCache';
 import { create } from 'zustand';
 
 /** Camera readout for the status bar & scale bar (updated at most once a frame). */
@@ -36,8 +37,10 @@ export interface DrawProbes {
   coverSet: 'gouache' | 'ink';
   /** The rivers' current runs: close up, the strokes of the current are carried downstream (the map is then drawn again and again while a river is in view). */
   waterFlow: boolean;
+  cacheMiB: number;
 }
 /** Where the two of them a person chooses are kept between sessions (the close-up look and the rivers' current: see the Display panel). */
+const CACHE_KEY = 'loremapper.detailCacheMiB';
 const LOOK_KEY = 'loremapper.closeUpLook';
 const FLOW_KEY = 'loremapper.riverCurrent';
 const kept = (key: string): string | null => {
@@ -47,9 +50,13 @@ const kept = (key: string): string | null => {
     return null;
   }
 };
-export const useDrawProbes = create<DrawProbes>(() => ({ coverRelief: true, coverDetail: true, coverSet: kept(LOOK_KEY) === 'ink' ? 'ink' : 'gouache', waterFlow: kept(FLOW_KEY) !== 'off' }));
+const cacheMiB = CACHE_SIZES.find((size) => size === Number(kept(CACHE_KEY))) ?? DEFAULT_CACHE;
+detailCache.resize(cacheMiB * 1024 ** 2);
+export const useDrawProbes = create<DrawProbes>(() => ({ cacheMiB, coverRelief: true, coverDetail: true, coverSet: kept(LOOK_KEY) === 'ink' ? 'ink' : 'gouache', waterFlow: kept(FLOW_KEY) !== 'off' }));
 useDrawProbes.subscribe((s, was) => {
+  if (s.cacheMiB !== was.cacheMiB) detailCache.resize(s.cacheMiB * 1024 ** 2);
   try {
+    if (s.cacheMiB !== was.cacheMiB) localStorage.setItem(CACHE_KEY, String(s.cacheMiB));
     if (s.coverSet !== was.coverSet) localStorage.setItem(LOOK_KEY, s.coverSet);
     if (s.waterFlow !== was.waterFlow) localStorage.setItem(FLOW_KEY, s.waterFlow ? 'on' : 'off');
   } catch {

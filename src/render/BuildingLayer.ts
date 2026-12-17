@@ -3,6 +3,7 @@ import { buildingsOf, type Building, type Scale } from '../model/buildings';
 import type { DetailArea } from '../model/types';
 import { plotsOf, type Plot } from '../model/plots';
 import { buildingMeshes, massMeshes, outlineMesh, plotMeshes, type ColourMesh } from './buildingGeometry';
+import { BLOCK_M } from './buildingDetails';
 import { buildingsOfPieces, changedPieces, PIECE_M, type PieceGrid } from './buildingPieces';
 import type { WorldLayer } from './MapRenderer';
 import { boxInView, boxOf, type Box, type ViewRect } from './vectorGeometry';
@@ -32,7 +33,8 @@ void main() {
 const FRAGMENT = /* glsl */ `#version 300 es
 precision highp float;
 in vec4 vColor;
-// metres along the eaves and down the slope, and the roofing's pattern (0: none); on a plot: metres
+// metres along the eaves and down the slope, and the roofing's pattern (0: none, -1 and -2:
+// stone and brick paving in local plan coordinates). On a plot: metres
 // from its corner along it and across, and what it is (6 a kitchen garden, 7 an orchard, 8 a pen,
 // 10 the green, 11 to 16 a strip of the common fields by its crop, 17 a woodyard, 18 an apiary,
 // 19 drying racks, 20 a paddock, 21 a jetty, 22 a market square, 23 a town house's yard, 24 a churchyard,
@@ -352,6 +354,24 @@ vec4 plotGround(vec2 p, vec2 size, float kind, vec3 base, float seed, float mpp)
   return vec4(col, cover);
 }
 
+// Paving on a wall walk. Measure the pixel footprint before staggering the courses:
+// the jump of half a block at a joint must not be counted towards it.
+float paving(vec2 p, bool brick) {
+  vec2 block = brick ? vec2(${BLOCK_M.brick.join(', ')}) : vec2(${BLOCK_M.stone.join(', ')});
+  float pixel = max(length(dFdx(p)), length(dFdy(p)));
+  float near = 1.0 - smoothstep(0.15, 0.55, pixel / block.y);
+  if (near <= 0.0) return 1.0;
+  vec2 q = p / block;
+  float row = floor(q.y);
+  q.x += 0.5 * mod(row, 2.0) + (brick ? 0.0 : 0.32 * hash(vec2(row, 13.0)));
+  vec2 d = (0.5 - abs(fract(q) - 0.5)) * block;
+  float edge = min(d.x, d.y);
+  float seam = 1.0 - smoothstep(0.006, 0.022 + pixel, edge);
+  float lip = 1.0 - smoothstep(0.02, 0.065 + pixel, edge);
+  float stone = 0.9 + 0.20 * hash(floor(q));
+  return mix(1.0, stone + 0.11 * lip - 0.4 * seam, near);
+}
+
 void main() {
   vec3 rgb = vColor.rgb;
   float a = vColor.a * uAlpha;
@@ -360,6 +380,8 @@ void main() {
     vec4 g = plotGround(p, vExt.xy, vPat.z, rgb, vExt.z, max(length(dFdx(p)), length(dFdy(p))));
     rgb = g.rgb;
     a *= g.a;
+  } else if (vPat.z < -0.5) {
+    rgb *= paving(vPat.xy, vPat.z < -1.5);
   } else if (vPat.z > 0.5) {
     // a roofing close up: courses of tile or slate, streaks of thatch, boards of shingle, tufts of turf
     vec2 p = vPat.xy;

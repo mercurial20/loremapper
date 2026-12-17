@@ -1,6 +1,8 @@
+import { roofPanels, sweptRoof } from './regionalRoofs';
 import { planOf, type Plot, type PlotUse } from '../model/plots';
-import { COVER_TONES, ROOF_PITCH, corners, eavesM, isFence, isFenceGate, onFigure, outline, partsOf, roofFaces, roofRiseM, toWorld, type Building, type RoofCover, type Scale } from '../model/buildings';
+import { COVER_TONES, ROOF_PITCH, corners, eavesM, isFence, isFenceGate, isWall, isWallJoint, onFigure, outline, partsOf, roofFaces, roofRiseM, toWorld, type Building, type RoofCover, type Scale } from '../model/buildings';
 import { fan, tintOf, type ColourMesh } from './colourMesh';
+import { details, specialBuilding, type Material, type Point } from './buildingDetails';
 import { fenceMesh } from './fenceGeometry';
 
 export type { ColourMesh } from './colourMesh';
@@ -47,6 +49,17 @@ const COVER: Record<RoofCover, [number, number, number][]> = {
 };
 /** The pattern each roofing is drawn with close up (see the fragment shader of BuildingLayer): courses of tile, streaks of thatch, and so on; cloth has none. */
 export const PATTERN: Record<RoofCover, number> = { tile: 1, thatch: 2, slate: 3, shingle: 4, turf: 5, canvas: 0, clay: 0, plaster: 0, glaze: 0, felt: 0 };
+
+/** Kept below zero so the shader can distinguish paving from roofing and plots. */
+export const PAVING = { stone: -1, brick: -2 } as const;
+
+function paving(whole: Building, part: Building) {
+  if (part.roof !== 'flat') return 0;
+  if (whole.kind === 'wall-brick') return PAVING.brick;
+  if (whole.kind === 'wall' || whole.kind === 'wall-buttress') return PAVING.stone;
+  if ((isWallJoint(whole) || whole.kind === 'castle') && part.cover === 'slate') return PAVING.stone;
+  return 0;
+}
 
 /** The convex hull of points, round it. */
 function hull(pts: [number, number][]): [number, number][] {
@@ -181,6 +194,31 @@ function unwhole(roofs: ColourMesh, shadows: ColourMesh, whole: Building, b: Bui
   }
 }
 
+function fittings(mesh: ColourMesh, b: Building, s: Scale, tint: number) {
+  const at = ([x, y]: Point) => toWorld(b, s, x * b.w, y * b.d);
+  const colour = (mat: Material, k: number): [number, number, number, number] => {
+    const c = mat === 'ink' ? [0.2, 0.15, 0.11] : mat === 'stone' ? [0.74, 0.69, 0.6] : mat === 'water' ? [0.32, 0.65, 0.74] : mat === 'light' ? [1, 0.95, 0.75] : COVER[mat][(b.tone ?? 0) % COVER_TONES];
+    return [Math.min(1, c[0] * tint * k), Math.min(1, c[1] * tint * k), Math.min(1, c[2] * tint * k), 1];
+  };
+  details(b, {
+    plan: true,
+    face: (pts, mat, light = 1, finish) => {
+      const pat = finish === 'paving' ? pts.map(([x, y]): [number, number, number] => [x * b.w, y * b.d, PAVING.stone]) : undefined;
+      fan(mesh, pts.map(at), colour(mat, light), pat);
+    },
+    beam: (a, c, width, mat) => {
+      const x = (c[0] - a[0]) * b.w;
+      const y = (c[1] - a[1]) * b.d;
+      const length = Math.hypot(x, y);
+      if (length < 1e-6) return;
+      const dx = (-y * width) / (2 * length * b.w);
+      const dy = (x * width) / (2 * length * b.d);
+      const edge = (p: Point, side: number) => at([p[0] + side * dx, p[1] + side * dy, 0]);
+      fan(mesh, [edge(a, 1), edge(c, 1), edge(c, -1), edge(a, -1)], colour(mat, 1));
+    },
+  });
+}
+
 /** The roofs of buildings, and their shadows (drawn under all the roofs), as meshes. `scale`: metres to a cell where a building stands. */
 export function buildingMeshes(buildings: Iterable<Building>, scale: (b: Building) => Scale): { roofs: ColourMesh; shadows: ColourMesh } {
   const roofs: ColourMesh = { pos: [], col: [], idx: [], pat: [] };
@@ -193,12 +231,19 @@ export function buildingMeshes(buildings: Iterable<Building>, scale: (b: Buildin
     if (isFence(whole)) continue;
     const s = scale(whole);
     const tint = 0.95 + 0.1 * tintOf(whole.id);
+    if (specialBuilding(whole)) {
+      for (const p of partsOf(whole, s)) fan(shadows, shadowOf(p, s), [0, 0, 0, SHADOW_ALPHA]);
+      fittings(roofs, whole, s, tint);
+      continue;
+    }
     // (a building of several parts: the lower parts first, so a tower stands over a nave)
     for (const b of partsOf(whole, s).sort((a, c) => a.storeys - c.storeys)) {
       // (a part may be roofed with something of its own: a dome of glazed tile over a hall of clay)
       const base = COVER[b.cover][(b.tone ?? 0) % COVER_TONES];
       const rgb = (k: number): [number, number, number, number] => [Math.min(1, base[0] * tint * k), Math.min(1, base[1] * tint * k), Math.min(1, base[2] * tint * k), 1];
-      const pattern = PATTERN[b.cover];
+      const walk = paving(whole, b);
+      const pattern = walk || PATTERN[b.cover];
+      const paved = ([u, v]: [number, number]): [number, number, number] => [u, v, walk];
       // (one being built, or a ruin: its walls and what is within them, no roof)
       if (whole.state) {
         unwhole(roofs, shadows, whole, b, s, tint);
@@ -234,9 +279,19 @@ export function buildingMeshes(buildings: Iterable<Building>, scale: (b: Buildin
           const len = Math.hypot(1, pitch);
           const normal: [number, number, number] = [(Math.cos(mid) * pitch) / len, (Math.sin(mid) * pitch) / len, 1 / len];
           const r = Math.min(b.w, b.d) / 2;
-          fan(roofs, [toWorld(b, s, 0, 0), toWorld(b, s, ...p), toWorld(b, s, ...q)], rgb(faceLight(normal, b.rot)), [[(k + 0.5) * 0.9, 0, pattern], [k * 0.9, r, pattern], [(k + 1) * 0.9, r, pattern]]);
+          fan(roofs, [toWorld(b, s, 0, 0), toWorld(b, s, ...p), toWorld(b, s, ...q)], rgb(faceLight(normal, b.rot)), walk ? [paved([0, 0]), paved(p), paved(q)] : [[(k + 0.5) * 0.9, 0, pattern], [k * 0.9, r, pattern], [(k + 1) * 0.9, r, pattern]]);
         }
-        if (b.roof === 'flat') fan(roofs, ring.map(([u, v]) => toWorld(b, s, u * 0.78, v * 0.78)), rgb(faceLight([0, 0, 1], b.rot) * 0.9));
+        if (b.roof === 'flat') {
+          const inner = ring.map(([u, v]): [number, number] => [u * 0.78, v * 0.78]);
+          fan(roofs, inner.map(([u, v]) => toWorld(b, s, u, v)), rgb(faceLight([0, 0, 1], b.rot) * 0.9), walk ? inner.map(paved) : undefined);
+        }
+        continue;
+      }
+      if (sweptRoof(whole.kind, b.roof)) {
+        for (const panel of roofPanels(whole.kind, b.w, b.d, b.rot, b.storeys)) {
+          fan(roofs, panel.points.map(([u, v]) => at(u, v)), rgb(panel.trim ? 0.48 : panel.light),
+            panel.points.map(([u, v]) => [u, v, pattern || PATTERN.slate]));
+        }
         continue;
       }
       for (const f of roofFaces(b)) {
@@ -248,16 +303,17 @@ export function buildingMeshes(buildings: Iterable<Building>, scale: (b: Buildin
       if (b.roof === 'flat') {
         const iw = Math.max(0.3, b.w / 2 - 0.6);
         const id = Math.max(0.3, b.d / 2 - 0.6);
-        fan(roofs, [at(-iw, -id), at(iw, -id), at(iw, id), at(-iw, id)], rgb(faceLight([0, 0, 1], b.rot) * 0.9));
+        const inner: [number, number][] = [[-iw, -id], [iw, -id], [iw, id], [-iw, id]];
+        fan(roofs, inner.map(([u, v]) => at(u, v)), rgb(faceLight([0, 0, 1], b.rot) * 0.9), walk ? inner.map(paved) : undefined);
       }
     }
+    fittings(roofs, whole, s, tint);
   }
   return { roofs, shadows };
 }
 
 /** How far about a building its mass is drawn from afar, metres: houses in a row run together into the street's line, a town into its shape. */
 const MASS_PAD_M = 5;
-const WALL_KINDS: ReadonlySet<string> = new Set(['wall', 'tower', 'roundtower', 'gatehouse', 'castle']);
 
 /**
  * The buildings as they are seen from afar, where a roof is under a pixel: each its plan and a
@@ -271,7 +327,7 @@ export function massMeshes(buildings: Iterable<Building>, scale: (b: Building) =
     // (a fence is too thin to be seen from there)
     if (isFence(b)) continue;
     const s = scale(b);
-    const wall = WALL_KINDS.has(b.kind ?? '');
+    const wall = isWall(b) || isWallJoint(b) || b.kind === 'castle';
     const base = COVER[b.cover][(b.tone ?? 0) % COVER_TONES];
     // (one being built is seen from afar as its new timber, a ruin as its grey stone, and a ruin as less than its plan)
     const rgba: [number, number, number, number] = wall ? [0.34, 0.33, 0.33, 1] : b.state === 'site' ? [0.66, 0.58, 0.44, 1] : b.state === 'ruin' ? [0.47, 0.47, 0.42, 1] : [base[0] * 0.62 + 0.14, base[1] * 0.62 + 0.11, base[2] * 0.62 + 0.09, 1];

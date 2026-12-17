@@ -1,4 +1,4 @@
-import { COVER_TONES, kindOf, type Building, type RoofCover, type Scale } from './buildings';
+import { COVER_TONES, isGatehouse, WALL_KINDS, kindOf, type Building, type RoofCover, type Scale } from './buildings';
 import { flooded, inWater, Near, nearestOnRoad, onRoad, overlaps, pointAlong, refusal, roadLength, rowAlong, runOf, type RoadLine } from './buildingRules';
 import { economyOf, MIXED, pick } from './economy';
 import { planOf, type Plot, type PlotUse } from './plots';
@@ -40,8 +40,9 @@ import { layOut, lineOf, slopeAt, thin, type PlannedStreet, type VillageEnv } fr
  */
 export type SteadKind = 'farm' | 'fort' | 'castle' | 'monastery' | 'camp';
 /** What can be generated in a place: a village, a town, or what stands alone. */
-export type SettlementKind = 'village' | 'town' | SteadKind;
-export const isStead = (what: SettlementKind): what is SteadKind => what !== 'village' && what !== 'town';
+export type SettlementKind = 'village' | 'town' | 'aul' | 'orda' | SteadKind;
+export const isEncampment = (what: string): what is 'aul' | 'orda' => what === 'aul' || what === 'orda';
+export const isStead = (what: SettlementKind): what is SteadKind => what !== 'village' && what !== 'town' && !isEncampment(what);
 
 /** One of them planned about a point (see the file's head). Null: there is no room for it there. */
 export function planStead(kind: SteadKind, env: VillageEnv): VillagePlan | null {
@@ -64,13 +65,14 @@ export function steadOf(buildings: Building[]): { kind: SteadKind; x: number; y:
       ? ['monastery', ['monastery']]
       : has('castle') && n < 70
         ? ['castle', ['castle']]
-        : has('gatehouse') && has('barracks') && n < 80
-          ? ['fort', ['wall']]
+        : buildings.some(isGatehouse) && has('barracks') && n < 80
+          ? ['fort', WALL_KINDS]
           : n <= 12 && !['church', 'mosque', 'masjid', 'temple'].some(has) && (has('farmhouse') || (has('longhouse') && has('byre')))
             ? ['farm', ['farmhouse', 'longhouse']]
             : null;
   if (!found) return null;
   const about = buildings.filter((b) => found[1].includes(b.kind ?? ''));
+  if (!about.length) return null;
   return { kind: found[0], x: about.reduce((sum, b) => sum + b.x, 0) / about.length, y: about.reduce((sum, b) => sum + b.y, 0) / about.length };
 }
 

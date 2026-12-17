@@ -27,9 +27,30 @@ function cloudflareAnalytics(token = process.env.CF_BEACON_TOKEN?.trim()): Plugi
   }
 }
 
+// The distributed pack still has individual files. Send the SVGs together on
+// first open, so a static host need not serve hundreds of small requests.
+function drawnSheet(): Plugin {
+  return {
+    name: 'drawn-sheet',
+    apply: 'build',
+    buildStart() {
+      const dir = new URL('./public/drawn/chronicle/', import.meta.url)
+      const list: { roles: Record<string, { files: string[] }> } = JSON.parse(readFileSync(new URL('pack.json', dir), 'utf8'))
+      const sheet: Record<string, string> = {}
+      for (const { files } of Object.values(list.roles)) {
+        for (const file of files) {
+          if (file.endsWith('.svg')) sheet[file] = readFileSync(new URL(file, dir), 'utf8')
+        }
+      }
+      this.emitFile({ type: 'asset', fileName: 'drawn/chronicle/drawings.json', source: JSON.stringify(sheet) })
+      this.addWatchFile(new URL('pack.json', dir).pathname)
+    },
+  }
+}
+
 export default defineConfig({
   base,
-  plugins: [react(), cloudflareAnalytics()],
+  plugins: [react(), cloudflareAnalytics(), drawnSheet()],
   define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   worker: { format: 'es' },
   build: {

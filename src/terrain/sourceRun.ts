@@ -39,8 +39,10 @@ export function targetSinuosity(slope: number): number {
   return knots.at(-1)![1];
 }
 
-/** Legacy sources keep the dip depth they were made with. */
-const CARVE = 4;
+/** With cutting switched off a sill is a dam, even on a broad, flat valley floor. */
+export function sourceCarve(s: Pick<WaterSource, 'cuts' | 'catchment'>) {
+  return !s.cuts ? 0 : s.catchment ? carvingDepth : 4;
+}
 /** Cells beyond another river's banks within which the courses join. */
 const JOIN = 2;
 
@@ -403,7 +405,7 @@ function make(model: TerrainModel, s: WaterSource, paths: Record<string, PathFea
   const catchment = s.catchment ? options.catchment : undefined;
   const runoff = catchment ? collectRunoff(catchment, s.aridity) : undefined;
   options.progress?.('water', 0);
-  const res = simulateSource(model, { at: s.at, q: s.q, aridity: sourceAridity(model, s), seepage: 0, carve: s.catchment ? carvingDepth : CARVE, runoff, keepWaterFrom: s.keepWaterFrom, seed, marsh: marshOf(model) }, joinRiver);
+  const res = simulateSource(model, { at: s.at, q: s.q, aridity: sourceAridity(model, s), seepage: 0, carve: sourceCarve(s), runoff, keepWaterFrom: s.keepWaterFrom, seed, marsh: marshOf(model) }, joinRiver);
   const lakes: number[] = [];
   for (const l of res.lakes) {
     const c = setLake(model, l.cells, l.level);
@@ -467,6 +469,7 @@ function make(model: TerrainModel, s: WaterSource, paths: Record<string, PathFea
       outlet: r.join ? { kind: 'path', id: r.join.id, t: r.join.t } : r.to === 'water' ? { kind: 'water' } : undefined,
       source: s.id,
       flow,
+      widenBelowTributaries: s.widthM === null,
       name: paths[id]?.name ?? '',
       hidden: false,
       locked: false,
@@ -547,6 +550,16 @@ export function runSources(model: TerrainModel, before: Water, next: Record<stri
   for (const id of todo) unmake(model, before.sources[id] ?? sources[id], paths, changes);
   // then they run again, each joining the rivers that are there
   for (const id of todo) sources[id] = make(model, sources[id], paths, changes, options);
+  // Rerouting changes the bed and the discharge, not the cartographer's labels and display choices.
+  for (const p of Object.values(paths)) {
+    const old = before.paths[p.id];
+    if (!p.source || !old || p === old || p.source !== old.source) continue;
+    paths[p.id] = {
+      ...p, name: old.name, nameAt: old.nameAt, nameGroup: old.nameGroup, nameStyle: old.nameStyle,
+      showName: old.showName, locked: old.locked, secret: old.secret, hidden: old.hidden,
+      widenBelowTributaries: old.widenBelowTributaries,
+    };
+  }
   const after: Water = { paths, sources };
   return { before, after, changes };
 }

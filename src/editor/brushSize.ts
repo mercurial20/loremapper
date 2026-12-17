@@ -33,7 +33,7 @@ export function brushLimits(group: BrushGroup): { min: number; max: number } {
   // (such a place lies on the world's lattice, a cell of about a metre: see model/areas.ts)
   if (world && geo === world && placeBrush(group)) {
     const y = editor.renderer?.camera.y ?? editor.model!.H / 2;
-    r.min = Math.min(r.min, brushLeast(worldCellKm(world, y) / latticeAt(world, y), group));
+    r.min = Math.min(r.min, brushLeast(worldCellKm(world, y) / latticeAt(world, y), group === 'water' ? 'terrain' : group));
   }
   const cam = editor.renderer?.camera;
   if (!world || !cam || cam.viewW <= 1) return r;
@@ -45,12 +45,12 @@ export function brushLimits(group: BrushGroup): { min: number; max: number } {
 }
 
 /** The brushes that paint in a detail place when they are finer than the world's grid holds: relief, biomes, the Eraser. */
-export const placeBrush = (group: BrushGroup | null): boolean => group === 'terrain' || group === 'paint' || group === 'erase';
+export const placeBrush = (group: BrushGroup | null): boolean => group === 'terrain' || group === 'paint' || group === 'erase' || (group === 'water' && useEditor.getState().tool === 'lake');
 
 /** Whether a brush of this size is finer than the world's own grid holds: its stroke is a detail place's. */
 export function finerThanWorld(group: BrushGroup, radiusKm: number): boolean {
   const world = editor.model?.geo;
-  return !!world && placeBrush(group) && radiusKm < brushRange(world, group).min * (1 - 1e-9);
+  return !!world && placeBrush(group) && radiusKm < brushRange(world, group === 'water' ? 'terrain' : group).min * (1 - 1e-9);
 }
 
 /** A brush size kept within what may be had now. */

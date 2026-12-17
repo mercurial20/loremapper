@@ -87,7 +87,7 @@ export function paintBuilt(win: Window, needs: PaintNeeds): OffscreenCanvas | nu
   }
   roads(ctx, broad, px, py, style, u, paving, perM > 2 ? pattern(ctx, art.textures.get('track'), win) : null, pavingShown(perM), mpp);
   if (perM >= PLOTS_FROM) for (const p of places) plots(ctx, p, true, win, style, wide, art, standing, paving);
-  for (const s of broad) for (const b of s.bridges) drawBridge(ctx, b, !!s.line.paved, { px, py, ppm: 1 / mpp, u, style });
+  for (const s of broad) for (const b of s.bridges) drawBridge(ctx, b, !!s.line.paved, { px, py, ppm: 1 / mpp, u, style }, s.line.crossing);
 
   // ---- what stands
   const hv: HouseView = { x0, y0, ppm: 1 / mpp, u, rise: 0.25 + 0.75 * doc.view.tilt, style };
@@ -101,7 +101,7 @@ export function paintBuilt(win: Window, needs: PaintNeeds): OffscreenCanvas | nu
         standFence(ctx, b, win, style, standing);
         continue;
       }
-      const r = Math.max(b.w, b.d) / 2;
+      const r = b.kind === 'windmill' || b.kind === 'crane' ? b.w * 1.15 : Math.hypot(b.w, b.d) / 2;
       const up = tallM(b, hv.rise);
       if (b.x + r + up < box.x0 || b.x - r > box.x1 || b.y + r + 3 < box.y0 || b.y - r - up > box.y1) continue;
       const front = Math.abs(Math.sin(b.rot)) * b.w * 0.5 + Math.abs(Math.cos(b.rot)) * b.d * 0.5;

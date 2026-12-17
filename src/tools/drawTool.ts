@@ -2,6 +2,7 @@ import { track } from '../analytics';
 import { simplifyPath, uid } from '../core/math';
 import { addFeature, addFeatures } from '../editor/commands';
 import { addRoad } from '../editor/fieldRoads';
+import { areaLands } from '../editor/areaLands';
 import { editor } from '../editor/Editor';
 import { addCrestLine, snapToCrest } from '../editor/ranges';
 import { fillAt } from '../editor/regions';
@@ -364,7 +365,14 @@ export function drawTool(s: Session, source: SourceTool) {
       // goes on as a second river flowing out of it
       // (drawn by clicks, it finds its way down the land between them)
       const model = editor.model!;
-      const course = tool === 'river' && st.riverFollow ? routeRiverThrough({ w: model.W, h: model.H, seaLevel: model.seaLevel, heightAt: (x, y) => model.landHeightAt(x, y) }, pts) : pts;
+      const follow = tool === 'river' && st.riverFollow && !st.riverCarve;
+      const cellM = geo.kmPerCellY * 1000;
+      const heightAt = (x: number, y: number) => {
+        const land = areaLands.closeAt(x, y);
+        if (land && land.holds(x, y)) return land.model.drawnHeightAt(...land.toArea(x, y));
+        return model.drawnHeightAt(x, y);
+      };
+      const course = follow ? routeRiverThrough({ w: model.W, h: model.H, seaLevel: model.seaLevel, heightAt }, pts, cellM) : pts;
       const snapped: SnappedRiver = tool === 'river' ? snapRiver(model, useDoc.getState().doc.paths, course, riverSnapRadius(zoom)) : { points: pts };
       s.overlay().set({ snap: null });
       // a width on the map, the same whatever the zoom it is drawn at; a tributary starts narrower
@@ -388,7 +396,7 @@ export function drawTool(s: Session, source: SourceTool) {
         points: r.points,
         ...(r.outlet ? { outlet: r.outlet } : {}),
         width: tool === 'river' ? widthFor(r) : st.pathDefaults.road.share * mapSpan(editor.model!.W, editor.model!.H),
-        ...(tool === 'river' ? { physicalWidth: true } : {}),
+        ...(tool === 'river' ? { physicalWidth: true, followLand: follow } : {}),
         color: def.color,
         style: tool === 'road' ? st.pathDefaults.road.style : 'solid',
         taper: tool === 'river' ? st.pathDefaults.river.taper : false,

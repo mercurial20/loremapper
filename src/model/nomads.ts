@@ -1,10 +1,10 @@
 import { runOf } from './buildingRules';
-import { COVER_TONES } from './buildings';
+import { COVER_TONES, isWall } from './buildings';
 import type { Economy } from './economy';
 import { workOf } from './steads';
-import { kindIn } from './styles';
+import { kindIn, styleOf } from './styles';
 import type { VillagePlan } from './village';
-import type { VillageEnv } from './villageStreets';
+import { CAMP_DEFAULTS, lineOf, type VillageEnv } from './villageStreets';
 
 /*
  * A herding people's camp: felt tents and no streets, no fields, nothing that cannot be struck
@@ -40,6 +40,10 @@ const OPEN = 0.5;
 export function planNomads(env: VillageEnv, great: boolean): VillagePlan | null {
   const rnd = runOf(env.seed + '-nomads');
   const w = workOf(env, rnd);
+  const { density, pens, market } = env.camp ?? CAMP_DEFAULTS;
+  const space = { loose: 1.19, usual: 1, close: 0.87 }[density];
+  const furnishings = runOf(env.seed + '-camp-life');
+  const choose = (ids: string[]) => ids[Math.floor(furnishings() * ids.length)];
   const [cx, cy] = env.centre;
   // (it looks south, give or take: a camp is pitched by eye)
   const f = w.frame([cx, cy], SOUTH + (rnd() - 0.5) * 0.3);
@@ -60,19 +64,25 @@ export function planNomads(env: VillageEnv, great: boolean): VillagePlan | null 
       // (from the north round by turns to east and west, as far as the south's opening)
       const step = (Math.PI * 2 - 1.5) / Math.max(tents - 1, 1);
       const a = -Math.PI / 2 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * step + (rnd() - 0.5) * 0.12;
-      const rr = r + (rnd() - 0.5) * 2;
-      if (yurt(u0 + Math.cos(a) * rr, v0 + Math.sin(a) * rr, k === 0 ? 7 + rnd() : undefined, k === 0 ? tones[0] : undefined)) stand++;
+      const rr = r * space + (rnd() - 0.5) * 2;
+      const u = u0 + Math.cos(a) * rr;
+      const v = v0 + Math.sin(a) * rr;
+      const special = k === 0 ? (furnishings() < 0.4 ? 'yurt-pair' : 'yurt-guest') : furnishings() < 0.2 ? 'yurt-small' : null;
+      if ((special && f.put(special, u, v, 'u', { tone: k === 0 ? tones[0] : tone() })) || yurt(u, v)) stand++;
     }
     if (!stand) return 0;
     const out = Math.hypot(u0, v0) || 1;
     const [ou, ov] = [u0 / out, v0 / out];
-    f.plot('pen', u0 + ou * (r + 14), v0 + ov * (r + 14), 13 + rnd() * 6, 10 + rnd() * 4);
-    for (let k = 0; k < 1 + Math.floor(rnd() * 2); k++) f.put('cart', u0 + (rnd() - 0.5) * 2 * r + ou * 4, v0 - r - 6 - k * 3.4, 'u', { tone: tones[1], rot: f.turn + Math.PI / 2 + (rnd() - 0.5) * 0.8 });
+    f.put('camp-hearth', u0, v0);
+    f.put(choose(['camp-kumys', 'camp-kurt', 'camp-saddler', 'yurt-workshop']), u0 - r * 0.48, v0 + 2);
+    if (pens) f.put('fold-rails', u0 + ou * (r + 9), v0 + ov * (r + 9));
+    if (pens) f.plot('pen', u0 + ou * (r + 26), v0 + ov * (r + 26), 13 + rnd() * 6, 10 + rnd() * 4);
+    for (let k = 0; k < 1 + Math.floor(rnd() * 2); k++) f.put(furnishings() < 0.25 ? 'yurt-wagon' : 'cart', u0 + (rnd() - 0.5) * 2 * r + ou * 4, v0 - r - 6 - k * 3.4, 'u', { tone: tones[1], rot: f.turn + Math.PI / 2 + (rnd() - 0.5) * 0.8 });
     return stand;
   };
   /** The faith's place: a cairn on the highest ground at hand for those who pray to the sky, else the faith's small house at this point of the frame. */
   const hallow = (u: number, v: number, fromM: number, toM: number) => {
-    const own = kindIn(env.style, 'chapel');
+    const own = kindIn(env.style ?? styleOf(env.about, 'nomad'), 'chapel');
     if (own !== 'ovoo') return f.put(own, u, v, 'v');
     let best: [number, number, number] | null = null;
     for (let r = fromM; r <= toM; r += 30)
@@ -94,7 +104,7 @@ export function planNomads(env: VillageEnv, great: boolean): VillagePlan | null 
 
   if (!great) {
     // ---- an aul: a few families' rings about an open middle, the first family's at the north
-    const rings = 2 + Math.floor(rnd() * 3);
+    const rings = { town: 2, city: 4, metropolis: 6 }[env.size ?? 'town'];
     const far = 46 + rings * 6 + rnd() * 10;
     let tents = 0;
     for (let k = 0; k < rings; k++) {
@@ -104,7 +114,13 @@ export function planNomads(env: VillageEnv, great: boolean): VillagePlan | null 
     if (tents < 6) return null;
     // (the horses' ground to one side, the hitching line by the middle)
     const hand = rnd() < 0.5 ? 1 : -1;
-    f.plot('paddock', hand * (far + 52), 24, 34 + rnd() * 12, 24 + rnd() * 8);
+    f.put('horse-line', hand * 20, 2);
+    if (market) {
+      f.put('council-tent', -12, -10);
+      f.put('camp-saddler', 12, -10);
+      f.put('stalls', 10, 10, 'v', { cover: 'canvas' });
+    }
+    if (pens) f.plot('paddock', hand * (far + 52), 24, 34 + rnd() * 12, 24 + rnd() * 8);
     hallow(-hand * 24, 6, far + 60, far + 180);
     wayOut(0, far * 0.5, 150 + rnd() * 80, 2.5, false);
     const rM = far + 70;
@@ -114,19 +130,24 @@ export function planNomads(env: VillageEnv, great: boolean): VillagePlan | null 
   // ---- a lord's camp: his tent in the middle, the open ground before its door
   const court = f.put('yurt-great', 0, -12, 'u', { tone: 0 });
   if (!court) return null;
+  f.put('tent-audience', 0, -33);
+  f.put('council-tent', -24, -32);
+  f.put('horse-line', 24, -32);
   f.plot('square', 0, 30, 46, 52);
   // (his wives' tents in a line east and west of his own, the first wife's nearest: each a household)
   for (const hand of [-1, 1]) for (let k = 0; k < 3; k++) yurt(hand * (15 + k * 10.5), -12 + (rnd() - 0.5) * 1.5, 8 - k * 0.5, 0);
   // (his guard: a ring about the court, open to the south)
   const GUARD = 62;
-  for (let a = SOUTH + OPEN; a < SOUTH + 2 * Math.PI - OPEN; a += 10.5 / GUARD) if (rnd() > 0.05) yurt(Math.cos(a) * (GUARD + (rnd() - 0.5) * 2), -12 + Math.sin(a) * (GUARD + (rnd() - 0.5) * 2), 5.4, tones[0]);
+  for (let a = SOUTH + OPEN; a < SOUTH + 2 * Math.PI - OPEN; a += 10.5 / GUARD) {
+    f.put('tent-guard', Math.cos(a) * GUARD, -12 + Math.sin(a) * GUARD, 'u', { rot: a - SOUTH, tone: tones[0] });
+  }
   // ---- the clans: ring upon ring about the guard, each clan a ring of its own
   const rings = RINGS[env.size ?? 'town'];
   let outer = GUARD;
   let tents = 0;
   for (let k = 0; k < rings; k++) {
     const R = 112 + k * 54;
-    const n = Math.floor((2 * Math.PI - 2 * OPEN * (62 / R + 0.35)) * R / 50);
+    const n = Math.floor((2 * Math.PI - 2 * OPEN * (62 / R + 0.35)) * R / (50 * space));
     const open = OPEN * (62 / R + 0.35);
     for (let j = 0; j < n; j++) {
       const a = SOUTH + open + ((j + 0.5) / n) * (2 * Math.PI - 2 * open) + (rnd() - 0.5) * 0.06;
@@ -138,17 +159,17 @@ export function planNomads(env: VillageEnv, great: boolean): VillagePlan | null 
   if (tents < 50) return null;
   // ---- the way in from the south, and the traders by it: stalls, tents and wagons either side
   wayOut(0, 58, outer + 120, 5, true);
-  for (let v = 74; v < outer - 6; v += 8.5)
+  if (market) for (let v = 74; v < outer - 6; v += 8.5)
     for (const hand of [-1, 1]) {
       const r = rnd();
       const u = hand * (9 + rnd() * 2);
       if (r < 0.4) f.put('stalls', u, v, 'v', { cover: 'canvas', tone: Math.floor(rnd() * 4) });
-      else if (r < 0.75) f.put('tent', u, v, 'v', { tone: Math.floor(rnd() * 4) });
+      else if (r < 0.75) f.put(r < 0.49 ? 'yurt-workshop' : r < 0.54 ? 'council-tent' : 'tent', u, v, 'v', { tone: Math.floor(rnd() * 4) });
       else f.put('cart', u, v, 'u', { tone: tones[1] });
       if (rnd() < 0.5) f.put(rnd() < 0.6 ? 'tent' : 'cart', hand * (19 + rnd() * 3), v + (rnd() - 0.5) * 3, 'v', { tone: Math.floor(rnd() * 4) });
     }
   // ---- at the edge: horse lines east and west, the wagons parked behind
-  for (const hand of [-1, 1]) f.plot('paddock', hand * (outer + 30), -12, 40, 70);
+  if (pens) for (const hand of [-1, 1]) f.plot('paddock', hand * (outer + 30), -12, 40, 70);
   for (let k = 0; k < 8 + rings * 4; k++) f.put('cart', (k - (8 + rings * 4) / 2) * 6 + (rnd() - 0.5) * 2, -12 - outer - 10 - (k % 2) * 4, 'u', { tone: tones[1], rot: f.turn + (rnd() - 0.5) * 0.4 });
   // (ways out east and west, between the rings)
   f.way([GUARD + 8, -12], [outer + 8, -12], 3, false);
@@ -157,4 +178,33 @@ export function planNomads(env: VillageEnv, great: boolean): VillagePlan | null 
   hallow(45, 48, outer + 40, outer + 220);
   const rM = outer + 60;
   return { streets: w.streets, buildings: w.made, plots: w.plots, economy: HERDING, form: 'cluster', fields: { x: cx, y: cy, rM, turn: f.turn, innerM: rM }, gates: gates.length ? gates : undefined };
+}
+
+/** A small seasonal camp beyond the town. Its tents must avoid the existing
+ * buildings, plots, water and the roads already laid out by the town planner. */
+export function campOutside(env: VillageEnv, plan: VillagePlan) {
+  const rnd = runOf(env.seed + '-outskirts');
+  const work = workOf({ ...env, buildings: [...env.buildings, ...plan.buildings], roads: [...env.roads, ...plan.streets.map((s) => lineOf(s, env.scale))] }, rnd);
+  work.plots.push(...plan.plots);
+  // A second ward or drawn fortifications may reach past the town's usual radius.
+  let edge = plan.fields.innerM ?? plan.fields.rM;
+  for (const b of plan.buildings) {
+    if (!isWall(b)) continue;
+    const r = Math.hypot((b.x - env.centre[0]) * env.scale.mx, (b.y - env.centre[1]) * env.scale.my);
+    edge = Math.max(edge, r + b.w / 2);
+  }
+  const distance = edge + 42;
+  for (let i = 0; i < 12; i++) {
+    const angle = i * Math.PI / 6;
+    const centre = work.frame(env.centre, angle).at(0, distance);
+    const f = work.frame(centre, SOUTH);
+    for (let k = -2; k <= 2; k++) f.put(k === 0 ? 'yurt-guest' : 'yurt', 15 * Math.sin(k * 0.84), -15 * Math.cos(k * 0.84));
+    if (work.made.length >= 3) {
+      f.put('camp-hearth', 0, 0);
+      f.put('cart', 11, 10);
+      plan.buildings.push(...work.made);
+      return;
+    }
+    work.made.length = 0;
+  }
 }

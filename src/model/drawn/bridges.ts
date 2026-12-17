@@ -47,6 +47,7 @@ const known = new WeakMap<DrawnLine, Known>();
 
 /** The bridges of a road that may be seen in a window. */
 export function bridgesOf(doc: DrawnDoc, l: DrawnLine, win: Box): Bridge[] {
+  if (l.generated === 'journey' && !l.crossing) return [];
   let k = known.get(l);
   if (!k || k.ground !== doc.ground || k.lines !== doc.lines) known.set(l, (k = { ground: doc.ground, lines: doc.lines, by: new Map() }));
   const spans = spansOf(l);
@@ -97,7 +98,7 @@ export function bridgesOf(doc: DrawnDoc, l: DrawnLine, win: Box): Bridge[] {
         const first = run[0];
         if (out.has(first.from)) continue;
         // (a road that only dips its edge into the water goes through it)
-        if (Math.max(...run.map((r) => r.deep)) < Math.min(0.6, l.width * 0.2)) continue;
+        if (!l.crossing && Math.max(...run.map((r) => r.deep)) < Math.min(0.6, l.width * 0.2)) continue;
         const last = run[run.length - 1];
         // (it goes straight over, whatever bends the road would make there; only a causeway of a long way round follows it)
         const across = Math.hypot(last.b[0] - first.a[0], last.b[1] - first.a[1]);
@@ -122,7 +123,7 @@ function longer(pts: Pt[], by: number): Pt[] {
 
 /** The stretches of a road that lie in the water, between two shares of one of its spans. */
 function wetOf(doc: DrawnDoc, l: DrawnLine, i: number, from: number, to: number): Wet[] {
-  const gap = Math.max(0.5, Math.min(4, l.width / 4));
+  const gap = l.crossing && Math.hypot(l.pts[0][0] - l.pts[1][0], l.pts[0][1] - l.pts[1][1]) < 24 ? 0.25 : Math.max(0.5, Math.min(4, l.width / 4));
   const run = spanWay(l, i, from, to, gap);
   const box = boxOf(run.pts, gap * 3);
   const step = Math.max(gap, Math.sqrt(((box.x1 - box.x0) * (box.y1 - box.y0)) / 40000));

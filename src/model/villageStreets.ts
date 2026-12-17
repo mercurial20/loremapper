@@ -63,7 +63,16 @@ export type VillageForm = 'street' | 'cluster' | 'green' | 'row' | 'waterside' |
 export type TownForm = 'market' | 'street' | 'grid' | 'bridge' | 'harbour';
 const VILLAGE_FORMS: readonly string[] = ['street', 'cluster', 'green', 'row', 'waterside', 'banks', 'hamlets', 'terraces'];
 
+export interface CampOptions {
+  density: 'loose' | 'usual' | 'close';
+  pens: boolean;
+  market: boolean;
+}
+export const CAMP_DEFAULTS: CampOptions = { density: 'usual', pens: true, market: true };
+
 export interface VillageEnv {
+  camp?: CampOptions;
+  outskirts?: boolean;
   /** Where the village is to be, in the world's cells. */
   centre: [number, number];
   scale: Scale;
@@ -386,7 +395,7 @@ export function layStreets(env: VillageEnv, eco: Economy, rnd: () => number): La
   // ---- a road that is there already, near the middle, is the main street
   let nearest: { road: RoadLine; d: number; along: number } | null = null;
   for (const road of env.roads) {
-    const n = nearestOnRoad(road, s, cx, cy);
+    const n = nearestOnRoad(road, s, cx, cy, ROAD_NEAR_M);
     if (n && n.d <= ROAD_NEAR_M && (!nearest || n.d < nearest.d)) nearest = { road, d: n.d, along: n.along };
   }
   const w = nearestWater(env, cx, cy, WATER_NEAR_M);

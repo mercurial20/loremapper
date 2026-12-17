@@ -64,11 +64,11 @@ const SCHEMA = {
   operation_failed: { op: ['generate', 'export', 'import', 'settle', 'create'] },
   // (a settlement built in a place: what, a town's size, whose it is and what faith it keeps; `by`: its people chosen by the user or left to the land)
   settlement_generated: {
-    what: ['village', 'town', 'country', 'farm', 'fort', 'castle', 'monastery', 'camp'],
+    what: ['village', 'town', 'aul', 'orda', 'country', 'farm', 'fort', 'castle', 'monastery', 'camp'],
     size: ['town', 'city', 'metropolis'],
     // (a town's: built with its fields, farmsteads, hamlets and granges about it, or alone)
     farms: ['yes', 'no'],
-    people: ['west', 'desert', 'highland', 'coast', 'nomad'],
+    people: ['west', 'desert', 'highland', 'coast', 'nomad', 'north', 'slavic', 'east'],
     faith: ['church', 'mosque', 'temple', 'sky'],
     by: ['land', 'user'],
   },
@@ -78,7 +78,7 @@ const SCHEMA = {
   settlement_plan: { action: ['offered', 'site_offered', 'site_own', 'site_drawn', 'another_plan', 'another_place', 'build', 'cancel', 'mark'], ground: ['built', 'fields', 'both'], mark: ['centre', 'citadel', 'harbour', 'wall'] },
   settlement_changed: { action: ['remove', 'rebuild'] },
   // (a town drawn by hand with the Building tool: a wall laid from corner to corner (once a wall), a tower or a gatehouse set into a wall, a row drawn out along a stretch of a road, several buildings picked with a frame, moved, taken away, or made again beside themselves; a plot laid by hand)
-  building_edit: { action: ['wall', 'joint', 'row', 'frame', 'group_move', 'group_remove', 'duplicate', 'kind_search', 'kind_recent', 'plot', 'fence', 'gate'], fence: ['rail', 'wattle', 'picket', 'palisade', 'stone', 'hedge'] },
+  building_edit: { action: ['wall', 'joint', 'row', 'frame', 'group_move', 'group_remove', 'duplicate', 'kind_search', 'kind_recent', 'plot', 'fence', 'gate'], fence: ['rail', 'wattle', 'picket', 'palisade', 'stone', 'hedge', 'iron'] },
   // (what stands in a place picked with Select, as a road is: a building, a plot, buildings in a frame; once a visit for each)
   select_built: { what: ['building', 'plot', 'frame'] },
   // (a road drawn: which of its ends were put on another road, whether it took the kind of the road it was begun on, and whether it was laid straight from click to click)
@@ -98,7 +98,7 @@ const SCHEMA = {
   land_settled: {
     places: ['1-9', '10-29', '30+'],
     density: ['sparse', 'usual', 'dense'],
-    people: ['west', 'desert', 'highland', 'coast', 'nomad'],
+    people: ['west', 'desert', 'highland', 'coast', 'nomad', 'north', 'slavic', 'east'],
     faith: ['church', 'mosque', 'temple', 'sky'],
     end: ['done', 'stopped'],
   },

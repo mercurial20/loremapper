@@ -3,7 +3,7 @@ import type { Made } from '../crew.worker';
 import { BED, deepOf, LITTER_AT, reachOfSort, SORTS, THING } from '../sow';
 import type { DrawnStyle } from '../styles';
 import type { Crew, Job } from './Crew';
-import { DRAWING, type Drawings } from './Drawings';
+import { DRAWING, SMALL, type Drawings } from './Drawings';
 import { cssMpp, hold, program, rows, smooth, type GL, type Program, type View } from './gl';
 import { Pieces, type Piece } from './Pieces';
 
@@ -85,7 +85,16 @@ out vec4 color;
 void main() {
   vec4 c;
   // (asked of all three whatever is shown: how fast a picture changes must be known at every point)
-  vec4 s = texture(uSmall, vec3(vAt, vLayer.x == 0. || vLayer.x == 1. || vLayer.x == 3. ? vLayer.z : 0.));
+  float id = vLayer.x == 2. ? 0. : vLayer.z;
+  float columns = float(textureSize(uSmall, 0).x) / ${SMALL}.;
+  vec2 stepUV = vec2(1. / columns, 1.);
+  vec2 dx = dFdx(vAt), dy = dFdy(vAt);
+  // Clamp within the selected square even at the coarser of the two mip levels.
+  float footprint = max(length(dx), length(dy));
+  float inset = min(.5, max(.5 / ${SMALL}., footprint));
+  float x = columns > 1. ? clamp(vAt.x, inset, 1. - inset) : vAt.x;
+  vec3 uv = vec3((mod(id, columns) + x) / columns, vAt.y, floor(id / columns));
+  vec4 s = textureGrad(uSmall, uv, dx * stepUV, dy * stepUV);
   vec4 m = texture(uMiddle, vec3(vAt, vLayer.x == 1. ? vLayer.y : vLayer.x == 2. ? vLayer.z : 0.));
   vec4 g = texture(uGreat, vec3(vAt, vLayer.x >= 2. ? vLayer.y : 0.));
   if (vLayer.x == 0.) c = s;

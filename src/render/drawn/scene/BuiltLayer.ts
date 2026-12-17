@@ -91,7 +91,15 @@ export class BuiltLayer {
     for (const p of this.by.values()) for (const t of p.map.values()) if (keys.has(t.key) && !crew.making(t.key)) t.rev++;
   }
 
-  plan(cells: Cells<BuiltPiece>, v: View, doc: DrawnDoc, box: Box, now: number, instant: boolean, crew: Crew, want: { now: Job[]; soon: Job[] }): boolean {
+  readyAt(cells: Cells<BuiltPiece>, [x, y]: [number, number]) {
+    if (cells.level === null) return false;
+    const side = TILE * 2 ** cells.level;
+    const c = cells.cells.get(`${Math.floor(x / side)}/${Math.floor(y / side)}`);
+    const p = c?.a;
+    return !!p && p.done === p.rev && p.level === cells.source && !!p.data?.picture;
+  }
+
+  plan(cells: Cells<BuiltPiece>, v: View, doc: DrawnDoc, box: Box, now: number, instant: boolean, crew: Crew, want: { now: Job[]; soon: Job[] }, first?: [number, number]): boolean {
     const pieces = this.pieces(v.u);
     const target = cells.aim(Math.log2(v.mpp) + 0.35);
     const top = Math.max(target, Math.ceil(Math.log2(Math.max(doc.w, doc.h) / TILE)));
@@ -114,13 +122,17 @@ export class BuiltLayer {
     };
     const need = cells.plan(pieces, target, top, box, doc.w, doc.h, now, instant);
     const side = TILE * 2 ** target;
-    const mid = [(box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2];
+    const mid = first ?? [(box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2];
     const far = (p: { i: number; j: number }) => Math.hypot((p.i + 0.5) * side - mid[0], (p.j + 0.5) * side - mid[1]);
     need.sort((a, b) => far(a) - far(b));
     const before = want.now.length;
     for (const p of need) {
       const q = job(p);
-      if (q) want.now.push(q);
+      if (q) {
+        // Only the piece at the new settlement may jump the ground queue.
+        if (first && p.i === Math.floor(first[0] / side) && p.j === Math.floor(first[1] / side)) want.now.unshift(q);
+        else want.now.push(q);
+      }
     }
     if (instant || want.now.length > before) return need.every((p) => p.done === p.rev);
     for (let k = target + 1; k <= Math.min(top, target + 3); k++) {

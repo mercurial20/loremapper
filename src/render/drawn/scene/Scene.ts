@@ -57,6 +57,11 @@ export class Scene {
   private changed: () => void;
   private doc: DrawnDoc | null = null;
   private turns = turns();
+  buildFirst?: [number, number];
+
+  builtAt(turn: number, at: [number, number]) {
+    return this.kit.built.readyAt(this.turns[turn + 1].built, at);
+  }
   private dressed = false;
   private moving = false;
   private gone = false;
@@ -213,7 +218,7 @@ export class Scene {
     for (const p of [kit.ground.pieces, kit.built.pieces(v.u), ...kit.growth.sorts]) p.clock++;
     const a = kit.ground.plan(look.ground, v, doc, box, now, instant, crew, want);
     const b = kit.lines.plan(look.lines, v, doc, style, box, crew, want.now, instant);
-    const c = kit.built.plan(look.built, v, doc, box, now, instant, crew, want);
+    const c = kit.built.plan(look.built, v, doc, box, now, instant, crew, want, instant ? undefined : this.buildFirst);
     const d = kit.growth.plan(look.growth, v, doc, box, now, instant, crew, want);
 
     // the sheet, and nothing past its edges

@@ -10,6 +10,7 @@ import { CLIMATES, SHAPES, type Shape, type ShapeId, type SketchWish } from '../
 import { OFFERED, worldOf, type World } from '../../terrain/drawn/worlds';
 import { Segmented, Select, Slider, Toggle } from '../controls/controls';
 import { PresetGlyph } from '../dialogs/generate/PresetGlyph';
+import { Civilization } from './Civilization';
 import { Ball } from './Ball';
 import { Sample, usePack } from './Sample';
 
@@ -28,9 +29,9 @@ const natural = (w: World) => ({ sea: 0.5, mountains: 0.5, rivers: 0.5, towns: 0
 
 /** What is asked at first: a map like the Earth, or what the open one was asked to be. */
 export function firstWish(had?: DrawnDoc['wish']): Wished {
-  const plain: Wished = { seed: anySeed(), world: 'earth', names: true, build: true, ...natural(worldOf('earth')) };
+  const plain: Wished = { seed: anySeed(), world: 'earth', names: true, detail: 'near', build: false, ...natural(worldOf('earth')) };
   const of = had as Partial<Wished> | undefined;
-  return of && OFFERED.some((w) => w.id === of.world) ? { ...plain, ...of } : plain;
+  return of && OFFERED.some((w) => w.id === of.world) ? { ...plain, ...of, build: of.detail === 'all' } : plain;
 }
 
 /** The same as the generator is asked it, for a sheet of some size. */
@@ -70,10 +71,11 @@ export function GenerateDrawn({ wish, sheet, onWish, onMade }: { wish: Wished; s
   const key = JSON.stringify(asked);
   useEffect(() => {
     let on = true;
+    const controller = new AbortController();
     const of = JSON.parse(key) as SketchWish;
     onMade(null);
     const t = setTimeout(() => {
-      sketch(of).then(
+      sketch(of, controller.signal).then(
         (s) => {
           if (!on) return;
           setFailed(null);
@@ -82,9 +84,10 @@ export function GenerateDrawn({ wish, sheet, onWish, onMade }: { wish: Wished; s
         },
         (e: unknown) => on && setFailed(e instanceof Error ? e.message : String(e)),
       );
-    }, 120);
+    }, 250);
     return () => {
       on = false;
+      controller.abort();
       clearTimeout(t);
     };
     // oxlint-disable-next-line react-hooks/exhaustive-deps
@@ -128,6 +131,9 @@ export function GenerateDrawn({ wish, sheet, onWish, onMade }: { wish: Wished; s
               onChange={(v) => setBall(v === 'ball')}
             />
           )}
+          {made && <p className="hint">{say('{places} settlements · {rivers} rivers · {crossings} crossings', {
+            places: made.sketch.places.length, rivers: made.sketch.lines.filter((l) => l.kind === 'river').length, crossings: made.sketch.lines.filter((l) => l.crossing).length,
+          })}</p>}
           <p className="hint">{failed ?? say(world.about)}</p>
         </div>
         <div className="dm-gen-how">
@@ -150,7 +156,7 @@ export function GenerateDrawn({ wish, sheet, onWish, onMade }: { wish: Wished; s
           <Slider label={say('Settlements')} value={wish.towns} min={0} max={1} step={0.05} format={amount} onChange={(towns) => put({ towns })} />
           <Slider label={say('Realms')} value={asked.realms} min={0} max={scale.realms[1]} step={1} format={(v) => (v < 2 ? say('none') : String(v))} onChange={(realms) => put({ realms })} />
           <Toggle label={say('Names')} checked={wish.names} onChange={(names) => put({ names })} />
-          <Toggle label={say('Build the settlements, house by house')} hint={say('Else they are frames with names: each can be planned and built later.')} checked={wish.build} onChange={(build) => put({ build })} />
+          <Civilization wish={wish} put={put} />
         </div>
       </div>
     </div>

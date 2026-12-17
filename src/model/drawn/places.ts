@@ -75,7 +75,7 @@ export function withoutSettled(d: DrawnDoc, place: string, id: string): DrawnDoc
   return { ...d, places, lines: Object.fromEntries(Object.entries(d.lines).filter(([k, l]) => !mine({ id: k }) && (!l.place || places[l.place]))) };
 }
 
-const RANK = (w: Pick<PlaceWish, 'what' | 'size'>) => (w.what === 'town' ? { town: 5, city: 6, metropolis: 7 }[w.size] : { castle: 4, fort: 3, monastery: 3, village: 2, camp: 1, farm: 0 }[w.what]);
+const RANK = (w: Pick<PlaceWish, 'what' | 'size'>) => (w.what === 'town' ? { town: 5, city: 6, metropolis: 7 }[w.size] : { aul: 2, orda: 5, castle: 4, fort: 3, monastery: 3, village: 2, camp: 1, farm: 0 }[w.what]);
 /** The chief of a place's settlements, by which the place is known: the greatest. */
 export const chiefOf = (list: readonly Settled[]): Settled | undefined => list.reduce<Settled | undefined>((a, b) => (a && RANK(a) >= RANK(b) ? a : b), undefined);
 
@@ -83,13 +83,24 @@ export const chiefOf = (list: readonly Settled[]): Settled | undefined => list.r
 type OldPlace = Partial<DrawnPlace> & { seed?: number; at?: Pt; ground?: Settled['ground']; streets?: { pts: Pt[]; width: number; main: boolean }[] };
 
 /** The settlements and lines of a map of any format, as this one has them. */
-export function readPlaces(raw: Pick<DrawnDoc, 'places' | 'lines'>): Pick<DrawnDoc, 'places' | 'lines'> {
+export function readPlaces(raw: Pick<DrawnDoc, 'places' | 'lines'> & { format?: number }): Pick<DrawnDoc, 'places' | 'lines'> {
   const lines = { ...raw.lines };
   const places: Record<string, DrawnPlace> = {};
   for (const [id, had] of Object.entries(raw.places as unknown as Record<string, OldPlace>)) {
     const { streets, seed = 1, at, ground, ...p } = had;
     const place = { ...PLAIN_WISH, settled: [], ...p } as DrawnPlace;
     if (!had.settled && place.buildings.some(isOf(id))) place.settled = [{ ...wishOf(place), id, seed, ...(at ? { at } : {}), ...(ground ? { ground } : {}) }];
+    // Before v5 a steppe town was a mobile court. Only migrate its recipe:
+    // keep every placed object, including edits made after generation.
+    if (raw.format && raw.format < 5) {
+      place.settled = place.settled.map((s) => {
+        if (s.what !== 'village' && s.what !== 'town') return s;
+        const mobile = s.culture === 'nomad' || (s.culture === 'auto' && place.buildings.some((b) => isOf(s.id)(b) && b.kind === 'yurt'));
+        return mobile ? { ...s, what: s.what === 'town' ? 'orda' : 'aul', culture: 'nomad' } : s;
+      });
+      const chief = chiefOf(place.settled);
+      if (chief) place.what = chief.what;
+    }
     places[id] = place;
     streets?.forEach((s, i) => {
       const key = `${id}.s${i}`;
@@ -100,7 +111,7 @@ export function readPlaces(raw: Pick<DrawnDoc, 'places' | 'lines'>): Pick<DrawnD
 }
 
 /** What is asked of a settlement, of whatever holds it. */
-export const wishOf = ({ what, size, form, walls, farms, villages, culture, faith }: PlaceWish): PlaceWish => ({ what, size, form, walls, farms, villages, culture, faith });
+export const wishOf = ({ what, size, form, walls, farms, villages, culture, faith, camp, outskirts }: PlaceWish): PlaceWish => ({ what, size, form, walls, farms, villages, culture, faith, camp, outskirts });
 
 /** A settlement moved by so many metres with all that is its own but its streets. */
 export function movedPlace(o: DrawnPlace, dx: number, dy: number): DrawnPlace {

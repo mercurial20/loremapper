@@ -1,5 +1,7 @@
+import type { CrossingKind, RoadUse, SettlementInfo } from './settlement';
 import type { Building } from '../buildings';
 import type { Plot } from '../plots';
+import type { CampOptions } from '../villageStreets';
 import type { SettlementKind } from '../steads';
 import type { Culture, Faith } from '../styles';
 import type { Territory } from '../territory';
@@ -17,8 +19,8 @@ import type { TownForm, VillageForm } from '../villageStreets';
 /** A point of the map, metres east and south of its corner. */
 export type Pt = [number, number];
 
-/** 2: a settlement's streets are roads of the map (in 1 they were kept in the settlement). 3: a place holds several settlements. 4: a crater is ground, not a drawing. */
-export const DRAWN_FORMAT = 4;
+/** 2: a settlement's streets are roads of the map (in 1 they were kept in the settlement). 3: a place holds several settlements. 4: craters are ground. 5: mobile courts have their own kind. 6: generated places, journeys and realms retain their provenance. */
+export const DRAWN_FORMAT = 6;
 
 /** Land or water laid with a brush, or all the ground within an outline. The later stroke lies over the earlier. */
 export interface GroundStroke {
@@ -107,6 +109,14 @@ export type RoadRank = 'road' | 'trail' | 'highway';
 export type BorderDash = 'mixed' | 'solid' | 'dots';
 
 export interface DrawnLine extends Kept {
+  /** Fingerprint when generated, for retaining hand edits on a partial redraw. */
+  original?: number;
+  use?: RoadUse;
+  crossing?: CrossingKind;
+  seasonal?: boolean;
+  /** Cartographic detail threshold for generated features, metres per CSS pixel. */
+  showAt?: number;
+  generated?: 'realm' | 'river' | 'journey';
   id: string;
   kind: LineKind;
   pts: Pt[];
@@ -145,6 +155,8 @@ export interface DrawnLine extends Kept {
 export type LabelLook = 'land' | 'water' | 'place' | 'note';
 
 export interface DrawnLabel extends Kept {
+  polity?: string;
+  original?: string;
   id: string;
   /** The realm it is the name of: its border's id, with which it is renamed, moved and taken away. */
   of?: string;
@@ -167,7 +179,9 @@ export interface DrawnLabel extends Kept {
 /** What a settlement is asked to be when it is laid out: the same choices a world's map gives, 'auto' being what its ground makes likeliest. */
 export interface PlaceWish {
   what: SettlementKind;
-  /** A town's. */
+  camp?: CampOptions;
+  outskirts?: boolean;
+  /** A town or encampment's size. */
   size: 'town' | 'city' | 'metropolis';
   /** The lie of its streets. */
   form: 'auto' | VillageForm | TownForm;
@@ -193,6 +207,7 @@ export interface Settled extends PlaceWish {
 
 /** A place: its frame, its name, and what stands in it: the settlements generated there, as many as it holds, and what was built by hand. What it is (`what`, `size`) is what the chief of them is, or the first is to be. Its streets are roads of the map (see DrawnLine.place). */
 export interface DrawnPlace extends PlaceWish, Kept {
+  settlement?: SettlementInfo;
   id: string;
   name: string;
   /** How it is marked from afar; none: as the map has it (see DrawnView.marks). */
@@ -281,6 +296,24 @@ export interface DrawnView {
   fog: boolean;
   /** As the players are to see it: without what is secret, and nothing to be seen through the fog. */
   players: boolean;
+}
+
+/** A settlement laid out but not built yet: it is seen on the map, and is not in it. */
+export interface Plan {
+  /** The place with it in it, and which of the place's settlements it is. */
+  place: DrawnPlace;
+  one: Settled;
+  /** All the place's streets. */
+  streets: DrawnLine[];
+  /** The villages of its country, each with its streets, and the roads that join them to it. */
+  around?: Plan[];
+  roads?: DrawnLine[];
+}
+
+/** A preview from the planner. Never saved as part of a map. */
+export interface StreetPlan {
+  streets: { pts: Pt[]; main: boolean; width: number }[];
+  buildings: Pick<Building, 'x' | 'y' | 'w' | 'd' | 'rot' | 'kind'>[];
 }
 
 export interface DrawnDoc {

@@ -8,15 +8,17 @@ import type { DrawnPlace, PlaceSign } from '../../model/drawn/types';
 type Ctx = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
 
 /** The sign of a place: its own, or the one its kind has. */
-export function signOf(p: Pick<DrawnPlace, 'what' | 'size' | 'sign'>): PlaceSign {
+export function signOf(p: Pick<DrawnPlace, 'what' | 'size' | 'sign' | 'settlement'>): PlaceSign {
   if (p.sign) return p.sign;
+  if (p.settlement?.role === 'capital') return 'star';
+  if (p.settlement?.role === 'seaport' || p.settlement?.role === 'riverport') return 'anchor';
   if (p.what === 'town') return p.size === 'town' ? 'ring' : p.size === 'city' ? 'target' : 'star';
-  return ({ castle: 'keep', fort: 'square', monastery: 'cross', camp: 'triangle', village: 'dot', farm: 'dot' } as const)[p.what];
+  return ({ castle: 'keep', fort: 'square', monastery: 'cross', aul: 'triangle', orda: 'triangle', camp: 'triangle', village: 'dot', farm: 'dot' } as const)[p.what];
 }
 
 /** Half a sign's breadth, css pixels. */
 const HALF: Record<PlaceSign, number> = { dot: 3.4, ring: 5, target: 6, square: 4.4, keep: 6, star: 7.6, cross: 5.6, triangle: 5.6, anchor: 6.6, ruin: 5.4 };
-export const signHalf = (p: Pick<DrawnPlace, 'what' | 'size' | 'sign'>): number => HALF[signOf(p)] * (p.what === 'farm' && !p.sign ? 0.8 : 1);
+export const signHalf = (p: Pick<DrawnPlace, 'what' | 'size' | 'sign' | 'settlement'>): number => HALF[signOf(p)] * (p.what === 'farm' && !p.sign ? 0.8 : 1);
 
 /** Draws a sign about a point, `r` half its breadth, in ink with paper about it. */
 export function drawSign(ctx: Ctx, sign: PlaceSign, x: number, y: number, r: number, ink: string, paper: string) {

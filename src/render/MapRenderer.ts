@@ -1,3 +1,4 @@
+import { RiverWindow } from '../terrain/riverSurface';
 import { ReliefGPU } from './reliefGPU';
 import { patternSeed } from '../terrain/pyramid/shore';
 import type { ReliefLibrary } from '../terrain/reliefDetail';
@@ -63,9 +64,16 @@ export class MapRenderer {
   /** Where the terrain's tile textures are sent (see GpuUpload). */
   private gpu!: GpuUpload;
 
+  readonly channels: RiverWindow;
+  channelTexture: BufferImageSource | null = null;
+  private lastChannels: ReturnType<RiverWindow['view']> = null;
+
   constructor(model: TerrainModel) {
     this.model = model;
     this.camera = new Camera(model.W, model.H);
+    this.channels = new RiverWindow(model);
+    // Allow two CSS pixels per metre even when one map cell spans kilometres.
+    this.camera.maxZoom = Math.max(this.camera.maxZoom, 2000 * model.geo.kmPerCellY);
   }
 
   async init(host: HTMLElement) {
@@ -517,6 +525,8 @@ export class MapRenderer {
     }
     const rt = (this.probeTarget ??= RenderTexture.create({ width: size, height: size, resolution: 1 }));
     const { visible, alpha } = this.terrain.container;
+    const flow = u.uFlowOn;
+    u.uFlowOn = 0;
     u.uProbe = ask;
     u.uZoom = zoom;
     this.terrain.container.visible = true;
@@ -540,6 +550,7 @@ export class MapRenderer {
       return this.renderer.extract.pixels(rt).pixels;
     } finally {
       u.uProbe = 0;
+      u.uFlowOn = flow;
       this.terrain.container.visible = visible;
       this.terrain.container.alpha = alpha;
     }
@@ -600,6 +611,7 @@ export class MapRenderer {
     // (the fine tiles lie about the screen's view: a picture of another part, at another zoom, has its shore drawn the old way)
     const fineOn = u.uFineOn;
     if (target) u.uFineOn = 0;
+    const retiredChannels = this.drawChannels(cx, cy, zoom, vw, vh, !!target);
     this.terrain.sync();
     this.fog.sync();
     const W = this.model.W;
@@ -610,6 +622,9 @@ export class MapRenderer {
     // (a picture drawn elsewhere than on the screen is made whole at once: no frame follows it)
     const view: ViewRect = { x0, y0, x1, y1, wrapW: this.camera.wrap ? W : 0, whole: !!target };
     for (const l of this.layers) l.prepare?.(zoom, zoomChanged, view);
+    // Places share this texture. Retire it only after their shaders have
+    // rebound the new window too.
+    retiredChannels?.destroy();
     // one copy when the map doesn't repeat (flat maps, or planets with repeat off)
     const k0 = this.camera.wrap ? Math.floor(x0 / W) : 0;
     const k1 = this.camera.wrap ? Math.floor(x1 / W) : 0;
@@ -631,6 +646,30 @@ export class MapRenderer {
     u.uFineOn = fineOn;
   }
 
+  private drawChannels(cx: number, cy: number, zoom: number, vw: number, vh: number, offscreen: boolean) {
+    const win = this.channels.view(cx, cy, zoom, vw, vh);
+    const u = this.styleUniforms.uniforms as Record<string, unknown>;
+    u.uFlowOn = win ? 4 : 0;
+    if (win) {
+      const { x, y, w, h, scale } = win;
+      u.uFlowBox = new Float32Array([(cx - x) * scale / w, (cy - y) * scale / h, vw * scale / (2 * zoom * w), (offscreen ? vh : -vh) * scale / (2 * zoom * h)]);
+    }
+    if (this.lastChannels === win) return;
+    this.lastChannels = win;
+    const old = this.channelTexture;
+    if (old && win) {
+      old.resource = win.data;
+      if (!old.resize(win.w, win.h)) old.update();
+      return;
+    }
+    this.channelTexture = win ? new BufferImageSource({
+      resource: win.data, width: win.w, height: win.h, format: 'rgba32float', scaleMode: 'nearest',
+      addressMode: 'clamp-to-edge', autoGenerateMipmaps: false, alphaMode: 'no-premultiply-alpha',
+    }) : null;
+    this.terrain.setFlow(this.channelTexture);
+    return old;
+  }
+
   /** Draw the fine relief of real land from this library (when zoomed in past the map's cells). */
   enableReliefDetail(lib: ReliefLibrary) {
     if (this.destroyed || !this.styleUniforms || this.relief) return;
@@ -646,6 +685,7 @@ export class MapRenderer {
     this.unsub?.();
     if (this.renderer) {
       this.terrain?.destroy();
+      this.channelTexture?.destroy();
       this.fog?.destroy();
       this.picked?.destroy();
       this.fine?.destroy();

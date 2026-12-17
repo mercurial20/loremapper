@@ -1,4 +1,4 @@
-import { COVER_TONES, isFence, isWall, outline, toWorld, type Building } from '../../model/buildings';
+import { COVER_TONES, isFence, isWall, isWallJoint, outline, toWorld, type Building } from '../../model/buildings';
 import { builtBox, FLAT } from '../../model/drawn/places';
 import type { Box, DrawnDoc, DrawnPlace, PlaceMark } from '../../model/drawn/types';
 import { lit } from './house';
@@ -40,6 +40,7 @@ export function coreBox(p: DrawnPlace): Box {
 
 /** How much of a settlement's sign is seen at this scale, css pixels to a metre: it gives way to the shape softly, 1 … 0. */
 export function signShare(p: DrawnPlace, perM: number, mark: PlaceMark): number {
+  if (p.settlement && !p.mark && p.settlement.showAt * perM < 1) return 0;
   if (!p.buildings.length && !p.plots.length) return 1;
   if (mark === 'off') return 0;
   const b = coreBox(p);
@@ -55,7 +56,7 @@ export const markOf = (d: Pick<DrawnDoc, 'view'>, p: DrawnPlace): PlaceMark => p
 const PAD_M = 5;
 const WALL_PAD_M = 2.5;
 
-const dark = (b: Building) => isWall(b) || b.kind === 'castle' || b.kind === 'tower' || b.kind === 'gatehouse';
+const dark = (b: Building) => isWall(b) || b.kind === 'castle' || isWallJoint(b);
 
 /** The shape of a settlement from afar. */
 export function mass(ctx: Ctx, p: DrawnPlace, view: { x0: number; y0: number; mpp: number; u: number; box: Box }, style: DrawnStyle) {

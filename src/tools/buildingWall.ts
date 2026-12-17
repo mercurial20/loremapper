@@ -1,8 +1,8 @@
 import { uid } from '../core/math';
-import { kindOf, isFenceRun, isWall, type Building } from '../model/buildings';
+import { isFenceRun, isWall, type Building } from '../model/buildings';
 import { fenceAnchor, fenceReach } from '../model/fences';
 import { plotsOf } from '../model/plots';
-import { anchorAt, sameAnchor, wallStep, type WallAnchor } from '../model/walls';
+import { anchorAt, cornerTower, sameAnchor, wallStep, type WallAnchor } from '../model/walls';
 import { editor } from '../editor/Editor';
 import { allBuildings, changeBuildings, placeAt, refusalText, scaleAt, whyNot } from '../editor/buildings';
 import { fenceOfKind, track } from '../analytics';
@@ -66,7 +66,7 @@ export function wallChain(s: Session, show: (list: Building[] | null, ok: boolea
     if (!from) {
       // (not begun: the tower the wall would begin with, where it would stand)
       const towers = towered() && !to.joint && !to.end;
-      show(towers ? [{ id: 'ghost', x: to.x, y: to.y, ...kindOf('tower')!.shape, kind: 'tower', rot: shape().rot, cover: shape().cover }] : null, true);
+      show(towers ? [cornerTower(shape(), to, 'ghost')] : null, true);
       return;
     }
     const got = next(to);

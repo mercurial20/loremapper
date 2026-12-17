@@ -4,7 +4,7 @@ import { say } from '../../i18n/drawn';
 import { groundField } from '../../model/drawn/fields';
 import { builtBox, FLAT, isOf, wishOf, withoutSettled } from '../../model/drawn/places';
 import { boxOf, PLAIN_WISH, union, type Box, type DrawnPlace, type PlaceWish, type Pt, type Settled } from '../../model/drawn/types';
-import { isStead } from '../../model/steads';
+import { isEncampment, isStead } from '../../model/steads';
 import { acrossM, DRAWN_ACROSS_M, DRAWN_AREA_M2, drawnAny, drawnAreaM2, isMarkKind, outlineOf, type DrawKind, type DrawnSize, type Territory } from '../../model/territory';
 import { useDrawn, withPlan, type Plan } from '../../store/drawn';
 import { makeName } from '../generation/placeNames';
@@ -21,7 +21,7 @@ import { session } from './session';
  */
 
 /** A settlement's frame, metres a side. */
-export const placeSide = (w: Pick<PlaceWish, 'what' | 'size'>): number => (w.what === 'town' ? (w.size === 'metropolis' ? 6400 : w.size === 'city' ? 4200 : 2600) : w.what === 'village' ? 1700 : w.what === 'camp' ? 1500 : 1200);
+export const placeSide = (w: Pick<PlaceWish, 'what' | 'size'>): number => (w.what === 'town' ? (w.size === 'metropolis' ? 6400 : w.size === 'city' ? 4200 : 2600) : w.what === 'village' || isEncampment(w.what) ? 1700 : w.what === 'camp' ? 1500 : 1200);
 /** The least and the most a place's frame may be, metres a side. */
 export const PLACE_LEAST_M = 100;
 export const PLACE_MOST_M = 20000;

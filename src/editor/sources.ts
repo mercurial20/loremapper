@@ -8,9 +8,10 @@ import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import { isOpenWater, lakeAt } from '../terrain/lakes';
 import type { TerrainModel, TileChange } from '../terrain/TerrainModel';
+import { riverDetours } from '../terrain/riverDetour';
 import { simulateSource } from '../terrain/waterSim';
 import { editor } from './Editor';
-import { carvingDepth, marshOf, riverCells, smoothCourse, sourceAridity } from '../terrain/sourceRun';
+import { marshOf, riverCells, smoothCourse, sourceAridity, sourceCarve } from '../terrain/sourceRun';
 import { calculateSources, waitForSources } from './sourceWorker';
 import type { Water, WaterRun } from '../terrain/sourceRun';
 export type { Water, WaterRun } from '../terrain/sourceRun';
@@ -22,9 +23,6 @@ export { sourceAridity } from '../terrain/sourceRun';
  * again (a new size, a new place) first takes away what it made before. Every change is one
  * undo step, for the map's water and the document together.
  */
-
-/** Dips shallower than this (m) are crossed by the river instead of filled with a lake. */
-const CARVE = 4;
 
 export const setWater = (w: Water) => useDoc.setState((s) => ({ doc: { ...s.doc, paths: w.paths, sources: w.sources }, revision: s.revision + 1 }));
 
@@ -111,6 +109,10 @@ async function followGround() {
 
 /** A ground edit is undoable immediately; the last completed edit takes the derived water. */
 export function pushGroundChange(model: TerrainModel, changes: TileChange[], entry: HistoryEntry) {
+  const initial = useDoc.getState().doc;
+  const rerouted = riverDetours(model, initial.paths, changes);
+  const courses = rerouted && { before: initial.paths, after: rerouted, sources: initial.sources };
+  if (courses) setWater({ paths: courses.after, sources: courses.sources });
   const e: GroundEdit = { model, changes, ground: changes.slice(), entry, active: true, water: null, together: [] };
   const undo = entry.undo, redo = entry.redo;
   const queue = (edit: GroundEdit) => { groundQueue.add(edit); queueMicrotask(() => void followGround()); };
@@ -119,12 +121,14 @@ export function pushGroundChange(model: TerrainModel, changes: TileChange[], ent
     groundQueue.delete(e);
     undo();
     if (e.water) setWater(e.water.before);
+    if (courses) setWater({ paths: courses.before, sources: courses.sources });
     // Earlier strokes in a coalesced calculation are still present after this undo.
     for (const prior of e.together) if (prior.active && prior !== e) queue(prior);
   };
   entry.redo = () => {
     e.active = true;
     redo();
+    if (courses) setWater({ paths: courses.after, sources: courses.sources });
     if (e.water) { setWater(e.water.after); for (const prior of e.together) groundQueue.delete(prior); }
     else queue(e);
   };
@@ -310,7 +314,7 @@ export function previewSource(at: Vec2, q: number, aridity: number | null, self?
   if (self && sources[self]) for (const k of sources[self].made.lakes) for (const c of lakeAt(model, (k % W) + 0.5, Math.floor(k / W) + 0.5)) notLake.add(c);
   const res = simulateSource(
     model,
-    { at, q, aridity: sourceAridity(model, { at, aridity }), seepage: 0, carve: self && !sources[self]?.catchment ? CARVE : carvingDepth, seed: useDoc.getState().meta?.seed ?? 0, deadline: performance.now() + budgetMs, notLake, marsh: marshOf(model) },
+    { at, q, aridity: sourceAridity(model, { at, aridity }), seepage: 0, carve: sourceCarve(self ? sources[self] ?? {} : {}), seed: useDoc.getState().meta?.seed ?? 0, deadline: performance.now() + budgetMs, notLake, marsh: marshOf(model) },
     (p) => (cells.has(Math.floor(p[1]) * W + ((Math.floor(p[0]) % W) + W) % W) ? { id: '', t: 0 } : null),
   );
   let x0 = at[0];

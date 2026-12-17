@@ -1,4 +1,4 @@
-import { toWorld, type Building, type FenceKind, type Scale } from '../model/buildings';
+import { isFenceGate, toWorld, type Building, type FenceKind, type Scale } from '../model/buildings';
 import { fan, tintOf, type ColourMesh } from './colourMesh';
 
 /*
@@ -26,7 +26,7 @@ const AJAR = 0.6;
 /** A length is of no more pieces than this, however long. */
 const MOST = 260;
 /** How dark a fence's shadow is: one sees light through rails, none through a hedge. */
-const SHADE: Record<FenceKind, number> = { 'fence-rail': 0.14, 'fence-wattle': 0.24, 'fence-picket': 0.18, 'fence-palisade': 0.3, 'fence-stone': 0.28, 'fence-hedge': 0.3, 'fence-gate': 0.14 };
+const SHADE: Record<FenceKind, number> = { 'fence-rail': 0.14, 'fence-wattle': 0.24, 'fence-picket': 0.18, 'fence-palisade': 0.3, 'fence-stone': 0.28, 'fence-hedge': 0.3, 'fence-gate': 0.14, 'fence-cart': 0.22, 'fence-iron': 0.15 };
 
 /** A length of fence added to the meshes of what stands. `shadow`: the ground its shadow covers. */
 export function fenceMesh(mesh: ColourMesh, shadows: ColourMesh, b: Building, s: Scale, shadow: [number, number][]) {
@@ -51,18 +51,26 @@ export function fenceMesh(mesh: ColourMesh, shadows: ColourMesh, b: Building, s:
   };
   fan(shadows, shadow, [0, 0, 0, SHADE[kind]]);
 
-  if (kind === 'fence-gate') {
+  if (kind === 'fence-iron') {
+    const iron: Rgb = [0.26, 0.28, 0.31];
+    body(BODY_M * 0.7, iron, 1.15);
+    along(0.4, (u) => round(u, 0, 0.11, iron, 1.8, 4));
+    along(2.4, (u) => {
+      box(u - 0.38, -0.38, u + 0.38, 0.38, STONE, 0.72);
+      round(u, 0, 0.25, STONE, 1.33);
+    }, true);
+  } else if (isFenceGate(b)) {
     const leaf = hw - 0.3;
     for (const [grow, k] of [[0.18, DARK], [0, 1.16]])
       for (const side of [-1, 1]) {
         const [du, dv] = [-side * Math.cos(AJAR), Math.sin(AJAR)];
-        const t = 0.2 + grow;
+        const t = (kind === 'fence-cart' ? 0.32 : 0.2) + grow;
         const at = (a: number, o: number): [number, number] => [side * (hw - 0.12) + du * a - dv * o, dv * a + du * o];
         fill([at(0, -t), at(leaf + grow, -t), at(leaf + grow, t), at(0, t)], WOOD, k);
       }
     for (const side of [-1, 1]) {
       box(side * hw - 0.6, -0.6, side * hw + 0.6, 0.6, WOOD, DARK);
-      box(side * hw - 0.4, -0.4, side * hw + 0.4, 0.4, WOOD, 1.4);
+      box(side * hw - 0.4, -0.4, side * hw + 0.4, 0.4, kind === 'fence-cart' ? STONE : WOOD, 1.4);
     }
   } else if (kind === 'fence-rail') {
     body(BODY_M * 0.8, WOOD, 1.06);

@@ -30,6 +30,9 @@ export function RiverOptions() {
           },
         ]}
       />
+      <Hint>
+        {t('Zoom in to see the banks. Point at the water to read its depth and speed. Water updates automatically after you reshape the ground.')}
+      </Hint>
       {st.riverMode === 'source' && <SourceControls />}
       {st.riverMode !== 'source' && (
         <>
@@ -37,13 +40,13 @@ export function RiverOptions() {
           <Toggle
             label={t('Follow the land')}
             checked={st.riverFollow}
-            onChange={(v) => st.set({ riverFollow: v })}
+            onChange={(v) => st.set({ riverFollow: v, riverCarve: v ? false : st.riverCarve })}
             hint={t('Between the points you click, the river finds its way down the valleys, as water would, and climbs as little as it can. Off, it runs straight from point to point.')}
           />
           <Toggle
             label={t('Carve a valley')}
             checked={st.riverCarve}
-            onChange={(v) => st.set({ riverCarve: v })}
+            onChange={(v) => st.set({ riverCarve: v, riverFollow: !v })}
             hint={t('The river cuts its bed until it runs downhill all the way to its mouth; valley sides settle to the slopes of the hills around, and lowland rivers get a floodplain. One undo removes it with the river.')}
           />
         </>

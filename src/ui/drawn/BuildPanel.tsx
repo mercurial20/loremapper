@@ -4,10 +4,11 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { duplicateBuilt, patchPicked, patchPlot, pickedBuildings, pickedPlot, removeBuilt } from '../../editor/drawn/build';
 import { useSay } from '../../i18n/drawn';
-import { isFence, isFenceGate, retyped, shapeOf } from '../../model/buildings';
+import { isFence, isFenceGate, isWall, retyped, shapeOf } from '../../model/buildings';
 import { useDrawn } from '../../store/drawn';
 import { takeKind } from '../../tools/drawn/build';
 import { Hint, Segmented, Toggle } from '../controls/controls';
+import { drawnThumb } from './buildingThumb';
 import { BuildingPack } from '../panels/toolOptions/BuildingPack';
 import { BuildingShapeFolds } from '../panels/toolOptions/BuildingShapeFolds';
 import { PLOT_USES, PlotShapeFields } from '../panels/toolOptions/PlotOptions';
@@ -36,6 +37,7 @@ export function PickedHouses() {
   const say = useSay();
   useDrawn((s) => s.build.picked);
   useDrawn((s) => s.doc?.places);
+  const style = useDrawn((s) => s.doc!.view.style);
   const setBuild = useDrawn((s) => s.setBuild);
   const [retypeFor, setRetypeFor] = useState<string | null>(null);
   const all = pickedBuildings();
@@ -69,6 +71,7 @@ export function PickedHouses() {
       </div>
       {retype && (
         <BuildingPack
+          thumb={(id, size) => drawnThumb(id, size, style)}
           marked={mine.b.kind ?? 'house'}
           onChoose={(id) => {
             const patch = retyped(mine.b, id);
@@ -117,6 +120,7 @@ export function BuildOptions() {
   const say = useSay();
   const { t } = useTranslation();
   const h = useDrawn((s) => s.build);
+  const style = useDrawn((s) => s.doc!.view.style);
   const setBuild = useDrawn((s) => s.setBuild);
   const modes = (
     <Segmented<'houses' | 'plots'>
@@ -158,14 +162,14 @@ export function BuildOptions() {
     <>
       {modes}
       {h.picked.length ? <PickedHouses /> : !fence && <Hint>{h.inHand ? say('In hand: each click sets one down, until you press Esc. Drawn out with the button held it is as long as the stroke; with Shift a row is built along a road.') : say('Choose a building to set it down, or click one on the map to change it. Ctrl and a stroke pick all within a frame.')}</Hint>}
-      {!h.picked.length && h.inHand && h.shape.kind === 'wall' && (
+      {!h.picked.length && h.inHand && isWall(h.shape) && (
         <>
           <Hint>{say('A wall is laid corner by corner: click where it begins, then each corner. A click on a tower or the end of a wall joins it. Click the last corner again, or press Enter, to end it.')}</Hint>
           <Toggle label={say('A tower at each corner')} checked={h.towers} onChange={(towers) => setBuild({ towers })} />
         </>
       )}
       {fence && <FenceOptions gate={isFenceGate(h.shape)} on={h.snapFences} change={(snapFences) => setBuild({ snapFences })} />}
-      <BuildingPack marked={h.inHand ? (h.shape.kind ?? 'house') : null} onChoose={takeKind} />
+      <BuildingPack thumb={(id, size) => drawnThumb(id, size, style)} marked={h.inHand ? (h.shape.kind ?? 'house') : null} onChoose={takeKind} />
       {!fence && <Toggle
         label={say('Draw to roads and neighbours')}
         checked={h.snap}

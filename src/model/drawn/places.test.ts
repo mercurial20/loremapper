@@ -25,6 +25,21 @@ describe('settlements of a drawn map', () => {
     expect(readPlaces(read)).toEqual(read);
   });
 
+  it('keeps old steppe camps mobile without rebuilding hand-edited houses or changing new towns', () => {
+    const buildings = [{ ...house('v.1', 8, 20), kind: 'yurt' }, house('mine', 22, 2)];
+    const a = place('a', { buildings, settled: [
+      { ...PLAIN_WISH, id: 'v', seed: 2, what: 'village', culture: 'auto' },
+      { ...PLAIN_WISH, id: 't', seed: 1, what: 'town', culture: 'nomad' },
+      { ...PLAIN_WISH, id: 's', seed: 3, what: 'village', culture: 'auto' },
+    ] });
+    const old = readPlaces({ places: { a }, lines: {}, format: 4 }).places.a;
+    expect(old.settled.map((s) => s.what)).toEqual(['aul', 'orda', 'village']);
+    expect(old.what).toBe('orda');
+    expect(old.buildings).toEqual(buildings);
+    const current = readPlaces({ places: { a }, lines: {}, format: 5 }).places.a;
+    expect(current.settled.map((s) => s.what)).toEqual(['village', 'town', 'village']);
+  });
+
   it('puts a new plan in the stead of the old with its streets, and leaves the country roads', () => {
     const d = doc([place('a')], [street('s1', 'a'), street('s2', 'a'), street('r')]);
     const next = withPlace(d, place('a', { name: 'b' }), [street('s3', 'a')]);

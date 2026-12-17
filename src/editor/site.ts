@@ -31,6 +31,8 @@ export function waterAt(land: AreaLand | null, x: number, y: number): Water {
   const world = editor.model!;
   // (in the place: its own shore, as it is drawn there)
   if (land?.holds(x, y) ? isOpenWater(land.model, ...land.toArea(x, y)) : isOpenWater(world, x, y)) return 'still';
+  const wet = areaLands.waterAt(land, x, y);
+  if (wet !== undefined) return wet ? 'river' : 'dry';
   const rivers = editor.rivers;
   return rivers && riverDistance(rivers.grid, world.geo.wrapX(x), y) < 0 ? 'river' : 'dry';
 }

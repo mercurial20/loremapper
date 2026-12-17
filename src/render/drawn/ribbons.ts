@@ -48,9 +48,10 @@ export function ribbons(doc: DrawnDoc, level: number, box: Box, ink: { border: s
   (['slope', 'river', 'road', 'border'] as const).forEach((kind, part) => {
     const from = order.length;
     for (const l of lines) {
+      if (l.showAt && css > l.showAt) continue;
       if ((l.kind === 'route' ? 'road' : l.kind) !== kind || l.place) continue;
       // (a road broad enough is not drawn here, nor a river that is cut into the ground all along)
-      if (kind === 'road' && l.width / 2 / css > 4) continue;
+      if (l.kind === 'road' && l.width / 2 / css > 4) continue;
       const runs = broadWay(l, box, gap);
       if (!runs) continue;
       if (kind === 'river' && !land) land = groundField({ ...doc, lines: {} }, g, { reach: 12 * css, riverFrom: Infinity });

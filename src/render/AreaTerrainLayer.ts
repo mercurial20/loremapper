@@ -1,4 +1,5 @@
 import { BufferImageSource, Container, type UniformGroup } from 'pixi.js';
+import type { FlowFrame } from '../terrain/flowGrid';
 import type { AreaLand } from '../terrain/areaLand';
 import type { MapRenderer, WorldLayer } from './MapRenderer';
 import type { RasterTileLayer } from './RasterTileLayer';
@@ -13,6 +14,8 @@ interface Entry {
   /** The broad rivers the flow picture was made of (see AreaLand.wideRivers), and the picture: which way their water runs. */
   wide: unknown;
   flow: BufferImageSource | null;
+  /** The place and its middle level share a single water surface. Owned by the place. */
+  water: BufferImageSource | null;
   /** (A place on the lattice.) The part of its grid the flow picture lies over, as told to the shader; and the tiles it shows now. */
   flowBox: string;
   shown: Set<number>;
@@ -115,7 +118,27 @@ export class AreaTerrainLayer implements WorldLayer {
     const stop = [land.model.subscribe(told), land.model.onRedraw(told)];
     const unsub = () => stop.forEach((f) => f());
     this.container.addChild(holder);
-    this.entries.set(land.id, { land, layer, uniforms, holder, unsub, wide: null, flow: null, flowBox: '', shown: new Set(), shownAt: performance.now(), forgot: false, picked: null });
+    this.entries.set(land.id, { land, layer, uniforms, holder, unsub, wide: null, flow: null, water: null, flowBox: '', shown: new Set(), shownAt: performance.now(), forgot: false, picked: null });
+    this.renderer.requestRender();
+  }
+
+  setWater(id: string, frame: FlowFrame | null) {
+    const e = this.entries.get(id);
+    if (!e) return;
+    if (e.water && frame && e.water.width === frame.w && e.water.height === frame.h) {
+      e.water.resource = frame.data;
+      e.water.update();
+    } else {
+      const old = e.water;
+      e.water = frame ? new BufferImageSource({
+        resource: frame.data, width: frame.w, height: frame.h, format: 'rgba32float', scaleMode: 'nearest',
+        addressMode: 'clamp-to-edge', autoGenerateMipmaps: false, alphaMode: 'no-premultiply-alpha',
+      }) : null;
+      e.layer.setFlow(e.water ?? e.flow);
+      const mid = e.land.middle && this.entries.get(e.land.middle.id);
+      if (mid) mid.layer.setFlow(e.water ?? mid.flow);
+      old?.destroy();
+    }
     this.renderer.requestRender();
   }
 
@@ -128,6 +151,7 @@ export class AreaTerrainLayer implements WorldLayer {
     this.container.removeChild(e.holder);
     e.layer.destroy();
     e.flow?.destroy();
+    e.water?.destroy();
     e.picked?.destroy();
     e.holder.destroy({ children: true });
     this.entries.delete(id);
@@ -293,7 +317,9 @@ export class AreaTerrainLayer implements WorldLayer {
       // (its broad rivers stand in their beds as water: the shader is told which way that water runs,
       // made again when the rivers change)
       const wide = land.wideRivers;
-      if (wide !== e.wide || boxKey !== e.flowBox) {
+      const water = land.owner ? this.entries.get(land.owner.id)?.water : e.water;
+      const channels = this.renderer.channelTexture;
+      if (!water && !channels && (wide !== e.wide || boxKey !== e.flowBox)) {
         e.wide = wide;
         e.flowBox = boxKey;
         const data = land.flowField(FLOW_SIZE, box);
@@ -309,8 +335,13 @@ export class AreaTerrainLayer implements WorldLayer {
           e.layer.setFlow(e.flow);
         }
       }
-      u.uFlowOn = e.flow ? 1 : 0;
-      u.uFlowBox = new Float32Array([box.x, box.y, box.w, box.h]);
+      // The middle level can have coarser relief than the water grid, even missing
+      // the whole bed of a narrow stream between two terrain samples.
+      e.layer.setFlow(water ?? channels ?? e.flow);
+      u.uFlowOn = water ? (land.owner ? 3 : 2) : channels ? 4 : e.flow ? 1 : 0;
+      u.uFlowBox = channels && !water ? main.uFlowBox : water
+        ? new Float32Array([frame.x0, frame.y0, frame.x1 - frame.x0, frame.y1 - frame.y0])
+        : new Float32Array([box.x, box.y, box.w, box.h]);
       // (its own mask of the picked land lies over its frame, told in the world's cells)
       if (e.picked) {
         const r = land.rect;

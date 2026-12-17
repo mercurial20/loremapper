@@ -1,4 +1,4 @@
-import { BUILDING_MAX_M, BUILDING_MIN_M, groundUnder, isFence, isFenceGate, isWall, isWallJoint, toPlan, toWorld, type Building, type BuildingShape, type Scale } from './buildings';
+import { BUILDING_MAX_M, BUILDING_MIN_M, groundUnder, isFence, isFenceGate, isGatehouse, isWall, isWallJoint, toPlan, toWorld, type Building, type BuildingShape, type Scale } from './buildings';
 
 /*
  * Where a building may stand, and how it takes its place by a road. A building is drawn to a road
@@ -577,7 +577,7 @@ export function refusal(
   for (const o of others) if (o.id !== b.id && inWay(b, o, s, gap)) return 'overlap';
   // (a fence runs along a road's very edge and ends at it, and goes up and down any slope: only one across the road or in the water is refused)
   const fence = isFence(b);
-  if (b.kind !== 'gatehouse' && !isFenceGate(b) && onRoad(fence ? { ...b, w: b.w - 2 * VERGE_M, d: -2 * VERGE_M } : b, roads, s)) return 'road';
+  if (!isGatehouse(b) && !isFenceGate(b) && onRoad(fence ? { ...b, w: b.w - 2 * VERGE_M, d: -2 * VERGE_M } : b, roads, s)) return 'road';
   if (fence) return ditched(b, s, wetAt) ? 'water' : null;
   if (inWater(b, s, wetAt)) return 'water';
   if (groundUnder(b, s, heightAt).steep) return 'steep';

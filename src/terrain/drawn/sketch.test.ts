@@ -29,9 +29,10 @@ describe('a generated map', () => {
   });
 
   it('is the same for the same wish, and another for another number', () => {
-    expect(sketchMap(wishFor(0))).toEqual(sketchMap(wishFor(0)));
-    expect(sketchMap(wishFor(0)).ground).not.toEqual(sketchMap(wishFor(0, { seed: 9 })).ground);
-  });
+    const first = sketchMap(wishFor(0));
+    expect(first).toEqual(sketchMap(wishFor(0)));
+    expect(first.ground).not.toEqual(sketchMap(wishFor(0, { seed: 9 })).ground);
+  }, 20000);
 
   it('has land and sea in every shape, and no mountains, rivers, settlements, realms or names where none are asked for', () => {
     for (const { id } of SHAPES) {

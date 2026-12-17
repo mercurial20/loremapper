@@ -12,6 +12,20 @@ import { RiverField, riverDistance } from './riverField';
 import { isOpenWater } from './lakes';
 
 describe('terrain-fed river courses', () => {
+  it('keeps the authored name and visibility when the discharge changes', () => {
+    const { model, at } = riverScene(1);
+    const s: WaterSource = { id: 's', at, q: 2, name: '', aridity: -800, widthM: null, made: { lakes: [], end: 'dry' }, locked: false };
+    const opts = { seed: 7, color: '#4f86ad' };
+    const first = runSources(model, { paths: {}, sources: {} }, { s }, ['s'], [], [], opts).after;
+    const p = first.paths['s-r0'];
+    expect(p.widenBelowTributaries).toBe(true);
+    const style = { name: 'Headwater', hidden: true, secret: true, showName: false, widenBelowTributaries: false };
+    const before = { ...first, paths: { ...first.paths, [p.id]: { ...p, ...style } } };
+    const next = runSources(model, before, { s: { ...s, q: 50 } }, ['s'], [], [], opts).after.paths[p.id];
+    expect(next).toMatchObject(style);
+    expect(next.width).toBeGreaterThan(p.width);
+  });
+
   it('carries a catchment-fed source through the planet seam without changing its course or losing the drawn channel', () => {
     const W = 128, H = 64;
     const heights = Float32Array.from({ length: W * H }, (_, k) => {

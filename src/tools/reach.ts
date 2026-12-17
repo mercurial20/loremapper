@@ -14,8 +14,8 @@ export const GUIDE_REACH_PX = 160;
 export const ROAD_SNAP_PX = 12;
 /** How close to a shore or another river (screen px) a river's end snaps to it. */
 export const RIVER_SNAP_PX = 24;
-/** The snapping distance in world cells at a zoom: the screen distance, kept to 3 … 15 cells. */
-export const riverSnapRadius = (zoom: number) => Math.min(15, Math.max(3, RIVER_SNAP_PX / zoom));
+/** The snapping distance in world cells at a zoom: a screen distance, capped at a world overview. */
+export const riverSnapRadius = (zoom: number) => Math.min(15, RIVER_SNAP_PX / zoom);
 
 /** Whether a point put down is drawn to what is near it: as the switch is set (`on`), Alt held doing the other way. */
 export const snaps = (on: boolean, alt: boolean) => on !== alt;

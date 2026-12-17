@@ -1,4 +1,4 @@
-import { isFenceRun, kindOf, type Building, type RoofCover } from '../model/buildings';
+import { isFenceRun, isWall, kindOf, type Building, type RoofCover } from '../model/buildings';
 import { buildingMeshes, type ColourMesh } from '../render/buildingGeometry';
 
 /*
@@ -20,7 +20,7 @@ export function buildingThumb(kind: string, px: number, cover?: RoofCover, tone 
   const scale = Math.min(2, window.devicePixelRatio || 1);
   canvas.width = canvas.height = Math.round(px * scale);
   // (turned a little, as a building on the map seldom lies square to it; of a fence a short length, for it to be seen what it is made of)
-  const b: Building = { id: `thumb-${kind}`, x: 0, y: 0, ...k.shape, ...(isFenceRun({ kind }) ? { w: 3.2 } : {}), kind: kind === 'house' ? undefined : kind, cover: cover ?? k.shape.cover, tone, rot: -0.3 };
+  const b: Building = { id: `thumb-${kind}`, x: 0, y: 0, ...k.shape, ...(isFenceRun({ kind }) ? { w: 3.2 } : isWall({ kind }) ? { w: 16 } : {}), kind: kind === 'house' ? undefined : kind, cover: cover ?? k.shape.cover, tone, rot: -0.3 };
   const { roofs, shadows } = buildingMeshes([b], () => ({ mx: 1, my: 1 }));
   let reach = 1;
   for (const m of [roofs, shadows]) for (const v of m.pos) reach = Math.max(reach, Math.abs(v));

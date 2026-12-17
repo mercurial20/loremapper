@@ -1,3 +1,4 @@
+import { HeightCache } from '../detailCache';
 import { FINE_TS, fineTile, type FineWorld } from './shore';
 
 /*
@@ -23,7 +24,7 @@ export interface FineWindow {
 }
 
 export class Pyramid {
-  private tiles = new Map<string, Float32Array>();
+  private tiles = new HeightCache<string>();
   /** How many tiles were made, and the time they took, ms. */
   made = 0;
   time = 0;

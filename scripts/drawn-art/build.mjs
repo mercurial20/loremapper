@@ -8,6 +8,10 @@ import { broadleaf, bush, cactus, conifer, deadTree, grass, hill, mountain, palm
 import { SMALL } from './small.mjs';
 import { crag, crater, crystal, dune, geyser, stack, toadstool } from './strange.mjs';
 import { acacia, baobab, birch, blossom, charred, cypress, jungle, mangrove, olive, pine, willow } from './trees.mjs';
+import { districts } from './districts.mjs';
+import { wilderness } from './wilderness.mjs';
+import { street } from './street.mjs';
+import { ornaments } from './ornaments.mjs';
 import { textures } from './textures.mjs';
 
 const dir = 'public/drawn/chronicle';
@@ -83,6 +87,10 @@ const ROLES = {
   crater: ['land', 4, 400, (s) => crater(s), true],
   'crater-lake': ['land', 2, 400, (s) => crater(s, 'water'), true],
   'crater-lava': ['land', 2, 400, (s) => crater(s, 'lava'), true],
+  ...districts,
+  ...wilderness,
+  ...street,
+  ...ornaments,
 };
 
 const roles = {};
@@ -91,7 +99,7 @@ for (const [id, [group, count, heightM, draw, flat]] of Object.entries(ROLES)) {
   const files = [];
   let foot = 1;
   for (let i = 0; i < count; i++) {
-    const made = draw((seed += 101));
+    const made = draw((seed += 101), i);
     const file = `${id}-${i + 1}.svg`;
     writeFileSync(`${dir}/${file}`, made.svg);
     files.push(file);

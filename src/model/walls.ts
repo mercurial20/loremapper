@@ -90,15 +90,25 @@ export function wallBetween(a: { x: number; y: number }, b: { x: number; y: numb
   const out: Building[] = [];
   for (let p = 0; p < pieces; p++) {
     const at = from + ((to - from) * (p + 0.5)) / pieces;
-    out.push({ id: newId(), x: a.x + ((dx / len) * at) / s.mx, y: a.y + ((dy / len) * at) / s.my, ...shape, kind: isFence(shape) ? shape.kind : WALL_KIND, w: (to - from) / pieces, rot: Math.atan2(dy, dx) });
+    out.push({ id: newId(), x: a.x + ((dx / len) * at) / s.mx, y: a.y + ((dy / len) * at) / s.my, ...shape, kind: isFence(shape) || isWall(shape) ? shape.kind : WALL_KIND, w: (to - from) / pieces, rot: Math.atan2(dy, dx) });
   }
   return out;
+}
+
+/** The same tower when hovering over the first corner and when laying it. */
+export function cornerTower(shape: BuildingShape, at: WallAnchor, id: string, index = 0, rot = shape.rot): Building {
+  const kind = shape.kind === 'wall-pakhsa' ? 'steppe-tower'
+    : shape.kind === 'wall-timber' || shape.kind === 'wall-earth' ? 'lookout'
+    : shape.kind === 'wall-adobe' ? 'bastion'
+    : shape.kind === 'wall-buttress' ? 'octagon'
+    : index % 2 ? 'roundtower' : 'tower';
+  return { id, x: at.x, y: at.y, ...kindOf(kind)!.shape, kind, rot, cover: shape.cover, ...(shape.tone !== undefined ? { tone: shape.tone } : {}) };
 }
 
 /**
  * A wall laid on from one anchor to the next, as the pointer lays it corner by corner: the
  * lengths of wall between them and, with `towers`, a tower at either that is on open ground (a
- * square one and a round one in turn, by `index`: how many corners the wall has had). The wall
+ * tower fitting the wall, by `index`: how many corners the wall has had). The wall
  * stands against a tower or a gatehouse at its end, and runs half its breadth past the bare end
  * of another length, so the corner is whole. `next`: the anchor the wall goes on from. Null:
  * the two are too near each other for any wall.
@@ -108,8 +118,7 @@ export function wallStep(a: WallAnchor, b: WallAnchor, s: Scale, shape: Building
   if (Math.hypot((b.x - a.x) * s.mx, (b.y - a.y) * s.my) < shortestOf(shape)) return null;
   const tower = (at: WallAnchor, n: number): Building | null => {
     if (!towers || isFence(shape) || at.joint || at.end) return null;
-    const kind = n % 2 ? 'roundtower' : 'tower';
-    return { id: newId(), x: at.x, y: at.y, ...kindOf(kind)!.shape, kind, rot: dir, cover: shape.cover, ...(shape.tone !== undefined ? { tone: shape.tone } : {}) };
+    return cornerTower(shape, at, newId(), n, dir);
   };
   const first = tower(a, index);
   const last = tower(b, index + 1);

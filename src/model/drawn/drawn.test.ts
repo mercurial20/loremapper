@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyPatch, changeOf } from './changes';
-import { clearField, coverField, groundField, readField, type Lattice } from './fields';
+import { clearField, coverField, coverSampler, groundField, readField, type Lattice } from './fields';
 import { broadWay, nearestOn, wayOf } from './lines';
 import { emptyDrawn, meets, type DrawnDoc, type DrawnLine, type Stamp } from './types';
 
@@ -41,6 +41,24 @@ describe('the ground of a drawn map', () => {
     // (nearer it has finer bends, but stays within a few of the coarser picture's points)
     expect(Math.abs(shore(40) - shore(5))).toBeLessThan(120);
   });
+  it('reads scattered biome samples like the whole field across window edges', () => {
+    const g = grid(4500, 3500, 13.7, 67);
+    const d = doc({ cover: [
+      { id: 'a', ring: true, pts: [[4600, 3500], [5430, 3720], [5180, 4380], [4400, 4500]], r: 300, biome: 'forest', density: 1 },
+      { id: 'b', pts: [[4640, 3570], [5180, 4290]], r: 160, biome: 'steppe', density: 1 },
+      { id: 'c', pts: [[5100, 4060]], r: 80, biome: null, density: 1 },
+    ] });
+    const all = coverField(d, g, () => 0.42);
+    const sample = coverSampler(d, g, () => 0.42);
+    for (let i = -1; i < 69; i += 0.5) for (let j = -1; j < 69; j += 2) {
+      const x = g.x0 + g.step * i;
+      const y = g.y0 + g.step * j;
+      const shares = all.share.map((a) => readField(a, g, x, y));
+      const most = Math.max(...shares);
+      expect(sample(x, y)).toBe(most > 0.4 ? all.ids[shares.indexOf(most)] : undefined);
+    }
+  });
+
   it('rubs a biome out with an empty stroke', () => {
     const lay = { id: 'c', biome: 'pine', r: 800, pts: [[5000, 4000]] as [number, number][], density: 1 };
     const g = grid(4800, 3800, 50, 9);

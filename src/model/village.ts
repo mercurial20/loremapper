@@ -270,7 +270,16 @@ export function planFields(env: VillageEnv, plan: VillagePlan, roads: RoadLine[]
     const i1 = Math.min(tn - 1, Math.ceil((u + r + th) / TAKEN_STEP_M));
     const j0 = Math.max(0, Math.floor((v - r + th) / TAKEN_STEP_M));
     const j1 = Math.min(tn - 1, Math.ceil((v + r + th) / TAKEN_STEP_M));
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (Math.hypot(i * TAKEN_STEP_M - th - u, j * TAKEN_STEP_M - th - v) <= r) of[j * tn + i] = 1;
+    for (let j = j0; j <= j1; j++) {
+      const dy = j * TAKEN_STEP_M - th - v;
+      for (let i = i0; i <= i1; i++) {
+        if (of[j * tn + i]) continue;
+        const dx = i * TAKEN_STEP_M - th - u;
+        const delta = dx * dx + dy * dy - r * r;
+        // Keep the original inclusive test on a circle's boundary.
+        if (Math.abs(delta) < 1e-9 ? Math.hypot(dx, dy) <= r : delta < 0) of[j * tn + i] = 1;
+      }
+    }
   };
   // (and where a road runs, broadly: a road over water joins its banks)
   const way = new Uint8Array(tn * tn);
@@ -410,7 +419,9 @@ export function planFields(env: VillageEnv, plan: VillagePlan, roads: RoadLine[]
       const free = (along: number): boolean => {
         for (const side of [-half, -half / 2, 0, half / 2, half]) {
           const [u, v] = lineAt(along, side);
-          if ((!filled && Math.hypot(u, v) > fieldsReachM(plan.fields, Math.atan2(v, u)) - 12) || Math.hypot(u, v) < inner || at(taken, u, v) || !reachM(u, v)) return false;
+          if (at(taken, u, v) || !reachM(u, v)) return false;
+          const distance = Math.hypot(u, v);
+          if (distance < inner || (!filled && distance > fieldsReachM(plan.fields, Math.atan2(v, u)) - 12)) return false;
           // (the water, the place's edge and the great field's: asked at the strip's sides and its middle)
           if (side !== -half && side !== 0 && side !== half) continue;
           if (laid.fieldAt(u, v) !== f.field) return false;

@@ -1,3 +1,4 @@
+import { kindsFor, LOCAL_KINDS } from './architecture';
 import { N_ } from '../i18n/mark';
 import type { DetailArea } from './types';
 
@@ -54,8 +55,12 @@ export type BuildingShape = Omit<Building, 'id' | 'x' | 'y'>;
 
 /** The kind a wall's lengths are of, and the kinds a wall is joined by: its lengths end at a tower or a gatehouse (see walls.ts). */
 export const WALL_KIND = 'wall';
-const WALL_JOINTS = new Set(['tower', 'roundtower', 'watchtower', 'gatehouse']);
-export const isWall = (b: { kind?: string }): boolean => b.kind === WALL_KIND;
+export const WALL_KINDS = [WALL_KIND, ...kindsFor('wall'), 'wall-timber', 'wall-earth', 'wall-adobe', 'wall-brick', 'wall-buttress'];
+export const TOWER_KINDS = ['tower', 'roundtower', 'watchtower', 'lookout', 'octagon', 'bastion', ...kindsFor('tower')];
+export const GATE_KINDS = ['gatehouse', 'gate-timber', 'gate-twin', ...kindsFor('gate')];
+const WALL_JOINTS = new Set([...TOWER_KINDS, ...GATE_KINDS]);
+export const isGatehouse = (b: { kind?: string }): boolean => !!b.kind && GATE_KINDS.includes(b.kind);
+export const isWall = (b: { kind?: string }): boolean => !!b.kind && WALL_KINDS.includes(b.kind);
 export const isWallJoint = (b: { kind?: string }): boolean => !!b.kind && WALL_JOINTS.has(b.kind);
 
 /**
@@ -63,11 +68,11 @@ export const isWallJoint = (b: { kind?: string }): boolean => !!b.kind && WALL_J
  * buildings and laid as a wall is, corner by corner (see fences.ts), but it is no house: it is as
  * thin as its kind is, has neither storeys nor a roof, and is not counted among a settlement's.
  */
-const FENCE_M = { 'fence-rail': 1.1, 'fence-wattle': 1.3, 'fence-picket': 1.2, 'fence-palisade': 2.4, 'fence-stone': 1.1, 'fence-hedge': 1.5, 'fence-gate': 1.4 };
+const FENCE_M = { 'fence-rail': 1.1, 'fence-wattle': 1.3, 'fence-picket': 1.2, 'fence-palisade': 2.4, 'fence-stone': 1.1, 'fence-hedge': 1.5, 'fence-gate': 1.4, 'fence-iron': 1.8, 'fence-cart': 2.1 };
 export type FenceKind = keyof typeof FENCE_M;
 export const isFence = (b: { kind?: string }): boolean => !!b.kind && Object.hasOwn(FENCE_M, b.kind);
 /** The gate of a fence, which is set into one or astride a road as a gatehouse is; and a length of fence itself. */
-export const isFenceGate = (b: { kind?: string }): boolean => b.kind === 'fence-gate';
+export const isFenceGate = (b: { kind?: string }): boolean => b.kind === 'fence-gate' || b.kind === 'fence-cart';
 export const isFenceRun = (b: { kind?: string }): boolean => isFence(b) && !isFenceGate(b);
 
 /** The shape of a building that stands: what another is placed with to be its like (which settlement it is of is not part of it). */
@@ -745,9 +750,365 @@ export const BUILDING_PACK: BuildingKind[] = [
       { u: 0, v: 0, w: 0.7, d: 0.7, storeys: 2, roof: 'gable' },
     ],
   },
+  {
+    id: 'house-lobby',
+    name: N_('Log house with a vestibule'),
+    shape: { w: 11, d: 7, rot: 0, storeys: 1, roof: 'gable', cover: 'shingle' },
+    parts: [
+      { u: -0.12, v: 0, w: 0.76, d: 1, storeys: 1, roof: 'gable' },
+      { u: 0.38, v: 0.1, w: 0.24, d: 0.64, storeys: 1, roof: 'gable', across: true },
+    ],
+  },
+  {
+    id: 'house-cellar',
+    name: N_('House on a stone basement'),
+    shape: { w: 10, d: 8, rot: 0, storeys: 2, roof: 'hip', cover: 'shingle' },
+    parts: [
+      { u: -0.08, v: 0, w: 0.84, d: 1, storeys: 2, roof: 'hip' },
+      { u: 0.42, v: 0.2, w: 0.16, d: 0.6, storeys: 1, roof: 'flat', cover: 'slate' },
+    ],
+  },
+  {
+    id: 'house-jettied',
+    name: N_('Jettied timber house'),
+    shape: { w: 8, d: 7, rot: 0, storeys: 3, roof: 'gable', cover: 'tile' },
+    parts: [
+      { u: 0, v: 0, w: 1, d: 1, storeys: 3, roof: 'gable' },
+      { u: -0.22, v: 0.31, w: 0.36, d: 0.38, storeys: 3, roof: 'gable', across: true },
+    ],
+  },
+  {
+    id: 'house-chalet',
+    name: N_('Mountain chalet'),
+    shape: { w: 12, d: 9, rot: 0, storeys: 2, roof: 'gable', cover: 'shingle' },
+    parts: [
+      { u: 0, v: -0.1, w: 1, d: 0.8, storeys: 2, roof: 'gable' },
+      { u: 0, v: 0.4, w: 0.96, d: 0.2, storeys: 1, roof: 'flat' },
+    ],
+  },
+  {
+    id: 'house-stilts',
+    name: N_('Stilt house'),
+    shape: { w: 9, d: 8, rot: 0, storeys: 2, roof: 'hip', cover: 'thatch' },
+    parts: [
+      { u: 0, v: -0.1, w: 1, d: 0.8, storeys: 2, roof: 'hip' },
+      { u: 0, v: 0.4, w: 1, d: 0.2, storeys: 1, roof: 'flat', cover: 'shingle' },
+    ],
+  },
+  {
+    id: 'house-stairs',
+    name: N_('Coastal house with stairs'),
+    shape: { w: 10, d: 8, rot: 0, storeys: 2, roof: 'flat', cover: 'plaster' },
+    parts: [
+      { u: -0.1, v: 0, w: 0.8, d: 1, storeys: 2, roof: 'flat' },
+      { u: 0.4, v: -0.36, w: 0.2, d: 0.28, storeys: 2, roof: 'flat' },
+      { u: -0.26, v: -0.24, w: 0.32, d: 0.52, storeys: 3, roof: 'flat' },
+    ],
+  },
+  {
+    id: 'house-gallery',
+    name: N_('House with a gallery'),
+    shape: { w: 13, d: 9, rot: 0, storeys: 2, roof: 'hip', cover: 'tile' },
+    parts: [
+      { u: 0, v: -0.12, w: 1, d: 0.76, storeys: 2, roof: 'hip' },
+      { u: 0, v: 0.38, w: 1, d: 0.24, storeys: 1, roof: 'flat', cover: 'shingle' },
+    ],
+  },
+  {
+    id: 'house-dugout',
+    name: N_('Earth shelter'),
+    shape: { w: 8, d: 6, rot: 0, storeys: 1, roof: 'hip', cover: 'turf' },
+    parts: [
+      { u: 0, v: -0.1, w: 1, d: 0.8, storeys: 0.55, roof: 'hip' },
+      { u: 0, v: 0.35, w: 0.35, d: 0.3, storeys: 0.65, roof: 'gable', cover: 'shingle', across: true },
+    ],
+  },
+  { id: 'fence-iron', name: N_('Wrought iron fence'), shape: { w: 6, d: 0.28, rot: 0, storeys: 1, roof: 'flat', cover: 'slate' } },
+  { id: 'fence-cart', name: N_('Double cart gate'), shape: { w: 5.6, d: 0.42, rot: 0, storeys: 1, roof: 'flat', cover: 'shingle' } },
+  {
+    id: 'henhouse',
+    name: N_('Henhouse'),
+    shape: { w: 5, d: 3, rot: 0, storeys: 1, roof: 'gable', cover: 'shingle' },
+    parts: [
+      { u: -0.14, v: 0, w: 0.72, d: 1, storeys: 0.78, roof: 'gable' },
+      { u: 0.36, v: -0.08, w: 0.28, d: 0.7, storeys: 0.5, roof: 'hip', cover: 'thatch' },
+    ],
+  },
+  { id: 'dovecote', name: N_('Dovecote'), shape: { w: 4, d: 4, rot: 0, storeys: 2, roof: 'hip', cover: 'tile', figure: 'round' } },
+  {
+    id: 'sheepfold',
+    name: N_('Sheepfold'),
+    shape: { w: 15, d: 10, rot: 0, storeys: 1, roof: 'gable', cover: 'thatch' },
+    parts: [
+      { u: 0, v: -0.27, w: 1, d: 0.46, storeys: 1, roof: 'gable' },
+      { u: -0.34, v: 0.23, w: 0.32, d: 0.54, storeys: 1, roof: 'gable', across: true },
+      { u: 0.34, v: 0.23, w: 0.32, d: 0.54, storeys: 1, roof: 'gable', across: true },
+    ],
+  },
+  {
+    id: 'pigsty',
+    name: N_('Pigsty'),
+    shape: { w: 9, d: 6, rot: 0, storeys: 1, roof: 'hip', cover: 'shingle' },
+    parts: [
+      { u: 0, v: -0.15, w: 1, d: 0.7, storeys: 1, roof: 'hip' },
+      { u: 0, v: 0.35, w: 0.9, d: 0.3, storeys: 0.5, roof: 'flat' },
+    ],
+  },
+  {
+    id: 'sawmill',
+    name: N_('Sawmill'),
+    shape: { w: 17, d: 9, rot: 0, storeys: 2, roof: 'gable', cover: 'shingle' },
+    parts: [
+      { u: -0.14, v: -0.1, w: 0.72, d: 0.8, storeys: 2, roof: 'gable' },
+      { u: 0.36, v: 0, w: 0.28, d: 1, storeys: 1, roof: 'gable', across: true },
+    ],
+  },
+  {
+    id: 'ferry',
+    name: N_('Ferryman’s house'),
+    shape: { w: 10, d: 7, rot: 0, storeys: 1, roof: 'gable', cover: 'tile' },
+    parts: [
+      { u: -0.15, v: 0, w: 0.7, d: 1, storeys: 1, roof: 'gable' },
+      { u: 0.35, v: -0.12, w: 0.3, d: 0.76, storeys: 2, roof: 'hip', cover: 'shingle' },
+    ],
+  },
+  {
+    id: 'net-rack',
+    name: N_('Net drying shed'),
+    shape: { w: 12, d: 5, rot: 0, storeys: 1, roof: 'gable', cover: 'shingle' },
+    parts: [
+      { u: -0.34, v: 0, w: 0.32, d: 1, storeys: 1, roof: 'gable', across: true },
+    ],
+  },
+  {
+    id: 'saltworks',
+    name: N_('Salt works'),
+    shape: { w: 16, d: 9, rot: 0, storeys: 2, roof: 'hip', cover: 'tile' },
+    parts: [
+      { u: -0.1, v: -0.24, w: 0.8, d: 0.52, storeys: 2, roof: 'hip' },
+      { u: -0.32, v: 0.26, w: 0.36, d: 0.48, storeys: 1, roof: 'gable', across: true },
+      { u: 0.4, v: -0.24, w: 0.2, d: 0.34, storeys: 3, roof: 'flat', figure: 'round' },
+    ],
+  },
+  {
+    id: 'pottery',
+    name: N_('Pottery workshop'),
+    shape: { w: 11, d: 9, rot: 0, storeys: 1, roof: 'gable', cover: 'tile' },
+    parts: [
+      { u: -0.16, v: 0, w: 0.68, d: 1, storeys: 1, roof: 'gable' },
+      { u: 0.34, v: 0.16, w: 0.32, d: 0.4, storeys: 1, roof: 'dome', figure: 'round', cover: 'clay' },
+    ],
+  },
+  {
+    id: 'dyehouse',
+    name: N_('Dye works'),
+    shape: { w: 13, d: 10, rot: 0, storeys: 2, roof: 'gable', cover: 'shingle' },
+    parts: [
+      { u: 0, v: -0.2, w: 1, d: 0.6, storeys: 2, roof: 'gable' },
+      { u: -0.36, v: 0.3, w: 0.28, d: 0.4, storeys: 1, roof: 'hip' },
+    ],
+  },
+  {
+    id: 'glassworks',
+    name: N_('Glassworks'),
+    shape: { w: 14, d: 10, rot: 0, storeys: 2, roof: 'hip', cover: 'tile' },
+    parts: [
+      { u: 0, v: 0, w: 1, d: 0.8, storeys: 1, roof: 'hip' },
+      { u: -0.19, v: 0, w: 0.4, d: 0.6, storeys: 3, roof: 'hip', figure: 'round', cover: 'clay' },
+      { u: 0.24, v: 0, w: 0.29, d: 0.42, storeys: 2, roof: 'hip', figure: 'round', cover: 'clay' },
+    ],
+  },
+  {
+    id: 'weaving',
+    name: N_('Weaver’s workshop'),
+    shape: { w: 12, d: 9, rot: 0, storeys: 2, roof: 'gable', cover: 'tile' },
+    parts: [
+      { u: 0, v: -0.25, w: 1, d: 0.5, storeys: 2, roof: 'gable' },
+      { u: -0.25, v: 0.25, w: 0.5, d: 0.5, storeys: 1, roof: 'gable' },
+      { u: 0.25, v: 0.25, w: 0.5, d: 0.5, storeys: 1, roof: 'gable' },
+    ],
+  },
+  {
+    id: 'townhouse-bay',
+    name: N_('Corner house with a bay'),
+    shape: { w: 10, d: 10, rot: 0, storeys: 3, roof: 'hip', cover: 'tile' },
+    parts: [
+      { u: 0, v: -0.2, w: 1, d: 0.6, storeys: 3, roof: 'hip' },
+      { u: -0.22, v: 0.3, w: 0.56, d: 0.4, storeys: 3, roof: 'gable', across: true },
+      { u: 0.28, v: 0.13, w: 0.32, d: 0.32, storeys: 4, roof: 'hip', figure: 'round', cover: 'slate' },
+    ],
+  },
+  {
+    id: 'townhouse-arch',
+    name: N_('House with a passage'),
+    shape: { w: 14, d: 9, rot: 0, storeys: 3, roof: 'gable', cover: 'tile' },
+    parts: [
+      { u: -0.33, v: 0, w: 0.34, d: 1, storeys: 3, roof: 'gable' },
+      { u: 0, v: 0, w: 0.32, d: 0.8, storeys: 2, roof: 'hip' },
+      { u: 0.33, v: 0, w: 0.34, d: 1, storeys: 3, roof: 'gable' },
+    ],
+  },
+  {
+    id: 'school',
+    name: N_('School'),
+    shape: { w: 19, d: 12, rot: 0, storeys: 2, roof: 'gable', cover: 'tile' },
+    parts: [
+      { u: 0, v: -0.17, w: 1, d: 0.66, storeys: 2, roof: 'gable' },
+      { u: 0, v: 0.33, w: 0.31, d: 0.34, storeys: 2, roof: 'gable', across: true },
+      { u: 0, v: -0.18, w: 0.14, d: 0.22, storeys: 3, roof: 'hip', cover: 'slate' },
+    ],
+  },
+  {
+    id: 'theatre',
+    name: N_('Theatre'),
+    shape: { w: 24, d: 20, rot: 0, storeys: 3, roof: 'hip', cover: 'slate' },
+    parts: [
+      { u: 0, v: -0.1, w: 1, d: 0.8, storeys: 3, roof: 'dome', figure: 'round' },
+      { u: 0, v: 0.34, w: 0.82, d: 0.32, storeys: 2, roof: 'gable', cover: 'tile' },
+    ],
+  },
+  {
+    id: 'belfry-clock',
+    name: N_('Clock tower'),
+    shape: { w: 7, d: 7, rot: 0, storeys: 6, roof: 'hip', cover: 'slate' },
+    parts: [
+      { u: 0, v: 0, w: 1, d: 1, storeys: 4, roof: 'flat' },
+      { u: 0, v: 0, w: 0.82, d: 0.82, storeys: 6, roof: 'hip', cover: 'glaze' },
+    ],
+  },
+  {
+    id: 'cathedral',
+    name: N_('Twin-spired cathedral'),
+    shape: { w: 32, d: 19, rot: 0, storeys: 4, roof: 'gable', cover: 'slate' },
+    parts: [
+      { u: 0, v: 0, w: 0.84, d: 0.56, storeys: 4, roof: 'gable' },
+      { u: 0.15, v: 0, w: 0.26, d: 1, storeys: 4, roof: 'gable', across: true },
+      { u: 0.4, v: 0, w: 0.2, d: 0.35, storeys: 3, roof: 'hip', figure: 'round' },
+      { u: -0.38, v: -0.26, w: 0.23, d: 0.34, storeys: 6, roof: 'hip' },
+      { u: -0.38, v: 0.26, w: 0.23, d: 0.34, storeys: 6, roof: 'hip' },
+    ],
+  },
+  {
+    id: 'campanile',
+    name: N_('Bell tower'),
+    shape: { w: 6, d: 6, rot: 0, storeys: 5, roof: 'hip', cover: 'tile' },
+    parts: [
+      { u: 0, v: 0, w: 1, d: 1, storeys: 4, roof: 'flat' },
+      { u: 0, v: 0, w: 0.8, d: 0.8, storeys: 5, roof: 'hip' },
+    ],
+  },
+  {
+    id: 'pagoda',
+    name: N_('Pagoda'),
+    shape: { w: 12, d: 12, rot: 0, storeys: 6, roof: 'hip', cover: 'glaze' },
+    parts: [
+      { u: 0, v: 0, w: 1, d: 1, storeys: 2, roof: 'hip' },
+      { u: 0, v: 0, w: 0.76, d: 0.76, storeys: 4, roof: 'hip' },
+      { u: 0, v: 0, w: 0.5, d: 0.5, storeys: 6, roof: 'hip' },
+    ],
+  },
+  {
+    id: 'stupa',
+    name: N_('Stupa'),
+    shape: { w: 13, d: 13, rot: 0, storeys: 4, roof: 'dome', cover: 'plaster', figure: 'round' },
+    parts: [
+      { u: 0, v: 0, w: 1, d: 1, storeys: 1, roof: 'flat', figure: 'round' },
+      { u: 0, v: 0, w: 0.8, d: 0.8, storeys: 2, roof: 'dome', figure: 'round' },
+      { u: 0, v: 0, w: 0.24, d: 0.24, storeys: 4, roof: 'hip', figure: 'round', cover: 'glaze' },
+    ],
+  },
+  {
+    id: 'windcatcher',
+    name: N_('House with a windcatcher'),
+    shape: { w: 11, d: 9, rot: 0, storeys: 2, roof: 'flat', cover: 'clay' },
+    parts: [
+      { u: 0, v: 0, w: 1, d: 1, storeys: 1, roof: 'flat' },
+      { u: -0.2, v: -0.2, w: 0.55, d: 0.6, storeys: 2, roof: 'flat' },
+      { u: 0.32, v: 0.26, w: 0.26, d: 0.32, storeys: 4, roof: 'flat' },
+    ],
+  },
+  {
+    id: 'cistern',
+    name: N_('Domed cistern'),
+    shape: { w: 15, d: 12, rot: 0, storeys: 2, roof: 'dome', cover: 'clay' },
+    parts: [
+      { u: -0.1, v: 0, w: 0.8, d: 1, storeys: 1, roof: 'dome', figure: 'round' },
+      { u: 0.4, v: 0, w: 0.2, d: 0.32, storeys: 1, roof: 'flat' },
+    ],
+  },
+  {
+    id: 'iwan',
+    name: N_('Palace with an iwan'),
+    shape: { w: 30, d: 23, rot: 0, storeys: 3, roof: 'flat', cover: 'clay' },
+    parts: [
+      { u: 0, v: -0.25, w: 1, d: 0.5, storeys: 3, roof: 'flat' },
+      { u: 0, v: -0.22, w: 0.34, d: 0.45, storeys: 4, roof: 'dome', figure: 'round', cover: 'glaze' },
+      { u: -0.4, v: 0.25, w: 0.2, d: 0.5, storeys: 2, roof: 'flat' },
+      { u: 0.4, v: 0.25, w: 0.2, d: 0.5, storeys: 2, roof: 'flat' },
+      { u: 0, v: 0.1, w: 0.36, d: 0.2, storeys: 4, roof: 'flat', cover: 'plaster' },
+    ],
+  },
+  {
+    id: 'yurt-workshop',
+    name: N_('Yurt with an awning'),
+    shape: { w: 10, d: 7, rot: 0, storeys: 1, roof: 'dome', cover: 'felt' },
+    parts: [
+      { u: -0.15, v: 0, w: 0.7, d: 1, storeys: 1, roof: 'dome', figure: 'round' },
+      { u: 0.35, v: 0.08, w: 0.3, d: 0.62, storeys: 0.8, roof: 'flat', cover: 'canvas' },
+    ],
+  },
+  { id: 'council-tent', name: N_('Open council tent'), shape: { w: 13, d: 8, rot: 0, storeys: 2, roof: 'hip', cover: 'canvas' } },
+  { id: 'wall-timber', name: N_('Covered log wall'), shape: { w: 32, d: 3, rot: 0, storeys: 2, roof: 'gable', cover: 'shingle' } },
+  { id: 'wall-earth', name: N_('Earthen rampart'), shape: { w: 36, d: 7, rot: 0, storeys: 1, roof: 'flat', cover: 'turf' } },
+  { id: 'wall-adobe', name: N_('Stepped adobe wall'), shape: { w: 36, d: 3, rot: 0, storeys: 2, roof: 'flat', cover: 'clay' } },
+  { id: 'wall-brick', name: N_('Arcaded brick wall'), shape: { w: 36, d: 3, rot: 0, storeys: 3, roof: 'flat', cover: 'tile' } },
+  { id: 'wall-buttress', name: N_('Buttressed curtain wall'), shape: { w: 36, d: 4, rot: 0, storeys: 3, roof: 'flat', cover: 'slate' } },
+  { id: 'lookout', name: N_('Timber lookout'), shape: { w: 6, d: 6, rot: 0, storeys: 4, roof: 'hip', cover: 'shingle' } },
+  { id: 'octagon', name: N_('Octagonal tower'), shape: { w: 9, d: 9, rot: 0, storeys: 5, roof: 'hip', cover: 'slate', figure: 'round' } },
+  { id: 'bastion', name: N_('Horseshoe tower'), shape: { w: 10, d: 11, rot: 0, storeys: 4, roof: 'flat', cover: 'slate' } },
+  {
+    id: 'gate-timber',
+    name: N_('Covered timber gate'),
+    shape: { w: 11, d: 5, rot: 0, storeys: 2, roof: 'gable', cover: 'shingle' },
+    parts: [
+      { u: -0.38, v: 0, w: 0.24, d: 1, storeys: 3, roof: 'hip' },
+      { u: 0, v: 0, w: 0.52, d: 0.85, storeys: 2, roof: 'gable' },
+      { u: 0.38, v: 0, w: 0.24, d: 1, storeys: 3, roof: 'hip' },
+    ],
+  },
+  {
+    id: 'gate-twin',
+    name: N_('Round-towered gate'),
+    shape: { w: 19, d: 7, rot: 0, storeys: 3, roof: 'flat', cover: 'slate' },
+    parts: [
+      { u: -0.33, v: 0, w: 0.34, d: 1, storeys: 5, roof: 'hip', figure: 'round' },
+      { u: 0, v: 0, w: 0.36, d: 0.8, storeys: 3, roof: 'flat' },
+      { u: 0.33, v: 0, w: 0.34, d: 1, storeys: 5, roof: 'hip', figure: 'round' },
+    ],
+  },
+  {
+    id: 'field-kitchen',
+    name: N_('Field kitchen'),
+    shape: { w: 8, d: 6, rot: 0, storeys: 1, roof: 'gable', cover: 'canvas' },
+    parts: [
+      { u: -0.12, v: 0, w: 0.76, d: 1, storeys: 1, roof: 'gable' },
+      { u: 0.38, v: -0.14, w: 0.24, d: 0.34, storeys: 1, roof: 'dome', cover: 'clay', figure: 'round' },
+    ],
+  },
+  {
+    id: 'infirmary',
+    name: N_('Field infirmary'),
+    shape: { w: 12, d: 9, rot: 0, storeys: 1, roof: 'gable', cover: 'canvas' },
+    parts: [
+      { u: 0, v: -0.15, w: 1, d: 0.7, storeys: 1, roof: 'gable' },
+      { u: 0, v: 0.35, w: 0.34, d: 0.3, storeys: 1, roof: 'gable', across: true },
+    ],
+  },
+  ...LOCAL_KINDS,
 ];
 
-export const kindOf = (id: string | undefined): BuildingKind | undefined => BUILDING_PACK.find((k) => k.id === id);
+const kinds = new Map(BUILDING_PACK.map((k) => [k.id, k]));
+export const kindOf = (id: string | undefined): BuildingKind | undefined => id ? kinds.get(id) : undefined;
 
 /**
  * The parts a building is made of, each a building in itself (a rectangle of the world with its

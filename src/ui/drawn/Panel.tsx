@@ -1,5 +1,6 @@
 import { track } from '../../analytics';
-import { Download, ImagePlus, Pencil, Plus, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { Download, ImagePlus, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { removeBiome } from '../../editor/drawn/edit';
 import { isLandform } from '../../model/drawn/landforms';
 import { session } from '../../editor/drawn/session';
@@ -18,7 +19,7 @@ import { FogOptions } from './FogOptions';
 import { ArtGrid, FileButton, Part } from './common';
 import { PlaceList, PlaceOptions } from './Places';
 import { PutAway, RealmList } from './Realms';
-import { REALM_COLORS, useArtName, useDashes, useLooks } from './words';
+import { ART_NAMES, REALM_COLORS, useArtName, useDashes, useLooks } from './words';
 import { TASK_DEFS, TOOL_DEFS, UNIVERSAL } from './toolDefs';
 
 /** The left side: the rail of tools and tasks, and the open task's panel. */
@@ -77,7 +78,7 @@ function BrushSize() {
 /** A road's breadth by its kind, metres. */
 const ROAD_M: Record<RoadRank, number> = { trail: 2, road: 6, highway: 11 };
 
-const LAND_ART = ['mountain', 'peak', 'hill', 'volcano', 'rock', 'rock-dark', 'crag', 'crag-basalt', 'stack', 'dune', 'geyser'];
+const LAND_ART = ['mountain', 'peak', 'hill', 'volcano', 'rock', 'rock-dark', 'crag', 'crag-basalt', 'stack', 'dune', 'geyser', 'mesa', 'rock-arch', 'glacier', 'cave', 'canyon', 'sinkhole', 'ice-spire', 'floating-island'];
 
 function BiomeGrid() {
   const say = useSay();
@@ -133,13 +134,40 @@ function BiomeGrid() {
   );
 }
 
+const RECENT_DRAWINGS = 'loremapper.drawingRecent';
+const RECENT_COUNT = 6;
+
+function recentDrawings(): string[] {
+  try {
+    const ids: unknown = JSON.parse(localStorage.getItem(RECENT_DRAWINGS) ?? '[]');
+    return Array.isArray(ids) ? ids.filter((id) => typeof id === 'string').slice(0, RECENT_COUNT) : [];
+  } catch {
+    return [];
+  }
+}
+
+const searchable = (s: string) => s.toLowerCase().replaceAll('ё', 'е');
+
 function DrawingsLibrary() {
   const say = useSay();
   const name = useArtName();
-  const { hand, setHand, notify } = useDrawn();
+  const stamp = useDrawn((s) => s.hand.stamp);
+  const { setHand, notify } = useDrawn.getState();
+  const [recent, setRecent] = useState(recentDrawings);
+  const [query, setQuery] = useState('');
+  const choose = (id: string) => {
+    setHand({ stamp: id });
+    const ids = [id, ...recent.filter((item) => item !== id)].slice(0, RECENT_COUNT);
+    setRecent(ids);
+    try {
+      localStorage.setItem(RECENT_DRAWINGS, JSON.stringify(ids));
+    } catch {
+      // The session still has them if the browser cannot keep them.
+    }
+  };
   useDrawn((s) => s.packs);
   // (craters are dug with slopes, and put by with them)
-  const roles = Object.entries(session.pack.list?.roles ?? {}).filter(([id]) => !isLandform(id));
+  const roles = Object.entries(session.pack.list?.roles ?? {}).filter(([id]) => !isLandform(id) && !id.startsWith('user:'));
   const groups = [
     { id: 'places', title: say('Places') },
     { id: 'plants', title: say('Plants') },
@@ -148,31 +176,51 @@ function DrawingsLibrary() {
     { id: 'marks', title: say('Marks and ornaments') },
   ];
   const own = [...session.assets.values()].filter((a) => a.kind === 'drawing');
+  const ids = [...own.map((a) => 'user:' + a.id), ...roles.map(([id]) => id)];
+  const latest = recent.filter((id) => ids.includes(id));
+  const grid = (list: string[]) => <ArtGrid items={list.map((id) => ({ id, title: name(id) }))} value={stamp} onPick={choose} />;
+  const terms = searchable(query.trim()).split(/\s+/);
+  const results = query.trim() ? ids.filter((id) => {
+    const text = searchable(name(id) + ' ' + (ART_NAMES[id] ?? ''));
+    return terms.every((term) => text.includes(term));
+  }) : null;
   const bring = async (f: File) => {
     try {
       const a = await session.bring(f, 'drawing', f.name.replace(/\.\w+$/, ''));
-      setHand({ stamp: `user:${a.id}` });
+      choose(`user:${a.id}`);
     } catch (e) {
       notify(say('This picture could not be read: {error}', { error: e instanceof Error ? e.message : String(e) }), 'error');
     }
   };
   return (
     <>
-      <Part
-        title={say('My drawings')}
-        action={
-          <FileButton accept="image/png,image/webp,image/svg+xml,image/jpeg" onFile={(f) => void bring(f)} title={say('PNG or WebP with a transparent background, or SVG')}>
-            <ImagePlus size={13} /> {say('Add')}
-          </FileButton>
-        }
-      >
-        {own.length ? <ArtGrid items={own.map((a) => ({ id: `user:${a.id}`, title: a.name }))} value={hand.stamp} onPick={(stamp) => setHand({ stamp })} /> : <Hint>{say('Your own pictures: PNG or WebP with a transparent background, or SVG.')}</Hint>}
-      </Part>
-      {groups.map((g) => (
-        <Part key={g.id} title={g.title}>
-          <ArtGrid items={roles.filter(([id, r]) => r.group === g.id && !id.startsWith('user:')).map(([id]) => ({ id, title: name(id) }))} value={hand.stamp} onPick={(stamp) => setHand({ stamp })} />
-        </Part>
-      ))}
+      <div className="search-field">
+        <Search size={14} />
+        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={say('Find a drawing')} aria-label={say('Find a drawing')} />
+        {query && <button type="button" className="icon-btn small" onClick={() => setQuery('')} aria-label={say('Clear')}><X size={13} /></button>}
+      </div>
+      {results ? (
+        <Part title={say('Search results')}>{results.length ? grid(results) : <Hint>{say('No drawings found.')}</Hint>}</Part>
+      ) : (
+        <>
+          {latest.length > 0 && <Part title={say('Lately chosen')}>{grid(latest)}</Part>}
+          <Part
+            title={say('My drawings')}
+            action={
+              <FileButton accept="image/png,image/webp,image/svg+xml,image/jpeg" onFile={(f) => void bring(f)} title={say('PNG or WebP with a transparent background, or SVG')}>
+                <ImagePlus size={13} /> {say('Add')}
+              </FileButton>
+            }
+          >
+            {own.length ? grid(own.map((a) => 'user:' + a.id)) : <Hint>{say('Your own pictures: PNG or WebP with a transparent background, or SVG.')}</Hint>}
+          </Part>
+          {groups.map((g) => (
+            <Part key={g.id} title={g.title}>
+              {grid(roles.filter(([, r]) => r.group === g.id).map(([id]) => id))}
+            </Part>
+          ))}
+        </>
+      )}
     </>
   );
 }

@@ -1,4 +1,4 @@
-import type { Box, DrawnDoc, DrawnLine, Pt } from '../../model/drawn/types';
+import type { Box, DrawnDoc, DrawnLine, DrawnPlace, Pt, StreetPlan } from '../../model/drawn/types';
 import { broadWay } from '../../model/drawn/lines';
 import { aroundDoc, nearestTurn } from '../../model/drawn/around';
 import { hasFog } from '../../model/drawn/fog';
@@ -16,6 +16,7 @@ import { coreBox, markOf, signShows } from './mass';
 import type { Pack } from './pack';
 import type { View } from './scene/gl';
 import { signHalf } from './signs';
+import { streetPlan } from './streetPlan';
 import { DRAWN_STYLES } from './styles';
 import { FogLayer } from './scene/FogLayer';
 import { Scene, turnsIn } from './scene/Scene';
@@ -51,7 +52,24 @@ const FLIGHT_MS = 520;
 /** The colours of a settlement's ground while it is drawn by hand: the same its buttons bear (styles/app.css). */
 const GROUND = { built: '#e0562b', fields: '#f2cf45', wall: '#9a8f80', centre: '#d9324a', citadel: '#8a5cc7', harbour: '#2f86c9' };
 
+/** Destination of a wheel zoom or a flight, and the camera actually on screen. */
+export interface ViewGoal extends Camera {
+  w: number;
+  h: number;
+  focus?: Pt;
+  now: Camera;
+}
+
 export class Stage {
+  onView?: (goal: ViewGoal) => void;
+  private draft: ReturnType<typeof streetPlan> | null = null;
+
+  preview(place?: DrawnPlace, plan?: StreetPlan) {
+    if (!place && !this.draft) return;
+    this.draft = place && plan ? streetPlan(place, plan) : null;
+    this.scene.buildFirst = place?.settled[0]?.at;
+    this.invalidate();
+  }
   readonly cam: Camera = { x: 0, y: 0, mpp: 1 };
   readonly scene: Scene;
   /** Made when a map first has fog on it. */
@@ -174,6 +192,7 @@ export class Stage {
     const d = useDrawn.getState().doc;
     if (d) to.x = nearestTurn(d, to.x, this.cam.x);
     this.flight = { from: { ...this.cam }, to, since: performance.now() };
+    this.tellView();
     this.invalidate();
   }
 
@@ -204,8 +223,10 @@ export class Stage {
     // (farther yet than all of a planet's sheet: the planet itself)
     if (k > 1 && from >= this.fitMpp * 0.999 && useDrawn.getState().doc?.kind === 'planet') return useDrawn.setState({ planet: true });
     const to = Math.max(NEAREST, Math.min(this.farthest, from * k));
-    if (soft) this.goal = { mpp: to, sx, sy };
-    else {
+    if (soft) {
+      this.goal = { mpp: to, sx, sy };
+      this.tellView();
+    } else {
       this.goal = null;
       this.scaleTo(to, sx, sy);
     }
@@ -218,6 +239,17 @@ export class Stage {
     this.cam.x = x - (sx - this.size.w / 2) * mpp;
     this.cam.y = y - (sy - this.size.h / 2) * mpp;
     this.moved();
+  }
+
+  private tellView() {
+    if (!this.onView) return;
+    const { w, h } = this.size;
+    const now = { ...this.cam };
+    if (this.goal) {
+      const { sx, sy, mpp } = this.goal;
+      const focus = this.toMap(sx, sy);
+      this.onView({ x: focus[0] - (sx - w / 2) * mpp, y: focus[1] - (sy - h / 2) * mpp, mpp, w, h, focus, now });
+    } else this.onView({ ...(this.flight?.to ?? now), w, h, now });
   }
 
   private moved() {
@@ -236,6 +268,7 @@ export class Stage {
     }
     const viewPx = Math.min(this.size.w, this.size.h);
     const told = useDrawn.getState();
+    this.tellView();
     if (told.mpp !== this.cam.mpp || told.viewPx !== viewPx) useDrawn.setState({ mpp: this.cam.mpp, viewPx });
     this.invalidate();
   }
@@ -297,6 +330,12 @@ export class Stage {
         ctx.globalAlpha = lay.opacity;
         ctx.drawImage(this.underlay, ux, uy, lay.w / px, lay.h / px);
         ctx.globalAlpha = 1;
+      }
+      const draft = this.draft;
+      if (draft && doc.view.places && !doc.view.players && doc.places[draft.place.id] === draft.place) {
+        const at = draft.place.settled[0]?.at;
+        if (at && this.scene.builtAt(turn.by, at)) this.preview();
+        else draft.paint(ctx, style, x0 - east, y0, px);
       }
       paintNames({ ctx, x0: x0 - east, y0, mpp: px, u: dpr, w: W, h: H }, doc, this.pack.art, style, going.fade);
       ctx.restore();
@@ -715,7 +754,7 @@ export class Stage {
     }
     if (kind === 'place') {
       const p = doc.places[id];
-      if (!p) return null;
+      if (!p || (p.settlement && !p.mark && p.settlement.showAt < this.cam.mpp)) return null;
       const mark = markOf(doc, p);
       if (!signShows(p, 1 / this.cam.mpp, mark)) {
         const b = coreBox(p);

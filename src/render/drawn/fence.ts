@@ -18,7 +18,7 @@ const SPAN_M = 2.4;
 /** From so many css pixels to a metre a fence is seen for what it is; before that it is a line. */
 export const FENCES_FROM = 4;
 
-const COLOR: Record<FenceKind, string> = { 'fence-rail': '#a98355', 'fence-wattle': '#b08f5c', 'fence-picket': '#efe6cf', 'fence-palisade': '#a5804f', 'fence-stone': '#b9b3a4', 'fence-hedge': '#6f8a4a', 'fence-gate': '#a98355' };
+const COLOR: Record<FenceKind, string> = { 'fence-rail': '#a98355', 'fence-wattle': '#b08f5c', 'fence-picket': '#efe6cf', 'fence-palisade': '#a5804f', 'fence-stone': '#b9b3a4', 'fence-hedge': '#6f8a4a', 'fence-gate': '#a98355', 'fence-cart': '#875839', 'fence-iron': '#414046' };
 
 /** What a fence is drawn with: pixels to a metre, pixels to a css pixel. */
 interface Pen {
@@ -42,6 +42,30 @@ export function drawSpan(ctx: Ctx, kind: FenceKind, a: Pt, b: Pt, tall: number, 
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.strokeStyle = style.ink;
+  if (kind === 'fence-iron') {
+    const count = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / (0.32 * pen.ppm)));
+    ctx.save();
+    ctx.strokeStyle = COLOR[kind];
+    ctx.lineWidth = Math.max(0.75 * pen.u, pen.ppm * 0.07);
+    ctx.beginPath();
+    for (const h of [0.2, 0.78]) {
+      ctx.moveTo(a[0], a[1] - up * h);
+      ctx.lineTo(b[0], b[1] - up * h);
+    }
+    for (let i = 0; i <= count; i++) {
+      const x = a[0] + (b[0] - a[0]) * i / count;
+      const y = a[1] + (b[1] - a[1]) * i / count;
+      const h = i === 0 || i === count ? up * 1.15 : up;
+      ctx.moveTo(x, y);
+      ctx.lineTo(x, y - h);
+      ctx.moveTo(x - up * 0.055, y - h * 0.94);
+      ctx.lineTo(x, y - h * 1.06);
+      ctx.lineTo(x + up * 0.055, y - h * 0.94);
+    }
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
   if (kind === 'fence-rail') return rails(ctx, a, b, up, pen);
   ctx.fillStyle = 'rgba(46,30,14,.17)';
   quad(ctx, [a, b, [b[0] + up * 0.6, b[1] + up * 0.25], [a[0] + up * 0.6, a[1] + up * 0.25]]);
@@ -207,7 +231,7 @@ function hedge(ctx: Ctx, a: Pt, b: Pt, up: number, thick: number, { ppm, u, styl
 /** How far a gate's leaves stand open, radians. */
 const AJAR = 0.6;
 /** A gate: two leaves, each two bars and a brace, ajar between their posts. */
-function gate(ctx: Ctx, a: Pt, b: Pt, tall: number, { ppm, u, style }: Pen) {
+function gate(ctx: Ctx, a: Pt, b: Pt, tall: number, { ppm, u, style }: Pen, cart: boolean) {
   const up = tall * LOOK * ppm;
   const [x, y] = [b[0] - a[0], b[1] - a[1]];
   ctx.lineCap = 'round';
@@ -219,6 +243,15 @@ function gate(ctx: Ctx, a: Pt, b: Pt, tall: number, { ppm, u, style }: Pen) {
       const from = side > 0 ? a : b;
       const [c, n] = [Math.cos(AJAR) * 0.47 * side, Math.sin(AJAR) * 0.47];
       const to: Pt = [from[0] + x * c - y * n, from[1] + y * c + x * n];
+      if (cart) {
+        ctx.fillStyle = COLOR['fence-cart'];
+        const boards = new Path2D();
+        boards.moveTo(from[0], from[1] - up);
+        boards.lineTo(to[0], to[1] - up * 0.9);
+        boards.lineTo(to[0], to[1] - up * 0.08);
+        boards.lineTo(from[0], from[1] - up * 0.08);
+        ctx.fill(boards);
+      }
       for (const h of [0.2, 0.8]) {
         ctx.moveTo(from[0], from[1] - up * h);
         ctx.lineTo(to[0], to[1] - up * h);
@@ -279,7 +312,7 @@ export function standFence(ctx: Ctx, b: Building, win: Window, style: DrawnStyle
     return;
   }
   if (isFenceGate(b)) {
-    standing.push({ y: Math.max(a[1], z[1]), draw: () => gate(ctx, a, z, eavesM(b), pen) });
+    standing.push({ y: Math.max(a[1], z[1]), draw: () => gate(ctx, a, z, eavesM(b), pen, b.kind === 'fence-cart') });
     return;
   }
   const seed = seedOf(b.id);
@@ -294,7 +327,7 @@ export function standFence(ctx: Ctx, b: Building, win: Window, style: DrawnStyle
 export function drawFence(ctx: Ctx, b: Building, view: Pen & { x0: number; y0: number }) {
   const [a, z] = ends(b, view.x0, view.y0, view.ppm);
   if (view.ppm < FENCES_FROM * view.u) return thread(ctx, b, a, z, view);
-  if (isFenceGate(b)) return gate(ctx, a, z, eavesM(b), view);
+  if (isFenceGate(b)) return gate(ctx, a, z, eavesM(b), view, b.kind === 'fence-cart');
   const seed = seedOf(b.id);
   const all = spans(a, z, view.ppm);
   if (a[1] > z[1]) all.reverse();

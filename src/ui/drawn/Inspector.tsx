@@ -19,6 +19,7 @@ import { useEditor } from '../../store/editorStore';
 import { ColorField, Section, Segmented, Select, Slider, TextField, Toggle } from '../controls/controls';
 import { PickedHouses, PickedPlot } from './BuildPanel';
 import { ArtGrid, FileButton } from './common';
+import { CROSSINGKIND, RESOURCE, ROADUSE, ROLE } from './societyWords';
 import { useBuiltWords, useKindWord } from './Places';
 import { REALM_COLORS, useArtName, useDashes, useLooks, useThingName } from './words';
 
@@ -64,6 +65,7 @@ function LineForm({ v }: { v: DrawnLine }) {
   const written = useDrawn((s) => Object.values(s.doc?.labels ?? {}).some((l) => l.of === v.id));
   return (
     <>
+      {(v.use || v.crossing || v.seasonal) && <p className="hint">{[v.use && say(ROADUSE[v.use]), v.crossing && say(CROSSINGKIND[v.crossing]), v.seasonal && say('Seasonal river')].filter(Boolean).join(' · ')}</p>}
       {realm ? (
         <>
           <div onBlur={commit} onKeyDown={writtenOut}>
@@ -216,11 +218,13 @@ function PlaceForm({ v }: { v: DrawnPlace }) {
   const built = useBuiltWords();
   const kind = useKindWord();
   const inside = useDrawn((s) => s.inside === v.id);
+  const realmName = useDrawn((s) => v.settlement?.polity && Object.values(s.doc?.labels ?? {}).find((l) => l.polity === v.settlement?.polity)?.text);
   return (
     <>
       <div onBlur={commit} onKeyDown={writtenOut}>
         <TextField label={say('Name')} value={v.name} onChange={(t) => liveThing('place', v.id, { name: t })} />
       </div>
+      {v.settlement && <p className="hint">{[realmName, say(ROLE[v.settlement.role]), v.settlement.vocation && say(ROLE[v.settlement.vocation]), say(RESOURCE[v.settlement.resource]), say('About {n} inhabitants', { n: v.settlement.people.toLocaleString() })].filter(Boolean).join(' · ')}</p>}
       <p className="hint">
         {v.settled.length ? `${v.settled.map(kind).join(', ')} · ` : ''}
         {formatLength(v.w / 1000, units)} × {formatLength(v.h / 1000, units)} · {built(v.buildings)}

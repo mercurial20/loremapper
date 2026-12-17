@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { forgetPlans } from './drawnPlans';
 import { readPlaces } from '../model/drawn/places';
 import { readLandforms } from '../model/drawn/landforms';
 import { DRAWN_FORMAT, emptyDrawn, type DrawnDoc } from '../model/drawn/types';
@@ -102,6 +103,7 @@ export async function deleteDrawn(id: string) {
   await tx.objectStore('maps').delete(id);
   for (const key of await tx.objectStore('assets').index('map').getAllKeys(id)) await tx.objectStore('assets').delete(key);
   await tx.done;
+  await forgetPlans(id);
 }
 
 /** A copy under a new name; its pictures are copied with it. */

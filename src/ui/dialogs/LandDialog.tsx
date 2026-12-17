@@ -74,7 +74,7 @@ export function LandDialog() {
         options={[{ value: 'auto', label: t('By its people: {name}', { name: t(FAITH_NAMES[FAITH_OF[culture === 'auto' ? byLand : culture]]) }) }, ...FAITHS.map((f) => ({ value: f, label: t(FAITH_NAMES[f]) }))]}
         onChange={(f) => set({ settleFaith: f })}
       />
-      <p className="muted">{t('A land belongs to one people: all its towns and villages are built as that people builds and keep its faith. Nomads pitch camps and keep no castles; an abbey stands only where the faith has one.')}</p>
+      <p className="muted">{t('Towns and villages share the architecture and faith you choose. To make an aul or a mobile court, open a place and choose the settlement type there.')}</p>
       <div className="planet-stats">
         <div>
           <span>{t('Size')}</span>

@@ -1,11 +1,13 @@
-import { groundField } from '../../model/drawn/fields';
 import { groundOf as groundAsked } from '../../model/drawn/ground';
 import { withLandforms } from '../../model/drawn/landforms';
 import { emptyDrawn, type BiomeStroke, type DrawnDoc, type DrawnLine, type GroundStroke, type Pt, type Stamp } from '../../model/drawn/types';
 import { bodies, gridOf, placeOf, stepsTo, type Grid } from './grid';
 import { landOf, type Land } from './land';
 import { climateOf, clothe, coverOf, groundOf, shoresOf } from './nature';
-import { realmsOf, sitesOf, type Realm, type Site } from './people';
+import { realmsOf, prosper, specialise, type Realm } from './people';
+import { sitesOf, type Site } from './livelihood';
+import { Channels } from './passages';
+import { society } from './society';
 import { reliefOf } from './relief';
 import { roadsOf } from './roads';
 import { scaleOf } from './scale';
@@ -21,6 +23,7 @@ import { worldOf } from './worlds';
 
 /** Something that bears a name, and where the name would stand. */
 export interface Nameable {
+  polity?: string;
   what: 'ocean' | 'sea' | 'bay' | 'lake' | 'land' | 'isle' | 'realm' | 'range';
   at: Pt;
   /** Letters' height, metres; their slant and bend. */
@@ -35,7 +38,7 @@ export interface Sketch {
   cover: BiomeStroke[];
   stamps: Stamp[];
   lines: DrawnLine[];
-  places: { wish: Site['wish']; at: Pt; shore: boolean }[];
+  places: Pick<Site, 'wish' | 'at' | 'shore' | 'info'>[];
   names: Nameable[];
 }
 
@@ -52,54 +55,41 @@ export function sketchMap(wish: SketchWish): Sketch {
   const pits = withLandforms<Pick<DrawnDoc, 'ground' | 'cover' | 'lines'>>({ ground: [...groundOf(g, land.level), ...water.lakes], cover: [...coverOf(g, clothes), ...relief.cover, ...shore.strokes], lines: {} }, relief.forms.filter((f) => f.lines[0].pts[0][0] < wish.w * 1.02));
   const { ground } = pits;
   const walked: Land = { ...land, ridge: relief.steep };
-  const sites = sitesOf(g, wish, scale, land, climate, water, clothes, relief.taken, shore.steep);
-  const { of, realms, borders } = realmsOf(g, wish, sites, walked, water);
-  // ---- where exactly each place stands, by the shore as it is drawn
+  const settings = society(wish);
   const sheet: DrawnDoc = { ...emptyDrawn('', wish.w, wish.h, 'water'), ground };
   const asked = groundAsked(sheet, g.step / 2);
-  const rivers = riversOf(g, water, land, sheet, asked);
-  const bare: DrawnDoc = { ...sheet, lines: Object.fromEntries(rivers.map((l) => [l.id, l])) };
-  const at = new Map<number, Pt>();
-  for (const s of sites) at.set(s.k, standing(bare, placeOf(g, s.k), g.step * 2.5, s.shore ? 260 : 900));
-  const roads = roadsOf(g, sites, walked, water, at, bare, asked, wish.seed);
+  const rivers = riversOf(g, water, land, sheet, asked, settings.deltas);
+  const bare = { ...sheet, lines: Object.fromEntries(rivers.map((l) => [l.id, l])) };
+  const channels = new Channels(rivers, wish.w, wish.h, g.step);
+  const { sites, alongRoads } = sitesOf(g, wish, land, climate, water, clothes, relief.taken, shore.steep, bare, asked, channels);
+  const travel = roadsOf(g, sites, walked, asked, channels, rivers, wish);
+  alongRoads?.(travel.lines);
+  prosper(sites, wish);
+  const { of, realms, borders } = realmsOf(g, wish, sites, walked, water, travel);
+  for (const site of sites) specialise(site);
+  const floodplain: BiomeStroke[] = [];
+  for (const l of rivers) {
+    if (l.width < 48 || l.into || l.seasonal) continue;
+    const pts = l.pts.slice(-5, -1);
+    if (pts.length > 1) floodplain.push({ id: 'flood-' + l.id, pts, r: l.width * 2.1, biome: 'swamp', density: 0.25 });
+  }
+  const ruins: Stamp[] = sites.filter((p) => p.degree <= 1 && p.info.seed % 1000 < 150 * settings.ruins * settings.history)
+    .map((p) => ({ id: 'ruin-' + p.k, art: 'ruins', variant: p.k % 2, x: p.at[0] + 360, y: p.at[1] + 282, size: 45 }))
+    .filter((p) => asked.at(p.x, p.y) > 0);
   return {
     base: 'water',
     ground,
-    cover: pits.cover,
+    cover: [...pits.cover, ...floodplain],
     // (what stands past a planet's seam stands at its other side already)
-    stamps: relief.stamps.filter((s) => s.x < wish.w),
-    lines: [...Object.values(pits.lines), ...rivers, ...roads, ...borders],
-    places: sites.map((s) => ({ wish: s.wish, at: at.get(s.k)!, shore: s.shore })),
-    names: wish.names ? namesOf(g, land, of, realms, relief.ranges, sites.map((s) => s.k)) : [],
+    stamps: [...relief.stamps.filter((s) => s.x < wish.w), ...ruins],
+    lines: [...Object.values(pits.lines), ...rivers, ...travel.lines, ...borders],
+    places: sites.map(({ wish, at, shore, info }) => ({ wish, at, shore, info })),
+    names: wish.names ? namesOf(g, land, of, realms, relief.ranges, sites.filter((s) => s.info.role === 'capital' || s.wish.size !== 'town').map((s) => s.k)) : [],
   };
 }
 
-/** Dry ground about so many metres from the water, near a point: looked for coarsely, then closely. */
-function standing(doc: DrawnDoc, at: Pt, reach: number, off: number): Pt {
-  let best = at;
-  for (let r = reach; r > 40; r /= 6) {
-    const n = 33;
-    const step = (2 * r) / (n - 1);
-    const g = { x0: best[0] - r, y0: best[1] - r, step, nx: n, ny: n };
-    const f = groundField(doc, g, { reach: Math.max(off * 3, step * 4), riverFrom: 1 });
-    let least = Infinity;
-    let found = best;
-    for (let j = 0, k = 0; j < n; j++)
-      for (let i = 0; i < n; i++, k++) {
-        const aside = Math.hypot(i - (n - 1) / 2, j - (n - 1) / 2) * step;
-        const v = Math.abs(f[k] - off) * (f[k] < off * 0.5 ? 6 : 1) + aside * 0.12;
-        if (f[k] > 0 && v < least) {
-          least = v;
-          found = [g.x0 + i * step, g.y0 + j * step];
-        }
-      }
-    best = found;
-  }
-  return best;
-}
-
 /** The seas, the lands or the realms, and the greatest ranges, each with the largest letters it has room for. */
-function namesOf(g: Grid, land: Land, of: Int16Array, realms: Realm[], ranges: { at: Pt; along: number; mountains: number }[], sites: number[]): Nameable[] {
+export function namesOf(g: Grid, land: Land, of: Int16Array, realms: Realm[], ranges: { at: Pt; along: number; mountains: number }[], sites: number[]): Nameable[] {
   const { nx, ny, step } = g;
   const n = nx * ny;
   const long = Math.max(nx, ny);
@@ -128,10 +118,10 @@ function namesOf(g: Grid, land: Land, of: Int16Array, realms: Realm[], ranges: {
   };
   /** A name's place, moved so that all of it is on the sheet. */
   const inside = ([x, y]: Pt, size: number): Pt => [Math.max(size * 5.4, Math.min((nx - 1) * step - size * 5.4, x)), y];
-  const put = (what: Nameable['what'], h: { at: Pt; room: number } | null, most: number, least = 0.011) => {
+  const put = (what: Nameable['what'], h: { at: Pt; room: number } | null, most: number, least = 0.011, polity?: string) => {
     if (!h) return;
     const size = Math.min(most * long, h.room * 0.3);
-    if (size > least * long) out.push({ what, at: inside(h.at, size * step), size: size * step, rot: 0, arc: 0 });
+    if (size > least * long) out.push({ what, polity, at: inside(h.at, size * step), size: size * step, rot: 0, arc: 0 });
   };
   // ---- the seas: the ocean has its name where there is most room, and once more far from there
   const seas = bodies(g, (k) => land.level[k] <= 0);
@@ -152,7 +142,7 @@ function namesOf(g: Grid, land: Land, of: Int16Array, realms: Realm[], ranges: {
       put(called(b), h, t ? 0.026 : 0.034);
     }
   });
-  if (realms.length) realms.forEach((_, r) => put('realm', heart((k) => land.level[k] > 0 && of[k] === r), 0.03, 0.007));
+  if (realms.length) realms.forEach(({ seat }, r) => put('realm', heart((k) => land.level[k] > 0 && of[k] === r), 0.03, 0.004, 'realm-' + seat));
   const lands = bodies(g, (k) => land.level[k] > 0);
   lands.size
     .map((s, b) => ({ s, b }))

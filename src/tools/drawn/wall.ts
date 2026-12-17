@@ -2,10 +2,10 @@ import { fenceOfKind, track } from '../../analytics';
 import { uid } from '../../core/math';
 import { buildingsNear, plotsNear, refusalText, whyNot, withBuilt } from '../../editor/drawn/build';
 import { say } from '../../i18n/drawn';
-import { isFenceRun, isWall, kindOf, type Building } from '../../model/buildings';
+import { isFenceRun, isWall, type Building } from '../../model/buildings';
 import { FLAT } from '../../model/drawn/places';
 import { fenceAnchor, fenceReach } from '../../model/fences';
-import { anchorAt, sameAnchor, wallStep, type WallAnchor } from '../../model/walls';
+import { anchorAt, cornerTower, sameAnchor, wallStep, type WallAnchor } from '../../model/walls';
 import { useDrawn } from '../../store/drawn';
 import { snaps } from '../reach';
 import { CLICK_PX, type At, type Tool } from './tool';
@@ -76,7 +76,7 @@ function hover(a: At) {
     return show(got?.made ?? null, !got?.no);
   }
   // (not begun: the tower it would begin with)
-  show(towered() && !to.joint && !to.end ? [{ id: 'ghost', x: to.x, y: to.y, ...kindOf('tower')!.shape, kind: 'tower', rot: build.shape.rot, cover: build.shape.cover }] : null);
+  show(towered() && !to.joint && !to.end ? [cornerTower(build.shape, to, 'ghost')] : null);
 }
 
 function click(a: At) {
