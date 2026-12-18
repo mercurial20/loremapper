@@ -1,4 +1,4 @@
-import { Download, Globe2, LoaderCircle, WandSparkles } from 'lucide-react';
+import { FileArchive, Globe2, Image as ImageIcon, LoaderCircle, WandSparkles } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { track } from '../../analytics';
@@ -7,6 +7,7 @@ import { redrawLayer, regenerate } from '../../editor/drawn/generate';
 import { makePlace, nameFor } from '../../editor/drawn/settle';
 import { session } from '../../editor/drawn/session';
 import { downloadBlob, safeFileName } from '../../editor/png';
+import { formatNumber } from '../../i18n';
 import { useSay, W_ } from '../../i18n/drawn';
 import { N_ } from '../../i18n/mark';
 import { APP_VERSION } from '../../version';
@@ -33,30 +34,44 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const MapsList = lazy(() => import('../dialogs/MapsList').then((m) => ({ default: m.MapsList })));
 const NewMapFlow = lazy(() => import('../newMap/NewMapFlow').then((m) => ({ default: m.NewMapFlow })));
 
-const WIDTHS = ['2048', '4096', '8192'] as const;
+/** The widths a picture is offered at, as on a world's map (dialogs/export/ImageExport.tsx). */
+const WIDTHS = [1024, 2048, 4096, 8192, 12288];
 
+/**
+ * Export, laid out as a world's (dialogs/export/ExportDialog.tsx): a tab for the picture, one for
+ * the map's own file, and one of the drawn map's own, a world to trace over it. What is set in a
+ * tab stays while the dialog is open.
+ */
 function ExportDialog({ onClose }: { onClose: () => void }) {
   const say = useSay();
+  const { t } = useTranslation();
   const doc = useDrawn((s) => s.doc)!;
   const { notify } = useDrawn.getState();
   const secrets = thingsThat(doc, (v) => v.secret).length;
-  const [region, setRegion] = useState<'map' | 'view'>('map');
-  const [width, setWidth] = useState<(typeof WIDTHS)[number]>('4096');
+  const [tab, setTab] = useState<'image' | 'project' | 'world'>('image');
+  const [region, setRegion] = useState<'map' | 'view'>('view');
+  const [width, setWidth] = useState(4096);
   const [type, setType] = useState<'image/png' | 'image/jpeg'>('image/png');
-  const [reader, setReader] = useState<'master' | 'players'>(doc.view.players ? 'players' : 'master');
+  const [reader, setReader] = useState<'master' | 'players'>('master');
   const [done, setDone] = useState<number | null>(null);
-  const image = async () => {
-    const st = session.stage!;
+  const st = session.stage;
+  /** What is drawn: the whole sheet, or what is in view of it. */
+  const boxOf = () => {
+    if (region === 'map' || !st) return { x0: 0, y0: 0, x1: doc.w, y1: doc.h };
     const round = doc.kind === 'planet';
     const a = st.toMap(0, 0);
     const b = st.toMap(st.width, st.height);
-    const box = region === 'view' ? { ...(round ? { x0: Math.max(a[0], (a[0] + b[0] - doc.w) / 2), x1: Math.min(b[0], (a[0] + b[0] + doc.w) / 2) } : { x0: Math.max(0, a[0]), x1: Math.min(doc.w, b[0]) }), y0: Math.max(0, a[1]), y1: Math.min(doc.h, b[1]) } : { x0: 0, y0: 0, x1: doc.w, y1: doc.h };
-    const tall = (box.y1 - box.y0) / (box.x1 - box.x0);
-    // (a canvas holds no side longer than this)
-    const w = Math.round(Math.min(Number(width), tall > 1 ? 16000 / tall : 16000));
+    return { ...(round ? { x0: Math.max(a[0], (a[0] + b[0] - doc.w) / 2), x1: Math.min(b[0], (a[0] + b[0] + doc.w) / 2) } : { x0: Math.max(0, a[0]), x1: Math.min(doc.w, b[0]) }), y0: Math.max(0, a[1]), y1: Math.min(doc.h, b[1]) };
+  };
+  const box = boxOf();
+  const tall = (box.y1 - box.y0) / (box.x1 - box.x0 || 1);
+  // (a canvas holds no side longer than this)
+  const w = Math.round(Math.min(width, tall > 1 ? 16000 / tall : 16000));
+  const h = Math.round(w * tall);
+  const image = async () => {
     setDone(0);
     try {
-      const o = { w, box, type, reader, u: region === 'view' ? w / st.width : Math.max(1, w / 1800) };
+      const o = { w, box, type, reader, u: region === 'view' && st ? w / st.width : Math.max(1, w / 1800) };
       // (once to learn which greater drawings it needs, once with them)
       await session.picture({ ...o, w: Math.min(w, 2048), u: (o.u * Math.min(w, 2048)) / w });
       const blob = await session.picture({ ...o, onProgress: setDone });
@@ -66,72 +81,104 @@ function ExportDialog({ onClose }: { onClose: () => void }) {
       onClose();
     } catch (e) {
       track('operation_failed', { op: 'export' });
-      notify(say('Export failed: {error}', { error: errorText(e) }), 'error');
+      notify(t('Export failed: {error}', { error: errorText(e) }), 'error');
     } finally {
       setDone(null);
     }
   };
   return (
-    <Modal title={say('Export')} onClose={onClose}>
-      <h4 className="dm-h">{say('Picture')}</h4>
-      <Segmented
-        value={region}
-        options={[
-          { value: 'map', label: say('The whole map') },
-          { value: 'view', label: say('What is in view') },
-        ]}
-        onChange={setRegion}
-      />
-      <div className="grid2">
-        <Select label={say('Width, pixels')} value={width} options={WIDTHS.map((v) => ({ value: v, label: v }))} onChange={setWidth} />
-        <Select
-          label={say('Format')}
-          value={type}
-          options={[
-            { value: 'image/png', label: 'PNG' },
-            { value: 'image/jpeg', label: 'JPEG' },
-          ]}
-          onChange={setType}
-        />
+    <Modal title={t('Export')} onClose={onClose} wide>
+      <div className="export-tabs">
+        <button className={tab === 'image' ? 'on' : ''} onClick={() => setTab('image')}>
+          <ImageIcon size={18} />
+          <b>{t('Map image')}</b>
+          <small>{say('A flat picture for sharing or printing, PNG or JPEG: it cannot be edited again.')}</small>
+        </button>
+        <button className={tab === 'project' ? 'on' : ''} onClick={() => setTab('project')}>
+          <FileArchive size={18} />
+          <b>{t('Editable project')}</b>
+          <small>{say('Everything that is drawn, your biomes and pictures. Open it again to go on.')}</small>
+        </button>
+        <button className={tab === 'world' ? 'on' : ''} onClick={() => setTab('world')}>
+          <Globe2 size={18} />
+          <b>{say('Into a world')}</b>
+          <small>{say('A new world’s map of the same size, this drawing under it to trace from.')}</small>
+        </button>
       </div>
-      <Segmented
-        label={say('The map is for')}
-        value={reader}
-        onChange={setReader}
-        options={[
-          { value: 'master', label: say('The master (all of it)') },
-          { value: 'players', label: say('The players') },
-        ]}
-      />
-      <Hint>
-        {reader === 'master'
-          ? secrets
-            ? say('Master’s map: no fog over it, and its secret things on it ({n}).', { n: secrets })
-            : say('Master’s map: the whole map, no fog over it.')
-          : secrets
-            ? say('Players’ map: fogged areas are covered, and the secret things are left out ({n}).', { n: secrets })
-            : say('Players’ map: fogged areas are covered. Nothing on this map is marked secret.')}
-      </Hint>
-      {doc.underlay && (
-        <Toggle
-          label={say('With the picture to trace from')}
-          checked={doc.underlay.inExport}
-          onChange={(inExport) => useDrawn.getState().apply(say('Picture to trace from'), (d) => (d.underlay ? { ...d, underlay: { ...d.underlay, inExport } } : d))}
-        />
+      {tab === 'image' && (
+        <div className="export-body">
+          <Segmented
+            label={t('Area')}
+            value={region}
+            options={[
+              { value: 'view', label: t('Current view') },
+              { value: 'map', label: doc.kind === 'planet' ? t('Whole planet') : t('Whole map') },
+            ]}
+            onChange={setRegion}
+          />
+          <Segmented label={t('Width')} value={String(width)} options={WIDTHS.map((v) => ({ value: String(v), label: `${v}px` }))} onChange={(v) => setWidth(Number(v))} />
+          <Segmented
+            label={say('Format')}
+            value={type}
+            options={[
+              { value: 'image/png', label: 'PNG' },
+              { value: 'image/jpeg', label: 'JPEG' },
+            ]}
+            onChange={setType}
+          />
+          <Segmented
+            label={t('The map is for')}
+            value={reader}
+            onChange={setReader}
+            options={[
+              { value: 'master', label: t('The master (all of it)') },
+              { value: 'players', label: t('The players') },
+            ]}
+          />
+          <Hint>
+            {reader === 'master'
+              ? secrets
+                ? t('Master’s map: no fog over it, and its secret things on it ({n}).', { n: secrets })
+                : t('Master’s map: the whole map, no fog over it.')
+              : secrets
+                ? t('Players’ map: fogged areas are covered, and the secret things are left out ({n}).', { n: secrets })
+                : t('Players’ map: fogged areas are covered. Nothing on this map is marked secret.')}
+          </Hint>
+          {doc.underlay && (
+            <Toggle
+              label={t('Include reference image')}
+              checked={doc.underlay.inExport}
+              onChange={(inExport) => useDrawn.getState().apply(say('Picture to trace from'), (d) => (d.underlay ? { ...d, underlay: { ...d.underlay, inExport } } : d))}
+            />
+          )}
+          <p className="hint">{t('Output: {w} × {h} px ({mp} MP). Large images are rendered in tiles and may take a moment.', { w: formatNumber(w), h: formatNumber(h), mp: formatNumber((w * h) / 1e6, 1) })}</p>
+          <div className="btn-row end">
+            <button className="btn primary" disabled={done !== null} onClick={() => void image()}>
+              <ImageIcon size={14} /> {done !== null ? say('Drawing… {n}%', { n: Math.round(done * 100) }) : type === 'image/png' ? t('Export PNG') : say('Export JPEG')}
+            </button>
+          </div>
+        </div>
       )}
-      <button className="btn primary" disabled={done !== null} onClick={() => void image()}>
-        <Download size={14} /> {done === null ? say('Save the picture') : say('Drawing… {n}%', { n: Math.round(done * 100) })}
-      </button>
-      <h4 className="dm-h">{say('The map itself')}</h4>
-      <p className="hint">{say('One file with all that is drawn, your biomes and pictures: to keep, or to open on another computer.')}</p>
-      <button className="btn" onClick={() => void exportDrawnFile().catch((e) => notify(errorText(e), 'error'))}>
-        <Download size={14} /> {say('Save the map’s file')}
-      </button>
-      <h4 className="dm-h">{say('Into a world')}</h4>
-      <p className="hint">{say('Begins a new empty world’s map of the same size, with a picture of this drawing laid under it to trace from. The two maps are not joined.')}</p>
-      <button className="btn" onClick={() => void worldOverDrawing().catch((e) => notify(errorText(e), 'error'))}>
-        <Globe2 size={14} /> {say('A new world over this drawing')}
-      </button>
+      {tab === 'project' && (
+        <div className="export-body">
+          <p className="hint">{t('Your work is already saved automatically in this browser — use this for backups and moving between computers.')}</p>
+          <div className="btn-row end">
+            <button className="btn primary" onClick={() => void exportDrawnFile().then(() => onClose(), (e) => notify(errorText(e), 'error'))}>
+              <FileArchive size={14} /> {t('Export project')}
+            </button>
+          </div>
+        </div>
+      )}
+      {tab === 'world' && (
+        <div className="export-body">
+          <p className="hint">{say('Begins a new empty world’s map of the same size, with a picture of this drawing laid under it to trace from. The two maps are not joined.')}</p>
+          <div className="btn-row end">
+            <button className="btn primary" onClick={() => void worldOverDrawing().catch((e) => notify(errorText(e), 'error'))}>
+              <Globe2 size={14} /> {say('A new world over this drawing')}
+            </button>
+          </div>
+        </div>
+      )}
     </Modal>
   );
 }
