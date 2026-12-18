@@ -11,6 +11,9 @@ import { useSay, W_ } from '../../i18n/drawn';
 import { BIOME_PACK } from '../../model/drawn/biomes';
 import { alongOf } from '../../model/drawn/lines';
 import type { Region } from '../../model/drawn/regions';
+import { LOOKS } from '../../model/drawn/looks';
+import type { LabelFont } from '../../model/types';
+import { FONT_LABEL } from '../../render/fonts';
 import { PLACE_SIGNS, type DrawnLabel, type DrawnLine, type DrawnPlace, type Kept, type PlaceMark, type PlaceSign, type RoadRank, type Stamp } from '../../model/drawn/types';
 import { coreBox } from '../../render/drawn/mass';
 import { symbolOf } from '../../render/drawn/names';
@@ -138,6 +141,7 @@ function LineForm({ v }: { v: DrawnLine }) {
 
 function LabelForm({ v }: { v: DrawnLabel }) {
   const say = useSay();
+  const { t } = useTranslation();
   const units = useEditor((s) => s.units);
   const looks = useLooks();
   const ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
@@ -149,14 +153,23 @@ function LabelForm({ v }: { v: DrawnLabel }) {
   return (
     <>
       <div onBlur={commit} onKeyDown={writtenOut}>
-        <TextField ref={ref} label={say('Text')} value={v.text} onChange={(text) => liveThing('label', v.id, { text })} />
+        <TextField ref={ref} label={t('Text')} value={v.text} onChange={(text) => liveThing('label', v.id, { text })} />
       </div>
       <Segmented value={v.look} options={looks} onChange={(look) => changeThing('label', v.id, { look })} />
-      <Slider label={say('Height of the letters')} value={v.size} min={0.5} max={1.5e6} log format={(x) => formatLength(x / 1000, units)} onChange={(size) => liveThing('label', v.id, { size })} />
-      <Slider label={say('Turned')} value={v.rot} min={-Math.PI / 2} max={Math.PI / 2} step={Math.PI / 90} format={deg} onChange={(rot) => liveThing('label', v.id, { rot })} />
-      <Slider label={say('Bent')} value={v.arc} min={-1} max={1} step={0.05} format={(x) => `${Math.round(x * 100)}%`} onChange={(arc) => liveThing('label', v.id, { arc })} />
-      <Slider label={say('Letters apart')} value={v.gap ?? 0} min={0} max={1.5} step={0.05} format={(x) => `${Math.round(x * 100)}%`} onChange={(gap) => liveThing('label', v.id, { gap })} />
-      <Toggle label={say('A light edge about the letters')} checked={!v.plain} onChange={(edge) => changeThing('label', v.id, { plain: edge ? undefined : true })} />
+      <Select<LabelFont> label={t('Font')} value={v.font ?? LOOKS[v.look].family} options={(Object.keys(FONT_LABEL) as LabelFont[]).map((f) => ({ value: f, label: t(FONT_LABEL[f]) }))} onChange={(font) => changeThing('label', v.id, { font })} />
+      <div className="ns-chips">
+        <button className={'chip' + (v.caps ?? LOOKS[v.look].caps ? ' on' : '')} aria-pressed={v.caps ?? LOOKS[v.look].caps} onClick={() => changeThing('label', v.id, { caps: !(v.caps ?? LOOKS[v.look].caps) })}>
+          {t('Capitals')}
+        </button>
+        <button className={'chip' + (v.italic ?? LOOKS[v.look].italic ? ' on' : '')} aria-pressed={v.italic ?? LOOKS[v.look].italic} onClick={() => changeThing('label', v.id, { italic: !(v.italic ?? LOOKS[v.look].italic) })}>
+          {t('Italic')}
+        </button>
+      </div>
+      <Slider label={t('Size on the map')} value={v.size} min={0.5} max={1.5e6} log format={(x) => formatLength(x / 1000, units)} onChange={(size) => liveThing('label', v.id, { size })} />
+      <Slider label={t('Rotation')} value={v.rot} min={-Math.PI / 2} max={Math.PI / 2} step={Math.PI / 90} format={deg} onChange={(rot) => liveThing('label', v.id, { rot })} />
+      <Slider label={t('Curve')} value={v.arc} min={-1} max={1} step={0.05} format={(x) => `${Math.round(x * 100)}%`} onChange={(arc) => liveThing('label', v.id, { arc })} />
+      <Slider label={t('Spacing')} value={v.gap ?? 0} min={0} max={1.5} step={0.05} format={(x) => `${Math.round(x * 100)}%`} onChange={(gap) => liveThing('label', v.id, { gap })} />
+      <Toggle label={t('Halo')} checked={!v.plain} onChange={(edge) => changeThing('label', v.id, { plain: edge ? undefined : true })} />
       <ColorField label={say('Colour')} value={v.color ?? '#3a2717'} swatches={['#3a2717', '#24494b', '#8c2f24', '#2f5d8c', '#f6ecd2']} onChange={(color) => changeThing('label', v.id, { color })} />
     </>
   );

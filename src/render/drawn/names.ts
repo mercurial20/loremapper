@@ -1,6 +1,7 @@
 import { wayOf } from '../../model/drawn/lines';
 import type { DrawnDoc, DrawnLabel, DrawnPlace, LabelLook, Pt } from '../../model/drawn/types';
 import { FONT_STACK } from '../fonts';
+import { LOOKS } from '../../model/drawn/looks';
 import { pick, type Art } from './art';
 import { coreBox, markOf, signShare } from './mass';
 import { drawSign, signHalf, signOf } from './signs';
@@ -40,16 +41,18 @@ export const signHeight = (p: Pick<DrawnPlace, 'what' | 'size' | 'symbol'>) => S
 const RANK = (p: DrawnPlace) => (p.settlement?.role === 'capital' ? 5 : p.what === 'town' ? (p.size === 'metropolis' ? 5 : p.size === 'city' ? 4 : 3) : p.what === 'castle' ? 3 : p.what === 'village' ? 1 : 2);
 
 const family = (f: keyof typeof FONT_STACK) => FONT_STACK[f].map((s) => (s.includes(' ') ? `"${s}"` : s)).join(',');
-const LOOKS: Record<LabelLook, { font: (px: number) => string; caps: boolean; gap: number }> = {
-  land: { font: (px) => `500 ${px}px ${family('display')}`, caps: true, gap: 0.22 },
-  water: { font: (px) => `italic 500 ${px}px ${family('serif')}`, caps: false, gap: 0.1 },
-  place: { font: (px) => `600 ${px}px ${family('serif')}`, caps: false, gap: 0.01 },
-  note: { font: (px) => `italic 400 ${px}px ${family('script')}`, caps: false, gap: 0.01 },
+/** A name's face: its look's, with the font, slant and capitals the name has of its own (model/drawn/types.ts DrawnLabel). */
+type Own = Partial<Pick<DrawnLabel, 'font' | 'italic' | 'caps'>>;
+const face = (look: LabelLook, own: Own = {}) => {
+  const l = LOOKS[look];
+  const italic = own.italic ?? l.italic;
+  const f = own.font ?? l.family;
+  return { font: (px: number) => `${italic ? 'italic ' : ''}${f === 'sans' ? 500 : l.weight} ${px}px ${family(f)}`, caps: own.caps ?? l.caps, gap: l.gap };
 };
 
 /** A name's letters and how far each lies from the name's middle, in heights of its letters. */
-function letters(ctx: Ctx, text: string, look: LabelLook, gap = 0): { chars: { c: string; at: number }[]; width: number } {
-  const l = LOOKS[look];
+function letters(ctx: Ctx, text: string, look: LabelLook, gap = 0, own?: Own): { chars: { c: string; at: number }[]; width: number } {
+  const l = face(look, own);
   const t = l.caps ? text.toLocaleUpperCase() : text;
   ctx.font = l.font(100);
   const chars: { c: string; at: number }[] = [];
@@ -66,7 +69,7 @@ function letters(ctx: Ctx, text: string, look: LabelLook, gap = 0): { chars: { c
 
 /** A name's sides, metres, before it is turned: for picking it. */
 export function labelSize(ctx: Ctx, l: DrawnLabel): { w: number; h: number } {
-  return { w: Math.max(l.size * 0.6, letters(ctx, l.text || ' ', l.look, l.gap).width * l.size), h: l.size * (1 + Math.abs(l.arc) * 1.5) };
+  return { w: Math.max(l.size * 0.6, letters(ctx, l.text || ' ', l.look, l.gap, l).width * l.size), h: l.size * (1 + Math.abs(l.arc) * 1.5) };
 }
 
 /** How plainly a name of this height is seen, css pixels: not at all when too small to read or larger than the view. */
@@ -76,11 +79,11 @@ function label(o: Over, l: DrawnLabel, style: DrawnStyle, alpha: number) {
   const { ctx } = o;
   const px = l.size / o.mpp;
   const s = style.label[l.look];
-  const { chars, width } = letters(ctx, l.text, l.look, l.gap);
+  const { chars, width } = letters(ctx, l.text, l.look, l.gap, l);
   ctx.save();
   ctx.translate((l.x - o.x0) / o.mpp, (l.y - o.y0) / o.mpp);
   ctx.rotate(l.rot);
-  ctx.font = LOOKS[l.look].font(px);
+  ctx.font = face(l.look, l).font(px);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
@@ -226,7 +229,7 @@ export function paintNames(o: Over, doc: DrawnDoc, art: Art, style: DrawnStyle, 
   for (const n of names) {
     if (!n.p.name) continue;
     const size = (12.5 + RANK(n.p) * 1.5) * u;
-    ctx.font = LOOKS.place.font(size);
+    ctx.font = face('place').font(size);
     const w = ctx.measureText(n.p.name).width;
     const box: [number, number, number, number] = [n.x - w / 2, n.y - size * 0.5, n.x + w / 2, n.y + size * 0.6];
     const hidden = n.full || taken.some((t) => t[0] < box[2] && t[2] > box[0] && t[1] < box[3] && t[3] > box[1] && Math.abs((t[0] + t[2]) / 2 - n.x) > 1);
@@ -319,7 +322,7 @@ function lineNames(o: Over, doc: DrawnDoc, style: DrawnStyle, taken: [number, nu
     }
     if (mid < 0) continue;
     const s = style.label[how.look];
-    ctx.font = LOOKS[how.look].font(px);
+    ctx.font = face(how.look).font(px);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';

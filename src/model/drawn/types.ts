@@ -6,6 +6,7 @@ import type { SettlementKind } from '../steads';
 import type { Culture, Faith } from '../styles';
 import type { Territory } from '../territory';
 import type { TownForm, VillageForm } from '../villageStreets';
+import type { LabelFont } from '../types';
 
 /*
  * A drawn map: a picture of a land, made with a brush. There are no heights in it and nothing is
@@ -179,6 +180,10 @@ export interface DrawnLabel extends Kept {
   gap?: number;
   /** Written with no light edge about its letters. */
   plain?: boolean;
+  /** Its own font, slant and capitals, as a world's map's names have them (none: its look's). */
+  font?: LabelFont;
+  italic?: boolean;
+  caps?: boolean;
 }
 
 /** What a settlement is asked to be when it is laid out: the same choices a world's map gives, 'auto' being what its ground makes likeliest. */
