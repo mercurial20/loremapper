@@ -8,7 +8,7 @@ import { session } from '../../editor/drawn/session';
 import { useSay } from '../../i18n/drawn';
 import { BIOME_SHELVES } from '../../model/drawn/biomes';
 import type { DrawnBiome, RoadRank } from '../../model/drawn/types';
-import { PLACE_LEAST_M, PLACE_MOST_M } from '../../editor/drawn/settle';
+import { PLACE_SIDES_KM } from '../../editor/drawn/settle';
 import { DRAWN_TASK_TOOLS, useDrawn, type DrawnTool } from '../../store/drawn';
 import { riverDefault, sizeLimits, sizeNow, type HandSize } from '../../store/drawnSizes';
 import { formatLength } from '../../core/units';
@@ -17,7 +17,7 @@ import { ColorField, Hint, Segmented, Slider, Toggle } from '../controls/control
 import { BuildOptions } from './BuildPanel';
 import { FogOptions } from './FogOptions';
 import { ArtGrid, FileButton, Part } from './common';
-import { PlaceList, PlaceOptions } from './Places';
+import { PlaceList } from './Places';
 import { PutAway, RealmList } from './Realms';
 import { ART_NAMES, REALM_COLORS, useArtName, useDashes, useLooks } from './words';
 import { showPlayers } from '../../editor/drawn/fog';
@@ -326,6 +326,7 @@ function WorldActions() {
 /** The settings of the tool in hand. */
 function Options({ tool }: { tool: DrawnTool }) {
   const say = useSay();
+  const { t } = useTranslation();
   const name = useArtName();
   const { hand, setHand } = useDrawn();
   const river = useDrawn((s) => (s.doc ? riverDefault(s.doc) : 1));
@@ -418,7 +419,16 @@ function Options({ tool }: { tool: DrawnTool }) {
         <Slider label={say('Colour of the realm’s ground')} value={hand.borderFill} min={0} max={0.6} step={0.01} format={pct} onChange={(borderFill) => setHand({ borderFill })} />
       </>
     );
-  if (tool === 'place') return <Slider label={say('Side of the place')} value={hand.placeM} min={PLACE_LEAST_M} max={PLACE_MOST_M} log format={(v) => formatLength(v / 1000, units)} onChange={(placeM) => setHand({ placeM })} />;
+  // (the sizes a world's map offers for its frame: a fort or battle site, a town, a city, a great city; a frame drawn with Select may be another)
+  if (tool === 'place')
+    return (
+      <Segmented
+        label={t('Frame: {w} × {h}', { w: formatLength(hand.placeM / 1000, units), h: formatLength(hand.placeM / 1000, units) })}
+        value={String(PLACE_SIDES_KM.find((k) => Math.abs(k * 1000 - hand.placeM) < 1) ?? '')}
+        options={PLACE_SIDES_KM.map((k) => ({ value: String(k), label: formatLength(k, units) }))}
+        onChange={(v) => setHand({ placeM: Number(v) * 1000 })}
+      />
+    );
   if (tool === 'build') return <BuildOptions />;
   if (tool === 'stamp')
     return (
@@ -453,7 +463,7 @@ function Options({ tool }: { tool: DrawnTool }) {
 export function Panel() {
   const { t } = useTranslation();
   const word = useWord();
-  const { task, tool, setTool, inside } = useDrawn();
+  const { task, tool, setTool } = useDrawn();
   const tools = DRAWN_TASK_TOOLS[task];
   const def = TASK_DEFS.find((d) => d.id === task)!;
   // the settings of the tool in hand: one of this task's, or one at hand everywhere (Select and Pan have nothing to set)
@@ -491,11 +501,6 @@ export function Panel() {
           </Part>
         )}
         {task === 'world' && <Tracing />}
-        {task === 'places' && inside && tool === 'select' && (
-          <section className="task-part dm-options">
-            <PlaceOptions />
-          </section>
-        )}
         {task === 'places' && <PlaceList />}
         {task === 'realms' && <RealmList />}
         {task === 'show' && <Display />}

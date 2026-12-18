@@ -16,7 +16,7 @@ export interface PlaceFilter {
 }
 
 /** Names in their order: letters by the alphabet whatever their case, and numbers by their value («Place 2» before «Place 10»). */
-const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+export const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 /** The words of a search: lower case, parted by spaces. */
 const words = (query: string) => query.toLowerCase().split(/\s+/).filter(Boolean);

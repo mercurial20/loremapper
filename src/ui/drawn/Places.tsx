@@ -1,5 +1,3 @@
-import { isEncampment } from '../../model/steads';
-import { CAMP_DEFAULTS, type CampOptions } from '../../model/villageStreets';
 import { track } from '../../analytics';
 import { LocateFixed, LogIn, LogOut, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
@@ -7,14 +5,14 @@ import { useTranslation } from 'react-i18next';
 import { formatBytes } from '../../editor/areas';
 import { useMapWeight } from './weight';
 import { session } from '../../editor/drawn/session';
-import { askFor, enterPlace, layAnew, leavePlace, removeSettled } from '../../editor/drawn/settle';
+import { enterPlace, layAnew, leavePlace, removeSettled } from '../../editor/drawn/settle';
 import { useSay } from '../../i18n/drawn';
 import { isFence, isWall, isWallJoint, type Building } from '../../model/buildings';
+import { byName } from '../../model/placeList';
 import { isOf } from '../../model/drawn/places';
 import type { DrawnPlace, PlaceWish } from '../../model/drawn/types';
 import { coreBox } from '../../render/drawn/mass';
 import { useDrawn } from '../../store/drawn';
-import { Select, Toggle } from '../controls/controls';
 import { Part } from './common';
 import { ROLE } from './societyWords';
 import { usePlaceWords } from './words';
@@ -40,39 +38,6 @@ export function useBuiltWords() {
 export function useKindWord() {
   const w = usePlaceWords();
   return (v: Pick<PlaceWish, 'what' | 'size'>): string => ((v.what === 'town' ? w.sizes.find((o) => o.value === v.size) : w.kinds.find((o) => o.value === v.what))?.label ?? '').split(',')[0];
-}
-
-/** What a settlement is asked to be. Changed while its plan is shown, it is laid out anew at once. */
-export function PlaceOptions() {
-  const say = useSay();
-  const wish = useDrawn((s) => s.wish);
-  const w = usePlaceWords();
-  const camp = wish.camp ?? CAMP_DEFAULTS;
-  const changeCamp = (patch: Partial<CampOptions>) => askFor({ camp: { ...camp, ...patch } });
-  return (
-    <>
-      <Select label={say('What')} value={wish.what} options={w.kinds} onChange={(what) => askFor({ what })} />
-      {wish.what === 'town' && <Select label={say('Size')} value={wish.size} options={w.sizes} onChange={(size) => askFor({ size })} />}
-      {(wish.what === 'town' || wish.what === 'village') && <Select label={say('Its streets')} value={wish.form} options={w.forms[wish.what]} onChange={(form) => askFor({ form })} />}
-      {wish.what === 'town' && <Select label={say('Walls')} value={wish.walls} options={w.walls} onChange={(walls) => askFor({ walls })} />}
-      {isEncampment(wish.what) ? (
-        <>
-          <Select label={say('Size')} value={wish.size} options={[
-            { value: 'town', label: say('Small camp') }, { value: 'city', label: say('Medium camp') }, { value: 'metropolis', label: say('Large camp') },
-          ]} onChange={(size) => askFor({ size })} />
-          <Select label={say('Family spacing')} value={camp.density} options={[
-            { value: 'loose', label: say('Spacious') }, { value: 'usual', label: say('Regular spacing') }, { value: 'close', label: say('Close together') },
-          ]} onChange={(density) => changeCamp({ density })} />
-          <Toggle label={say('Livestock pens')} checked={camp.pens} onChange={(pens) => changeCamp({ pens })} />
-          <Toggle label={say('Trading stalls')} checked={camp.market} onChange={(market) => changeCamp({ market })} />
-        </>
-      ) : <Select label={say('People')} value={wish.culture} options={w.cultures} onChange={(culture) => askFor({ culture })} />}
-      {wish.what === 'town' && wish.culture === 'nomad' && <Toggle label={say('Seasonal camp outside town')} checked={!!wish.outskirts} onChange={(outskirts) => askFor({ outskirts })} />}
-      <Select label={say('Faith')} value={wish.faith} options={w.faiths} onChange={(faith) => askFor({ faith })} />
-      {wish.what === 'town' && <Toggle label={say('Fields and farms')} checked={wish.farms} onChange={(farms) => askFor({ farms })} hint={say('Off: the town alone, its gardens behind its houses')} />}
-      {wish.what === 'town' && <Toggle label={say('Villages about it')} checked={wish.villages} onChange={(villages) => askFor({ villages })} hint={say('Several villages, each a place of its own, joined to the town by roads')} />}
-    </>
-  );
 }
 
 /** The settlements that stand in a place: each may be laid out anew or taken away by itself. */
@@ -131,7 +96,15 @@ export function PlaceList() {
   const [limit, setLimit] = useState(60);
   const kind = useKindWord();
   const [query, setQuery] = useState('');
-  const all = Object.values(places ?? {}).sort((a, b) => (b.settlement?.people ?? 0) - (a.settlement?.people ?? 0) || a.name.localeCompare(b.name));
+  const [only, setOnly] = useState<string | null>(null);
+  const { t } = useTranslation();
+  // (by name, as a world's map lists its places)
+  const all = Object.values(places ?? {}).sort((a, b) => byName.compare(a.name, b.name));
+  /** What a place is, as the chips over the list tell it: what stands in it, or «Other». */
+  const kindOf = (p: DrawnPlace) => (p.settled.length ? kind(p) : t('Other'));
+  const kinds = new Map<string, number>();
+  for (const p of all) kinds.set(kindOf(p), (kinds.get(kindOf(p)) ?? 0) + 1);
+  const ofKind = only && kinds.has(only) ? only : null;
   if (!all.length)
     return (
       <Part title={say('Places on the map')}>
@@ -140,7 +113,7 @@ export function PlaceList() {
       </Part>
     );
   const q = query.trim().toLocaleLowerCase();
-  const list = q ? all.filter((p) => p.name.toLocaleLowerCase().includes(q) || (p.settlement && say(ROLE[p.settlement.role]).toLocaleLowerCase().includes(q))) : all;
+  const list = all.filter((p) => (!ofKind || kindOf(p) === ofKind) && (!q || p.name.toLocaleLowerCase().includes(q) || (p.settlement && say(ROLE[p.settlement.role]).toLocaleLowerCase().includes(q))));
   const show = (p: DrawnPlace) => {
     const s = useDrawn.getState();
     // (to look at a place is to take nothing in hand; the place one is in stays entered)
@@ -160,12 +133,24 @@ export function PlaceList() {
               setLimit(60);
               setQuery(e.target.value);
             }}
-            placeholder={say('Find a place')} aria-label={say('Find a place')} />
+            placeholder={t('Search {n} places', { n: all.length })} aria-label={t('Search places')} />
           {query && (
             <button type="button" className="icon-btn small" onClick={() => setQuery('')} aria-label={say('Clear')}>
               <X size={13} />
             </button>
           )}
+        </div>
+      )}
+      {kinds.size > 1 && (
+        <div className="chip-row">
+          <button className={'chip' + (ofKind ? '' : ' on')} onClick={() => setOnly(null)}>
+            {t('All')} {all.length}
+          </button>
+          {[...kinds].sort(([a], [b]) => (a === t('Other') ? 1 : b === t('Other') ? -1 : byName.compare(a, b))).map(([k, n]) => (
+            <button key={k} className={'chip' + (ofKind === k ? ' on' : '')} onClick={() => (track('places_list', { action: 'filter' }), setLimit(60), setOnly(ofKind === k ? null : k))}>
+              {k} {n}
+            </button>
+          ))}
         </div>
       )}
       <ul className="dm-list">

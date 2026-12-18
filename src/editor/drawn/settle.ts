@@ -25,6 +25,8 @@ export const placeSide = (w: Pick<PlaceWish, 'what' | 'size'>): number => (w.wha
 /** The least and the most a place's frame may be, metres a side. */
 export const PLACE_LEAST_M = 100;
 export const PLACE_MOST_M = 20000;
+/** The sides a place is made at by a click, as on a world's map (ui/panels/toolOptions/AreaOptions.tsx), in km. */
+export const PLACE_SIDES_KM = [0.5, 1, 5, 10];
 
 const S = useDrawn.getState;
 /** Counts what was asked: an answer that comes after the next was asked is passed over. */

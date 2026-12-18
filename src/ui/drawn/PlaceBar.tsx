@@ -1,9 +1,12 @@
 import { Check, ChevronLeft, ChevronRight, House, LogIn, LogOut, MapPin, Pencil, Shuffle, SquareDashed, Undo2, Wand2, X } from 'lucide-react';
 import { useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { anotherPlan, askFor, drawnSizeOf, dropOutline, enterPlace, giveUp, keepPlan, leavePlace, offerSites, planSketch, sketchGround, sketchKind, tryAt, turnPlan } from '../../editor/drawn/settle';
 import { useSay, W_ } from '../../i18n/drawn';
 import { isOf } from '../../model/drawn/places';
 import type { PlaceWish } from '../../model/drawn/types';
+import { isEncampment } from '../../model/steads';
+import { CAMP_DEFAULTS, type CampOptions } from '../../model/villageStreets';
 import { DRAWN_ACROSS_M, drawnAny, isMarkKind, type DrawKind } from '../../model/territory';
 import { useDrawn, type SiteWhy } from '../../store/drawn';
 import { usePlaceWords } from './words';
@@ -44,8 +47,16 @@ function EnterOffer({ id }: { id: string }) {
   );
 }
 
-/** Inside a place: which one, what is to stand in it, and the way out. The rest of what may be asked is in the panel. */
+/** What may be asked to be generated: a settlement of a kind, or a town with its villages, as a world's map offers them. */
+type Generated = PlaceWish['what'] | 'country';
+
+/**
+ * Inside a place: which one, and all that a settlement in it may be asked to be, as a world's map
+ * has it over the map (ui/PlaceBar.tsx): what, how large, its fields, its streets, its walls, its
+ * people and faith; then generate it, its buildings by hand, and the way out.
+ */
 function InPlace({ id }: { id: string }) {
+  const { t } = useTranslation();
   const say = useSay();
   const name = useDrawn((s) => s.doc?.places[id]?.name);
   const settled = useDrawn((s) => !!s.doc?.places[id]?.settled.length);
@@ -54,18 +65,25 @@ function InPlace({ id }: { id: string }) {
   const tool = useDrawn((s) => s.tool);
   const setTool = useDrawn((s) => s.setTool);
   const w = usePlaceWords();
+  const what: Generated = wish.what === 'town' && wish.villages ? 'country' : wish.what;
+  const city = wish.what === 'town';
+  const mobile = isEncampment(wish.what);
+  const camp = wish.camp ?? CAMP_DEFAULTS;
+  const changeCamp = (patch: Partial<CampOptions>) => askFor({ camp: { ...camp, ...patch } });
+  const generated = [...w.kinds.slice(0, 2), { value: 'country' as const, label: t('Town and villages') }, ...w.kinds.slice(2)];
+  const choose = (v: Generated) => askFor(v === 'country' ? { what: 'town', villages: true } : v === 'town' ? { what: 'town', villages: false } : { what: v });
   return (
     <div className="projection-banner place-bar" role="status">
       <SquareDashed size={14} /> <b>{name}</b>
-      <select className="place-kind" value={wish.what} onChange={(e) => askFor({ what: e.target.value as PlaceWish['what'] })} aria-label={say('What')} title={say('What')}>
-        {w.kinds.map((k) => (
+      <select className="place-kind" value={what} onChange={(e) => choose(e.target.value as Generated)} aria-label={t('What to generate')} title={t('Choose a permanent settlement, a mobile camp or a standalone building complex.')}>
+        {generated.map((k) => (
           <option key={k.value} value={k.value}>
             {k.label}
           </option>
         ))}
       </select>
-      {wish.what === 'town' && (
-        <select className="place-kind" value={wish.size} onChange={(e) => askFor({ size: e.target.value as PlaceWish['size'] })} aria-label={say('Size')} title={say('Size')}>
+      {city && (
+        <select className="place-kind" value={wish.size} onChange={(e) => askFor({ size: e.target.value as PlaceWish['size'] })} aria-label={t('How large the town is to be')} title={t('How large the town is to be: a market town of some 400 buildings, a city of about a thousand, a great city of two thousand and more. A city wants a place of 4 km and more, a great city 6 km.')}>
           {w.sizes.map((k) => (
             <option key={k.value} value={k.value}>
               {k.label}
@@ -73,14 +91,80 @@ function InPlace({ id }: { id: string }) {
           ))}
         </select>
       )}
+      {city && (
+        <label className="place-toggle" title={t('With its country: fields as far as a town of its size needs, farmsteads among them, hamlets of its own and a grange of barns by a road out of it. Without: the town alone, its gardens behind its houses, the land about it left as it is.')}>
+          <input type="checkbox" checked={wish.farms} onChange={(e) => askFor({ farms: e.target.checked })} /> {t('Fields and farms')}
+        </label>
+      )}
+      {(city || wish.what === 'village') && (
+        <select className="place-kind" aria-label={t('Street layout')} value={wish.form} onChange={(e) => askFor({ form: e.target.value as PlaceWish['form'] })}>
+          {w.forms[city ? 'town' : 'village'].map((k) => (
+            <option key={k.value} value={k.value}>
+              {k.label}
+            </option>
+          ))}
+        </select>
+      )}
+      {city && (
+        <select className="place-kind" aria-label={t('Walls')} value={wish.walls} onChange={(e) => askFor({ walls: e.target.value as PlaceWish['walls'] })}>
+          {w.walls.map((k) => (
+            <option key={k.value} value={k.value}>
+              {k.label}
+            </option>
+          ))}
+        </select>
+      )}
+      {city && wish.culture === 'nomad' && (
+        <label className="place-toggle">
+          <input type="checkbox" checked={!!wish.outskirts} onChange={(e) => askFor({ outskirts: e.target.checked })} />
+          {t('Seasonal camp outside town')}
+        </label>
+      )}
+      {mobile ? (
+        <>
+          <select className="place-kind" aria-label={t('Camp size')} value={wish.size} onChange={(e) => askFor({ size: e.target.value as PlaceWish['size'] })}>
+            <option value="town">{t('Small camp')}</option>
+            <option value="city">{t('Medium camp')}</option>
+            <option value="metropolis">{t('Large camp')}</option>
+          </select>
+          <select className="place-kind" aria-label={t('Family spacing')} value={camp.density} onChange={(e) => changeCamp({ density: e.target.value as CampOptions['density'] })}>
+            <option value="loose">{t('Spacious')}</option>
+            <option value="usual">{t('Regular spacing')}</option>
+            <option value="close">{t('Close together')}</option>
+          </select>
+          <label className="place-toggle">
+            <input type="checkbox" checked={camp.pens} onChange={(e) => changeCamp({ pens: e.target.checked })} />
+            {t('Livestock pens')}
+          </label>
+          <label className="place-toggle">
+            <input type="checkbox" checked={camp.market} onChange={(e) => changeCamp({ market: e.target.checked })} />
+            {t('Trading stalls')}
+          </label>
+        </>
+      ) : (
+        <select className="place-kind" value={wish.culture} onChange={(e) => askFor({ culture: e.target.value as PlaceWish['culture'] })} aria-label={t('Whose it is: the people that builds it')}>
+          {w.cultures.map((k) => (
+            <option key={k.value} value={k.value}>
+              {k.label}
+            </option>
+          ))}
+        </select>
+      )}
+      <select className="place-kind" value={wish.faith} onChange={(e) => askFor({ faith: e.target.value as PlaceWish['faith'] })} aria-label={t('The faith it keeps')}>
+        {w.faiths.map((k) => (
+          <option key={k.value} value={k.value}>
+            {k.label}
+          </option>
+        ))}
+      </select>
       <button className="btn small primary" disabled={!!busy} onClick={() => void offerSites()} title={say('Sites for it are offered, then its plan is shown; nothing is built until you say so')}>
-        <Wand2 size={13} /> {settled ? say('Generate one more') : say('Generate')}
+        <Wand2 size={13} /> {settled ? say('Generate one more') : t('Generate')}
       </button>
       <button className={'btn small' + (tool === 'build' ? ' primary' : '')} aria-pressed={tool === 'build'} onClick={() => setTool(tool === 'build' ? 'select' : 'build')} title={say('Set down, move, turn and change its houses, walls, gardens and fields one by one')}>
-        <House size={13} /> {say('Buildings')}
+        <House size={13} /> {t('Building')}
       </button>
-      <button className="btn small" onClick={leavePlace} title="Esc">
-        <LogOut size={13} /> {say('Leave')}
+      <button className="btn small" onClick={leavePlace} title={t('Leave the place (Esc)')}>
+        <LogOut size={13} /> {t('Leave')}
       </button>
     </div>
   );

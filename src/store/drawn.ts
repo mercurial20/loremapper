@@ -298,7 +298,7 @@ export const useDrawn = create<DrawnState>()((set, get) => ({
     eraseBiomes: true,
     eraseStamps: true,
     look: 'land',
-    placeM: 2600,
+    placeM: 1000,
   },
   inside: null,
   offer: null,

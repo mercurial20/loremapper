@@ -1,8 +1,9 @@
+import { useTranslation } from 'react-i18next';
 import { session } from '../../editor/drawn/session';
 import { W_, useSay } from '../../i18n/drawn';
 import type { BorderDash, LabelLook, PlaceWish } from '../../model/drawn/types';
 import type { SettlementKind } from '../../model/steads';
-import type { Culture, Faith } from '../../model/styles';
+import { CULTURES, CULTURE_NAMES, FAITHS, FAITH_NAMES, type Culture, type Faith } from '../../model/styles';
 import { useDrawn, type Pick } from '../../store/drawn';
 
 /*
@@ -176,68 +177,53 @@ export const ART_NAMES: Record<string, string> = {
 };
 
 /** The kinds of settlements, their sizes and whose they are. */
+/** What a settlement may be asked to be, in the words of a world's map (ui/PlaceBar.tsx), that a settlement is asked for alike on both. */
 export function usePlaceWords() {
-  const say = useSay();
+  const { t } = useTranslation();
   return {
     kinds: [
-      { value: 'town', label: say('Permanent town') },
-      { value: 'village', label: say('Village') },
-      { value: 'aul', label: say('Aul') },
-      { value: 'orda', label: say('Khan’s court') },
-      { value: 'castle', label: say('Castle') },
-      { value: 'fort', label: say('Fort') },
-      { value: 'monastery', label: say('Monastery') },
-      { value: 'farm', label: say('Farm') },
-      { value: 'camp', label: say('Camp') },
+      { value: 'village', label: t('Village') },
+      { value: 'town', label: t('Permanent town') },
+      { value: 'aul', label: t('Aul') },
+      { value: 'orda', label: t('Khan’s court') },
+      { value: 'farm', label: t('Farm') },
+      { value: 'fort', label: t('Fort') },
+      { value: 'castle', label: t('Castle') },
+      { value: 'monastery', label: t('Monastery') },
+      { value: 'camp', label: t('Two camps') },
     ] as { value: SettlementKind; label: string }[],
     sizes: [
-      { value: 'town', label: say('Market town, about 400 buildings') },
-      { value: 'city', label: say('City, about 1000') },
-      { value: 'metropolis', label: say('Great city, 2000 and more') },
+      { value: 'town', label: t('Market town') },
+      { value: 'city', label: t('City') },
+      { value: 'metropolis', label: t('Great city') },
     ] as { value: 'town' | 'city' | 'metropolis'; label: string }[],
     forms: {
       town: [
-        { value: 'auto', label: say('As its land suggests') },
-        { value: 'market', label: say('Streets from a market square') },
-        { value: 'street', label: say('Along a highway') },
-        { value: 'grid', label: say('A grid') },
-        { value: 'bridge', label: say('By a bridge, on both banks') },
-        { value: 'harbour', label: say('By a harbour') },
+        { value: 'auto', label: t('Streets by terrain') },
+        { value: 'market', label: t('Market square') },
+        { value: 'street', label: t('Along a highway') },
+        { value: 'grid', label: t('Street grid') },
+        { value: 'bridge', label: t('By a bridge') },
+        { value: 'harbour', label: t('By a harbour') },
       ],
       village: [
-        { value: 'auto', label: say('As its land suggests') },
-        { value: 'street', label: say('One street') },
-        { value: 'cluster', label: say('Huddled together') },
-        { value: 'green', label: say('Round a green') },
-        { value: 'row', label: say('A loose row') },
-        { value: 'waterside', label: say('Along the water') },
-        { value: 'banks', label: say('On both banks') },
-        { value: 'hamlets', label: say('Several hamlets') },
+        { value: 'auto', label: t('Streets by terrain') },
+        { value: 'street', label: t('One street') },
+        { value: 'cluster', label: t('Clustered houses') },
+        { value: 'green', label: t('Around a green') },
+        { value: 'row', label: t('A row of houses') },
+        { value: 'waterside', label: t('Along the water') },
+        { value: 'banks', label: t('On both banks') },
+        { value: 'hamlets', label: t('Several hamlets') },
       ],
     } as Record<'town' | 'village', { value: PlaceWish['form']; label: string }[]>,
     walls: [
-      { value: 'auto', label: say('Walls by terrain') },
-      { value: 'yes', label: say('With walls') },
-      { value: 'no', label: say('Without walls') },
+      { value: 'auto', label: t('Walls by terrain') },
+      { value: 'yes', label: t('With walls') },
+      { value: 'no', label: t('Without walls') },
     ] as { value: PlaceWish['walls']; label: string }[],
-    faiths: [
-      { value: 'auto', label: say('By its people') },
-      { value: 'church', label: say('Church') },
-      { value: 'mosque', label: say('Mosque') },
-      { value: 'temple', label: say('Temple of the old gods') },
-      { value: 'sky', label: say('The open sky') },
-    ] as { value: Faith | 'auto'; label: string }[],
-    cultures: [
-      { value: 'auto', label: say('By its land') },
-      { value: 'west', label: say('Temperate lands') },
-      { value: 'desert', label: say('Desert people') },
-      { value: 'highland', label: say('Highlanders') },
-      { value: 'coast', label: say('Warm coast') },
-      { value: 'nomad', label: say('Steppe peoples') },
-      { value: 'north', label: say('Northern lands') },
-      { value: 'slavic', label: say('Slavic lands') },
-      { value: 'east', label: say('East Asia') },
-    ] as { value: Culture | 'auto'; label: string }[],
+    faiths: [{ value: 'auto', label: t('Faith: by its people') }, ...FAITHS.map((f) => ({ value: f, label: t(FAITH_NAMES[f]) }))] as { value: Faith | 'auto'; label: string }[],
+    cultures: [{ value: 'auto', label: t('People: by its land') }, ...CULTURES.map((c) => ({ value: c, label: t(CULTURE_NAMES[c]) }))] as { value: Culture | 'auto'; label: string }[],
   };
 }
 
