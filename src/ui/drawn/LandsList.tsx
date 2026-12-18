@@ -8,18 +8,16 @@ import { kindLabel } from '../../editor/geography/names';
 import { formatNumber } from '../../i18n';
 import { landsOf, type Land } from '../../model/drawn/lands';
 import type { DrawnDoc } from '../../model/drawn/types';
-import { landKind, type RegionKind } from '../../terrain/geography';
+import type { RegionKind } from '../../terrain/geography';
 import { useDrawn } from '../../store/drawn';
 import { useEditor } from '../../store/editorStore';
 import { Hint, Segmented } from '../controls/controls';
+import { regionKind } from './regionKind';
 
 /*
  * The lands and the waters of a drawn map, greatest first, as a world's map lists them in its
  * World task (ui/panels/geography/LandsList.tsx): a click shows one on the map and picks it.
  */
-
-/** What a land or water is called, in the words of a world's map: a land by its size beside the map, the open sea an ocean. */
-const kindOf = (doc: DrawnDoc, l: Land): RegionKind => (l.kind === 'sea' ? 'ocean' : l.kind === 'lake' ? 'lake' : landKind(l.area / 1e6, (doc.w * doc.h) / 1e6, 0));
 
 /** They are counted again so long after the ground last changed. */
 const REST_MS = 600;
@@ -51,7 +49,7 @@ export function LandsList() {
       </p>
     );
   }
-  const kinds = lands.map((l) => kindOf(doc, l));
+  const kinds = lands.map((l) => regionKind(doc, l));
   const count = (k: RegionKind) => kinds.filter((x) => x === k).length;
   const mapKm2 = (doc.kind === 'planet' ? (doc.w * doc.w) / Math.PI : doc.w * doc.h) / 1e6;
   const landKm2 = lands.filter((l) => !l.water).reduce((a, l) => a + l.area, 0) / 1e6;

@@ -7,7 +7,9 @@ import { redrawLayer, regenerate } from '../../editor/drawn/generate';
 import { makePlace, nameFor } from '../../editor/drawn/settle';
 import { session } from '../../editor/drawn/session';
 import { downloadBlob, safeFileName } from '../../editor/png';
-import { useSay } from '../../i18n/drawn';
+import { useSay, W_ } from '../../i18n/drawn';
+import { N_ } from '../../i18n/mark';
+import { APP_VERSION } from '../../version';
 import { formatLength } from '../../core/units';
 import { thingsThat } from '../../model/drawn/seen';
 import type { PlaceWish } from '../../model/drawn/types';
@@ -20,7 +22,7 @@ import { BiomeDialog } from './BiomeDialog';
 import { Civilization, type Layer } from './Civilization';
 import { scaleOf } from '../../terrain/drawn/scale';
 import { askedOf, firstWish, GenerateDrawn } from './GenerateDrawn';
-import { OFFERED_TOOLS, useWord } from './toolDefs';
+import { OFFERED_TOOLS, useWord, type Word } from './toolDefs';
 import { usePlaceWords } from './words';
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -132,46 +134,65 @@ function ExportDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** The keys that are not a tool's, as a world's map lists them (dialogs/ShortcutsDialog.tsx): its words where the key does the same, the drawn map's own where it does more. */
+const GENERAL: [Word, Word][] = [
+  ['Ctrl/⌘ Z', { map: N_('Undo') }],
+  ['Ctrl/⌘ Shift Z · Ctrl Y', { map: N_('Redo') }],
+  ['Ctrl/⌘ S', { map: N_('Save now (saving is automatic)') }],
+  ['Ctrl/⌘ D', { map: N_('Duplicate selection') }],
+  ['Ctrl/⌘ A', W_('With Select: pick everything')],
+  ['Ctrl/⌘ 0', { map: N_('Fit whole map') }],
+  [{ map: N_('Delete / Backspace') }, { map: N_('Delete selection (or last draft point)') }],
+  [{ map: N_('Arrows') }, W_('Move the picked building by a metre, another thing by a point of the screen, with Shift by ten; else the map')],
+  ['Esc', { map: N_('Cancel drawing / clear selection') }],
+  [{ map: N_('Enter / double-click') }, W_('Finish a line or a measurement')],
+  ['[ / ]', { map: N_('Brush radius (or object size)') }],
+  [{ map: N_('Alt + wheel') }, { map: N_('Brush radius') }],
+  [W_('Shift (painting)'), W_('The brush the other way: water for land, rubbing out for a biome')],
+  ['1 – 8', { map: N_('Pick biome while painting') }],
+  [W_('Space + drag · middle drag'), { map: N_('Pan') }],
+  [{ map: N_('Wheel · pinch') }, { map: N_('Zoom at cursor') }],
+  ['+ −', W_('Nearer and farther')],
+  [', .', W_('Turn what is in hand or picked by 15°, with Shift by 5°')],
+  ['R', W_('Turn it by a quarter, with Shift back')],
+  ['F', W_('As a planet, if the map is one')],
+  ['\\', { map: N_('Hide or show the right panel') }],
+  ['?', { map: N_('This help') }],
+];
+
 function Shortcuts({ onClose }: { onClose: () => void }) {
-  const say = useSay();
+  const { t } = useTranslation();
   const word = useWord();
-  const rows: [string, string][] = [
-    ...OFFERED_TOOLS.map((d): [string, string] => [d.key, word(d.name)]),
-    ['[ ]', say('A smaller or larger brush')],
-    ['Shift', say('The brush the other way: water for land, rubbing out for a biome')],
-    [say('Space'), say('Move the map with any tool')],
-    ['+ −', say('Nearer and farther')],
-    ['Ctrl 0', say('The whole map')],
-    ['Enter', say('End a line')],
-    ['Esc', say('Drop the line, let go of what is picked')],
-    ['Shift', say('With Select: pick one more, or draw a frame about several')],
-    ['Ctrl A', say('Pick everything')],
-    ['Del', say('Delete what is picked')],
-    ['Ctrl D', say('A copy of what is picked')],
-    [', .', say('Turn what is in hand or picked by 15°, with Shift by 5°')],
-    ['R', say('Turn it by a quarter, with Shift back')],
-    ['← ↑ → ↓', say('Move the picked building by a metre, another thing by a point of the screen, with Shift by ten; else the map')],
-    ['1 … 8', say('With the Biome brush: one of the first eight biomes')],
-    ['Alt', say('And the wheel: the size of the brush. While a road is laid: it is drawn to nothing')],
-    ['G', say('Realms')],
-    ['F', say('As a planet, if the map is one')],
-    ['\\', say('Fold the panel')],
-    ['Ctrl S', say('Save now')],
-    ['Ctrl Z', say('Undo')],
-    ['Ctrl Shift Z', say('Redo')],
-  ];
   return (
-    <Modal title={say('Keys')} onClose={onClose}>
-      <dl className="dm-keys">
-        {rows.map(([k, v], i) => (
-          <div key={i}>
-            <dt>
-              <kbd>{k}</kbd>
-            </dt>
-            <dd>{v}</dd>
-          </div>
-        ))}
-      </dl>
+    <Modal title={t('Keyboard shortcuts')} onClose={onClose} wide footer={<small className="muted">Loremapper v{APP_VERSION} · {t('data is stored locally in this browser')}</small>}>
+      <div className="shortcuts">
+        <div>
+          <h4>{t('Tools')}</h4>
+          <dl>
+            {OFFERED_TOOLS.map((d) => (
+              <div key={d.id}>
+                <dt>
+                  <kbd>{d.key}</kbd>
+                </dt>
+                <dd>{word(d.name)}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+        <div>
+          <h4>{t('General')}</h4>
+          <dl>
+            {GENERAL.map(([k, v], i) => (
+              <div key={i}>
+                <dt>
+                  <kbd>{word(k)}</kbd>
+                </dt>
+                <dd>{word(v)}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </div>
     </Modal>
   );
 }

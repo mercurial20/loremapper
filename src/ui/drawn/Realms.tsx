@@ -116,7 +116,7 @@ export function PutAway() {
         </Part>
       )}
       <Part title={`${say('Secrets')} · ${secret.length}`}>
-        {secret.length ? rows(secret, 'secret', say('No longer a secret')) : <Hint>{say('Anything picked can be marked as a secret with the mask button. The players’ view and its picture leave it out.')}</Hint>}
+        {secret.length ? rows(secret, 'secret', say('No longer a secret')) : <Hint>{say('Anything picked can be kept secret with the hat and glasses button. The players’ view and its picture leave it out.')}</Hint>}
       </Part>
     </>
   );

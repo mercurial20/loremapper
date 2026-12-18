@@ -78,14 +78,13 @@ function HandSizeSlider({ of, label, hint }: { of: HandSize; label: string; hint
   const viewPx = useDrawn((s) => s.viewPx);
   const units = useEditor((s) => s.units);
   const [least, most] = sizeLimits({ mpp, viewPx }, of);
-  // (a brush is told by its breadth)
-  const k = of === 'brushM' ? 2 : 1;
-  return <Slider label={label} value={now} min={least} max={most} log onChange={(v) => useDrawn.getState().setHand({ [of]: v })} format={(v) => formatLength((v * k) / 1000, units)} hint={hint} />;
+  return <Slider label={label} value={now} min={least} max={most} log onChange={(v) => useDrawn.getState().setHand({ [of]: v })} format={(v) => formatLength(v / 1000, units)} hint={hint} />;
 }
 
+/** The brush, told by its radius as a world's map tells it. */
 function BrushSize() {
-  const say = useSay();
-  return <HandSizeSlider of="brushM" label={say('Brush size')} hint={say('Keys [ and ], or Alt and the wheel. The size is in the map’s own measure and stays as you zoom; only a brush larger than the view is held within it.')} />;
+  const { t } = useTranslation();
+  return <HandSizeSlider of="brushM" label={t('Radius')} hint={t('[ and ] keys, or Alt + mouse wheel')} />;
 }
 
 /** A road's breadth by its kind, metres. */

@@ -10,7 +10,7 @@ import { giveUp, leavePlace, sketchGround } from '../../editor/drawn/settle';
 import { useSay } from '../../i18n/drawn';
 import { BIOME_PACK } from '../../model/drawn/biomes';
 import { useDrawn, type DrawnTool } from '../../store/drawn';
-import { useEditor } from '../../store/editorStore';
+import { togglePanel, useEditor } from '../../store/editorStore';
 import { APP_VERSION } from '../../version';
 import { resizeHand, toolNow } from '../../tools/drawn/tools';
 import '../../styles/drawn.css';
@@ -23,7 +23,8 @@ import { UnitsSwitch } from '../UnitsSwitch';
 import { deletePicked } from './askDelete';
 import { Canvas } from './Canvas';
 import { DrawnDialogs } from './Dialogs';
-import { Inspector } from './Inspector';
+import { Inspector, useInspecting } from './Inspector';
+import { PanelToggle } from '../PanelToggle';
 import { Panel, Rail } from './Panel';
 import { PlaceBar } from './PlaceBar';
 import { PlanetView } from './PlanetView';
@@ -105,7 +106,7 @@ function TopBar() {
       <UnitsSwitch />
       <LanguageSwitch />
       <div className="tb-tools">
-        <button className="icon-btn" onClick={() => set({ dialog: 'shortcuts' })} title={say('Keys')} aria-label={say('Keys')}>
+        <button className="icon-btn" onClick={() => set({ dialog: 'shortcuts' })} title={t('Keyboard shortcuts (?)')} aria-label={t('Keyboard shortcuts (?)')}>
           <Keyboard size={18} />
         </button>
       </div>
@@ -203,7 +204,8 @@ function useKeys() {
         } else if (e.code === 'KeyS') {
           e.preventDefault();
           void session.save(true);
-        } else if (e.code === 'KeyA') {
+        } else if (e.code === 'KeyA' && s.tool === 'select') {
+          // (as on a world's map, with Select in hand)
           e.preventDefault();
           pickEverything();
         } else if (e.code === 'Digit0') {
@@ -228,7 +230,8 @@ function useKeys() {
           else if (s.inside) leavePlace();
         }
       } else if (e.code === 'Enter') toolNow().finish?.();
-      else if (e.code === 'Backspace' && s.line?.length) s.set({ line: s.line.slice(0, -1) });
+      // (as on a world's map: while a line is drawn, Delete too takes back its last point)
+      else if ((e.code === 'Backspace' || e.code === 'Delete') && s.line?.length) s.set({ line: s.line.slice(0, -1) });
       else if (e.code === 'Delete' || e.code === 'Backspace') {
         if (!removeBuilt()) deletePicked();
       } else if (ARROWS[e.code]) {
@@ -239,8 +242,9 @@ function useKeys() {
       } else if (TURNS[e.code] && (builds ? (turnInHand(turnBy(e)), true) : turnPicked(turnBy(e)))) {
         // (R turned what is picked or in hand; with nothing to turn it takes up its tool, as on a world's map)
       } else if (s.tool === 'biome' && /^Digit[1-8]$/.test(e.code)) s.setHand({ biome: BIOME_PACK[Number(e.code[5]) - 1].id });
-      else if (e.key === '?') s.set({ dialog: 'shortcuts' });
-      else if (e.code === 'Backslash') s.set({ panelOpen: !s.panelOpen });
+      else if (e.key === '?' || (e.code === 'Slash' && e.shiftKey)) s.set({ dialog: 'shortcuts' });
+      // (as on a world's map: the right panel is tucked away, or brought back)
+      else if (e.code === 'Backslash') togglePanel();
       else if (e.code === 'KeyG') {
         if (s.task === 'realms') s.set({ panelOpen: true });
         else s.setTask('realms');
@@ -265,15 +269,14 @@ export default function DrawnApp({ id }: { id: string }) {
   const say = useSay();
   const [missing, setMissing] = useState(false);
   const open = useDrawn((s) => s.panelOpen);
-  const pick = useDrawn((s) => s.pick);
-  const region = useDrawn((s) => s.region);
+  const inspecting = useInspecting();
+  const tucked = useEditor((s) => s.panelHidden);
   const ready = useDrawn((s) => s.packs > 0);
   const planet = useDrawn((s) => s.planet && s.packs > 0);
   const round = useDrawn((s) => s.doc?.kind === 'planet');
-  const built = useDrawn((s) => s.tool === 'select' && (s.build.picked.length > 0 || !!s.build.plot));
   useKeys();
   return (
-    <div className={'app drawn' + (pick || region || built ? ' inspecting' : '')}>
+    <div className={'app drawn' + (inspecting && !tucked ? ' inspecting' : '')}>
       <ErrorBoundary label={say('Top bar')}>
         <TopBar />
       </ErrorBoundary>
@@ -309,6 +312,7 @@ export default function DrawnApp({ id }: { id: string }) {
           <ErrorBoundary label={say('Tools')}>
             <PlaceBar />
           </ErrorBoundary>
+          {inspecting && <PanelToggle />}
           <ErrorBoundary label={say('Properties')}>
             <Inspector />
           </ErrorBoundary>

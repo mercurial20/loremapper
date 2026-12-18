@@ -19,6 +19,7 @@ import type { MeasureTool } from './measureTool';
 import type { PointerLook } from './pointerLook';
 import type { Session } from './session';
 import { t } from '../i18n';
+import { keyOf } from './keyOf';
 
 function isTyping(e: KeyboardEvent) {
   const t = e.target as HTMLElement | null;
@@ -200,7 +201,8 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (isTyping(e)) return;
-    if (e.key === '\\' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    const k = keyOf(e);
+    if (k === '\\' && !e.metaKey && !e.ctrlKey && !e.altKey) {
       togglePanel();
       return;
     }
@@ -213,7 +215,6 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
     s.alt = e.altKey;
     const st = useEditor.getState();
     const mod = e.metaKey || e.ctrlKey;
-    const k = e.key;
     if (k === ' ') return holdSpace(e);
     if (mod) return shortcut(e, st, k);
     if (k === 'Escape') return escape(st);

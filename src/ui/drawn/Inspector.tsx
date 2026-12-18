@@ -1,5 +1,6 @@
-import { CloudFog, Copy, Drama, Eye, EyeOff, ImagePlus, LocateFixed, Lock, LockOpen, LogIn, LogOut, PaintBucket, RefreshCw, Trash2, Type, X } from 'lucide-react';
+import { CloudFog, Copy, Eye, HatGlasses, EyeOff, ImagePlus, LocateFixed, Lock, LockOpen, LogIn, LogOut, PaintBucket, RefreshCw, Trash2, Type, X } from 'lucide-react';
 import { useEffect, useRef, type KeyboardEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { formatArea, formatLength } from '../../core/units';
 import { areaOf, changedAll, changePicked, changeThing, duplicatePicked, freePicks, liveThing, markPicked, nameRealm, turnPicked, writeRealm } from '../../editor/drawn/edit';
 import { coverPicked } from '../../editor/drawn/fog';
@@ -19,6 +20,8 @@ import { useEditor } from '../../store/editorStore';
 import { ColorField, Section, Segmented, Select, Slider, TextField, Toggle } from '../controls/controls';
 import { deletePicked } from './askDelete';
 import { usePlaceBytes } from './weight';
+import { regionKind } from './regionKind';
+import { kindLabel } from '../../editor/geography/names';
 import { formatBytes } from '../../editor/areas';
 import { PickedHouses, PickedPlot } from './BuildPanel';
 import { ArtGrid, FileButton } from './common';
@@ -247,23 +250,48 @@ function PlaceForm({ v }: { v: DrawnPlace }) {
 }
 
 /** Locked, hidden, kept from the players; and a note of the map maker's own. */
-function KeptRow({ v }: { v: Kept & { id: string } }) {
+/**
+ * The row of what can be done to the thing picked, as a world's map has it (panels/inspectors/
+ * Actions.tsx): copy it, hide it, keep it from the players, lock it, delete it. A thing kept secret
+ * says so under the row, where it can be covered with fog as well; then the note of one's own.
+ */
+function ActionRow({ v, kind }: { v: Kept & { id: string }; kind: 'stamp' | 'line' | 'label' | 'place' }) {
+  const { t } = useTranslation();
   const say = useSay();
-  const marks = [
-    { key: 'locked' as const, on: v.locked, icon: v.locked ? Lock : LockOpen, label: v.locked ? say('Unlock') : say('Lock: not moved, changed or rubbed out') },
-    { key: 'hidden' as const, on: v.hidden, icon: v.hidden ? EyeOff : Eye, label: v.hidden ? say('Show again') : say('Hide; it is shown again from the Display panel') },
-    { key: 'secret' as const, on: v.secret, icon: Drama, label: v.secret ? say('No longer a secret') : say('A secret: not in the players’ view') },
-  ];
   return (
     <div className="dm-kept">
       <div className="btn-row">
-        {marks.map((m) => (
-          <button key={m.key} className={'icon-btn small' + (m.on ? ' active' : '')} aria-pressed={!!m.on} title={m.label} aria-label={m.label} onClick={() => markPicked(m.label, m.key, !m.on)}>
-            <m.icon size={15} />
+        {kind !== 'place' && (
+          <button className="btn" onClick={duplicatePicked} title={t('Duplicate (Ctrl+D)')}>
+            <Copy size={14} /> {t('Duplicate')}
           </button>
-        ))}
+        )}
+        <button className={'icon-btn' + (v.hidden ? ' on' : '')} aria-pressed={!!v.hidden} onClick={() => markPicked(v.hidden ? t('Show') : t('Hide'), 'hidden', !v.hidden)} title={v.hidden ? t('Show') : t('Hide')}>
+          {v.hidden ? <EyeOff size={16} /> : <Eye size={16} />}
+        </button>
+        <button
+          className={'icon-btn' + (v.secret ? ' on' : '')}
+          aria-pressed={!!v.secret}
+          onClick={() => markPicked(v.secret ? t('No longer secret') : t('Keep secret'), 'secret', !v.secret)}
+          title={v.secret ? t('Secret: kept from the players. Click to show it to them again') : t('Keep secret: leave it out of the players’ map')}
+        >
+          <HatGlasses size={16} />
+        </button>
+        <button className={'icon-btn' + (v.locked ? ' on' : '')} aria-pressed={!!v.locked} onClick={() => markPicked(v.locked ? t('Unlock') : t('Lock'), 'locked', !v.locked)} title={v.locked ? t('Unlock') : say('Lock: not moved, changed or rubbed out')}>
+          {v.locked ? <Lock size={16} /> : <LockOpen size={16} />}
+        </button>
+        <button className="icon-btn danger" disabled={!!v.locked} onClick={deletePicked} title={t('Delete (Del)')}>
+          <Trash2 size={16} />
+        </button>
       </div>
-      {v.secret && <CoverButton />}
+      {v.secret && (
+        <div className="secret-note">
+          <p>
+            <HatGlasses size={14} /> {t('Secret: you see it here, the players’ map leaves it out (Export, Players’ map).')}
+          </p>
+          <CoverButton />
+        </div>
+      )}
       {v.note !== undefined ? (
         <div onBlur={commit} onKeyDown={(e) => e.key === 'Escape' && (e.target as HTMLElement).blur()}>
           <TextField multiline label={say('Your note')} value={v.note} onChange={(note) => liveThing(useDrawn.getState().pick!.kind, v.id, { note })} />
@@ -279,10 +307,10 @@ function KeptRow({ v }: { v: Kept & { id: string } }) {
 
 /** What is kept secret may be covered with fog as well. */
 function CoverButton() {
-  const say = useSay();
+  const { t } = useTranslation();
   return (
-    <button className="btn small" onClick={coverPicked} title={say('Lay fog of war over it, as the Fog brush would: the players’ map shows fog there')}>
-      <CloudFog size={14} /> {say('Cover with fog')}
+    <button className="btn" onClick={coverPicked} title={t('Lay fog of war over it, as the Fog brush would: the players’ map shows fog there')}>
+      <CloudFog size={14} /> {t('Cover with fog')}
     </button>
   );
 }
@@ -304,7 +332,7 @@ function ManyForm() {
   const marks = [
     { key: 'locked' as const, icon: Lock, label: say('Lock: not moved, changed or rubbed out') },
     { key: 'hidden' as const, icon: EyeOff, label: say('Hide; it is shown again from the Display panel') },
-    { key: 'secret' as const, icon: Drama, label: say('A secret: not in the players’ view') },
+    { key: 'secret' as const, icon: HatGlasses, label: say('A secret: not in the players’ view') },
   ];
   const counts = new Map<string, number>();
   for (const p of list) counts.set(p.kind === 'place' ? say('Place') : p.kind === 'label' ? say('Name') : name(p), (counts.get(p.kind === 'place' ? say('Place') : p.kind === 'label' ? say('Name') : name(p)) ?? 0) + 1);
@@ -354,8 +382,6 @@ function ManyForm() {
   );
 }
 
-const REGION_NAMES: Record<Region['kind'], string> = { sea: W_('Sea'), lake: W_('Lake'), island: W_('Island'), land: W_('Mainland') };
-
 /** A lake, a sea, an island or a land: what it is, and what may be done with it as a whole. */
 function RegionForm({ r }: { r: Region }) {
   const say = useSay();
@@ -401,8 +427,15 @@ function RegionForm({ r }: { r: Region }) {
   );
 }
 
+/** Whether there is something to show in the right panel: what is picked, or a land or water. */
+export function useInspecting(): boolean {
+  return useDrawn((s) => !!s.pick || !!s.region || (s.tool === 'select' && (s.build.picked.length > 0 || !!s.build.plot)));
+}
+
 export function Inspector() {
   const say = useSay();
+  const { t } = useTranslation();
+  const tucked = useEditor((s) => s.panelHidden);
   const pick = useDrawn((s) => s.pick);
   const doc = useDrawn((s) => s.doc);
   const houses = useDrawn((s) => (s.tool === 'select' ? s.build.picked.length : 0));
@@ -414,13 +447,16 @@ export function Inspector() {
     useDrawn.getState().setBuild({ picked: [], plot: null });
   };
   const thing = pick && doc ? { stamp: doc.stamps, line: doc.lines, label: doc.labels, place: doc.places }[pick.kind][pick.id] : undefined;
-  const title = !pick ? '' : pick.kind === 'stamp' ? say('Drawing') : pick.kind === 'label' ? say('Name') : pick.kind === 'place' ? say('Place') : { river: say('River'), road: say('Road'), border: doc?.lines[pick.id]?.closed ? say('Realm') : say('Border'), route: say('Route'), slope: say('Slope') }[doc?.lines[pick.id]?.kind ?? 'river'];
+  // (as a world's map titles what is picked: see panels/selectionTitle.ts)
+  const title = !pick ? '' : pick.kind === 'stamp' ? t('Selected object') : pick.kind === 'label' ? t('Selected label') : pick.kind === 'place' ? say('Place') : { river: t('Selected river / road'), road: t('Selected river / road'), border: doc?.lines[pick.id]?.closed ? t('Selected territory') : t('Selected border'), route: say('Route'), slope: say('Slope') }[doc?.lines[pick.id]?.kind ?? 'river'];
+  // (the panel tucked away, as on a world's map: \ or the button at the map's edge brings it back)
+  if (tucked) return <aside className="right-panel inspector" aria-hidden />;
   if (region && !thing)
     return (
       <aside className="right-panel inspector open">
         <div className="right-scroll">
           <Section
-            title={say(REGION_NAMES[region.kind])}
+            title={kindLabel(regionKind(doc!, region))}
             className="selection-section"
             actions={
               <button className="icon-btn small" onClick={close} title={say('Close (Esc)')} aria-label={say('Close (Esc)')}>
@@ -438,7 +474,7 @@ export function Inspector() {
       <aside className="right-panel inspector open">
         <div className="right-scroll" onPointerUp={commit}>
           <Section
-            title={say('Picked: {n}', { n: many })}
+            title={t('{n} selected', { n: many })}
             className="selection-section"
             actions={
               <button className="icon-btn small" onClick={close} title={say('Close (Esc)')} aria-label={say('Close (Esc)')}>
@@ -456,7 +492,7 @@ export function Inspector() {
       <aside className="right-panel inspector open">
         <div className="right-scroll">
           <Section
-            title={plot ? say('Plot') : say('Building')}
+            title={plot ? t('Plot') : houses > 1 ? t('Buildings: {n}', { n: houses }) : t('Building')}
             className="selection-section"
             actions={
               <button className="icon-btn small" onClick={close} title={say('Close (Esc)')} aria-label={say('Close (Esc)')}>
@@ -490,17 +526,7 @@ export function Inspector() {
               {pick.kind === 'label' && <LabelForm v={thing as DrawnLabel} />}
               {pick.kind === 'place' && <PlaceForm v={thing as DrawnPlace} />}
             </fieldset>
-            <KeptRow v={thing} />
-            <div className="btn-row">
-              {pick.kind !== 'place' && (
-                <button className="btn small" onClick={duplicatePicked}>
-                  <Copy size={13} /> {say('Duplicate')}
-                </button>
-              )}
-              <button className="btn small danger" disabled={!!thing.locked} onClick={deletePicked}>
-                <Trash2 size={13} /> {say('Delete')}
-              </button>
-            </div>
+            <ActionRow v={thing} kind={pick.kind} />
           </Section>
         </div>
       )}

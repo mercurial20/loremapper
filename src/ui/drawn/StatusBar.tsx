@@ -11,9 +11,9 @@ import { measured, latLonOf } from '../../model/drawn/measure';
 import { hereOf, landShare } from '../../model/drawn/pointInfo';
 import { regionAt, type Region } from '../../model/drawn/regions';
 import type { DrawnDoc } from '../../model/drawn/types';
-import { landKind, type RegionKind } from '../../terrain/geography';
 import { useDrawn } from '../../store/drawn';
 import { useEditor } from '../../store/editorStore';
+import { regionKind } from './regionKind';
 import { TOOL_DEFS, useWord } from './toolDefs';
 
 /*
@@ -21,13 +21,6 @@ import { TOOL_DEFS, useWord } from './toolDefs';
  * and longitude), what lies there (the biome, or water), the fog, and with Select in hand the land
  * or the water it is in; on the right how much of the map is land, the scale and the map's size.
  */
-
-/** What a drawn region is called, in the words of a world's map: a land by its size beside the map, the open sea an ocean. */
-export function regionKind(doc: DrawnDoc, r: Region): RegionKind {
-  if (r.kind === 'sea') return 'ocean';
-  if (r.kind === 'lake') return 'lake';
-  return landKind(r.area / 1e6, (doc.w * doc.h) / 1e6, (r.step * r.step) / 1e6);
-}
 
 /** How long the pointer rests before the land or water under it is found: that is told by spreading over it. */
 const REST_MS = 140;
