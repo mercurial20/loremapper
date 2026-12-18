@@ -2,6 +2,10 @@ import type { Box, DrawnDoc, DrawnLine, DrawnPlace, Pt, StreetPlan } from '../..
 import { broadWay } from '../../model/drawn/lines';
 import { aroundDoc, goesRound, nearestTurn } from '../../model/drawn/around';
 import { hasFog } from '../../model/drawn/fog';
+import { measured } from '../../model/drawn/measure';
+import { formatLength } from '../../core/units';
+import { say } from '../../i18n/drawn';
+import { useEditor } from '../../store/editorStore';
 import { seenDoc } from '../../model/drawn/seen';
 import type { Territory } from '../../model/territory';
 import { isFence, outline, toWorld, type Building } from '../../model/buildings';
@@ -578,10 +582,40 @@ export class Stage {
     if (s.magnet) {
       dot(...this.toScreen(...s.magnet), 7, 'rgba(226,182,92,.45)');
     }
-    if (s.measure?.length) {
-      path(s.measure);
+    if (s.measure?.length) this.measuring(doc, s.measure, s.measureDone, both, dot);
+  }
+
+  /** The Distance tool's line, as on a world's map: while it is laid it runs on to the pointer; each piece's length is written at its middle (when there are two or more), and the whole at its end. */
+  private measuring(doc: DrawnDoc, laid: Pt[], done: boolean, both: (w: number, dash?: number[]) => void, dot: (x: number, y: number) => void) {
+    const { ctx } = this;
+    const pts = !done && this.pointer ? [...laid, ((p: Pt): Pt => [goesRound(doc) ? nearestTurn(doc, p[0], laid[laid.length - 1][0]) : p[0], p[1]])(this.toMap(...this.pointer))] : laid;
+    const { pieces, total } = measured(doc, pts);
+    const units = useEditor.getState().units;
+    const words: { at: Pt; text: string; strong?: boolean }[] = [];
+    for (const p of pieces) {
+      ctx.beginPath();
+      p.way.forEach((q, i) => (i ? ctx.lineTo(...this.toScreen(...q)) : ctx.moveTo(...this.toScreen(...q))));
       both(1.8, [7, 5]);
-      for (const p of s.measure) dot(...this.toScreen(...p));
+      if (pieces.length > 1) {
+        const [m, n] = [p.way[Math.floor((p.way.length - 1) / 2)], p.way[Math.ceil((p.way.length - 1) / 2)]];
+        words.push({ at: this.toScreen((m[0] + n[0]) / 2, (m[1] + n[1]) / 2), text: formatLength(p.len / 1000, units) });
+      }
+    }
+    for (const p of laid) dot(...this.toScreen(...p));
+    if (pieces.length) {
+      const [x, y] = this.toScreen(...pts[pts.length - 1]);
+      words.push({ at: [x, y - 12], text: pieces.length > 1 ? say('Total {len}', { len: formatLength(total / 1000, units) }) : formatLength(total / 1000, units), strong: true });
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.lineJoin = 'round';
+    for (const w of words) {
+      ctx.font = `${w.strong ? 700 : 600} 12px system-ui, sans-serif`;
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = 'rgba(20,14,8,.8)';
+      ctx.strokeText(w.text, ...w.at);
+      ctx.fillStyle = '#fff6dd';
+      ctx.fillText(w.text, ...w.at);
     }
   }
 

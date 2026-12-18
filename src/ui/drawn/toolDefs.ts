@@ -10,7 +10,7 @@ export interface Def<T> {
 }
 
 export const TOOL_DEFS: Record<DrawnTool, Def<DrawnTool> & { key: string }> = {
-  select: { id: 'select', icon: MousePointer2, key: 'V', name: W_('Select'), help: W_('Pick a drawing, a line, a name or a place: move it, change it, delete it. With Shift several are picked, one by one or in a frame. Drag empty ground to move the map.') },
+  select: { id: 'select', icon: MousePointer2, key: 'V', name: W_('Select'), help: W_('Pick a drawing, a line, a name or a place: move it, change it, delete it. With Shift several are picked, one by one or in a frame. A drag over empty ground picks all within its frame.') },
   pan: { id: 'pan', icon: Hand, key: 'H', name: W_('Move the map'), help: W_('Or hold Space, or the middle button, with any tool.') },
   erase: { id: 'erase', icon: Eraser, key: 'E', name: W_('Eraser'), help: W_('Rubs out drawings and biomes under the brush.') },
   measure: { id: 'measure', icon: Ruler, key: 'U', name: W_('Distance'), help: W_('Click point by point; a double click ends it.') },

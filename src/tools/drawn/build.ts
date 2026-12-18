@@ -12,6 +12,7 @@ import { useDrawn, type HouseRef } from '../../store/drawn';
 import { snaps } from '../reach';
 import { CLICK_PX, type At, type Tool } from './tool';
 import { endWall, fenceTakesHold, layingWall, wallInHand, wallTool } from './wall';
+import { useEditor } from '../../store/editorStore';
 
 /*
  * Building by hand on a drawn map, by the same hand a world's map has (see tools/buildingTool.ts).
@@ -36,7 +37,7 @@ const ghost = (list: Building[] | null, ok = true) => {
 /** A building as it would stand at a point: drawn to a wall, a road or a neighbour. `into`: the lengths of wall it would part. */
 function settled(b: Building, a: At, fresh = true): { b: Building; road: RoadLine | null; into: Building[] } {
   const gate = isFenceGate(b);
-  const on = gate ? S().build.snapFences : S().build.snap;
+  const on = gate ? useEditor.getState().snap.fences : useEditor.getState().snap.buildings;
   const { x, y } = a;
   if ((on && a.alt) || isFenceRun(b)) return { b, road: null, into: [] };
   const near = buildingsNear(x, y, 180);
@@ -93,7 +94,7 @@ export function carry(a: At): boolean {
   if (held.kind === 'plot') {
     const { ref, p } = held;
     const to = { ...p, x: p.x + dx, y: p.y + dy };
-    const fit = snaps(S().build.snapPlots, a.alt) ? fittedPlot(to, p.id) : to;
+    const fit = snaps(useEditor.getState().snap.plots, a.alt) ? fittedPlot(to, p.id) : to;
     S().live((d) => withPlot(d, ref, { x: fit.x, y: fit.y, rot: fit.rot }));
   } else {
     const { group, hit } = held;
@@ -143,7 +144,7 @@ const laysWall = (a: At) => {
 /** The plot in hand as it would lie at the pointer. */
 const plotInHand = (a: At) => {
   const p = { x: a.x, y: a.y, ...S().build.plotShape };
-  return snaps(S().build.snapPlots, a.alt) ? fittedPlot(p) : p;
+  return snaps(useEditor.getState().snap.plots, a.alt) ? fittedPlot(p) : p;
 };
 
 function setDown(b: Building, into: Building[]) {

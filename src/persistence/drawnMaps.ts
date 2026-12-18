@@ -124,3 +124,9 @@ export async function adoptDrawn(doc: DrawnDoc, assets: DrawnAsset[], fresh?: Fr
   for (const a of assets) await putDrawnAsset({ ...a, id: renamed.get(a.id)!, map: id });
   return id;
 }
+
+/** What a map's own pictures (drawings, textures, the picture traced from) take in the browser, bytes. */
+export async function drawnAssetBytes(id: string): Promise<number> {
+  const all: DrawnAsset[] = await (await db()).getAllFromIndex('assets', 'map', id);
+  return all.reduce((n, a) => n + a.blob.size, 0);
+}

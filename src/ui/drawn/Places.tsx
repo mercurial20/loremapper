@@ -3,6 +3,9 @@ import { CAMP_DEFAULTS, type CampOptions } from '../../model/villageStreets';
 import { track } from '../../analytics';
 import { LocateFixed, LogIn, LogOut, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { formatBytes } from '../../editor/areas';
+import { useMapWeight } from './weight';
 import { session } from '../../editor/drawn/session';
 import { askFor, enterPlace, layAnew, leavePlace, removeSettled } from '../../editor/drawn/settle';
 import { useSay } from '../../i18n/drawn';
@@ -103,6 +106,19 @@ function Settlements({ p }: { p: DrawnPlace }) {
   );
 }
 
+/** What the map weighs and how much of the browser's storage is taken, under the list as on a world's map. */
+function MapWeight() {
+  const { t } = useTranslation();
+  const told = useMapWeight(useDrawn((s) => s.doc));
+  if (!told) return null;
+  return (
+    <p className="hint">
+      {t('This map: {size}', { size: formatBytes(told.bytes) })}
+      {told.storage && told.storage.quota > 0 && ` · ${t('Browser storage: {used} of {quota}', { used: formatBytes(told.storage.usage), quota: formatBytes(told.storage.quota) })}`}
+    </p>
+  );
+}
+
 /** So many places are found by looking; more, by their names. */
 const SEARCH_FROM = 8;
 
@@ -116,7 +132,13 @@ export function PlaceList() {
   const kind = useKindWord();
   const [query, setQuery] = useState('');
   const all = Object.values(places ?? {}).sort((a, b) => (b.settlement?.people ?? 0) - (a.settlement?.people ?? 0) || a.name.localeCompare(b.name));
-  if (!all.length) return null;
+  if (!all.length)
+    return (
+      <Part title={say('Places on the map')}>
+        <p className="hint">{say('No places yet. A place is where a town, a village or a battle site stands, drawn down to its houses. Take “New place” above and click the map.')}</p>
+        <MapWeight />
+      </Part>
+    );
   const q = query.trim().toLocaleLowerCase();
   const list = q ? all.filter((p) => p.name.toLocaleLowerCase().includes(q) || (p.settlement && say(ROLE[p.settlement.role]).toLocaleLowerCase().includes(q))) : all;
   const show = (p: DrawnPlace) => {
@@ -164,6 +186,7 @@ export function PlaceList() {
       </ul>
       {limit < list.length && <button className="btn small" onClick={() => setLimit(limit + 60)}>{say('Show more')} · {list.length - limit}</button>}
       {!list.length && <p className="hint">{say('Nothing is called that.')}</p>}
+      <MapWeight />
     </Part>
   );
 }

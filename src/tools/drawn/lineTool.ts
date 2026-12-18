@@ -13,6 +13,7 @@ import { useDrawn } from '../../store/drawn';
 import { sizeNow } from '../../store/drawnSizes';
 import { snaps } from '../reach';
 import type { At, Tool } from './tool';
+import { useEditor } from '../../store/editorStore';
 
 /*
  * A river, a road, a route, a border, a slope: drawn with one sweep, or laid point by point with clicks and
@@ -124,7 +125,7 @@ export const river = lineTool({ magnet: riverMagnet, lay: (pts, { free }) => lay
 
 export const road = lineTool({
   magnet: (x, y) => catchRoad(x, y)?.at ?? null,
-  snap: () => S().hand.roadSnap,
+  snap: () => useEditor.getState().snap.roads,
   everyPoint: true,
   lay(raw, { free }) {
     const { roadM, roadWind, roadRank, roadInherit, roadStraight } = S().hand;

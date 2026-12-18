@@ -33,6 +33,16 @@ export interface Region {
 
 const POINTS = 220;
 
+/**
+ * A ring of a planet's sheet laid so that its area is its true area on the sphere: each point's
+ * height told by the sine of its latitude (an equal-area projection), scaled so that the sheet's
+ * breadth is the planet's girth.
+ */
+function onSphere(doc: DrawnDoc, ring: Pt[]): Pt[] {
+  const r = doc.w / (2 * Math.PI);
+  return ring.map(([x, y]) => [x, r * Math.sin(Math.PI / 2 - (y / doc.h) * Math.PI)]);
+}
+
 export function regionAt(doc: DrawnDoc, x: number, y: number, step: number): Region | null {
   // (a planet has no west and east side: what goes over the seam is one)
   const round = doc.kind === 'planet';
@@ -70,7 +80,7 @@ export function regionAt(doc: DrawnDoc, x: number, y: number, step: number): Reg
     kind: water ? (edge ? 'sea' : 'lake') : edge ? 'land' : 'island',
     at: [x, y],
     box: found.box,
-    area: Math.max(0, rings.reduce((a, r, i) => a + (i ? -1 : 1) * Math.abs(ringArea(r)), 0)),
+    area: Math.max(0, rings.reduce((a, r, i) => a + (i ? -1 : 1) * Math.abs(ringArea(round ? onSphere(doc, r) : r)), 0)),
     rings,
     heart: heartOf(found),
     step: g.step,

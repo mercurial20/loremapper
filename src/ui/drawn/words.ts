@@ -216,9 +216,9 @@ export function usePlaceWords() {
       ],
     } as Record<'town' | 'village', { value: PlaceWish['form']; label: string }[]>,
     walls: [
-      { value: 'auto', label: say('By chance') },
-      { value: 'yes', label: say('Walled') },
-      { value: 'no', label: say('Open') },
+      { value: 'auto', label: say('Walls by terrain') },
+      { value: 'yes', label: say('With walls') },
+      { value: 'no', label: say('Without walls') },
     ] as { value: PlaceWish['walls']; label: string }[],
     faiths: [
       { value: 'auto', label: say('By its people') },

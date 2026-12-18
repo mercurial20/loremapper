@@ -1,13 +1,12 @@
 import { ChevronDown, CloudFog, Download, Eye, EyeOff, Globe2, Keyboard, Maximize, Minus, Plus, Redo2, Undo2, WandSparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { formatArea, formatLength, KM_PER_MI } from '../../core/units';
+import { formatLength, KM_PER_MI } from '../../core/units';
 import { duplicateBuilt, nudge, removeBuilt, turnInHand } from '../../editor/drawn/build';
-import { duplicatePicked, nudgePicked, pickEverything, removePicked, turnPicked } from '../../editor/drawn/edit';
+import { duplicatePicked, nudgePicked, pickEverything, turnPicked } from '../../editor/drawn/edit';
 import { showPlayers } from '../../editor/drawn/fog';
 import { session } from '../../editor/drawn/session';
 import { giveUp, leavePlace, sketchGround } from '../../editor/drawn/settle';
 import { useSay } from '../../i18n/drawn';
-import { fogAt } from '../../model/drawn/fog';
 import { BIOME_PACK } from '../../model/drawn/biomes';
 import { DRAWN_STYLES } from '../../render/drawn/styles';
 import type { DrawnStyleId } from '../../model/drawn/types';
@@ -21,13 +20,15 @@ import { CompassRose } from '../icons';
 import { LanguageSwitch } from '../LanguageSwitch';
 import { useHeaderFit } from '../topbar/useHeaderFit';
 import { UnitsSwitch } from '../UnitsSwitch';
+import { deletePicked } from './askDelete';
 import { Canvas } from './Canvas';
 import { DrawnDialogs } from './Dialogs';
 import { Inspector } from './Inspector';
 import { Panel, Rail } from './Panel';
 import { PlaceBar } from './PlaceBar';
 import { PlanetView } from './PlanetView';
-import { OFFERED_TOOLS, TOOL_DEFS } from './toolDefs';
+import { StatusBar } from './StatusBar';
+import { OFFERED_TOOLS } from './toolDefs';
 
 /** The page of a drawn map: the same bars and panels as a world's map has, with what a drawing needs in them. */
 
@@ -142,35 +143,6 @@ function ScaleBar() {
   );
 }
 
-function StatusBar() {
-  const say = useSay();
-  const units = useEditor((s) => s.units);
-  const { cursor, mpp, doc, tool, measure, line } = useDrawn();
-  const fog = doc && cursor ? fogAt(doc, ...cursor) : 0;
-  let way = 0;
-  for (let i = 1; i < (measure?.length ?? 0); i++) way += Math.hypot(measure![i][0] - measure![i - 1][0], measure![i][1] - measure![i - 1][1]);
-  return (
-    <footer className="statusbar">
-      {cursor && (
-        <span className="sb-item mono">
-          {formatLength(cursor[0] / 1000, units)} · {formatLength(cursor[1] / 1000, units)}
-        </span>
-      )}
-      <span className="sb-item">{say(TOOL_DEFS[tool].name)}</span>
-      {fog > 0.02 && <span className="sb-item">{say('Fog {n}%', { n: Math.round(fog * 100) })}</span>}
-      {way > 0 && <span className="sb-item land">{say('Distance {len}', { len: formatLength(way / 1000, units) })}</span>}
-      {line && line.length > 0 && <span className="sb-item muted">{say('Enter or a double click ends the line, Esc drops it, Backspace takes back a point')}</span>}
-      <span className="spacer" />
-      <span className="sb-item mono">1 px ≈ {formatLength(mpp / 1000, units)}</span>
-      {doc && (
-        <span className="sb-item muted">
-          {formatLength(doc.w / 1000, units)} × {formatLength(doc.h / 1000, units)} · {formatArea((doc.w * doc.h) / 1e6, units)}
-        </span>
-      )}
-    </footer>
-  );
-}
-
 function Notice() {
   const toast = useDrawn((s) => s.toast);
   const busy = useDrawn((s) => s.busy);
@@ -256,7 +228,7 @@ function useKeys() {
       } else if (e.code === 'Enter') toolNow().finish?.();
       else if (e.code === 'Backspace' && s.line?.length) s.set({ line: s.line.slice(0, -1) });
       else if (e.code === 'Delete' || e.code === 'Backspace') {
-        if (!removeBuilt()) removePicked();
+        if (!removeBuilt()) deletePicked();
       } else if (ARROWS[e.code]) {
         // (a building goes by a metre, with Shift by ten; another thing by a point of the screen, or ten; else the map moves)
         const [x, y] = ARROWS[e.code];

@@ -282,12 +282,22 @@ const pan: Tool = (() => {
   };
 })();
 
+/** As on a world's map: clicks lay a line, its lengths written along it; Enter or a double click ends it, and it stays until the next click. */
 const measure: Tool = {
   down(a) {
-    useDrawn.setState((s) => ({ measure: [...(s.measure ?? []), [a.x, a.y]] }));
+    useDrawn.setState((s) => {
+      const had = s.measureDone ? [] : (s.measure ?? []);
+      // (the second click of a double click is the same point)
+      const last = had[had.length - 1];
+      if (last && Math.hypot(last[0] - a.x, last[1] - a.y) < CLICK_PX * mpp()) return s;
+      return { measure: [...had, [a.x, a.y]], measureDone: false };
+    });
   },
   twice() {
-    useDrawn.setState({ measure: null });
+    useDrawn.setState({ measureDone: true });
+  },
+  finish() {
+    useDrawn.setState({ measureDone: true });
   },
 };
 

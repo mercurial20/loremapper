@@ -6,6 +6,7 @@ import { duplicateBuilt, patchPicked, patchPlot, pickedBuildings, pickedPlot, re
 import { useSay } from '../../i18n/drawn';
 import { isFence, isFenceGate, isWall, retyped, shapeOf } from '../../model/buildings';
 import { useDrawn } from '../../store/drawn';
+import { setSnap, useEditor } from '../../store/editorStore';
 import { takeKind } from '../../tools/drawn/build';
 import { Hint, Segmented, Toggle } from '../controls/controls';
 import { drawnThumb } from './buildingThumb';
@@ -120,6 +121,7 @@ export function BuildOptions() {
   const say = useSay();
   const { t } = useTranslation();
   const h = useDrawn((s) => s.build);
+  const snap = useEditor((s) => s.snap);
   const style = useDrawn((s) => s.doc!.view.style);
   const setBuild = useDrawn((s) => s.setBuild);
   const modes = (
@@ -154,7 +156,7 @@ export function BuildOptions() {
             {h.plotInHand && <PlotShapeFields cur={h.plotShape} uses={false} change={(patch) => setBuild({ plotShape: { ...h.plotShape, ...patch } })} />}
           </>
         )}
-        <PlotSnap on={h.snapPlots} change={(snapPlots) => setBuild({ snapPlots })} />
+        <PlotSnap on={snap.plots} change={(v) => setSnap('plots', v)} />
       </>
     );
   const fence = !h.picked.length && h.inHand && isFence(h.shape);
@@ -168,14 +170,14 @@ export function BuildOptions() {
           <Toggle label={say('A tower at each corner')} checked={h.towers} onChange={(towers) => setBuild({ towers })} />
         </>
       )}
-      {fence && <FenceOptions gate={isFenceGate(h.shape)} on={h.snapFences} change={(snapFences) => setBuild({ snapFences })} />}
+      {fence && <FenceOptions gate={isFenceGate(h.shape)} on={snap.fences} change={(v) => setSnap('fences', v)} />}
       <BuildingPack thumb={(id, size) => drawnThumb(id, size, style)} marked={h.inHand ? (h.shape.kind ?? 'house') : null} onChoose={takeKind} />
       {!fence && <Toggle
         label={say('Draw to roads and neighbours')}
-        checked={h.snap}
-        onChange={(snap) => {
-          track('snap_switched', { what: 'buildings', to: snap ? 'on' : 'off' });
-          setBuild({ snap });
+        checked={snap.buildings}
+        onChange={(v) => {
+          track('snap_switched', { what: 'buildings', to: v ? 'on' : 'off' });
+          setSnap('buildings', v);
         }}
         hint={say('A house stands in a row along a road, or wall to wall with the one beside it. With Alt it is the other way about.')} />}
       {(!fence || isFenceGate(h.shape)) && !h.picked.length && h.inHand && <BuildingShapeFolds cur={h.shape} change={(patch) => setBuild({ shape: { ...h.shape, ...patch } })} ground={null} />}

@@ -9,6 +9,7 @@ import { anchorAt, cornerTower, sameAnchor, wallStep, type WallAnchor } from '..
 import { useDrawn } from '../../store/drawn';
 import { snaps } from '../reach';
 import { CLICK_PX, type At, type Tool } from './tool';
+import { useEditor } from '../../store/editorStore';
 
 /*
  * The Build tool with a wall in hand: a wall is laid from corner to corner, as on a world's map
@@ -31,7 +32,7 @@ function anchor(a: At): WallAnchor {
   const free: WallAnchor = { x: a.x, y: a.y, joint: null, end: null };
   const near = buildingsNear(a.x, a.y, 160);
   if (!fence()) return a.alt ? free : anchorAt(a.x, a.y, near, FLAT);
-  const on = S().build.snapFences;
+  const on = useEditor.getState().snap.fences;
   if (on && a.alt) return free;
   return fenceAnchor(a.x, a.y, near, plotsNear(a.x, a.y, 20), FLAT, fenceReach(S().mpp), snaps(on, a.alt));
 }

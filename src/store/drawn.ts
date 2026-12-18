@@ -62,7 +62,6 @@ export interface Hand extends HandSizes {
   roadM: number;
   roadRank: RoadRank;
   /** Roads are drawn to gates and to other roads; and one begun on another is of its kind. */
-  roadSnap: boolean;
   roadInherit: boolean;
   /** Roads go straight from click to click, with a corner at each. */
   roadStraight: boolean;
@@ -128,10 +127,6 @@ export interface Builder {
   plot: HouseRef | null;
   /** A wall is laid with a tower at each corner. */
   towers: boolean;
-  /** Houses are drawn to roads and to their neighbours; yards and gardens to houses, to one another and to roads; a fence to the corners and sides of houses and yards. */
-  snap: boolean;
-  snapPlots: boolean;
-  snapFences: boolean;
   /** What the next click would set down, and whether it may stand there. */
   ghost: { list: Building[]; ok: boolean } | null;
   /** The frame drawn about what is to be picked. */
@@ -193,6 +188,8 @@ interface DrawnState {
   line: Pt[] | null;
   frame: Box | null;
   measure: Pt[] | null;
+  /** The measuring is over (Enter, a double click): the line stays as it is, and the next click begins another. */
+  measureDone: boolean;
   set(p: Partial<DrawnState>): void;
   setHand(p: Partial<Hand>): void;
   setTool(t: DrawnTool): void;
@@ -285,7 +282,6 @@ export const useDrawn = create<DrawnState>()((set, get) => ({
     roadWind: 0.15,
     roadM: 6,
     roadRank: 'road',
-    roadSnap: true,
     roadInherit: true,
     roadStraight: false,
     routeColor: '#33312e',
@@ -317,9 +313,6 @@ export const useDrawn = create<DrawnState>()((set, get) => ({
     plotInHand: false,
     plot: null,
     towers: true,
-    snap: true,
-    snapPlots: true,
-    snapFences: true,
     ghost: null,
     net: null,
   },
@@ -335,6 +328,7 @@ export const useDrawn = create<DrawnState>()((set, get) => ({
   line: null,
   frame: null,
   measure: null,
+  measureDone: false,
   set: (p) => set(p),
   setHand: (p) => set((s) => ({ hand: { ...s.hand, ...p } })),
   setBuild: (p) => set((s) => ({ build: { ...s.build, ...p } })),

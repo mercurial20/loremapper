@@ -1,7 +1,7 @@
 import { CloudFog, Copy, Drama, Eye, EyeOff, ImagePlus, LocateFixed, Lock, LockOpen, LogIn, LogOut, PaintBucket, RefreshCw, Trash2, Type, X } from 'lucide-react';
 import { useEffect, useRef, type KeyboardEvent } from 'react';
 import { formatArea, formatLength } from '../../core/units';
-import { areaOf, changedAll, changePicked, changeThing, duplicatePicked, freePicks, liveThing, markPicked, nameRealm, removePicked, turnPicked, writeRealm } from '../../editor/drawn/edit';
+import { areaOf, changedAll, changePicked, changeThing, duplicatePicked, freePicks, liveThing, markPicked, nameRealm, turnPicked, writeRealm } from '../../editor/drawn/edit';
 import { coverPicked } from '../../editor/drawn/fog';
 import { coverRegion, nameOf, nameRegion, removeRegion } from '../../editor/drawn/region';
 import { session } from '../../editor/drawn/session';
@@ -17,6 +17,9 @@ import { drawSign, signOf } from '../../render/drawn/signs';
 import { picksOf, useDrawn } from '../../store/drawn';
 import { useEditor } from '../../store/editorStore';
 import { ColorField, Section, Segmented, Select, Slider, TextField, Toggle } from '../controls/controls';
+import { deletePicked } from './askDelete';
+import { usePlaceBytes } from './weight';
+import { formatBytes } from '../../editor/areas';
 import { PickedHouses, PickedPlot } from './BuildPanel';
 import { ArtGrid, FileButton } from './common';
 import { CROSSINGKIND, RESOURCE, ROADUSE, ROLE } from './societyWords';
@@ -219,6 +222,7 @@ function PlaceForm({ v }: { v: DrawnPlace }) {
   const kind = useKindWord();
   const inside = useDrawn((s) => s.inside === v.id);
   const realmName = useDrawn((s) => v.settlement?.polity && Object.values(s.doc?.labels ?? {}).find((l) => l.polity === v.settlement?.polity)?.text);
+  const bytes = usePlaceBytes(useDrawn((s) => s.doc), v);
   return (
     <>
       <div onBlur={commit} onKeyDown={writtenOut}>
@@ -227,7 +231,7 @@ function PlaceForm({ v }: { v: DrawnPlace }) {
       {v.settlement && <p className="hint">{[realmName, say(ROLE[v.settlement.role]), v.settlement.vocation && say(ROLE[v.settlement.vocation]), say(RESOURCE[v.settlement.resource]), say('About {n} inhabitants', { n: v.settlement.people.toLocaleString() })].filter(Boolean).join(' · ')}</p>}
       <p className="hint">
         {v.settled.length ? `${v.settled.map(kind).join(', ')} · ` : ''}
-        {formatLength(v.w / 1000, units)} × {formatLength(v.h / 1000, units)} · {built(v.buildings)}
+        {formatLength(v.w / 1000, units)} × {formatLength(v.h / 1000, units)} · {formatArea((v.w * v.h) / 1e6, units)} · {built(v.buildings)} · {formatBytes(bytes)}
       </p>
       <div className="btn-row">
         <button className="btn small primary" onClick={() => (inside ? leavePlace() : enterPlace(v.id, 'panel'))} title={say('Inside it a settlement is generated, or built by hand')}>
@@ -342,7 +346,7 @@ function ManyForm() {
         <button className="btn small" onClick={duplicatePicked}>
           <Copy size={13} /> {say('Duplicate')}
         </button>
-        <button className="btn small danger" onClick={removePicked}>
+        <button className="btn small danger" onClick={deletePicked}>
           <Trash2 size={13} /> {say('Delete')}
         </button>
       </div>
@@ -493,7 +497,7 @@ export function Inspector() {
                   <Copy size={13} /> {say('Duplicate')}
                 </button>
               )}
-              <button className="btn small danger" disabled={!!thing.locked} onClick={removePicked}>
+              <button className="btn small danger" disabled={!!thing.locked} onClick={deletePicked}>
                 <Trash2 size={13} /> {say('Delete')}
               </button>
             </div>

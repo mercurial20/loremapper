@@ -12,7 +12,7 @@ import { PLACE_LEAST_M, PLACE_MOST_M } from '../../editor/drawn/settle';
 import { DRAWN_TASK_TOOLS, useDrawn, type DrawnTool } from '../../store/drawn';
 import { riverDefault, sizeLimits, sizeNow, type HandSize } from '../../store/drawnSizes';
 import { formatLength } from '../../core/units';
-import { useEditor } from '../../store/editorStore';
+import { setSnap, useEditor } from '../../store/editorStore';
 import { ColorField, Hint, Segmented, Select, Slider, Toggle } from '../controls/controls';
 import { BuildOptions } from './BuildPanel';
 import { FogOptions } from './FogOptions';
@@ -317,6 +317,7 @@ function Options({ tool }: { tool: DrawnTool }) {
   const { hand, setHand } = useDrawn();
   const river = useDrawn((s) => (s.doc ? riverDefault(s.doc) : 1));
   const units = useEditor((s) => s.units);
+  const snap = useEditor((s) => s.snap);
   const looks = useLooks();
   const dashes = useDashes();
   if (tool === 'land' || tool === 'water')
@@ -379,10 +380,10 @@ function Options({ tool }: { tool: DrawnTool }) {
         <Slider label={say('Winding')} value={hand.roadWind} min={0} max={1} step={0.05} format={pct} onChange={(roadWind) => setHand({ roadWind })} />
         <Toggle
           label={say('Snap to gates and roads')}
-          checked={hand.roadSnap}
-          onChange={(roadSnap) => {
-            track('snap_switched', { what: 'roads', to: roadSnap ? 'on' : 'off' });
-            setHand({ roadSnap });
+          checked={snap.roads}
+          onChange={(v) => {
+            track('snap_switched', { what: 'roads', to: v ? 'on' : 'off' });
+            setSnap('roads', v);
           }}
           hint={say('Alt while drawing: the other way about')} />
         <Toggle label={say('Straight from point to point')} checked={hand.roadStraight} onChange={(roadStraight) => setHand({ roadStraight })} />

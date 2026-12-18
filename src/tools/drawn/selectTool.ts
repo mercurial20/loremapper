@@ -18,6 +18,7 @@ import { snaps } from '../reach';
 import { carry, houseAt, letGo, pressHouse, pressPlot } from './build';
 import { inside, pickAt } from './pick';
 import { CLICK_PX, type At, type Tool } from './tool';
+import { useEditor } from '../../store/editorStore';
 
 /*
  * Select on a drawn map, by the same rules as on a world's (see tools/selectTool.ts). A click picks
@@ -162,7 +163,7 @@ function carryPoint(h: Hold & { by: 'point' }, a: At) {
   const l = was!.lines[h.line];
   const last = h.at === l.pts.length - 1;
   let magnet: Pt | null = null;
-  if (l.kind === 'road' && snaps(S().hand.roadSnap, a.alt)) magnet = catchRoad(a.x, a.y, l.id)?.at ?? null;
+  if (l.kind === 'road' && snaps(useEditor.getState().snap.roads, a.alt)) magnet = catchRoad(a.x, a.y, l.id)?.at ?? null;
   else if (l.kind === 'river' && last) {
     const mouth = a.alt ? null : carriedMouth(l, a.x, a.y);
     magnet = mouth?.at ?? null;
