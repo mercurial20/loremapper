@@ -11,12 +11,12 @@ import { makeName } from './generation/placeNames';
 import { history } from '../model/history';
 import { mapSpan } from '../model/names';
 import { stripIndex } from '../model/fieldRoads';
-import { partsOf, ranked, RoadIndex, type RoadRank } from '../model/roadLinks';
-import { routeRoad, wornWay, type RouteLand } from '../model/roadRoute';
+import { ranked, type RoadRank } from '../model/roadLinks';
+import { CITY_LINKS, leadRoads, LINK_ROADS, TOWN_LINKS, VILLAGE_LINKS, type Linked, type Links } from '../model/leadRoads';
 import { roadClass } from '../model/roads';
 import { isOpenWater } from '../terrain/lakes';
 import { riverDistance } from '../terrain/riverField';
-import type { PathFeature, RoadClass, RoadSurface } from '../model/types';
+import type { PathFeature } from '../model/types';
 import { lineOf, planFields, type PlannedStreet, type TownForm, type VillageEnv, type VillageForm, type VillagePlan } from '../model/village';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
@@ -77,107 +77,20 @@ function roadOf(st: PlannedStreet, paved = false): PathFeature {
   };
 }
 
-/**
- * How a settlement is joined by road to its neighbours. A village: to its `most` nearest, none
- * farther off than `farKm`. A town is where the roads of its country meet: beside its nearest
- * neighbours, every settlement within `gatherKm` comes to it (a market town's villages lay
- * within some ten kilometres, a ring of half a dozen about it), `gatherMost` of them at most;
- * and their roads run together on the way, so that three to five enter the town itself.
- */
 /** A road bridges a river no broader than twice this, metres: where a point of the river lies farther than this from its bank, no bridge is built. */
 const BRIDGE_HALF_M = 55;
-
-export interface Links {
-  most: number;
-  farKm: number;
-  gatherKm: number;
-  gatherMost: number;
-  /** A village goes to its market: the nearest town within this many km is joined to it, whichever its nearest neighbours are. */
-  townKm: number;
-}
-const VILLAGE_LINKS: Links = { most: 2, farKm: 40, gatherKm: 0, gatherMost: 0, townKm: 8 };
-const TOWN_LINKS: Links = { most: 4, farKm: 40, gatherKm: 8, gatherMost: 8, townKm: 0 };
-/** A city draws roads from farther off and from more: it is the chief place of a country, not of a parish or two. */
-const CITY_LINKS: Links = { most: 6, farKm: 60, gatherKm: 14, gatherMost: 12, townKm: 0 };
 
 /** What a town's site needs, by how large the town is to be. */
 const needOf = (size: 'town' | 'city' | 'metropolis') => (size === 'metropolis' ? METROPOLIS_NEED : size === 'city' ? CITY_NEED : TOWN_NEED);
 
-/**
- * A road led between settlements, by its rank (see model/roadLinks.ts): a track between
- * villages, worn by carts and a cart broad; an earth road to a town, on which two carts pass; a
- * highway between towns, broader and gravelled.
- */
-const LINK_ROADS: Record<RoadRank, { roadClass: RoadClass; widthM: number; surface: RoadSurface }> = {
-  1: { roadClass: 'trail', widthM: 3, surface: 'dirt' },
-  2: { roadClass: 'road', widthM: 5, surface: 'dirt' },
-  3: { roadClass: 'highway', widthM: 7, surface: 'gravel' },
-};
 /** A road's rank, by its class. */
 const rankOf = (p: PathFeature): RoadRank => (roadClass(p) === 'highway' ? 3 : roadClass(p) === 'road' ? 2 : 1);
 /** A settlement's fields give way to the fields that lie within this of its middle, metres: farther than any settlement's fields reach. */
 const FIELDS_NEAR_M = 2500;
-/** A way is found on a lattice of so many steps from end to end, a step no shorter and no longer than this, metres. */
-const LINK_STEPS = 160;
-const LINK_STEP_LEAST_M = 25;
-const LINK_STEP_MOST_M = 250;
-
-/** The roads led from a settlement to its neighbours: the new roads, each with its rank; the stretches of roads already there raised to a greater rank (by the road, from one of its points to another); and how many neighbours it is joined to. */
-interface Linked {
-  roads: { street: PlannedStreet; rank: RoadRank }[];
-  raised: Map<string, { from: number; to: number; rank: number }[]>;
-  joined: number;
-}
-
-/**
- * The roads from a settlement just planned to its neighbours (see Links): each led over the land
- * from the end of one of its main streets, or from a road just led from it that passes nearer,
- * (or from its gates, where it has them) to the neighbour's nearest road (see routeRoad: round hills and houses, off open water, over a
- * river only where it must, and along the roads that are there, old or just led, for as far as
- * their ways agree; then drawn as a road is worn, see wornWay). Only where the way leaves the roads that are there is a new road made, and
- * it forks from them and joins them at their own points; a neighbour reached by old roads all
- * the way is joined without one. Roads have a rank (see LINK_ROADS): town to town a highway, a
- * village to a town a road, village to village a track; the greater are led first, and where a
- * greater takes the way of a lesser led before, that stretch of the lesser is raised. A
- * neighbour is a hamlet or larger: no road is led to a hut alone. `town`: the settlement is one.
- */
+/** The roads from a settlement just planned to its neighbours on the world's map (see model/leadRoads.ts): over its heights, round open water and broad rivers, round other settlements' fields. */
 function linkRoads(plan: VillagePlan, centre: [number, number], s: Scale, roads: RoadLine[], links: Links, town: boolean, seed: string): Linked {
   const world = editor.model!;
   const paths = useDoc.getState().doc.paths;
-  const near = settlementsOf(useDoc.getState().doc.areas, scaleAt)
-    .filter((v) => v.count >= 3)
-    .map((v) => ({ x: v.x, y: v.y, town: v.size === 'town' || v.size === 'city', far: Math.hypot((v.x - centre[0]) * s.mx, (v.y - centre[1]) * s.my) / 1000 }))
-    .filter((v) => v.far <= links.farKm)
-    .sort((a, b) => a.far - b.far);
-  const market = near.find((v) => v.town && v.far <= links.townKm);
-  const take = near
-    .filter((v, i) => i < links.most || (v.far <= links.gatherKm && i < links.gatherMost) || v === market)
-    .map((v) => ({ ...v, rank: (town && v.town ? 3 : town || v.town ? 2 : 1) as RoadRank }))
-    // (the greater roads first: a lesser then takes their way, and not they a lesser's)
-    .sort((a, b) => b.rank - a.rank || a.far - b.far);
-  const out: Linked = { roads: [], raised: new Map(), joined: 0 };
-  if (!take.length) return out;
-  const m = (a: [number, number], b: [number, number]) => Math.hypot((a[0] - b[0]) * s.mx, (a[1] - b[1]) * s.my);
-  // ---- the roads that are there, and the houses a road goes round
-  const known = new RoadIndex(60 / s.mx, s);
-  for (const r of roads) {
-    const p = paths[r.id];
-    known.add({ id: r.id, rank: p ? rankOf(p) : 2, link: !!p?.link }, r.pts, 10);
-  }
-  const SQUARE = 64 / s.mx;
-  const built = new Map<number, Building[]>();
-  for (const b of [...allBuildings(), ...plan.buildings]) {
-    const k = Math.floor(b.x / SQUARE) * 1048576 + Math.floor(b.y / SQUARE);
-    const list = built.get(k);
-    if (list) list.push(b);
-    else built.set(k, [b]);
-  }
-  const builtAt = (x: number, y: number): boolean => {
-    for (let j = -1; j <= 1; j++)
-      for (let i = -1; i <= 1; i++)
-        for (const b of built.get((Math.floor(x / SQUARE) + i) * 1048576 + Math.floor(y / SQUARE) + j) ?? []) if (Math.hypot((b.x - x) * s.mx, (b.y - y) * s.my) < Math.max(b.w, b.d) / 2 + 6) return true;
-    return false;
-  };
   // (a river is bridged where it is narrow: one broader than a bridge spans is water a road goes round, as it goes round a lake)
   const waterAt = (x: number, y: number) => {
     if (isOpenWater(world, x, y)) return 'open' as const;
@@ -186,44 +99,19 @@ function linkRoads(plan: VillagePlan, centre: [number, number], s: Scale, roads:
   };
   // (the fields that are there, other settlements': a road goes round them where the way round is not much longer)
   const fields = stripIndex(fieldStrips(), s);
-  const fieldAt = (x: number, y: number) => fields.at(x, y);
-  const mains = plan.streets.filter((st) => st.main);
-  // (from its gates, where it has them: a road does not begin within a wall)
-  const ends: [number, number][] = plan.gates?.length ? plan.gates : mains.length ? mains.flatMap((st) => [st.points[0], st.points[st.points.length - 1]]) : [centre];
-  const led: RoadLine[] = [];
-  const rnd = runOf(seed + '-roads');
-  for (const n of take) {
-    const there: [number, number] = [n.x, n.y];
-    // (from the street's end that looks that way, or from a road just led that passes nearer; to the neighbour's road nearest us, within its village)
-    let from = ends.reduce((a, b) => (m(b, there) < m(a, there) ? b : a));
-    for (const l of led) for (const p of l.pts) if (m(p, there) < m(from, there)) from = p;
-    let to = there;
-    for (const r of roads) for (const p of r.pts) if (m(p, there) < 500 && m(p, from) < m(to, from)) to = p;
-    const stepM = Math.min(LINK_STEP_MOST_M, Math.max(LINK_STEP_LEAST_M, m(from, to) / LINK_STEPS));
-    const reachM = 0.7 * stepM;
-    const land: RouteLand = { heightAt: (x, y) => world.heightAt(x, y), waterAt, roadAt: (x, y) => known.near(x, y, reachM) !== null, builtAt, fieldAt, mx: s.mx, my: s.my };
-    const way = routeRoad(land, from, to, stepM / s.mx);
-    if (!way) continue;
-    out.joined++;
-    const parts = partsOf(way, known, reachM, 1.7 * stepM);
-    for (const piece of parts.fresh) {
-      const street: PlannedStreet = { id: uid('v-'), points: wornWay(land, piece, stepM / s.mx, rnd), widthM: LINK_ROADS[n.rank].widthM, main: n.rank > 1 };
-      out.roads.push({ street, rank: n.rank });
-      const line = lineOf(street, s);
-      led.push(line);
-      known.add({ id: street.id, rank: n.rank, link: false }, line.pts, 10);
-    }
-    // (a lesser road led before, whose way this one takes: that stretch of it is raised)
-    for (const a of parts.along) {
-      const p = paths[a.road.id];
-      if (!p || !a.road.link || a.road.rank >= n.rank) continue;
-      const at = (q: [number, number]) => p.points.reduce((best, pt, i) => (m([pt[0], pt[1]], q) < m([p.points[best][0], p.points[best][1]], q) ? i : best), 0);
-      const from = at(a.from);
-      const to = at(a.to);
-      if (from !== to) out.raised.set(p.id, [...(out.raised.get(p.id) ?? []), { from, to, rank: n.rank }]);
-    }
-  }
-  return out;
+  return leadRoads(plan, centre, s, {
+    // (a neighbour is a hamlet or larger)
+    neighbours: settlementsOf(useDoc.getState().doc.areas, scaleAt).filter((v) => v.count >= 3).map((v) => ({ x: v.x, y: v.y, town: v.size === 'town' || v.size === 'city' })),
+    roads: roads.map((r) => {
+      const p = paths[r.id];
+      return { id: r.id, rank: p ? rankOf(p) : 2, link: !!p?.link, pts: r.pts };
+    }),
+    pointsOf: (id) => paths[id]?.points.map((pt): [number, number] => [pt[0], pt[1]]),
+    buildings: [...allBuildings(), ...plan.buildings],
+    heightAt: (x, y) => world.heightAt(x, y),
+    waterAt,
+    fieldAt: (x, y) => fields.at(x, y),
+  }, links, town, seed);
 }
 
 /** A road led between settlements as a road of the map (see roadOf), of its rank's class, breadth and surface. */

@@ -2,7 +2,7 @@ import { N_ } from '../i18n/mark';
 import { CAMP_NEED, CASTLE_NEED, FARM_NEED, FORT_NEED, MONASTERY_NEED, type SiteNeed } from '../model/site';
 import type { SteadKind } from '../model/steads';
 import type { AreaKind } from '../model/types';
-import type { Links } from './village';
+import type { Links } from '../model/leadRoads';
 
 /*
  * What stands alone, as the editor generates it (see model/steads.ts for the plans): for each

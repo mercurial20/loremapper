@@ -17,6 +17,7 @@ import { languageOf } from '../../terrain/drawn/names';
 import type { Role } from '../../model/drawn/settlement';
 import type { Building } from '../../model/buildings';
 import { makeName } from '../generation/placeNames';
+import { withLinks } from './linkRoads';
 
 /*
  * Lays out a settlement on a drawn map. It is the planner of the world's maps, told that the
@@ -27,8 +28,8 @@ import { makeName } from '../generation/placeNames';
 
 export interface PlanAsk {
   id: number;
-  /** A settlement's plan, or the sites it might stand on. */
-  kind: 'plan' | 'sites';
+  /** A settlement's plan; the same with its roads to its neighbours (one built by hand); or the sites it might stand on. */
+  kind: 'plan' | 'linked' | 'sites';
   doc: DrawnDoc;
   /** The place, and what is to be laid out in it. */
   place: DrawnPlace;
@@ -306,7 +307,10 @@ self.onmessage = (e: MessageEvent<PlanAsk>) => {
     const { id, kind, doc, place, one } = e.data;
     const progress = e.data.preview ? (preview: StreetPlan) => (self as unknown as Worker).postMessage({ id, preview } satisfies PlanProgress) : undefined;
     if (kind === 'sites') answer = { id, plan: null, sites: sitesFor(doc, place, one) };
-    else answer = { id, ...(one.what === 'town' && one.villages ? country(doc, place, one) : plan(doc, place, one, progress)) };
+    else {
+      const made = one.what === 'town' && one.villages ? country(doc, place, one) : plan(doc, place, one, progress);
+      answer = { id, ...made, ...(kind === 'linked' && made.plan ? { plan: withLinks(doc, made.plan) } : {}) };
+    }
   } catch (err) {
     answer.error = err instanceof Error ? (err.stack ?? err.message) : String(err);
   }

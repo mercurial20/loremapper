@@ -141,6 +141,8 @@ export interface DrawnLine extends Kept {
   color?: string;
   /** A road's rank; none: a road. */
   rank?: RoadRank;
+  /** A road led between settlements when one was built (see editor/drawn/linkRoads.ts): a stretch of it may be raised to a greater rank by a road led later. */
+  link?: boolean;
   /** A border's look; none: mixed. */
   dash?: BorderDash;
   /** How strongly a realm's ground is washed with its colour, 0 … 1; none: hardly. */

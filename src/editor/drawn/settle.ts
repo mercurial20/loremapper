@@ -99,7 +99,7 @@ function next(p: DrawnPlace): Settled {
 }
 
 /** Asks the planner; null: something else was asked since, or the place was left. */
-async function ask(place: DrawnPlace, one: Settled, kind: 'plan' | 'sites', text: string) {
+async function ask(place: DrawnPlace, one: Settled, kind: 'linked' | 'sites', text: string) {
   const { doc } = S();
   if (!doc) return null;
   const mine = ++asked;
@@ -128,7 +128,7 @@ export async function offerSites(step: 'offered' | 'another_place' | null = 'off
 
 /** Lays a settlement out and shows it; `add`: beside the plans that were shown for it. */
 async function lay(place: DrawnPlace, one: Settled, o: { add?: boolean; look?: boolean } = {}): Promise<void> {
-  const answer = await ask(place, one, 'plan', say('Laying out…'));
+  const answer = await ask(place, one, 'linked', say('Laying out…'));
   if (!answer) return;
   const { trial, anew } = S();
   if (!answer.plan) return S().notify(answer.refused ? REFUSED[answer.refused]() : say('It could not be laid out: try another plan.'), 'error');
