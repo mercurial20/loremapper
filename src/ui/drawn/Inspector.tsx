@@ -12,6 +12,7 @@ import { BIOME_PACK } from '../../model/drawn/biomes';
 import { alongOf } from '../../model/drawn/lines';
 import type { Region } from '../../model/drawn/regions';
 import { LOOKS } from '../../model/drawn/looks';
+import { DRAWN_STYLES } from '../../render/drawn/styles';
 import type { LabelFont } from '../../model/types';
 import { FONT_LABEL } from '../../render/fonts';
 import { PLACE_SIGNS, type DrawnLabel, type DrawnLine, type DrawnPlace, type Kept, type PlaceMark, type PlaceSign, type RoadRank, type Stamp } from '../../model/drawn/types';
@@ -68,6 +69,8 @@ function StampForm({ v }: { v: Stamp }) {
 
 function LineForm({ v }: { v: DrawnLine }) {
   const say = useSay();
+  // (the colour a road is drawn in that has none of its own: the swatch to go back to it)
+  const ROAD_INK = useDrawn((s) => DRAWN_STYLES[s.doc!.view.style].road);
   const { t } = useTranslation();
   const units = useEditor((s) => s.units);
   const len = alongOf(v)(1) / 1000;
@@ -132,6 +135,15 @@ function LineForm({ v }: { v: DrawnLine }) {
         </button>
       )}
       {(v.kind === 'border' || v.kind === 'route') && <ColorField label={say('Colour')} value={v.color ?? '#8c2f24'} swatches={REALM_COLORS} onChange={(color) => changeThing('line', v.id, { color })} />}
+      {/* (a road of the country may have a colour of its own, as on a world's map; none: the style's ink) */}
+      {v.kind === 'road' && !v.place && (
+        <>
+          <ColorField label={t('Colour')} value={v.color ?? ROAD_INK} swatches={[ROAD_INK, '#8c2f24', '#a0703c', '#2f5d8c', '#3a2717']} onChange={(color) => changeThing('line', v.id, { color: color === ROAD_INK ? undefined : color })} />
+          <button className="btn small" onClick={() => changeThing('line', v.id, { pts: [...v.pts].reverse() })}>
+            <RefreshCw size={13} /> {t('Reverse direction')}
+          </button>
+        </>
+      )}
       {v.kind === 'border' && <Segmented value={v.dash ?? 'mixed'} options={dashes} onChange={(dash) => changeThing('line', v.id, { dash })} />}
       {realm && <Slider label={say('Colour of the realm’s ground')} value={v.fill ?? 0.09} min={0} max={0.6} step={0.01} format={(x) => `${Math.round(x * 100)}%`} onChange={(fill) => liveThing('line', v.id, { fill })} />}
       <p className="hint">{say('Drag its points. A double click on the line adds a point, on a point takes it away.')}</p>
