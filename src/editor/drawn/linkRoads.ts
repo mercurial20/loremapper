@@ -1,6 +1,7 @@
 import { uid } from '../../core/math';
 import { aroundDoc, nearestTurn } from '../../model/drawn/around';
 import { groundField, readField, type Lattice } from '../../model/drawn/fields';
+import { wayOf } from '../../model/drawn/lines';
 import { FLAT, isOf } from '../../model/drawn/places';
 import type { DrawnDoc, DrawnLine, DrawnPlace, Pt, RoadRank as DrawnRank } from '../../model/drawn/types';
 import { stripIndex } from '../../model/fieldRoads';
@@ -23,7 +24,7 @@ const WATER_STEP_M = 30;
 const SIDE = 32;
 
 /** A way within this of a drawn road keeps to it, metres. */
-const ROAD_REACH_M = 90;
+const ROAD_REACH_M = 160;
 
 const RANK_OF: Record<DrawnRank, RoadRank> = { trail: 1, road: 2, highway: 3 };
 const RANK_WORD: Record<RoadRank, DrawnRank> = { 1: 'trail', 2: 'road', 3: 'highway' };
@@ -68,6 +69,20 @@ function linksOf(one: Plan['one']): Links {
   return VILLAGE_LINKS;
 }
 
+/** A road's way as it is drawn (straight from point to point, or a smooth curve through them, and winding about it), a point about every this many metres: the way is known by its points, and a generated road has few, kilometres apart. */
+const WOUND_STEP_M = 40;
+const EVERYWHERE = { x0: -Infinity, y0: -Infinity, x1: Infinity, y1: Infinity };
+function woundOf(l: DrawnLine): Pt[] {
+  const runs = wayOf(l, EVERYWHERE, WOUND_STEP_M, true);
+  return runs?.length ? runs.flatMap((r) => r.pts) : l.pts;
+}
+
+/** The middle of some buildings; none: there are none. */
+function middleOf(bs: { x: number; y: number }[]): Pt | null {
+  if (!bs.length) return null;
+  return [bs.reduce((a, b) => a + b.x, 0) / bs.length, bs.reduce((a, b) => a + b.y, 0) / bs.length];
+}
+
 /** The places that are not the plan's own, nor the villages of its country. */
 const othersOf = (doc: DrawnDoc, plan: Plan): DrawnPlace[] => Object.values(doc.places).filter((p) => p.id !== plan.place.id && !(plan.around ?? []).some((q) => q.place.id === p.id));
 
@@ -78,19 +93,28 @@ const othersOf = (doc: DrawnDoc, plan: Plan): DrawnPlace[] => Object.values(doc.
  */
 export function withLinks(doc: DrawnDoc, plan: Plan): Plan {
   const one = plan.one;
-  if (!one.at) return plan;
-  const centre: [number, number] = [one.at[0], one.at[1]];
+  // (where it stands: the middle it was set at, or, its ground drawn by hand, the middle of what is built)
+  const at = one.at ?? middleOf(plan.place.buildings.filter(isOf(one.id)));
+  if (!at) return plan;
+  const centre: [number, number] = [at[0], at[1]];
   const links = linksOf(one);
   if (!links.most && !links.gatherMost && !links.townKm) return plan;
   const reach = links.farKm * 1000 + 2000;
   const near = (x: number, y: number) => Math.hypot(nearestTurn(doc, x, centre[0]) - centre[0], y - centre[1]) <= reach;
   const others = othersOf(doc, plan);
-  // ---- its neighbours: each settlement of the other places of a hamlet or more, and a place built by hand
+  // ---- its neighbours: each settlement of the other places of a hamlet or more, a place built by
+  // hand, and a settlement the map was generated with that no one has built yet: it stands on the map as its sign, and roads lead to it
   const neighbours: { x: number; y: number; town: boolean }[] = [];
+  const put = (x: number, y: number, town: boolean) => neighbours.push({ x: nearestTurn(doc, x, centre[0]), y, town });
   for (const p of others) {
-    for (const s of p.settled)
-      if (s.at && p.buildings.filter(isOf(s.id)).length >= 3) neighbours.push({ x: nearestTurn(doc, s.at[0], centre[0]), y: s.at[1], town: s.what === 'town' || s.what === 'orda' });
-    if (!p.settled.length && p.buildings.length >= 3) neighbours.push({ x: nearestTurn(doc, p.x + p.w / 2, centre[0]), y: p.y + p.h / 2, town: false });
+    for (const s of p.settled) {
+      const its = p.buildings.filter(isOf(s.id));
+      const mid = s.at ?? middleOf(its);
+      if (mid && its.length >= 3) put(mid[0], mid[1], s.what === 'town' || s.what === 'orda');
+    }
+    if (p.settled.length) continue;
+    if (p.buildings.length >= 3) put(p.x + p.w / 2, p.y + p.h / 2, false);
+    else if (p.settlement) put(p.x + p.w / 2, p.y + p.h / 2, p.what === 'town' || p.what === 'orda');
   }
   if (!neighbours.length) return plan;
   // ---- the roads there are, the plan's own streets and the roads of its country with them
@@ -98,6 +122,8 @@ export function withLinks(doc: DrawnDoc, plan: Plan): Plan {
   const roads = lines.filter((l) => l.kind === 'road' && l.pts.some(([x, y]) => near(x, y)));
   const own = new Map(roads.map((l) => [l.id, l]));
   const turned = (pts: Pt[]): [number, number][] => pts.map(([x, y]) => [nearestTurn(doc, x, centre[0]), y]);
+  // (the way is told where it is drawn, not by the chords between its points)
+  const ways = new Map(roads.map((l) => [l.id, woundOf(l)]));
   const built = [...others.filter((p) => near(p.x + p.w / 2, p.y + p.h / 2)).flatMap((p) => p.buildings), ...plan.place.buildings];
   const fields = stripIndex(others.flatMap((p) => p.plots.filter((q) => q.use === 'strip')), FLAT);
   const linked = leadRoads(
@@ -106,8 +132,8 @@ export function withLinks(doc: DrawnDoc, plan: Plan): Plan {
     FLAT,
     {
       neighbours,
-      roads: roads.map((l) => ({ id: l.id, rank: RANK_OF[l.rank ?? 'road'], link: !!l.link, pts: turned(l.pts) })),
-      pointsOf: (id) => (own.get(id) ? turned(own.get(id)!.pts) : undefined),
+      roads: roads.map((l) => ({ id: l.id, rank: RANK_OF[l.rank ?? 'road'], link: !!l.link, pts: turned(ways.get(l.id)!) })),
+      pointsOf: (id) => (ways.get(id) ? turned(ways.get(id)!) : undefined),
       buildings: built,
       heightAt: () => 0,
       waterAt: waterOf(doc),
@@ -124,11 +150,14 @@ export function withLinks(doc: DrawnDoc, plan: Plan): Plan {
   const raised: DrawnLine[] = [];
   for (const [id, parts] of linked.raised) {
     const l = own.get(id);
-    if (!l) continue;
+    const pts = ways.get(id);
+    if (!l || !pts) continue;
     const base = RANK_OF[l.rank ?? 'road'];
-    ranked(l.pts.length, base, closed(parts)).forEach((run, k) => {
+    // (raised, it is laid along the way it was drawn, which winds no more about it)
+    const was = { wind: 0 };
+    ranked(pts.length, base, closed(parts)).forEach((run, k) => {
       const rank = Math.max(base, run.rank) as RoadRank;
-      raised.push({ ...l, id: k ? uid('l-') : id, pts: l.pts.slice(run.from, run.to + 1), rank: RANK_WORD[rank], width: rank > base ? LINK_ROADS[rank].widthM : l.width });
+      raised.push({ ...l, ...was, id: k ? uid('l-') : id, pts: pts.slice(run.from, run.to + 1), rank: RANK_WORD[rank], width: rank > base ? LINK_ROADS[rank].widthM : l.width });
     });
   }
   return made.length || raised.length ? { ...plan, roads: [...(plan.roads ?? []), ...raised, ...made] } : plan;

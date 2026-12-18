@@ -1,5 +1,6 @@
 import { track } from '../../analytics';
 import { say } from '../../i18n/drawn';
+import { getSetting, setSetting } from '../../persistence/db';
 import { deleteDrawn, loadDrawn, noLongerFresh, putDrawnAsset, saveDrawn, type DrawnAsset } from '../../persistence/drawnMaps';
 import type { Box, DrawnDoc, Underlay } from '../../model/drawn/types';
 import { aroundDoc } from '../../model/drawn/around';
@@ -35,18 +36,28 @@ export interface PictureWish {
   onProgress?: (f: number) => void;
 }
 
+/** Where a map was left, kept in the settings under its id: the middle of the view and its scale, and whether a planet was seen as the planet. */
+const VIEW_KEY = 'drawn-view:';
+interface LeftView {
+  x: number;
+  y: number;
+  mpp: number;
+  planet?: boolean;
+}
+
 class DrawnSession {
   readonly pack = new Pack();
   stage: Stage | null = null;
   /** The map's own pictures. */
   assets = new Map<string, DrawnAsset>();
   private timer = 0;
+  private viewTimer = 0;
   private thumbAt = 0;
   private manual = planner();
   readonly plan = this.manual.plan;
   private urls = new Map<string, string>();
 
-  /** Opens a map on a canvas. False: there is no such map. */
+  /** Opens a map on a canvas, where it was left. False: there is no such map. */
   async open(id: string, canvas: HTMLCanvasElement): Promise<boolean> {
     const had = await loadDrawn(id);
     if (!had) return false;
@@ -60,12 +71,26 @@ class DrawnSession {
     if (this.stage !== stage) return true;
     stage.scene.dress();
     const detail = nearbyPlans(stage);
-    stage.onView = detail.view;
-    stage.fit();
-    useDrawn.setState((s) => ({ packs: s.packs + 1, planet: had.doc.kind === 'planet' }));
+    // (it opens where it was left, as a world's map does; the first time, the whole of it, a planet's as the planet)
+    const left = await getSetting<LeftView | null>(VIEW_KEY + id, null);
+    if (this.stage !== stage) return true;
+    let view = left && [left.x, left.y, left.mpp].every(Number.isFinite) ? left : null;
+    const remember = () => {
+      clearTimeout(this.viewTimer);
+      this.viewTimer = window.setTimeout(() => view && void setSetting(VIEW_KEY + id, { ...view, planet: useDrawn.getState().planet }), 600);
+    };
+    stage.onView = (goal) => {
+      detail.view(goal);
+      view = { x: goal.x, y: goal.y, mpp: goal.mpp };
+      remember();
+    };
+    if (view) stage.look(view);
+    else stage.fit();
+    useDrawn.setState((s) => ({ packs: s.packs + 1, planet: had.doc.kind === 'planet' && (left ? !!left.planet : true) }));
     let last = had.doc;
     const unsubscribe = useDrawn.subscribe((s, prev) => {
       detail.changed(s, prev);
+      if (s.planet !== prev.planet) remember();
       if (!s.doc || s.doc === last) return;
       const before = last;
       last = s.doc;

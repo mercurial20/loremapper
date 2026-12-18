@@ -187,6 +187,14 @@ export class Stage {
     this.whole = !box;
   }
 
+  /** The view put where it was left: its middle and scale. */
+  look(v: { x: number; y: number; mpp: number }) {
+    this.goal = null;
+    this.flight = null;
+    Object.assign(this.cam, { x: v.x, y: v.y, mpp: Math.max(NEAREST, Math.min(this.farthest, v.mpp)) });
+    this.moved();
+  }
+
   /** The view that holds a box. */
   private over(b: Box): Camera {
     return { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2, mpp: Math.max(NEAREST, (b.x1 - b.x0) / Math.max(80, this.size.w - 80), (b.y1 - b.y0) / Math.max(80, this.size.h - 80)) };
