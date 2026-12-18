@@ -39,4 +39,12 @@ describe('a drawn settlement joined by road to its neighbours', () => {
     // (the way is all along the road: no new road beside it)
     expect(made.flatMap((l) => l.pts).filter(([, y]) => Math.abs(y - 5000) < 60 && Math.abs(y - 5000) > 0.5)).toEqual([]);
   });
+
+  it('leads a road from a settlement to a road that passes some way off, not taking it as joined', () => {
+    const passing: DrawnLine = { id: 'old', kind: 'road', pts: [[0, 5150], [30000, 5150]], width: 5, wind: 0, sharp: true, rank: 'road' };
+    const doc = map([place('far', 7000, { what: 'village', settlement: pending, y: 4850 })], [passing]);
+    const linked = withLinks(doc, planAt(village('v', [4000, 5000]), 4000));
+    const made = (linked.roads ?? []).filter((l) => l.link && l.id !== 'old');
+    expect(made.some((l) => l.pts.some(([, y]) => y < 5060) && l.pts.some(([, y]) => y > 5120))).toBe(true);
+  });
 });

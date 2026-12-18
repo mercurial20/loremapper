@@ -23,8 +23,8 @@ const BRIDGE_HALF_M = 55;
 const WATER_STEP_M = 30;
 const SIDE = 32;
 
-/** A way within this of a drawn road keeps to it, metres. */
-const ROAD_REACH_M = 160;
+/** A way within this of a road keeps to it, metres: the road is known along its way as drawn (see woundOf), so no more than a road's breadth and a little. Farther, and a settlement beside a road would be told joined to it with nothing between. */
+const ROAD_REACH_M = 30;
 
 const RANK_OF: Record<DrawnRank, RoadRank> = { trail: 1, road: 2, highway: 3 };
 const RANK_WORD: Record<RoadRank, DrawnRank> = { 1: 'trail', 2: 'road', 3: 'highway' };
@@ -138,7 +138,6 @@ export function withLinks(doc: DrawnDoc, plan: Plan): Plan {
       heightAt: () => 0,
       waterAt: waterOf(doc),
       fieldAt: (x, y) => fields.at(x, y),
-      // (a drawn road winds about its points as one comes near: a way beside it, as far off as it winds, is on it)
       roadReachM: ROAD_REACH_M,
     },
     links,
