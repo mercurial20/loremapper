@@ -1,4 +1,4 @@
-import { ChevronDown, CloudFog, Download, Eye, EyeOff, Globe2, Keyboard, Maximize, Minus, Plus, Redo2, SlidersHorizontal, Undo2, WandSparkles } from 'lucide-react';
+import { ChevronDown, CloudFog, Download, Eye, EyeOff, Globe, Globe2, Keyboard, MessageSquarePlus, Sparkles, Maximize, Minus, Plus, Redo2, SlidersHorizontal, Undo2, WandSparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatLength, KM_PER_MI } from '../../core/units';
@@ -12,10 +12,14 @@ import { BIOME_PACK } from '../../model/drawn/biomes';
 import { useDrawn, type DrawnTool } from '../../store/drawn';
 import { togglePanel, useEditor } from '../../store/editorStore';
 import { APP_VERSION } from '../../version';
+import { ANNOUNCEMENT, ANNOUNCEMENT_KEY, NEWS_KEY, NEWS_SINCE } from '../../announcement';
+import { track } from '../../analytics';
+import { getSetting } from '../../persistence/db';
 import { resizeHand, toolNow } from '../../tools/drawn/tools';
 import '../../styles/drawn.css';
 import { ErrorBoundary } from '../ErrorBoundary';
-import { CompassRose } from '../icons';
+import { COMMUNITY_LINKS } from '../../community';
+import { CompassRose, GitHubMark, RedditMark } from '../icons';
 import { LanguageSwitch } from '../LanguageSwitch';
 import { Popover } from '../topbar/Popover';
 import { useHeaderFit } from '../topbar/useHeaderFit';
@@ -47,6 +51,7 @@ function TopBar() {
   const saved = useDrawn((s) => s.saved);
   const { set, undo, redo, apply } = useDrawn.getState();
   const players = !!doc?.view.players;
+  const newsUnseen = useEditor((s) => s.newsUnseen);
   return (
     <header className="topbar" ref={header}>
       <div className="brand">
@@ -105,9 +110,26 @@ function TopBar() {
       <span className="dm-saved">{saved ? say('Saved') : say('Saving…')}</span>
       <UnitsSwitch />
       <LanguageSwitch />
+      <nav className="community-links" aria-label={t('Community')}>
+        <a href={COMMUNITY_LINKS.github.href} target="_blank" rel="noopener noreferrer" title={t(COMMUNITY_LINKS.github.title)}>
+          <GitHubMark /> <span>{COMMUNITY_LINKS.github.label}</span>
+        </a>
+        <a className="reddit" href={COMMUNITY_LINKS.reddit.href} target="_blank" rel="noopener noreferrer" title={t(COMMUNITY_LINKS.reddit.title)}>
+          <RedditMark /> <span>{COMMUNITY_LINKS.reddit.label}</span>
+        </a>
+        <a href={COMMUNITY_LINKS.feedback.href} target="_blank" rel="noopener noreferrer" title={t(COMMUNITY_LINKS.feedback.title)} aria-label={t(COMMUNITY_LINKS.feedback.title)}>
+          <MessageSquarePlus size={16} />
+        </a>
+      </nav>
       <div className="tb-tools">
+        <button className="icon-btn" onClick={() => set({ dialog: 'settings' })} disabled={!doc} title={t('Map settings')} aria-label={t('Map settings')}>
+          <Globe size={18} />
+        </button>
         <button className="icon-btn" onClick={() => set({ dialog: 'shortcuts' })} title={t('Keyboard shortcuts (?)')} aria-label={t('Keyboard shortcuts (?)')}>
           <Keyboard size={18} />
+        </button>
+        <button className={'icon-btn' + (newsUnseen ? ' has-news' : '')} onClick={() => set({ dialog: 'whatsNew' })} title={newsUnseen ? t("What's new: there is news you have not seen") : t("What's new")} aria-label={t("What's new")}>
+          <Sparkles size={18} />
         </button>
       </div>
       <button className="btn primary" onClick={() => set({ dialog: 'export' })}>
@@ -265,6 +287,21 @@ function useKeys() {
 // (at hand in the browser's console while developing)
 if (import.meta.env.DEV) Object.assign(window, { drawn: { session, useDrawn } });
 
+/**
+ * What is new since the user was last here, as a world's map tells it (editor/Editor.ts): a release
+ * worth announcing opens its news once, a smaller one puts a dot on the top bar's button.
+ */
+function useNews() {
+  useEffect(() => {
+    void (async () => {
+      if ((await getSetting<string | null>(ANNOUNCEMENT_KEY, null)) !== ANNOUNCEMENT && !useDrawn.getState().dialog) {
+        useDrawn.getState().set({ dialog: 'whatsNew' });
+        track('whats_new', { action: 'shown' });
+      } else if ((await getSetting<string | null>(NEWS_KEY, null)) !== NEWS_SINCE) useEditor.getState().set({ newsUnseen: true });
+    })();
+  }, []);
+}
+
 export default function DrawnApp({ id }: { id: string }) {
   const say = useSay();
   const [missing, setMissing] = useState(false);
@@ -275,6 +312,7 @@ export default function DrawnApp({ id }: { id: string }) {
   const planet = useDrawn((s) => s.planet && s.packs > 0);
   const round = useDrawn((s) => s.doc?.kind === 'planet');
   useKeys();
+  useNews();
   return (
     <div className={'app drawn' + (inspecting && !tucked ? ' inspecting' : '')}>
       <ErrorBoundary label={say('Top bar')}>

@@ -289,7 +289,11 @@ const EARLIER: News[] = [
   },
 ];
 
-export function WhatsNewDialog() {
+/**
+ * The news. A drawn map's page shows it too (`drawn`): it closes the drawn map's way, and offers to
+ * try only what is about drawn maps, the rest being a world's map's.
+ */
+export function WhatsNewDialog({ drawn }: { drawn?: { close: () => void } } = {}) {
   const { t } = useTranslation();
   const set = useEditor((s) => s.set);
   // (opened, the quiet news is seen: the dot on the top bar's button goes)
@@ -300,11 +304,14 @@ export function WhatsNewDialog() {
   const close = () => {
     void setSetting(ANNOUNCEMENT_KEY, ANNOUNCEMENT);
     track('whats_new', { action: 'close' });
-    set({ dialog: null });
+    if (drawn) drawn.close();
+    else set({ dialog: null });
   };
   const tryIt = (n: News) => {
     void setSetting(ANNOUNCEMENT_KEY, ANNOUNCEMENT);
     track('whats_new', { action: n.id });
+    // (on a drawn map, what is about drawn maps is tried on the map that is open)
+    if (drawn) return drawn.close();
     const st = useEditor.getState();
     // (a drawn map and a map of the real world begin in the New map dialog, the real land is offered in the Generate dialog; the rest are a task's tools)
     set({ dialog: n.id === 'real' || n.id.startsWith('drawn') ? 'newProject' : n.id === 'land' || n.id === 'peopled' ? 'generate' : null });
@@ -372,9 +379,11 @@ export function WhatsNewDialog() {
           {t(n.title)} {n.alpha && <span className="alpha-badge static">{t('alpha')}</span>}
         </h3>
         <p>{t(n.text)}</p>
-        <button className={'btn small' + (n.chief ? ' primary' : '')} onClick={() => tryIt(n)}>
-          {t('Try it')}
-        </button>
+        {(!drawn || n.id.startsWith('drawn')) && (
+          <button className={'btn small' + (n.chief ? ' primary' : '')} onClick={() => tryIt(n)}>
+            {t('Try it')}
+          </button>
+        )}
       </div>
     </article>
   );

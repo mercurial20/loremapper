@@ -814,4 +814,5 @@ export const RU: Record<string, string> = {
   'Finish a line or a measurement': 'Закончить линию или замер',
   'Shift (painting)': 'Shift (при рисовании)',
   'Space + drag · middle drag': 'Пробел · средняя кнопка',
+  'What it weighs': 'Весит',
 };

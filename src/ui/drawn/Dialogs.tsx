@@ -18,6 +18,8 @@ import { useEditor } from '../../store/editorStore';
 import type { Sketch } from '../../terrain/drawn/sketch';
 import { Hint, Segmented, Select, Slider, TextField, Toggle } from '../controls/controls';
 import { Modal } from '../dialogs/Modal';
+import { WhatsNewDialog } from '../dialogs/WhatsNewDialog';
+import { MapSettings } from './MapSettings';
 import { BiomeDialog } from './BiomeDialog';
 import { Civilization, type Layer } from './Civilization';
 import { scaleOf } from '../../terrain/drawn/scale';
@@ -324,6 +326,8 @@ export function DrawnDialogs({ missing }: { missing: boolean }) {
   if (dialog === 'export') return <ExportDialog onClose={close} />;
   if (dialog === 'biome') return <BiomeDialog />;
   if (dialog === 'shortcuts') return <Shortcuts onClose={close} />;
+  if (dialog === 'settings') return <MapSettings onClose={close} />;
+  if (dialog === 'whatsNew') return <WhatsNewDialog drawn={{ close }} />;
   return null;
 }
 

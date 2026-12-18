@@ -37,7 +37,7 @@ export const DRAWN_TASK_TOOLS: Record<DrawnTask, DrawnTool[]> = {
 /** Tools at hand in every task (the rail above the tasks). */
 export const DRAWN_UNIVERSAL: DrawnTool[] = ['select', 'pan', 'erase', 'measure'];
 
-export type DrawnDialog = 'maps' | 'new' | 'generate' | 'export' | 'biome' | 'shortcuts' | 'place' | null;
+export type DrawnDialog = 'maps' | 'new' | 'generate' | 'export' | 'biome' | 'shortcuts' | 'place' | 'settings' | 'whatsNew' | null;
 
 /** The tool last taken up in each task, taken up again when the task is opened. */
 const lastTool: Partial<Record<DrawnTask, DrawnTool>> = {};
