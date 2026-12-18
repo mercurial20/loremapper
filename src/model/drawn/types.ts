@@ -298,6 +298,10 @@ export interface DrawnView {
   fog: boolean;
   /** As the players are to see it: without what is secret, and nothing to be seen through the fog. */
   players: boolean;
+  /** The grid over the map: a planet's parallels and meridians, a flat map's lines a round distance apart (none: off). */
+  grid?: boolean;
+  /** Ripples off the shores, as the style draws them (none: on). */
+  ripples?: boolean;
   /** A planet's sheet goes on without end to the west and the east (none: it does); false: it is shown once, with its sides. The planet is round all the same. */
   repeat?: boolean;
 }
@@ -319,6 +323,9 @@ export interface StreetPlan {
   streets: { pts: Pt[]; main: boolean; width: number }[];
   buildings: Pick<Building, 'x' | 'y' | 'w' | 'd' | 'rot' | 'kind'>[];
 }
+
+/** What of a drawn map is shown and may be locked, as a world's map has its layers (ui/drawn/Layers.tsx). */
+export type DrawnLayer = 'fog' | 'labels' | 'drawings' | 'places' | 'roads' | 'rivers' | 'borders' | 'trees' | 'biomes' | 'ground';
 
 export interface DrawnDoc {
   format: number;
@@ -346,6 +353,8 @@ export interface DrawnDoc {
   /** The fog of war over all of it; none: there is none. */
   fog?: Fog;
   view: DrawnView;
+  /** The layers that are locked against change (none: none is). */
+  locks?: DrawnLayer[];
 }
 
 export interface Box {

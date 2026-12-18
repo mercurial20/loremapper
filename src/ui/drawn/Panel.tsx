@@ -1,27 +1,29 @@
 import { track } from '../../analytics';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Download, ImagePlus, Pencil, Plus, Search, Trash2, WandSparkles, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, ImagePlus, Pencil, Plus, Search, Trash2, WandSparkles, X } from 'lucide-react';
 import { removeBiome } from '../../editor/drawn/edit';
 import { isLandform } from '../../model/drawn/landforms';
 import { session } from '../../editor/drawn/session';
 import { useSay } from '../../i18n/drawn';
 import { BIOME_SHELVES } from '../../model/drawn/biomes';
-import type { DrawnBiome, DrawnStyleId, PlaceMark, RoadRank } from '../../model/drawn/types';
-import { DRAWN_STYLES } from '../../render/drawn/styles';
+import type { DrawnBiome, RoadRank } from '../../model/drawn/types';
 import { PLACE_LEAST_M, PLACE_MOST_M } from '../../editor/drawn/settle';
 import { DRAWN_TASK_TOOLS, useDrawn, type DrawnTool } from '../../store/drawn';
 import { riverDefault, sizeLimits, sizeNow, type HandSize } from '../../store/drawnSizes';
 import { formatLength } from '../../core/units';
 import { setSnap, useEditor } from '../../store/editorStore';
-import { ColorField, Hint, Segmented, Select, Slider, Toggle } from '../controls/controls';
+import { ColorField, Hint, Segmented, Slider, Toggle } from '../controls/controls';
 import { BuildOptions } from './BuildPanel';
 import { FogOptions } from './FogOptions';
 import { ArtGrid, FileButton, Part } from './common';
 import { PlaceList, PlaceOptions } from './Places';
 import { PutAway, RealmList } from './Realms';
 import { ART_NAMES, REALM_COLORS, useArtName, useDashes, useLooks } from './words';
+import { showPlayers } from '../../editor/drawn/fog';
 import { LandsList } from './LandsList';
+import { Layers, TASK_LAYERS } from './Layers';
+import { ViewMenu } from './ViewMenu';
 import { TASK_DEFS, TOOL_DEFS, UNIVERSAL, useWord } from './toolDefs';
 
 /** The left side: the rail of tools and tasks, and the open task's panel. */
@@ -237,56 +239,35 @@ function DrawingsLibrary() {
 }
 
 function Display() {
+  const { t } = useTranslation();
   const say = useSay();
-  const doc = useDrawn((s) => s.doc)!;
-  const { apply, live, commit, set } = useDrawn.getState();
-  const view = (p: Partial<typeof doc.view>) => apply(say('Display'), (d) => ({ ...d, view: { ...d.view, ...p } }));
-  const marks: { value: PlaceMark; label: string }[] = [
-    { value: 'symbol', label: say('A sign, then the town itself') },
-    { value: 'drawing', label: say('A drawing, then the town itself') },
-    { value: 'off', label: say('Their own shape only') },
-  ];
+  const players = useDrawn((s) => !!s.doc?.view.players);
+  const set = useDrawn((s) => s.set);
   return (
     <>
-      <Part title={say('Style')}>
-        <div className="dm-styles">
-          {(Object.keys(DRAWN_STYLES) as DrawnStyleId[]).map((id) => {
-            const s = DRAWN_STYLES[id];
-            return (
-              <button key={id} className={doc.view.style === id ? 'on' : ''} onClick={() => view({ style: id })}>
-                <i style={{ background: `rgb(${s.water.color})` }}>
-                  <em style={{ background: `rgb(${s.land.color})`, borderColor: s.ink }} />
-                </i>
-                <b>{say(s.name)}</b>
-                <small>{say(s.help)}</small>
-              </button>
-            );
-          })}
-        </div>
-      </Part>
-      <Part title={say('Shown')}>
-        <Toggle label={say('Names')} checked={doc.view.labels} onChange={(labels) => view({ labels })} />
-        <Toggle label={say('Biomes')} checked={doc.view.biomes} onChange={(biomes) => view({ biomes })} />
-        <Toggle label={say('What grows in biomes')} checked={doc.view.trees} onChange={(trees) => view({ trees })} />
-        <Toggle label={say('Drawings')} checked={doc.view.drawings} onChange={(drawings) => view({ drawings })} />
-        <Toggle label={say('Rivers')} checked={doc.view.rivers} onChange={(rivers) => view({ rivers })} />
-        <Toggle label={say('Roads and routes')} checked={doc.view.roads} onChange={(roads) => view({ roads })} />
-        <Toggle label={say('Borders')} checked={doc.view.borders} onChange={(borders) => view({ borders })} />
-        <Toggle label={say('Places')} checked={doc.view.places} onChange={(places) => view({ places })} />
-        <Toggle label={say('Fog of war')} checked={doc.view.fog} onChange={(fog) => view({ fog })} />
-        {doc.kind === 'planet' && <Toggle label={say('Repeat sideways')} hint={say('Only changes how the planet is shown: it stays round and continuous')} checked={doc.view.repeat !== false} onChange={(repeat) => view({ repeat })} />}
-        <Select label={say('Settlements from afar')} value={doc.view.marks} options={marks} onChange={(m) => view({ marks: m })} />
-        <div onPointerUp={() => commit(say('Display'))} onKeyUp={() => commit(say('Display'))}>
-          <Slider label={say('Houses: from above or from the side')} value={doc.view.tilt} min={0} max={1} step={0.05} format={pct} onChange={(tilt) => live((d) => ({ ...d, view: { ...d.view, tilt } }))} />
-        </div>
-      </Part>
+      <Toggle label={t('Player view')} checked={players} onChange={(v) => showPlayers(v)} hint={say('Without what is secret, and with fog that is not seen through')} />
+      <ViewMenu />
       <PutAway />
-      <Part title={say('Export')}>
-        <button className="btn small" onClick={() => set({ dialog: 'export' })}>
-          <Download size={13} /> {say('Export…')}
+      <div className="task-actions">
+        <button className="btn primary" onClick={() => set({ dialog: 'export' })}>
+          <Download size={15} /> {t('Export')}
         </button>
-      </Part>
+      </div>
     </>
+  );
+}
+
+/** A part of the panel that is folded until asked for, as a world's map has it. */
+function FoldedPart({ title, children }: { title: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="task-part">
+      <button className="task-fold" onClick={() => setOpen(!open)} aria-expanded={open}>
+        {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        <h3>{title}</h3>
+      </button>
+      {open && children}
+    </section>
   );
 }
 
@@ -519,6 +500,15 @@ export function Panel() {
         {task === 'places' && <PlaceList />}
         {task === 'realms' && <RealmList />}
         {task === 'show' && <Display />}
+        {task === 'places' ? (
+          <FoldedPart title={t('Layers')}>
+            <Layers only={TASK_LAYERS.places!} />
+          </FoldedPart>
+        ) : (
+          <Part title={TASK_LAYERS[task] ? t('Layers') : t('All layers')}>
+            <Layers only={TASK_LAYERS[task] ?? undefined} />
+          </Part>
+        )}
       </div>
     </aside>
   );

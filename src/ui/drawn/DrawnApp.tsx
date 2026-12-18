@@ -1,5 +1,6 @@
-import { ChevronDown, CloudFog, Download, Eye, EyeOff, Globe2, Keyboard, Maximize, Minus, Plus, Redo2, Undo2, WandSparkles } from 'lucide-react';
+import { ChevronDown, CloudFog, Download, Eye, EyeOff, Globe2, Keyboard, Maximize, Minus, Plus, Redo2, SlidersHorizontal, Undo2, WandSparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { formatLength, KM_PER_MI } from '../../core/units';
 import { duplicateBuilt, nudge, removeBuilt, turnInHand } from '../../editor/drawn/build';
 import { duplicatePicked, nudgePicked, pickEverything, turnPicked } from '../../editor/drawn/edit';
@@ -8,8 +9,6 @@ import { session } from '../../editor/drawn/session';
 import { giveUp, leavePlace, sketchGround } from '../../editor/drawn/settle';
 import { useSay } from '../../i18n/drawn';
 import { BIOME_PACK } from '../../model/drawn/biomes';
-import { DRAWN_STYLES } from '../../render/drawn/styles';
-import type { DrawnStyleId } from '../../model/drawn/types';
 import { useDrawn, type DrawnTool } from '../../store/drawn';
 import { useEditor } from '../../store/editorStore';
 import { APP_VERSION } from '../../version';
@@ -18,6 +17,7 @@ import '../../styles/drawn.css';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { CompassRose } from '../icons';
 import { LanguageSwitch } from '../LanguageSwitch';
+import { Popover } from '../topbar/Popover';
 import { useHeaderFit } from '../topbar/useHeaderFit';
 import { UnitsSwitch } from '../UnitsSwitch';
 import { deletePicked } from './askDelete';
@@ -29,6 +29,7 @@ import { PlaceBar } from './PlaceBar';
 import { PlanetView } from './PlanetView';
 import { StatusBar } from './StatusBar';
 import { OFFERED_TOOLS } from './toolDefs';
+import { ViewMenu } from './ViewMenu';
 
 /** The page of a drawn map: the same bars and panels as a world's map has, with what a drawing needs in them. */
 
@@ -37,13 +38,13 @@ const said = (what: string, steps: { label: string }[]) => (steps[steps.length -
 
 function TopBar() {
   const say = useSay();
+  const { t } = useTranslation();
   const header = useHeaderFit();
   const doc = useDrawn((s) => s.doc);
   const past = useDrawn((s) => s.past);
   const future = useDrawn((s) => s.future);
   const saved = useDrawn((s) => s.saved);
   const { set, undo, redo, apply } = useDrawn.getState();
-  const style = doc?.view.style ?? 'chronicle';
   const players = !!doc?.view.players;
   return (
     <header className="topbar" ref={header}>
@@ -82,17 +83,16 @@ function TopBar() {
           <Redo2 size={18} />
         </button>
       </div>
-      <div className="tb-group dm-style">
-        <label>
-          <span>{say('Style')}</span>
-          <select value={style} onChange={(e) => apply(say('Style'), (d) => ({ ...d, view: { ...d.view, style: e.target.value as DrawnStyleId } }))}>
-            {Object.values(DRAWN_STYLES).map((s) => (
-              <option key={s.id} value={s.id}>
-                {say(s.name)}
-              </option>
-            ))}
-          </select>
-        </label>
+      <div className="tb-group">
+        <Popover
+          button={(on, toggle) => (
+            <button className={'btn' + (on ? ' on' : '')} onClick={toggle} disabled={!doc} title={t('View')}>
+              <SlidersHorizontal size={16} /> <span>{t('View')}</span> <ChevronDown size={14} />
+            </button>
+          )}
+        >
+          <ViewMenu />
+        </Popover>
       </div>
       <button className="btn" onClick={() => set({ dialog: 'generate' })} disabled={!doc} title={say('Generate the map anew')}>
         <WandSparkles size={16} /> <span>{say('Generation')}</span>

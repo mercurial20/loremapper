@@ -2,6 +2,7 @@ import type { Box, DrawnDoc, DrawnLine, DrawnPlace, Pt, StreetPlan } from '../..
 import { broadWay } from '../../model/drawn/lines';
 import { aroundDoc, goesRound, nearestTurn } from '../../model/drawn/around';
 import { hasFog } from '../../model/drawn/fog';
+import { paintGrid } from './grid';
 import { measured } from '../../model/drawn/measure';
 import { formatLength } from '../../core/units';
 import { say } from '../../i18n/drawn';
@@ -355,6 +356,7 @@ export class Stage {
         if (at && this.scene.builtAt(turn.by, at)) this.preview();
         else draft.paint(ctx, style, x0 - east, y0, px);
       }
+      if (doc.view.grid) paintGrid(ctx, doc, { x0: x0 - east, y0, mpp: px, w: W, h: H, u: dpr }, style);
       paintNames({ ctx, x0: x0 - east, y0, mpp: px, u: dpr, w: W, h: H }, doc, this.pack.art, style, going.fade);
       ctx.restore();
     }

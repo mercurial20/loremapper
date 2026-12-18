@@ -2,10 +2,12 @@ import { hash2, uid } from '../../core/math';
 import { withThing } from '../../editor/drawn/edit';
 import { session } from '../../editor/drawn/session';
 import { addOutline, askPlace, keepPlan, PLACE_LEAST_M, PLACE_MOST_M, planSketch, tryAt } from '../../editor/drawn/settle';
+import { t } from '../../i18n';
 import { say } from '../../i18n/drawn';
 import { NO_FOG } from '../../model/drawn/fog';
 import { landformOf, withLandforms } from '../../model/drawn/landforms';
-import type { DrawnDoc, DrawnLabel, Pt, Stamp } from '../../model/drawn/types';
+import { isLocked } from '../../model/drawn/layers';
+import type { DrawnDoc, DrawnLabel, DrawnLayer, Pt, Stamp } from '../../model/drawn/types';
 import { useDrawn, type DrawnTool } from '../../store/drawn';
 import { sizeLimits, sizeNow, type HandSize } from '../../store/drawnSizes';
 import { border, river, road, route, slope } from './lineTool';
@@ -89,7 +91,7 @@ const fog = brush(() => say('Fog of war'), (d, id, pts, r, a) => {
 const erase = brush(() => say('Eraser'), (d, id, pts, r, a) => {
   const { hand } = S();
   let out = d;
-  if (hand.eraseBiomes && d.cover.length) out = { ...out, cover: last(d.cover, { id, biome: null, r, pts, density: 1 }) };
+  if (hand.eraseBiomes && !isLocked(d, 'biomes') && d.cover.length) out = { ...out, cover: last(d.cover, { id, biome: null, r, pts, density: 1 }) };
   if (hand.eraseStamps) {
     const [px, py] = pts[pts.length - 2] ?? [a.x, a.y];
     const way = between({ ...a, x: px, y: py }, a, r * 0.5);
@@ -314,8 +316,21 @@ export function resizeHand(k: number): boolean {
   return true;
 }
 
+/** The layer each tool draws on, which may be locked against it. */
+const LAYER_OF: Partial<Record<DrawnTool, DrawnLayer>> = { land: 'ground', water: 'ground', lake: 'ground', river: 'rivers', biome: 'biomes', road: 'roads', route: 'roads', fog: 'fog' };
+
+/** A tool whose layer is locked: a click tells so, as on a world's map, and nothing is drawn. */
+const lockedOut: Tool = {
+  down() {
+    const fog = S().tool === 'fog';
+    S().notify(fog ? t('The Fog layer is locked: unlock it to cover things with fog') : t('That layer is locked — unlock it in the Layers panel'), 'error');
+  },
+};
+
 /** The tool that has the pointer: while a settlement is generated it is for that alone. */
 export const toolNow = (): Tool => {
-  const { tool, sites, trial, sketch } = S();
-  return tool === 'select' && (sites || trial || sketch) ? settle : DRAWN_TOOLS[tool];
+  const { tool, sites, trial, sketch, doc } = S();
+  if (tool === 'select' && (sites || trial || sketch)) return settle;
+  const layer = LAYER_OF[tool];
+  return doc && layer && isLocked(doc, layer) ? lockedOut : DRAWN_TOOLS[tool];
 };

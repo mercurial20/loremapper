@@ -300,7 +300,8 @@ export class GroundLayer {
     gl.uniform3f(p.at('uInk'), ...hex(style.ink));
     gl.uniform3f(p.at('uRippleInk'), ...rgb(shore.rippleInk));
     gl.uniform4f(p.at('uBurn'), ...rgb(shore.burnInk), shore.burn);
-    gl.uniform3f(p.at('uRipples'), shore.ripples[0] ?? 0, shore.ripples[1] ?? 0, shore.ripples[2] ?? 0);
+    const ripples = doc.view.ripples === false ? [] : shore.ripples;
+    gl.uniform3f(p.at('uRipples'), ripples[0] ?? 0, ripples[1] ?? 0, ripples[2] ?? 0);
     gl.uniform1f(p.at('uPen'), shore.width / 2);
     gl.uniform1f(p.at('uBeach'), Math.max(15, 3.2 * perM));
     gl.uniform1f(p.at('uSwell'), Math.max(1, perM / 9));
