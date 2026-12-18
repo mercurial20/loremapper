@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { countTool } from '../../editor/drawn/counted';
 import { session } from '../../editor/drawn/session';
-import { nearestTurn, onSheet } from '../../model/drawn/around';
+import { goesRound, nearestTurn, onSheet } from '../../model/drawn/around';
 import { useDrawn, type DrawnTool } from '../../store/drawn';
 import type { At } from '../../tools/drawn/tool';
 import { resizeHand, toolNow } from '../../tools/drawn/tools';
@@ -28,7 +28,7 @@ export function Canvas({ id, onMissing }: { id: string; onMissing: () => void })
       const sy = e.clientY - r.top;
       let [x, y] = session.stage?.toMap(sx, sy) ?? [0, 0];
       const { doc, line } = useDrawn.getState();
-      if (doc?.kind === 'planet') {
+      if (doc && goesRound(doc)) {
         // (a stroke or a line that goes over a planet's edge goes on from where it was; all else is told as the sheet has it)
         const last = drawing ? before : line?.[line.length - 1]?.[0];
         x = last === undefined ? onSheet(doc, x) : nearestTurn(doc, x, last);

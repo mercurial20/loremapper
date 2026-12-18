@@ -1,3 +1,4 @@
+import { goesRound } from '../../../model/drawn/around';
 import { changeOf } from '../../../model/drawn/changes';
 import type { Region } from '../../../model/drawn/regions';
 import type { Box, DrawnDoc } from '../../../model/drawn/types';
@@ -186,7 +187,7 @@ export class Scene {
   /** The view painted, a planet's turn by turn, each a picture of its own. */
   private around(looks: Look[], v: View, now: number, instant: boolean): boolean {
     const { doc } = this;
-    if (doc?.kind !== 'planet') {
+    if (!doc || !goesRound(doc)) {
       looks[0].complete = looks[2].complete = true;
       return this.paint(looks[1], v, now, instant);
     }

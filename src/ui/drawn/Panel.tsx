@@ -268,6 +268,7 @@ function Display() {
         <Toggle label={say('Borders')} checked={doc.view.borders} onChange={(borders) => view({ borders })} />
         <Toggle label={say('Places')} checked={doc.view.places} onChange={(places) => view({ places })} />
         <Toggle label={say('Fog of war')} checked={doc.view.fog} onChange={(fog) => view({ fog })} />
+        {doc.kind === 'planet' && <Toggle label={say('Repeat sideways')} hint={say('Only changes how the planet is shown: it stays round and continuous')} checked={doc.view.repeat !== false} onChange={(repeat) => view({ repeat })} />}
         <Select label={say('Settlements from afar')} value={doc.view.marks} options={marks} onChange={(m) => view({ marks: m })} />
         <div onPointerUp={() => commit(say('Display'))} onKeyUp={() => commit(say('Display'))}>
           <Slider label={say('Houses: from above or from the side')} value={doc.view.tilt} min={0} max={1} step={0.05} format={pct} onChange={(tilt) => live((d) => ({ ...d, view: { ...d.view, tilt } }))} />

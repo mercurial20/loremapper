@@ -1,6 +1,6 @@
 import type { Box, DrawnDoc, DrawnLine, DrawnPlace, Pt, StreetPlan } from '../../model/drawn/types';
 import { broadWay } from '../../model/drawn/lines';
-import { aroundDoc, nearestTurn } from '../../model/drawn/around';
+import { aroundDoc, goesRound, nearestTurn } from '../../model/drawn/around';
 import { hasFog } from '../../model/drawn/fog';
 import { seenDoc } from '../../model/drawn/seen';
 import type { Territory } from '../../model/territory';
@@ -86,6 +86,8 @@ export class Stage {
   private whole = false;
   /** How far round a planet the view has gone in whole turns, metres. */
   private gone = 0;
+  /** Whether the sheet was shown going round at the last frame. */
+  private round = false;
   /** Which turn of a planet the marks are being drawn on; null: none is. */
   private turn: number | null = null;
   /** The pointer on the screen, css pixels; null: away. */
@@ -154,7 +156,7 @@ export class Stage {
   /** Where a point of the map is on the screen; a planet's, at the turn of it that is nearest to the view's middle, or at the one that is being drawn. */
   toScreen(x: number, y: number): Pt {
     const d = useDrawn.getState().doc;
-    if (d?.kind === 'planet') x = this.turn === null ? nearestTurn(d, x, this.cam.x) : x + this.turn * d.w;
+    if (d && goesRound(d)) x = this.turn === null ? nearestTurn(d, x, this.cam.x) : x + this.turn * d.w;
     return [(x - this.cam.x) / this.cam.mpp + this.size.w / 2, (y - this.cam.y) / this.cam.mpp + this.size.h / 2];
   }
 
@@ -190,7 +192,7 @@ export class Stage {
     this.goal = null;
     const to = this.over(box);
     const d = useDrawn.getState().doc;
-    if (d) to.x = nearestTurn(d, to.x, this.cam.x);
+    if (d && goesRound(d)) to.x = nearestTurn(d, to.x, this.cam.x);
     this.flight = { from: { ...this.cam }, to, since: performance.now() };
     this.tellView();
     this.invalidate();
@@ -257,13 +259,17 @@ export class Stage {
     const d = useDrawn.getState().doc;
     if (d) {
       // (the map may be moved aside, but not lost)
-      if (d.kind === 'planet') {
+      if (goesRound(d)) {
         // (it goes round and round; a flight goes with it)
         const by = -d.w * Math.floor(this.cam.x / d.w);
         this.cam.x += by;
         this.gone -= by;
         if (this.flight && by) for (const c of [this.flight.from, this.flight.to]) c.x += by;
-      } else this.cam.x = Math.max(0, Math.min(d.w, this.cam.x));
+      } else {
+        // (a planet's sheet shown once lies where it is told, as a flat map's does)
+        this.cam.x = Math.max(0, Math.min(d.w, this.cam.x));
+        this.gone = 0;
+      }
       this.cam.y = Math.max(0, Math.min(d.h, this.cam.y));
     }
     const viewPx = Math.min(this.size.w, this.size.h);
@@ -285,6 +291,13 @@ export class Stage {
     const s = useDrawn.getState();
     const whole = shownDoc(s);
     const doc = whole && aroundDoc(seenDoc(whole));
+    // (shown going round, or once: the view is held to the sheet the other way)
+    if (whole && goesRound(whole) !== this.round) {
+      this.round = goesRound(whole);
+      const all = this.whole;
+      this.moved();
+      this.whole = all;
+    }
     const { dpr } = this.size;
     const { ctx, cam } = this;
     if (this.flight) this.onward();
@@ -346,13 +359,13 @@ export class Stage {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(fog, 0, 0);
     }
-    // the sheet's edge: a double line of the pen; a planet's has only its poles
+    // the sheet's edge: a double line of the pen; a planet's that goes round has only its poles
     const [ax, ay] = [(0 - x0) / px, (0 - y0) / px];
     const [bx, by] = [(doc.w - x0) / px, (doc.h - y0) / px];
     ctx.strokeStyle = style.ink;
     const frame = (width: number, off: number) => {
       ctx.lineWidth = width;
-      if (doc.kind !== 'planet') return ctx.strokeRect(ax + off, ay + off, bx - ax - 2 * off, by - ay - 2 * off);
+      if (!goesRound(doc)) return ctx.strokeRect(ax + off, ay + off, bx - ax - 2 * off, by - ay - 2 * off);
       ctx.beginPath();
       for (const y of [ay + off, by - off]) {
         ctx.moveTo(0, y);
@@ -368,7 +381,7 @@ export class Stage {
       this.turn = turn.by;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.save();
-      if (doc.kind === 'planet') {
+      if (goesRound(doc)) {
         ctx.beginPath();
         ctx.rect((shown[0] - cam.x) / cam.mpp + this.size.w / 2, 0, (shown[1] - shown[0]) / cam.mpp, this.size.h);
         ctx.clip();
@@ -391,7 +404,7 @@ export class Stage {
 
   /** The turns of a planet that are in view and what of each is shown, metres; a flat map has one. */
   private turns(doc: DrawnDoc): { by: number; from: number; to: number }[] {
-    if (doc.kind !== 'planet') return [{ by: 0, from: 0, to: doc.w }];
+    if (!goesRound(doc)) return [{ by: 0, from: 0, to: doc.w }];
     return turnsIn(doc.w, this.cam.x, this.size.w * this.cam.mpp);
   }
 
@@ -402,7 +415,7 @@ export class Stage {
   private naming(now: number) {
     const step = Math.min(0.5, (now - this.namedAt) / 180);
     this.namedAt = now;
-    const twice = useDrawn.getState().doc?.kind === 'planet' && this.size.w * this.cam.mpp > useDrawn.getState().doc!.w * 0.4;
+    const twice = !!useDrawn.getState().doc && goesRound(useDrawn.getState().doc!) && this.size.w * this.cam.mpp > useDrawn.getState().doc!.w * 0.4;
     const told = new Map<string, number>();
     const going = {
       on: false,
@@ -557,7 +570,7 @@ export class Stage {
       path(s.line);
       if (this.pointer && s.line.length < 4000) {
         const [x, y] = s.magnet ?? this.toMap(...this.pointer);
-        ctx.lineTo(...this.toScreen(nearestTurn(doc, x, s.line[s.line.length - 1][0]), y));
+        ctx.lineTo(...this.toScreen(goesRound(doc) ? nearestTurn(doc, x, s.line[s.line.length - 1][0]) : x, y));
       }
       both(1.8);
       if (s.line.length < 200) for (const p of s.line) dot(...this.toScreen(...p), 3.5);

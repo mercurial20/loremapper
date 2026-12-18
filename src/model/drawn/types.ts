@@ -296,6 +296,8 @@ export interface DrawnView {
   fog: boolean;
   /** As the players are to see it: without what is secret, and nothing to be seen through the fog. */
   players: boolean;
+  /** A planet's sheet goes on without end to the west and the east (none: it does); false: it is shown once, with its sides. The planet is round all the same. */
+  repeat?: boolean;
 }
 
 /** A settlement laid out but not built yet: it is seen on the map, and is not in it. */

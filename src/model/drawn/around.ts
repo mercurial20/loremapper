@@ -16,6 +16,8 @@ export const isAgain = (id: string) => id.endsWith(AGAIN);
 
 /** A point's east as the sheet has it: 0 … w. */
 export const onSheet = (d: Pick<DrawnDoc, 'kind' | 'w'>, x: number): number => (d.kind === 'planet' ? ((x % d.w) + d.w) % d.w : x);
+/** Whether a map's sheet is shown going on round and round: a planet's, unless it is asked to be shown once (see DrawnView.repeat). */
+export const goesRound = (d: Pick<DrawnDoc, 'kind' | 'view'>): boolean => d.kind === 'planet' && d.view.repeat !== false;
 /** The same point of the planet, told where it is nearest to another. */
 export const nearestTurn = (d: Pick<DrawnDoc, 'kind' | 'w'>, x: number, to: number): number => (d.kind === 'planet' ? x + d.w * Math.round((to - x) / d.w) : x);
 

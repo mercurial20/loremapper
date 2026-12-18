@@ -895,4 +895,6 @@ export const RU: Record<string, string> = {
   'A fence does not cross a road: set a gate on the road and lay the fence up to it.': 'Забор не пересекает дорогу: поставьте на дороге калитку и ведите забор до неё.',
   'A fence does not stand in water.': 'Забор не ставится в воде.',
   Fence: 'Забор',
+  'Repeat sideways': 'Повтор по бокам',
+  'Only changes how the planet is shown: it stays round and continuous': 'Меняет только отображение: планета остаётся круглой и непрерывной',
 };
