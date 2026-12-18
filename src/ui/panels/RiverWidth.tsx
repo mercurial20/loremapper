@@ -1,16 +1,10 @@
 import { useTranslation } from 'react-i18next';
 import { formatLength, KM_PER_MI } from '../../core/units';
-import { N_ } from '../../i18n/mark';
+import { RIVER_SIZES } from '../../model/riverSizes';
 import { useEditor } from '../../store/editorStore';
 import { MeasureField, Select } from '../controls/controls';
 
-const SIZES = [
-  { m: 5, label: N_('Brook') },
-  { m: 30, label: N_('Small river') },
-  { m: 150, label: N_('River') },
-  { m: 600, label: N_('Large river') },
-  { m: 2000, label: N_('Great river') },
-];
+const SIZES = RIVER_SIZES;
 
 /** A river's ground width: presets and exact input in m/km or ft/mi. */
 export function RiverWidth({ value, onChange }: { value: number; onChange: (m: number) => void }) {

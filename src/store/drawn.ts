@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { Region } from '../model/drawn/regions';
-import { sizesFor, type HandSizes } from './drawnSizes';
+import { riverDefault, sizesFor, type HandSizes } from './drawnSizes';
+import { nearestRiverSize } from '../model/riverSizes';
 import type { Building, BuildingShape } from '../model/buildings';
 import { withoutSettled, withPlace } from '../model/drawn/places';
 import { PLAIN_WISH, type Box, type DrawnBiome, type DrawnDoc, type BorderDash, type LabelLook, type PickKind, type PlaceWish, type Plan, type Pt, type RoadRank } from '../model/drawn/types';
@@ -369,7 +370,7 @@ export const useDrawn = create<DrawnState>()((set, get) => ({
     get().setTool(task === 'places' ? 'select' : (DRAWN_TASK_TOOLS[task][0] ?? 'select'));
     set({ task });
   },
-  open: (doc) => set((s) => ({ doc, hand: { ...s.hand, ...sizesFor(doc), riverM: null }, past: [], future: [], before: null, saved: true, pick: null, region: null, line: null, frame: null, measure: null, inside: null, offer: null, asking: null, trial: null, sketch: null, sites: null, anew: null, build: { ...s.build, picked: [], plot: null, ghost: null, net: null } })),
+  open: (doc) => set((s) => ({ doc, hand: { ...s.hand, ...sizesFor(doc), riverM: nearestRiverSize(riverDefault(doc)) }, past: [], future: [], before: null, saved: true, pick: null, region: null, line: null, frame: null, measure: null, inside: null, offer: null, asking: null, trial: null, sketch: null, sites: null, anew: null, build: { ...s.build, picked: [], plot: null, ghost: null, net: null } })),
   apply: (label, f, key) => {
     const { doc, past } = get();
     if (!doc) return;

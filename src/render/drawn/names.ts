@@ -1,4 +1,5 @@
-import type { DrawnDoc, DrawnLabel, DrawnPlace, LabelLook } from '../../model/drawn/types';
+import { wayOf } from '../../model/drawn/lines';
+import type { DrawnDoc, DrawnLabel, DrawnPlace, LabelLook, Pt } from '../../model/drawn/types';
 import { FONT_STACK } from '../fonts';
 import { pick, type Art } from './art';
 import { coreBox, markOf, signShare } from './mass';
@@ -241,4 +242,107 @@ export function paintNames(o: Over, doc: DrawnDoc, art: Art, style: DrawnStyle, 
     ctx.fillText(n.p.name, n.x, n.y);
   }
   ctx.globalAlpha = 1;
+  lineNames(o, doc, style, taken);
+}
+
+/** A way laid again at even steps and smoothed `times` over, so that letters set along it stand evenly. */
+function smoothed(pts: Pt[], step: number, times: number): Pt[] {
+  let out: Pt[] = [pts[0]];
+  let left = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const [a, b] = [pts[i - 1], pts[i]];
+    const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    for (let t = step - left; t < d; t += step) out.push([a[0] + ((b[0] - a[0]) * t) / d, a[1] + ((b[1] - a[1]) * t) / d]);
+    left = (left + d) % step;
+  }
+  out.push(pts[pts.length - 1]);
+  for (let k = 0; k < times; k++) out = out.map((p, i) => (i === 0 || i === out.length - 1 ? p : [(out[i - 1][0] + 2 * p[0] + out[i + 1][0]) / 4, (out[i - 1][1] + 2 * p[1] + out[i + 1][1]) / 4]));
+  return out;
+}
+
+/** How a line's name is written: a river's as the water's names are, a road's as a place's, a border's as a land's; css pixels. */
+const LINE_NAME: Record<'river' | 'road' | 'route' | 'border', { look: LabelLook; px: number }> = {
+  river: { look: 'water', px: 13 },
+  road: { look: 'place', px: 11 },
+  route: { look: 'place', px: 11 },
+  border: { look: 'land', px: 10 },
+};
+
+/**
+ * The names of rivers, roads and borders, written along them as a world's map writes them
+ * (model/names.ts): where its owner put it along the line (`nameAt`, the middle at first), upright,
+ * as large on the screen at any scale, and not where a name already stands or the line is too short for it.
+ */
+function lineNames(o: Over, doc: DrawnDoc, style: DrawnStyle, taken: [number, number, number, number][]) {
+  const { ctx, u, mpp } = o;
+  const win = { x0: o.x0, y0: o.y0, x1: o.x0 + o.w * mpp, y1: o.y0 + o.h * mpp };
+  for (const l of Object.values(doc.lines)) {
+    if (!l.name?.trim() || l.hidden || l.showName === false || l.place || l.kind === 'slope') continue;
+    if (!(l.kind === 'river' ? doc.view.rivers : l.kind === 'border' ? doc.view.borders : doc.view.roads)) continue;
+    const runs = wayOf(l, win, 3 * mpp * u, true);
+    if (!runs?.length) continue;
+    const how = LINE_NAME[l.kind];
+    const px = how.px * u;
+    // (the letters follow the line's way, not each of its windings)
+    const pts = smoothed(runs[0].pts.map(([x, y]) => [(x - o.x0) / mpp, (y - o.y0) / mpp] as Pt), px / 2, 30);
+    const at = [0];
+    for (let i = 1; i < pts.length; i++) at.push(at[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    const total = at[at.length - 1];
+    const { chars, width } = letters(ctx, l.name, how.look, 0.06);
+    const long = width * px;
+    if (long > total * 0.9) continue;
+    /** The point and the way of the line so far along it. */
+    const along = (d: number): [number, number, number] => {
+      let i = 1;
+      while (i < at.length - 1 && at[i] < d) i++;
+      const f = (d - at[i - 1]) / (at[i] - at[i - 1] || 1);
+      const [a, b] = [pts[i - 1], pts[i]];
+      return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, Math.atan2(b[1] - a[1], b[0] - a[0])];
+    };
+    // (where its owner put it; left where it was put, elsewhere along it when another name stands there)
+    const tries = l.nameAt !== undefined ? [l.nameAt] : [0.5, 0.35, 0.65, 0.2, 0.8];
+    let mid = -1;
+    let back = false;
+    for (const f of tries) {
+      const m = Math.max(long / 2, Math.min(total - long / 2, f * total));
+      const [cx, cy] = along(m);
+      if (cx < -long || cy < -long || cx > o.w + long || cy > o.h + long) continue;
+      // (written from left to right: the way the line runs there, or the other)
+      const [x0, y0] = along(m - long / 2);
+      const [x1, y1] = along(m + long / 2);
+      const box: [number, number, number, number] = [Math.min(x0, x1) - px / 2, Math.min(y0, y1) - px * 1.6, Math.max(x0, x1) + px / 2, Math.max(y0, y1) + px * 1.6];
+      if (taken.some((t) => t[0] < box[2] && t[2] > box[0] && t[1] < box[3] && t[3] > box[1])) continue;
+      taken.push(box);
+      mid = m;
+      back = x1 < x0;
+      break;
+    }
+    if (mid < 0) continue;
+    const s = style.label[how.look];
+    ctx.font = LOOKS[how.look].font(px);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    // (a river's name lies beside its water, not on it)
+    const lift = Math.max(px * 0.8, l.width / mpp / 2 + px * 0.65);
+    const each = (f: (c: string) => void) => {
+      for (const q of chars) {
+        if (q.c === ' ') continue;
+        const [x, y, a] = along(mid + (back ? -q.at : q.at) * px);
+        const turn = back ? a + Math.PI : a;
+        ctx.save();
+        ctx.translate(x + Math.sin(turn) * lift, y - Math.cos(turn) * lift);
+        ctx.rotate(turn);
+        f(q.c);
+        ctx.restore();
+      }
+    };
+    ctx.globalAlpha = 0.85;
+    ctx.strokeStyle = s.halo;
+    ctx.lineWidth = 3 * u;
+    each((c) => ctx.strokeText(c, 0, 0));
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = l.kind === 'border' ? (l.color ?? s.color) : s.color;
+    each((c) => ctx.fillText(c, 0, 0));
+  }
 }

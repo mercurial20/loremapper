@@ -18,6 +18,7 @@ import { BuildOptions } from './BuildPanel';
 import { FogOptions } from './FogOptions';
 import { ArtGrid, FileButton, Part } from './common';
 import { PlaceList } from './Places';
+import { RiverWidth } from '../panels/RiverWidth';
 import { PutAway, RealmList } from './Realms';
 import { ART_NAMES, REALM_COLORS, useArtName, useDashes, useLooks } from './words';
 import { showPlayers } from '../../editor/drawn/fog';
@@ -359,14 +360,10 @@ function Options({ tool }: { tool: DrawnTool }) {
   if (tool === 'river')
     return (
       <>
-        <Slider label={say('Width at the mouth')} value={hand.riverM ?? river} min={1} max={Math.max(20, river * 12)} log format={(v) => (hand.riverM === null ? say('{width}, by default', { width: formatLength(v / 1000, units) }) : formatLength(v / 1000, units))} onChange={(riverM) => setHand({ riverM })} hint={say('The same at any zoom. From afar a river is never drawn thinner than a line.')} />
-        {hand.riverM !== null && (
-          <button className="btn small" onClick={() => setHand({ riverM: null })}>
-            {say('The usual width')}
-          </button>
-        )}
+        <RiverWidth value={hand.riverM ?? river} onChange={(riverM) => setHand({ riverM })} />
+        <Hint>{t('New rivers are this wide on the map, whatever the zoom; one joining another river starts narrower than it. Change a river’s width after in its panel.')}</Hint>
         <Slider label={say('Winding')} value={hand.riverWind} min={0} max={1.5} step={0.05} format={pct} onChange={(riverWind) => setHand({ riverWind })} />
-        <Toggle label={say('As broad all along')} checked={hand.riverEven} onChange={(riverEven) => setHand({ riverEven })} hint={say('Off: thin at its source and broad at its mouth')} />
+        <Toggle label={t('Taper from source to mouth')} checked={!hand.riverEven} onChange={(v) => setHand({ riverEven: !v })} />
       </>
     );
   if (tool === 'biome')

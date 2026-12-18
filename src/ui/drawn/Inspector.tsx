@@ -27,6 +27,7 @@ import { PickedHouses, PickedPlot } from './BuildPanel';
 import { ArtGrid, FileButton } from './common';
 import { CROSSINGKIND, RESOURCE, ROADUSE, ROLE } from './societyWords';
 import { useBuiltWords, useKindWord } from './Places';
+import { RiverWidth } from '../panels/RiverWidth';
 import { REALM_COLORS, useArtName, useDashes, useLooks, useThingName } from './words';
 
 /** What is picked on the map, over the map's right side. Sliders show at once and make one step when let go. */
@@ -64,6 +65,7 @@ function StampForm({ v }: { v: Stamp }) {
 
 function LineForm({ v }: { v: DrawnLine }) {
   const say = useSay();
+  const { t } = useTranslation();
   const units = useEditor((s) => s.units);
   const len = alongOf(v)(1) / 1000;
   const dashes = useDashes();
@@ -83,8 +85,14 @@ function LineForm({ v }: { v: DrawnLine }) {
         </>
       ) : (
         <div onBlur={commit} onKeyDown={writtenOut}>
-          <TextField label={say('Name')} value={v.name ?? ''} onChange={(name) => liveThing('line', v.id, { name })} />
+          <TextField label={t('Name')} value={v.name ?? ''} placeholder={v.kind === 'river' ? t('e.g. River Ael') : v.kind === 'border' ? t('e.g. The Northern March') : t('e.g. King’s Road')} onChange={(name) => liveThing('line', v.id, { name })} />
         </div>
+      )}
+      {!!v.name?.trim() && v.kind !== 'slope' && (
+        <>
+          <Toggle label={t('Show name on map')} checked={v.showName ?? true} onChange={(showName) => changeThing('line', v.id, { showName })} />
+          {(v.showName ?? true) && <Slider label={t('Name along it')} value={v.nameAt ?? 0.5} min={0.05} max={0.95} step={0.01} format={(x) => `${Math.round(x * 100)}%`} onChange={(nameAt) => liveThing('line', v.id, { nameAt })} />}
+        </>
       )}
       <p className="hint">
         {say('Length {len}', { len: formatLength(len, units) })}
@@ -102,7 +110,8 @@ function LineForm({ v }: { v: DrawnLine }) {
           onChange={(rank) => changeThing('line', v.id, { rank })}
         />
       )}
-      {(v.kind === 'river' || v.kind === 'road') && <Slider label={v.kind === 'river' ? say('Width at the mouth') : say('Width')} value={v.width} min={1} max={v.kind === 'river' ? 60000 : 60} log format={(x) => formatLength(x / 1000, units)} onChange={(width) => liveThing('line', v.id, { width })} />}
+      {v.kind === 'river' && <RiverWidth value={v.width} onChange={(width) => changeThing('line', v.id, { width })} />}
+      {v.kind === 'road' && <Slider label={say('Width')} value={v.width} min={1} max={60} log format={(x) => formatLength(x / 1000, units)} onChange={(width) => liveThing('line', v.id, { width })} />}
       <Slider label={say('Winding')} value={v.wind} min={0} max={1.5} step={0.05} format={(x) => `${Math.round(x * 100)}%`} onChange={(wind) => liveThing('line', v.id, { wind })} />
       {v.kind === 'slope' && (
         <>
@@ -113,7 +122,7 @@ function LineForm({ v }: { v: DrawnLine }) {
           </button>
         </>
       )}
-      {v.kind === 'river' && <Toggle label={say('As broad all along')} checked={!!v.even} onChange={(even) => changeThing('line', v.id, { even })} />}
+      {v.kind === 'river' && <Toggle label={t('Taper from source to mouth')} checked={!v.even} onChange={(taper) => changeThing('line', v.id, { even: !taper })} />}
       {v.kind === 'river' && (
         <button className="btn small" onClick={() => changeThing('line', v.id, { pts: [...v.pts].reverse() })}>
           <RefreshCw size={13} /> {say('Let it flow the other way')}

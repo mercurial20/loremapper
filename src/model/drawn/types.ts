@@ -129,6 +129,9 @@ export interface DrawnLine extends Kept {
   /** How much it winds between its points as one comes near, 0 … 1. */
   wind: number;
   name?: string;
+  /** Its name is written along it on the map (none: it is, when it has one), so far along it, 0 … 1 (none: in the middle). */
+  showName?: boolean;
+  nameAt?: number;
   /** A slope: the ground drops away on the left too, less far: a ridge, a rampart, a crater's rim. */
   both?: boolean;
   /** It goes straight from point to point, with a corner at each: a street laid by guides. */
