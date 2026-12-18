@@ -7,7 +7,7 @@ import { say } from '../../i18n/drawn';
 import { NO_FOG } from '../../model/drawn/fog';
 import { landformOf, withLandforms } from '../../model/drawn/landforms';
 import { isLocked } from '../../model/drawn/layers';
-import type { DrawnDoc, DrawnLabel, DrawnLayer, Pt, Stamp } from '../../model/drawn/types';
+import type { DrawnDoc, DrawnLabel, DrawnLayer, DrawnLine, Pt, Stamp } from '../../model/drawn/types';
 import { useDrawn, type DrawnTool } from '../../store/drawn';
 import { sizeLimits, sizeNow, type HandSize } from '../../store/drawnSizes';
 import { border, river, road, route, slope } from './lineTool';
@@ -88,18 +88,41 @@ const fog = brush(() => say('Fog of war'), (d, id, pts, r, a) => {
   };
 });
 
+/** What the Eraser takes, as a world's does (tools/brushTool.ts): painted biomes, drawings, the points of rivers, of roads and borders, and names; nothing locked or hidden, nor on a locked layer, nor a settlement's streets. */
 const erase = brush(() => say('Eraser'), (d, id, pts, r, a) => {
   const { hand } = S();
   let out = d;
   if (hand.eraseBiomes && !isLocked(d, 'biomes') && d.cover.length) out = { ...out, cover: last(d.cover, { id, biome: null, r, pts, density: 1 }) };
+  const [px, py] = pts[pts.length - 2] ?? [a.x, a.y];
+  const way = between({ ...a, x: px, y: py }, a, r * 0.5);
+  const under = (x: number, y: number) => way.some((q) => Math.hypot(x - q.x, y - q.y) < r);
   if (hand.eraseStamps) {
-    const [px, py] = pts[pts.length - 2] ?? [a.x, a.y];
-    const way = between({ ...a, x: px, y: py }, a, r * 0.5);
-    const gone = Object.values(d.stamps).filter((s) => !s.locked && way.some((q) => Math.hypot(s.x - q.x, s.y - s.size * 0.25 - q.y) < r));
+    const gone = Object.values(d.stamps).filter((s) => !s.locked && under(s.x, s.y - s.size * 0.25));
     if (gone.length) {
       const stamps = { ...d.stamps };
       for (const s of gone) delete stamps[s.id];
       out = { ...out, stamps };
+    }
+  }
+  // (rivers by one switch, roads, routes and borders by another; the points under the brush go, and a line left with fewer than two goes with them)
+  const ofLines = (l: DrawnLine) =>
+    !l.locked && !l.hidden && !l.place && (l.kind === 'river' ? hand.eraseRivers && !isLocked(d, 'rivers') : (l.kind === 'road' || l.kind === 'route' ? !isLocked(d, 'roads') : l.kind === 'border') && hand.eraseRoads);
+  const touched = Object.values(out.lines).filter((l) => ofLines(l) && l.pts.some(([x, y]) => under(x, y)));
+  if (touched.length) {
+    const lines = { ...out.lines };
+    for (const l of touched) {
+      const keep = l.pts.filter(([x, y]) => !under(x, y));
+      if (keep.length < 2) delete lines[l.id];
+      else lines[l.id] = { ...l, pts: keep };
+    }
+    out = { ...out, lines };
+  }
+  if (hand.eraseLabels) {
+    const gone = Object.values(out.labels).filter((l) => !l.locked && !l.hidden && under(l.x, l.y));
+    if (gone.length) {
+      const labels = { ...out.labels };
+      for (const l of gone) delete labels[l.id];
+      out = { ...out, labels };
     }
   }
   return out;

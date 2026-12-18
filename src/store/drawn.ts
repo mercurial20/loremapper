@@ -79,6 +79,10 @@ export interface Hand extends HandSizes {
   fogSoft: number;
   eraseBiomes: boolean;
   eraseStamps: boolean;
+  /** The Eraser takes the points of rivers; of roads, routes and borders; names. */
+  eraseRivers: boolean;
+  eraseRoads: boolean;
+  eraseLabels: boolean;
   look: LabelLook;
   /** The side of the next place, metres. */
   placeM: number;
@@ -297,6 +301,9 @@ export const useDrawn = create<DrawnState>()((set, get) => ({
     fogSoft: 0.6,
     eraseBiomes: true,
     eraseStamps: true,
+    eraseRivers: false,
+    eraseRoads: false,
+    eraseLabels: false,
     look: 'land',
     placeM: 1000,
   },

@@ -14,7 +14,7 @@ import { togglePanel, useEditor } from '../../store/editorStore';
 import { APP_VERSION } from '../../version';
 import { ANNOUNCEMENT, ANNOUNCEMENT_KEY, NEWS_KEY, NEWS_SINCE } from '../../announcement';
 import { track } from '../../analytics';
-import { getSetting } from '../../persistence/db';
+import { getSetting, setSetting } from '../../persistence/db';
 import { resizeHand, toolNow } from '../../tools/drawn/tools';
 import '../../styles/drawn.css';
 import { ErrorBoundary } from '../ErrorBoundary';
@@ -294,7 +294,12 @@ if (import.meta.env.DEV) Object.assign(window, { drawn: { session, useDrawn } })
 function useNews() {
   useEffect(() => {
     void (async () => {
-      if ((await getSetting<string | null>(ANNOUNCEMENT_KEY, null)) !== ANNOUNCEMENT && !useDrawn.getState().dialog) {
+      const seen = await getSetting<string | null>(ANNOUNCEMENT_KEY, null);
+      // (a first visit, straight to a drawn map: everything is new, there is nothing to announce)
+      if (seen === null) {
+        void setSetting(ANNOUNCEMENT_KEY, ANNOUNCEMENT);
+        void setSetting(NEWS_KEY, NEWS_SINCE);
+      } else if (seen !== ANNOUNCEMENT && !useDrawn.getState().dialog) {
         useDrawn.getState().set({ dialog: 'whatsNew' });
         track('whats_new', { action: 'shown' });
       } else if ((await getSetting<string | null>(NEWS_KEY, null)) !== NEWS_SINCE) useEditor.getState().set({ newsUnseen: true });

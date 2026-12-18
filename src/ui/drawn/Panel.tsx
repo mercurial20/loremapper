@@ -452,9 +452,14 @@ function Options({ tool }: { tool: DrawnTool }) {
   if (tool === 'erase')
     return (
       <>
+        <div className="checks">
+          <Toggle label={t('Painted biomes')} checked={hand.eraseBiomes} onChange={(eraseBiomes) => setHand({ eraseBiomes })} />
+          <Toggle label={t('Objects')} checked={hand.eraseStamps} onChange={(eraseStamps) => setHand({ eraseStamps })} />
+          <Toggle label={t('River points')} checked={hand.eraseRivers} onChange={(eraseRivers) => setHand({ eraseRivers })} />
+          <Toggle label={t('Road & border points')} checked={hand.eraseRoads} onChange={(eraseRoads) => setHand({ eraseRoads })} />
+          <Toggle label={t('Labels')} checked={hand.eraseLabels} onChange={(eraseLabels) => setHand({ eraseLabels })} />
+        </div>
         <BrushSize />
-        <Toggle label={say('Drawings')} checked={hand.eraseStamps} onChange={(eraseStamps) => setHand({ eraseStamps })} />
-        <Toggle label={say('Biomes')} checked={hand.eraseBiomes} onChange={(eraseBiomes) => setHand({ eraseBiomes })} />
       </>
     );
   return null;
