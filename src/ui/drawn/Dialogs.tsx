@@ -20,7 +20,7 @@ import { BiomeDialog } from './BiomeDialog';
 import { Civilization, type Layer } from './Civilization';
 import { scaleOf } from '../../terrain/drawn/scale';
 import { askedOf, firstWish, GenerateDrawn } from './GenerateDrawn';
-import { OFFERED_TOOLS } from './toolDefs';
+import { OFFERED_TOOLS, useWord } from './toolDefs';
 import { usePlaceWords } from './words';
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -134,8 +134,9 @@ function ExportDialog({ onClose }: { onClose: () => void }) {
 
 function Shortcuts({ onClose }: { onClose: () => void }) {
   const say = useSay();
+  const word = useWord();
   const rows: [string, string][] = [
-    ...OFFERED_TOOLS.map((d): [string, string] => [d.key, say(d.name)]),
+    ...OFFERED_TOOLS.map((d): [string, string] => [d.key, word(d.name)]),
     ['[ ]', say('A smaller or larger brush')],
     ['Shift', say('The brush the other way: water for land, rubbing out for a biome')],
     [say('Space'), say('Move the map with any tool')],

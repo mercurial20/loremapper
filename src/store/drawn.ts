@@ -13,30 +13,34 @@ import type { DrawKind, Territory } from '../model/territory';
  * one before is kept, which is all there is to undo.
  */
 
-export type DrawnTool = 'select' | 'pan' | 'erase' | 'measure' | 'land' | 'water' | 'mountains' | 'river' | 'slope' | 'biome' | 'road' | 'route' | 'border' | 'place' | 'build' | 'stamp' | 'label' | 'fog';
-export type DrawnTask = 'land' | 'water' | 'biomes' | 'realms' | 'places' | 'drawings' | 'names' | 'show';
+export type DrawnTool = 'select' | 'pan' | 'erase' | 'measure' | 'land' | 'water' | 'lake' | 'mountains' | 'river' | 'slope' | 'biome' | 'road' | 'route' | 'border' | 'place' | 'build' | 'stamp' | 'label' | 'fog';
+/** The tasks, as a world's map has them (store/tools.ts), that a map of either kind is learnt once. */
+export type DrawnTask = 'world' | 'relief' | 'water' | 'climate' | 'realms' | 'places' | 'names' | 'show';
 export interface Pick {
   kind: PickKind;
   id: string;
 }
 
-/** The tools of each task, the first of them taken up with it. */
+/** The tools of each task, as a world's map has them: the land and the sea where the world raises and lowers its relief, the lake with the rivers, the drawings beside the roads. */
 export const DRAWN_TASK_TOOLS: Record<DrawnTask, DrawnTool[]> = {
+  world: [],
   // (slopes are put by for now: a map that has some keeps them, but no new ones are drawn)
-  land: ['land', 'water', 'mountains'],
-  water: ['river', 'water'],
-  biomes: ['biome'],
-  realms: ['border', 'road', 'route'],
+  relief: ['land', 'water', 'mountains'],
+  water: ['river', 'lake'],
+  climate: ['biome'],
+  realms: ['border', 'road', 'route', 'stamp'],
   places: ['place', 'build', 'road'],
-  drawings: ['stamp'],
   names: ['label'],
   show: ['fog'],
 };
 
+/** Tools at hand in every task (the rail above the tasks). */
+export const DRAWN_UNIVERSAL: DrawnTool[] = ['select', 'pan', 'erase', 'measure'];
+
 export type DrawnDialog = 'maps' | 'new' | 'generate' | 'export' | 'biome' | 'shortcuts' | 'place' | null;
 
-/** Tasks whose first tool is not taken up with them: a click with it would make something at once. */
-const QUIET: DrawnTask[] = ['places', 'realms', 'names'];
+/** The tool last taken up in each task, taken up again when the task is opened. */
+const lastTool: Partial<Record<DrawnTask, DrawnTool>> = {};
 
 /** The settings of the hand. Its sizes are metres of the map, whatever the view (see drawnSizes.ts). */
 export interface Hand extends HandSizes {
@@ -252,7 +256,7 @@ export const useDrawn = create<DrawnState>()((set, get) => ({
   before: null,
   saved: true,
   tool: 'select',
-  task: 'land',
+  task: 'relief',
   panelOpen: true,
   magnet: null,
   over: null,
@@ -337,6 +341,7 @@ export const useDrawn = create<DrawnState>()((set, get) => ({
     if (s.before) s.cancel();
     // (a tool brings its task's panel, unless the open one has it too)
     const task = DRAWN_TASK_TOOLS[s.task].includes(tool) ? s.task : ((Object.keys(DRAWN_TASK_TOOLS) as DrawnTask[]).find((t) => DRAWN_TASK_TOOLS[t].includes(tool)) ?? s.task);
+    if (DRAWN_TASK_TOOLS[task].includes(tool)) lastTool[task] = tool;
     // (what is picked stays so between Select and Build; what was in hand, or only looked at, is put down)
     const builds = tool === 'select' || tool === 'build';
     const build: Builder = { ...s.build, ghost: null, net: null, ...(builds ? {} : { picked: [], plot: null }), ...(tool === 'build' ? {} : { inHand: false, plotInHand: false }) };
@@ -345,10 +350,16 @@ export const useDrawn = create<DrawnState>()((set, get) => ({
   setTask: (task) => {
     const s = get();
     if (task === s.task) return set({ panelOpen: !s.panelOpen });
+    // (as on a world's map: the tool last in hand there; one at hand everywhere, or of both tasks, stays; places are looked at with Select, a click with the place tool makes one)
     set({ task, panelOpen: true });
-    const first = DRAWN_TASK_TOOLS[task][0];
-    if (first && !QUIET.includes(task)) get().setTool(first);
-    else get().setTool('select');
+    const last = lastTool[task];
+    if (last) return get().setTool(last);
+    if (DRAWN_UNIVERSAL.includes(s.tool)) return;
+    if (DRAWN_TASK_TOOLS[task].includes(s.tool)) {
+      lastTool[task] = s.tool;
+      return;
+    }
+    get().setTool(task === 'places' ? 'select' : (DRAWN_TASK_TOOLS[task][0] ?? 'select'));
     set({ task });
   },
   open: (doc) => set((s) => ({ doc, hand: { ...s.hand, ...sizesFor(doc), riverM: null }, past: [], future: [], before: null, saved: true, pick: null, region: null, line: null, frame: null, measure: null, inside: null, offer: null, asking: null, trial: null, sketch: null, sites: null, anew: null, build: { ...s.build, picked: [], plot: null, ghost: null, net: null } })),

@@ -170,6 +170,8 @@ const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRigh
 /** The keys that turn what is picked or in hand, and by how many degrees; with Shift. The same as a world's map has. */
 const TURNS: Record<string, [number, number]> = { Comma: [-15, -5], Period: [15, 5], KeyR: [90, -90] };
 
+const turnBy = (e: KeyboardEvent) => (TURNS[e.code][e.shiftKey ? 1 : 0] * Math.PI) / 180;
+
 /** The keys, told by their place on the keyboard, so they are the same whatever letters it types. */
 function useKeys() {
   useEffect(() => {
@@ -234,10 +236,8 @@ function useKeys() {
         const [x, y] = ARROWS[e.code];
         const m = e.shiftKey ? 10 : 1;
         if (!nudge(x * m, y * m) && !nudgePicked(x * m * s.mpp, y * m * s.mpp)) st?.pan(-x * 80, -y * 80);
-      } else if (TURNS[e.code]) {
-        const by = (TURNS[e.code][e.shiftKey ? 1 : 0] * Math.PI) / 180;
-        if (builds) turnInHand(by);
-        else if (!turnPicked(by)) return;
+      } else if (TURNS[e.code] && (builds ? (turnInHand(turnBy(e)), true) : turnPicked(turnBy(e)))) {
+        // (R turned what is picked or in hand; with nothing to turn it takes up its tool, as on a world's map)
       } else if (s.tool === 'biome' && /^Digit[1-8]$/.test(e.code)) s.setHand({ biome: BIOME_PACK[Number(e.code[5]) - 1].id });
       else if (e.key === '?') s.set({ dialog: 'shortcuts' });
       else if (e.code === 'Backslash') s.set({ panelOpen: !s.panelOpen });

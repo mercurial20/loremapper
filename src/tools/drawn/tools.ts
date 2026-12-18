@@ -301,7 +301,7 @@ const measure: Tool = {
   },
 };
 
-export const DRAWN_TOOLS: Record<DrawnTool, Tool> = { select, pan, erase, measure, land: ground('land'), water: ground('water'), mountains, slope, river, biome, road, route, border, place, build, stamp, label, fog };
+export const DRAWN_TOOLS: Record<DrawnTool, Tool> = { select, pan, erase, measure, land: ground('land'), water: ground('water'), lake: ground('water'), mountains, slope, river, biome, road, route, border, place, build, stamp, label, fog };
 
 const SIZED: Partial<Record<DrawnTool, HandSize>> = { land: 'brushM', water: 'brushM', biome: 'brushM', fog: 'brushM', erase: 'brushM', mountains: 'brushM', stamp: 'stampM', label: 'labelM', slope: 'slopeM' };
 /** Makes the hand `k` times as large, as far as the view allows. False: the tool has no size. */

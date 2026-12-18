@@ -626,7 +626,7 @@ export class Stage {
     if (this.pointer && !s.frame) {
       const { tool, hand } = s;
       const [x, y] = this.pointer;
-      const ring = tool === 'land' || tool === 'water' || tool === 'biome' || tool === 'fog' || tool === 'erase' || tool === 'mountains' ? sizeNow(s, 'brushM') / this.cam.mpp : 0;
+      const ring = tool === 'land' || tool === 'water' || tool === 'lake' || tool === 'biome' || tool === 'fog' || tool === 'erase' || tool === 'mountains' ? sizeNow(s, 'brushM') / this.cam.mpp : 0;
       if (ring) {
         ctx.beginPath();
         ctx.arc(x, y, ring, 0, Math.PI * 2);

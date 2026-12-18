@@ -1,6 +1,7 @@
 import { track } from '../../analytics';
 import { useState } from 'react';
-import { Download, ImagePlus, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { Download, ImagePlus, Pencil, Plus, Search, Trash2, WandSparkles, X } from 'lucide-react';
 import { removeBiome } from '../../editor/drawn/edit';
 import { isLandform } from '../../model/drawn/landforms';
 import { session } from '../../editor/drawn/session';
@@ -20,12 +21,15 @@ import { ArtGrid, FileButton, Part } from './common';
 import { PlaceList, PlaceOptions } from './Places';
 import { PutAway, RealmList } from './Realms';
 import { ART_NAMES, REALM_COLORS, useArtName, useDashes, useLooks } from './words';
-import { TASK_DEFS, TOOL_DEFS, UNIVERSAL } from './toolDefs';
+import { LandsList } from './LandsList';
+import { TASK_DEFS, TOOL_DEFS, UNIVERSAL, useWord } from './toolDefs';
 
 /** The left side: the rail of tools and tasks, and the open task's panel. */
 
 export function Rail() {
   const say = useSay();
+  const { t } = useTranslation();
+  const word = useWord();
   const { tool, task, panelOpen, setTool, setTask } = useDrawn();
   return (
     <nav className="toolbar task-rail" aria-label={say('Tools')}>
@@ -33,12 +37,12 @@ export function Rail() {
         {UNIVERSAL.map((id) => {
           const d = TOOL_DEFS[id];
           return (
-            <button key={id} className={'tool-btn' + (tool === id ? ' active' : '')} onClick={() => setTool(id)} aria-label={say(d.name)}>
-              <d.icon size={20} />
+            <button key={id} className={'tool-btn' + (tool === id ? ' active' : '')} onClick={() => setTool(id)} aria-label={word(d.name)} data-tool={id}>
+              <d.icon width={20} height={20} size={20} />
               <span className="tool-tip">
-                <b>{say(d.name)}</b>
+                <b>{word(d.name)}</b>
                 <kbd>{d.key}</kbd>
-                <small>{say(d.help)}</small>
+                <small>{word(d.help)}</small>
               </span>
             </button>
           );
@@ -46,9 +50,16 @@ export function Rail() {
       </div>
       <div className="tool-group tasks">
         {TASK_DEFS.map((d) => (
-          <button key={d.id} className={'task-btn' + (task === d.id ? ' active' : '') + (task === d.id && !panelOpen ? ' folded' : '')} onClick={() => setTask(d.id)} aria-pressed={task === d.id} title={`${say(d.name)}\n${say(d.help)}`}>
-            <d.icon size={19} />
-            <span>{say(d.name)}</span>
+          <button
+            key={d.id}
+            className={'task-btn' + (task === d.id ? ' active' : '') + (task === d.id && !panelOpen ? ' folded' : '')}
+            onClick={() => setTask(d.id)}
+            aria-pressed={task === d.id}
+            data-task={d.id}
+            title={`${word(d.name)}\n${word(d.help)}${task === d.id && panelOpen ? '\n' + t('Click again to fold the panel away') : ''}`}
+          >
+            <d.icon width={19} height={19} size={19} />
+            <span>{word(d.name)}</span>
           </button>
         ))}
       </div>
@@ -228,18 +239,13 @@ function DrawingsLibrary() {
 function Display() {
   const say = useSay();
   const doc = useDrawn((s) => s.doc)!;
-  const { apply, live, commit, set, notify } = useDrawn.getState();
+  const { apply, live, commit, set } = useDrawn.getState();
   const view = (p: Partial<typeof doc.view>) => apply(say('Display'), (d) => ({ ...d, view: { ...d.view, ...p } }));
   const marks: { value: PlaceMark; label: string }[] = [
     { value: 'symbol', label: say('A sign, then the town itself') },
     { value: 'drawing', label: say('A drawing, then the town itself') },
     { value: 'off', label: say('Their own shape only') },
   ];
-  const lay = doc.underlay;
-  const under = (p: Partial<NonNullable<typeof lay>>, at = true) => {
-    live((d) => (d.underlay ? { ...d, underlay: { ...d.underlay, ...p } } : d));
-    if (at) commit(say('Picture to trace from'));
-  };
   return (
     <>
       <Part title={say('Style')}>
@@ -275,38 +281,65 @@ function Display() {
         </div>
       </Part>
       <PutAway />
-      <Part title={say('Picture to trace from')}>
-        {lay ? (
-          <>
-            <Toggle label={say('Shown')} checked={lay.visible} onChange={(visible) => under({ visible })} />
-            <div onPointerUp={() => commit(say('Picture to trace from'))}>
-              <Slider label={say('Opacity')} value={lay.opacity} min={0.05} max={1} format={pct} onChange={(opacity) => under({ opacity }, false)} />
-            </div>
-            <Toggle label={say('In exported pictures')} checked={lay.inExport} onChange={(inExport) => under({ inExport })} />
-            <div className="btn-row">
-              <button className="btn small" onClick={() => under({ x: 0, y: 0, w: doc.w, h: doc.h })}>
-                {say('Stretch over the map')}
-              </button>
-              <button className="btn small danger" onClick={() => apply(say('Picture to trace from'), (d) => ({ ...d, underlay: null }))}>
-                <Trash2 size={13} /> {say('Remove')}
-              </button>
-            </div>
-          </>
-        ) : (
-          <>
-            <Hint>{say('A sketch, a scan or another map laid over this one half seen through, to draw by.')}</Hint>
-            <FileButton accept="image/png,image/jpeg,image/webp" onFile={(f) => void session.setUnderlay(f, f.name).catch((e) => notify(String(e), 'error'))}>
-              <ImagePlus size={13} /> {say('Choose a picture')}
-            </FileButton>
-          </>
-        )}
-      </Part>
       <Part title={say('Export')}>
         <button className="btn small" onClick={() => set({ dialog: 'export' })}>
           <Download size={13} /> {say('Export…')}
         </button>
       </Part>
     </>
+  );
+}
+
+/** A picture laid under the map to trace from: in the World task, as a world's map has it. */
+function Tracing() {
+  const say = useSay();
+  const doc = useDrawn((s) => s.doc)!;
+  const { apply, live, commit, notify } = useDrawn.getState();
+  const lay = doc.underlay;
+  const under = (p: Partial<NonNullable<typeof lay>>, at = true) => {
+    live((d) => (d.underlay ? { ...d, underlay: { ...d.underlay, ...p } } : d));
+    if (at) commit(say('Picture to trace from'));
+  };
+  return (
+    <Part title={say('Picture to trace from')}>
+      {lay ? (
+        <>
+          <Toggle label={say('Shown')} checked={lay.visible} onChange={(visible) => under({ visible })} />
+          <div onPointerUp={() => commit(say('Picture to trace from'))}>
+            <Slider label={say('Opacity')} value={lay.opacity} min={0.05} max={1} format={pct} onChange={(opacity) => under({ opacity }, false)} />
+          </div>
+          <Toggle label={say('In exported pictures')} checked={lay.inExport} onChange={(inExport) => under({ inExport })} />
+          <div className="btn-row">
+            <button className="btn small" onClick={() => under({ x: 0, y: 0, w: doc.w, h: doc.h })}>
+              {say('Stretch over the map')}
+            </button>
+            <button className="btn small danger" onClick={() => apply(say('Picture to trace from'), (d) => ({ ...d, underlay: null }))}>
+              <Trash2 size={13} /> {say('Remove')}
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <Hint>{say('A sketch, a scan or another map laid over this one half seen through, to draw by.')}</Hint>
+          <FileButton accept="image/png,image/jpeg,image/webp" onFile={(f) => void session.setUnderlay(f, f.name).catch((e) => notify(String(e), 'error'))}>
+            <ImagePlus size={13} /> {say('Choose a picture')}
+          </FileButton>
+        </>
+      )}
+    </Part>
+  );
+}
+
+/** What is done to the map as a whole: the head of the World task, above all else in it. */
+function WorldActions() {
+  const { t } = useTranslation();
+  const set = useDrawn((s) => s.set);
+  return (
+    <div className="task-actions">
+      <button className="btn primary" onClick={() => set({ dialog: 'generate' })}>
+        <WandSparkles size={15} /> {t('Generate world')}…
+      </button>
+    </div>
   );
 }
 
@@ -438,37 +471,46 @@ function Options({ tool }: { tool: DrawnTool }) {
 }
 
 export function Panel() {
-  const say = useSay();
+  const { t } = useTranslation();
+  const word = useWord();
   const { task, tool, setTool, inside } = useDrawn();
   const tools = DRAWN_TASK_TOOLS[task];
   const def = TASK_DEFS.find((d) => d.id === task)!;
-  const shown = tools.includes(tool) || tool === 'erase';
+  // the settings of the tool in hand: one of this task's, or one at hand everywhere (Select and Pan have nothing to set)
+  const own = (tools.includes(tool) || UNIVERSAL.includes(tool)) && tool !== 'select' && tool !== 'pan';
   return (
-    <aside className="task-panel" aria-label={say(def.name)}>
+    <aside className="task-panel" aria-label={word(def.name)}>
       <header className="task-head">
-        <h2>{say(def.name)}</h2>
+        <h2>{word(def.name)}</h2>
       </header>
       <div className="task-scroll">
+        {task === 'world' && <WorldActions />}
         {tools.length > 0 && (
           <div className="task-tools">
             {tools.map((id) => {
               const d = TOOL_DEFS[id];
               return (
-                <button key={id} className={'task-tool' + (tool === id ? ' active' : '')} onClick={() => setTool(id)} title={`${say(d.name)} (${d.key})\n${say(d.help)}`}>
-                  <d.icon size={18} />
-                  <span>{say(d.name)}</span>
+                <button key={id} className={'task-tool' + (tool === id ? ' active' : '')} onClick={() => setTool(id)} data-tool={id} title={`${word(d.name)} (${d.key})\n${word(d.help)}`}>
+                  <d.icon width={18} height={18} size={18} />
+                  <span>{word(d.name)}</span>
                   <kbd>{d.key}</kbd>
                 </button>
               );
             })}
           </div>
         )}
-        {shown && (
-          <section className="task-part dm-options">
-            <Hint>{say(TOOL_DEFS[tool].help)}</Hint>
+        {own && (
+          <Part title={word(TOOL_DEFS[tool].name)}>
+            <Hint>{word(TOOL_DEFS[tool].help)}</Hint>
             <Options tool={tool} />
-          </section>
+          </Part>
         )}
+        {task === 'world' && (
+          <Part title={t('Lands & seas')}>
+            <LandsList />
+          </Part>
+        )}
+        {task === 'world' && <Tracing />}
         {task === 'places' && inside && tool === 'select' && (
           <section className="task-part dm-options">
             <PlaceOptions />

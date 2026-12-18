@@ -40,7 +40,30 @@ const POINTS = 220;
  */
 function onSphere(doc: DrawnDoc, ring: Pt[]): Pt[] {
   const r = doc.w / (2 * Math.PI);
-  return ring.map(([x, y]) => [x, r * Math.sin(Math.PI / 2 - (y / doc.h) * Math.PI)]);
+  // (the lattice a region is found on reaches a step past the poles: there is no more of the sphere there)
+  return ring.map(([x, y]) => [x, r * Math.sin(Math.PI / 2 - (Math.min(1, Math.max(0, y / doc.h)) * Math.PI))]);
+}
+
+/**
+ * A ring of what goes round a planet, cut to one girth of it: the lattice it was found on is
+ * broader than the sheet, so what lies past the seam is the same ground over again.
+ */
+function once(doc: DrawnDoc, box: Box, ring: Pt[]): Pt[] {
+  if (box.x1 - box.x0 <= doc.w) return ring;
+  return clipX(clipX(ring, box.x0, 1), box.x0 + doc.w, -1);
+}
+
+/** The part of a ring on one side of a line x = at: the side beyond it (`side` 1) or before it (-1). */
+function clipX(ring: Pt[], at: number, side: 1 | -1): Pt[] {
+  const out: Pt[] = [];
+  const inside = (p: Pt) => (p[0] - at) * side >= 0;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % ring.length];
+    if (inside(a)) out.push(a);
+    if (inside(a) !== inside(b)) out.push([at, a[1] + ((b[1] - a[1]) * (at - a[0])) / (b[0] - a[0])]);
+  }
+  return out;
 }
 
 export function regionAt(doc: DrawnDoc, x: number, y: number, step: number): Region | null {
@@ -80,7 +103,7 @@ export function regionAt(doc: DrawnDoc, x: number, y: number, step: number): Reg
     kind: water ? (edge ? 'sea' : 'lake') : edge ? 'land' : 'island',
     at: [x, y],
     box: found.box,
-    area: Math.max(0, rings.reduce((a, r, i) => a + (i ? -1 : 1) * Math.abs(ringArea(round ? onSphere(doc, r) : r)), 0)),
+    area: Math.max(0, rings.reduce((a, r, i) => a + (i ? -1 : 1) * Math.abs(ringArea(round ? onSphere(doc, once(doc, found.box, r)) : r)), 0)),
     rings,
     heart: heartOf(found),
     step: g.step,

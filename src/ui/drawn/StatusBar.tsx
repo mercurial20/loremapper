@@ -14,7 +14,7 @@ import type { DrawnDoc } from '../../model/drawn/types';
 import { landKind, type RegionKind } from '../../terrain/geography';
 import { useDrawn } from '../../store/drawn';
 import { useEditor } from '../../store/editorStore';
-import { TOOL_DEFS } from './toolDefs';
+import { TOOL_DEFS, useWord } from './toolDefs';
 
 /*
  * The bar under a drawn map, told as a world's is: where the pointer is (on a planet its latitude
@@ -73,6 +73,7 @@ function useLandShare(doc: DrawnDoc | null) {
 export function StatusBar() {
   const { t } = useTranslation();
   const say = useSay();
+  const word = useWord();
   const units = useEditor((s) => s.units);
   const { cursor, mpp, doc, tool, measure, line } = useDrawn();
   const here = useMemo(() => (doc && cursor ? hereOf(doc, cursor[0], cursor[1], mpp * 2) : null), [doc, cursor, mpp]);
@@ -93,7 +94,7 @@ export function StatusBar() {
       ) : (
         <span className="sb-item muted">{say('Move over the map to see what is there and where')}</span>
       )}
-      <span className="sb-item">{say(TOOL_DEFS[tool].name)}</span>
+      <span className="sb-item">{word(TOOL_DEFS[tool].name)}</span>
       {way > 0 && <span className="sb-item land">{say('Distance {len}', { len: formatLength(way / 1000, units) })}</span>}
       {line && line.length > 0 && <span className="sb-item muted">{say('Enter or a double click ends the line, Esc drops it, Backspace takes back a point')}</span>}
       <span className="spacer" />
