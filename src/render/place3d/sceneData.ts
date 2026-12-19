@@ -27,6 +27,21 @@ export interface RiverRibbon3D {
   halfWidths: number[];
 }
 
+/** A piece of the world beyond the place: another place with its buildings and plots, or the roads of a square of the map. */
+export interface BeyondUnit {
+  id: string;
+  /** Its middle (metres east and south of the scene's middle) and how far it reaches from it. */
+  x: number;
+  z: number;
+  radiusM: number;
+  buildings: Building[];
+  plots: Plot[];
+  roads: PathFeature[];
+}
+
+/** The side of a square of the map whose roads are built together, metres. */
+const ROAD_SQUARE_M = 8000;
+
 export interface Place3DData {
   area: DetailArea;
   style: StylePreset;
@@ -94,14 +109,16 @@ export interface Place3DData {
   horizonMaxM: number;
   /** Watertight surrounding world terrain & water mesh extending to the planetary/human horizon. */
   surround: SurroundGeometry3D;
-  /** How far from the place's edge its own relief is still told in the ground about it (metres): beyond it the ground is the world's alone. */
-  edgeReachM: number;
   /** What the ground is at any point, in the place or anywhere in the world: what a flight's ground is made of (see flightGround.ts). */
   groundSample: GroundSampler;
   /** The world's own rectangle in the scene's metres (west, north, east, south) on a flat map, which ends at its edges; null on a globe, which goes round. */
   worldRect: [number, number, number, number] | null;
   /** How far a flight may go: west, north, east, south, metres. */
   flightRect: [number, number, number, number];
+  /** What stands beyond the place: the world's other places and the roads between them, each to be built when the camera comes near (see beyond.ts). */
+  beyond: BeyondUnit[];
+  /** How far apart a road's points are laid on the ground, metres (5.5 in the place; wider beyond it, where the ground is the world's and smooth). */
+  roadStepM?: number;
   /** All buildings inside the place (including any nested child areas). */
   buildings: Building[];
   /** All plots inside the place (including any nested child areas). */
@@ -498,6 +515,8 @@ export function extractPlace3D(
   const biomeBuf = new Float32Array(BIOME_CHANNELS);
   const rgbBuf: [number, number, number] = [0, 0, 0];
   const riverReachM = Math.max(12, worldCellM * 0.25);
+  /** How far out the land takes the colour of the place's edge: a few of its own cells, metres. */
+  const edgeTintM = Math.max(20, (widthM / (gridW - 1)) * 2);
   const groundSample: GroundSampler = (x, z, out, at) => {
     if (Math.abs(x) <= halfW && Math.abs(z) <= halfD) {
       const gi = clamp(Math.round(((x + halfW) / widthM) * (gridW - 1)), 0, gridW - 1);
@@ -546,6 +565,20 @@ export function extractPlace3D(
     out[at + 4] = rgbBuf[2] * (1 - k) + channelRgb[2] * k;
     out[at + 5] = info.snow;
     out[at + 6] = info.forest;
+    // Right by the place the land takes the colour of the place's own edge, so that the two meet as one: the place's
+    // ground is coloured from its own finer land, and may have been painted. Only a little way out, or a river
+    // crossing the edge would be drawn out into a streak.
+    const cx = clamp(x, -halfW, halfW);
+    const cz = clamp(z, -halfD, halfD);
+    const dOut = Math.hypot(x - cx, z - cz);
+    if (dOut < edgeTintM * 3) {
+      const gi = clamp(Math.round(((cx + halfW) / widthM) * (gridW - 1)), 0, gridW - 1);
+      const gj = clamp(Math.round(((cz + halfD) / depthM) * (gridH - 1)), 0, gridH - 1);
+      const o = (gj * gridW + gi) * 4;
+      const w = Math.exp(-dOut / edgeTintM) * (1 - dOut / (edgeTintM * 3));
+      for (let c = 0; c < 4; c++) out[at + 2 + c] += (albedoTex[o + c] / 255 - out[at + 2 + c]) * w;
+      out[at + 6] += (biomes[(gj * gridW + gi) * BIOME_CHANNELS + 1] / 255 - out[at + 6]) * w;
+    }
   };
 
   // The world's own rectangle, and how far a flight may go. A flat map ends at its edges; a globe goes round, and a
@@ -595,7 +628,45 @@ export function extractPlace3D(
     }
   }
 
+  // What stands beyond the place: every other place of the world (those within this one are part of it already), and
+  // the roads that go beyond it, by squares of the map. A road that crosses the place's edge is in both: within, it is
+  // drawn with the place; beyond, with its square, cut at the place's edge.
+  const beyond: BeyondUnit[] = [];
+  for (const a of Object.values(doc.areas)) {
+    if (a.id === area.id || inside(geo, a, area)) continue;
+    const theirs = Object.values(buildingsOf(a));
+    const lots = Object.values(plotsOf(a));
+    if (!theirs.length && !lots.length) continue;
+    const [ax, az] = worldTo3D(geo.wrapX(a.x + a.w / 2), a.y + a.h / 2);
+    beyond.push({ id: a.id, x: ax, z: az, radiusM: Math.hypot(a.w * mx, a.h * my) / 2, buildings: theirs, plots: lots, roads: [] });
+  }
+  if (doc.systemLayers.roads.visible) {
+    const squares = new Map<string, BeyondUnit>();
+    for (const p of Object.values(doc.paths)) {
+      if (p.kind !== 'road' || p.hidden || p.points.length < 2) continue;
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const [px, py] of p.points) {
+        const [x, z] = worldTo3D(px, py);
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+        z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+      }
+      if (x0 >= -halfW && x1 <= halfW && z0 >= -halfD && z1 <= halfD) continue;
+      const cx = (x0 + x1) / 2;
+      const cz = (z0 + z1) / 2;
+      const key = `${Math.floor(cx / ROAD_SQUARE_M)}:${Math.floor(cz / ROAD_SQUARE_M)}`;
+      let unit = squares.get(key);
+      if (!unit) {
+        unit = { id: `roads:${key}`, x: (Math.floor(cx / ROAD_SQUARE_M) + 0.5) * ROAD_SQUARE_M, z: (Math.floor(cz / ROAD_SQUARE_M) + 0.5) * ROAD_SQUARE_M, radiusM: ROAD_SQUARE_M * 0.71, buildings: [], plots: [], roads: [] };
+        squares.set(key, unit);
+        beyond.push(unit);
+      }
+      unit.roads.push(p);
+      unit.radiusM = Math.max(unit.radiusM, Math.hypot(Math.max(x1 - unit.x, unit.x - x0), Math.max(z1 - unit.z, unit.z - z0)));
+    }
+  }
+
   return {
+    beyond,
     area,
     style,
     widthM,
@@ -633,7 +704,6 @@ export function extractPlace3D(
     inv2Reff,
     horizonMaxM,
     surround,
-    edgeReachM: blendSpan * 4.5,
     groundSample,
     worldRect,
     flightRect,

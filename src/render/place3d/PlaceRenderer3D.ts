@@ -1,6 +1,7 @@
 import type { Building } from '../../model/buildings';
 import type { Plot } from '../../model/plots';
 import { hexToRgb } from '../styles';
+import { buildBeyond, tendBeyond } from './beyond';
 import { buildBuildings3D, buildBuildings3DList, raycastBuildings3D, STRUCT_STRIDE, type StructureMesh } from './buildings3d';
 import { Camera3D, computeVisibilityRangeM, SUN_PRESETS, type CameraMode, type SunPreset } from './camera3d';
 import { FlightGround, flightIndices, type FlightSheet } from './flightGround';
@@ -29,7 +30,7 @@ import {
   WATER_FS,
   WATER_VS,
 } from './shaders3d';
-import { collar, SURROUND_STRIDE } from './surroundMesh';
+import { SURROUND_STRIDE } from './surroundMesh';
 import { buildTerrainGeometry, buildWaterGeometry } from './terrainMesh';
 import { buildVegetation3D, PROP_INST_STRIDE, PROP_VERT_STRIDE, type PropKind } from './vegetation3d';
 
@@ -158,6 +159,8 @@ export class PlaceRenderer3D {
   /** A flight's ground (made at the first flight), what of it is on the card (a sheet's ground and water, by the sheet's number), and the triangles all its sheets share. */
   private flight: FlightGround | null = null;
   private flightDrawn = new Map<number, { sheet: FlightSheet | null; version: number; ground: Drawable; water: Drawable }>();
+  /** What is built of the world beyond the place (see beyond.ts), by the unit's id. */
+  private beyond = new Map<string, { bytes: number; buildings: Drawable; structures: Drawable; draped: Drawable }>();
   /** How clear the air is now: 1 about the place, FLIGHT_CLARITY in a flight, eased between the two. */
   private clarity = 1;
   private flightIbo: WebGLBuffer | null = null;
@@ -617,10 +620,9 @@ export class PlaceRenderer3D {
     gl.uniform4fv(loc(gl, p, 'uKeepRect'), keep ?? none);
   }
 
-  /** The sheets of a flight's ground to draw this frame, the coarsest first, each on the card as it now is. None: the ground is not ready, or this is no flight. */
+  /** The sheets of the land beyond the place to draw this frame, the coarsest first, each on the card as it now is. None: they are not ready yet. */
   private flightSheets(): FlightSheet[] {
     const cam = this.camera;
-    if (cam.mode !== 'fly') return [];
     const scene = this.scene;
     if (!this.flight) {
       // (no finer than the world's own land can tell; as far as is ever seen)
@@ -670,6 +672,40 @@ export class PlaceRenderer3D {
     return sheets;
   }
 
+  /** A mesh no longer wanted is taken off the card. */
+  private free(d: Drawable) {
+    const gl = this.gl;
+    gl.deleteVertexArray(d.vao);
+    gl.deleteBuffer(d.vbo);
+    gl.deleteBuffer(d.ibo);
+    this.vaos = this.vaos.filter((v) => v !== d.vao);
+    this.buffers = this.buffers.filter((b) => b !== d.vbo && b !== d.ibo);
+  }
+
+  /** The world beyond the place kept about the camera: the nearest unit not built is built (one a frame), the far ones let go when room is wanted. */
+  private tendBeyond() {
+    const units = this.scene.beyond;
+    if (!units.length) return;
+    const eye = this.camera.eye;
+    const { build, drop } = tendBeyond(units, this.beyond, eye[0], eye[2]);
+    for (const id of drop) {
+      const u = this.beyond.get(id)!;
+      this.free(u.buildings);
+      this.free(u.structures);
+      this.free(u.draped);
+      this.beyond.delete(id);
+    }
+    if (build) {
+      const mesh = buildBeyond(this.scene, build);
+      this.beyond.set(build.id, {
+        bytes: mesh.bytes,
+        buildings: this.uploadStructMesh(mesh.buildings, STRUCT_STRIDE),
+        structures: this.uploadStructMesh(mesh.structures, STRUCT_STRIDE),
+        draped: this.uploadStructMesh(mesh.draped, DRAPED_STRIDE),
+      });
+    }
+  }
+
   private render(time: number) {
     const gl = this.gl;
     if (gl.isContextLost()) return;
@@ -684,25 +720,36 @@ export class PlaceRenderer3D {
     const eyeAboveSeaRend = Math.max(0, cam.eye[1] - this.scene.seaY * this.reliefScale);
     const horizonDip = Math.sqrt(4 * eyeAboveSeaRend * this.scene.inv2Reff);
 
+    this.tendBeyond();
+
     // Fit shadow frustum tightly around the camera's focus point for crisp building & tree shadows up close
     // and full diorama coverage when zoomed out.
     const placeRadius = Math.hypot(this.scene.halfW, this.scene.halfD) * 1.06;
     let focusRadius = cam.mode === 'walk' ? Math.min(placeRadius, 260) : Math.min(placeRadius, Math.max(140, cam.dist * 1.15));
     let focus: [number, number, number] = [cam.tx, cam.ty, cam.tz];
     if (cam.mode === 'fly') {
-      // (a flight: the shadows are gathered about the place's ground a little ahead of the camera, wider the higher it flies)
+      // (a flight: the shadows are gathered about the ground a little ahead of the camera, wider the higher it flies;
+      // over the place's own ground while nothing else is built, and wherever the camera is once the world's other places are)
       const ahead = Math.min(cam.heightAboveGround * 1.2, 4000);
-      const fx = Math.min(this.scene.halfW, Math.max(-this.scene.halfW, cam.eye[0] - Math.sin(cam.yaw) * ahead));
-      const fz = Math.min(this.scene.halfD, Math.max(-this.scene.halfD, cam.eye[2] - Math.cos(cam.yaw) * ahead));
+      let fx = cam.eye[0] - Math.sin(cam.yaw) * ahead;
+      let fz = cam.eye[2] - Math.cos(cam.yaw) * ahead;
+      if (!this.beyond.size) {
+        fx = Math.min(this.scene.halfW, Math.max(-this.scene.halfW, fx));
+        fz = Math.min(this.scene.halfD, Math.max(-this.scene.halfD, fz));
+      }
       focus = [fx, this.scene.worldSurfaceAt(fx, fz) * this.reliefScale, fz];
-      focusRadius = Math.min(placeRadius, Math.max(140, cam.heightAboveGround * 1.4));
+      focusRadius = Math.min(Math.max(placeRadius, 3000), Math.max(140, cam.heightAboveGround * 1.4));
     }
     const lightVP = shadowMatrix(sun.dir, focus[0], focus[1], focus[2], focusRadius, SHADOW_SIZE);
 
-    // A flight's ground, if this is a flight and it is ready: then the rings about the place are kept only as a
-    // collar about it, and beyond the collar the land is the flight's sheets.
+    // The land beyond the place: sheets about the camera (see flightGround.ts), in every camera, right up to the
+    // place's edge. Until they are ready (the first moments of the view) it is the rings made with the scene.
     const sheets = this.flightSheets();
-    const ring = sheets.length ? collar(this.scene.surround, this.scene.edgeReachM) : null;
+    const ready = sheets.length > 0;
+    // (the sheets go a little way in under the place's edge, and its water right up to it)
+    const lapM = (this.scene.widthM / (this.scene.gridW - 1)) * 0.5;
+    const underPlace = [this.scene.halfW, this.scene.halfD, -lapM, 0];
+    const toPlace = [this.scene.halfW, this.scene.halfD, 0, 0];
     const keep = this.scene.worldRect;
     const cutFor = (i: number): number[] | null => {
       const finer = sheets[i + 1];
@@ -739,6 +786,10 @@ export class PlaceRenderer3D {
     gl.uniform1f(loc(gl, shStruct, 'uReliefScale'), this.reliefScale);
     this.draw(this.buildings);
     this.draw(this.extras);
+    for (const u of this.beyond.values()) {
+      this.draw(u.buildings);
+      this.draw(u.structures);
+    }
 
     // Instanced trees & rocks into shadow map
     if (this.props.length) {
@@ -800,16 +851,13 @@ export class PlaceRenderer3D {
       const sur = this.programs.surround;
       gl.useProgram(sur.prog);
       this.setCommonLighting(sur, lightVP);
-      this.setCuts(sur, null, null, ring ? keep : null);
-      if (ring) {
-        gl.bindVertexArray(this.surround.vao);
-        gl.drawElements(gl.TRIANGLES, ring.indices, gl.UNSIGNED_INT, 0);
-        // (the sheets lie a little behind the collar where the two overlap, so the collar is what shows there)
+      this.setCuts(sur, null, null, null);
+      if (ready) {
+        // (the sheets lie a little behind the place's ground where they go in under its edge, so the place's is what shows there)
         gl.enable(gl.POLYGON_OFFSET_FILL);
         gl.polygonOffset(1.0, 2.0);
-        const place = [this.scene.halfW, this.scene.halfD, ring.innerOff, ring.innerRound];
         sheets.forEach((sheet, i) => {
-          this.setCuts(sur, cutFor(i), place, keep);
+          this.setCuts(sur, cutFor(i), underPlace, keep);
           this.draw(this.flightDrawn.get(sheet.k)!.ground);
         });
         gl.disable(gl.POLYGON_OFFSET_FILL);
@@ -819,23 +867,36 @@ export class PlaceRenderer3D {
     }
 
     // 2c. Draped Plots & Roads (polygon offset prevents any z-fighting against hillsides)
-    if (this.draped.count > 0) {
+    if (this.draped.count > 0 || this.beyond.size) {
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(-1.5, -2.5);
       const dr = this.programs.draped;
       gl.useProgram(dr.prog);
       this.setCommonLighting(dr, lightVP);
+      this.setCuts(dr, null, null, null);
+      gl.uniform1f(loc(gl, dr, 'uFarLift'), 0);
       this.draw(this.draped);
+      if (this.beyond.size) {
+        // (beyond the place: cut at its edge, where a road is the place's own, and raised a little with distance)
+        const s = this.scene;
+        this.setCuts(dr, [-s.halfW, -s.halfD, s.halfW, s.halfD], null, null);
+        gl.uniform1f(loc(gl, dr, 'uFarLift'), 0.0012);
+        for (const u of this.beyond.values()) this.draw(u.draped);
+      }
       gl.disable(gl.POLYGON_OFFSET_FILL);
     }
 
     // 2d. 3D Buildings, Bridges, Fences, Jetties, Haystacks
-    if (this.buildings.count > 0 || this.extras.count > 0) {
+    if (this.buildings.count > 0 || this.extras.count > 0 || this.beyond.size) {
       const st = this.programs.struct;
       gl.useProgram(st.prog);
       this.setCommonLighting(st, lightVP);
       this.draw(this.buildings);
       this.draw(this.extras);
+      for (const u of this.beyond.values()) {
+        this.draw(u.buildings);
+        this.draw(u.structures);
+      }
     }
 
     // 2e. Instanced Trees, Bushes, Boulders
@@ -852,7 +913,7 @@ export class PlaceRenderer3D {
     }
 
     // 2f. Transparent Animated Water (place sea/lakes/rivers + surrounding sea/lakes to curved horizon)
-    if (this.water.count > 0 || this.surroundWater.count > 0 || ring) {
+    if (this.water.count > 0 || this.surroundWater.count > 0 || ready) {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
@@ -865,15 +926,10 @@ export class PlaceRenderer3D {
       gl.uniform3fv(loc(gl, wt, 'uShallowWater'), this.shallowWater);
       gl.uniform3fv(loc(gl, wt, 'uDeepWater'), this.deepWater);
       gl.uniform1f(loc(gl, wt, 'uTime'), time);
-      this.setCuts(wt, null, null, ring ? keep : null);
-      if (ring) {
-        if (ring.waterIndices > 0) {
-          gl.bindVertexArray(this.surroundWater.vao);
-          gl.drawElements(gl.TRIANGLES, ring.waterIndices, gl.UNSIGNED_INT, 0);
-        }
-        const place = [this.scene.halfW, this.scene.halfD, ring.off, ring.round];
+      this.setCuts(wt, null, null, null);
+      if (ready) {
         sheets.forEach((sheet, i) => {
-          this.setCuts(wt, cutFor(i), place, keep);
+          this.setCuts(wt, cutFor(i), toPlace, keep);
           this.draw(this.flightDrawn.get(sheet.k)!.water);
         });
         this.setCuts(wt, null, null, null);

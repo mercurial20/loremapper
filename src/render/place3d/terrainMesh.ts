@@ -24,7 +24,9 @@ export interface WaterGeometry3D {
 export function buildTerrainGeometry(scene: Place3DData): TerrainGeometry3D {
   const { gridW, gridH, widthM, depthM, halfW, halfD, heights } = scene;
   const vertCount = gridW * gridH;
-  const vertices = new Float32Array(vertCount * 8);
+  // (the ground's own points, and its edge once more, let down: see the skirt below)
+  const edgeCount = 2 * (gridW + gridH);
+  const vertices = new Float32Array((vertCount + edgeCount) * 8);
   const dx = widthM / (gridW - 1);
   const dz = depthM / (gridH - 1);
 
@@ -62,8 +64,24 @@ export function buildTerrainGeometry(scene: Place3DData): TerrainGeometry3D {
     }
   }
 
+  // A skirt: the ground's edge let down, a wall about the place under its ground. The land beyond the place is
+  // drawn by other triangles than the place's own (see flightGround.ts), which meet its edge only at their own
+  // points; where they lie a little lower between them, the skirt is what shows, and not the sky under the place.
+  const skirtM = Math.max(8, Math.min(widthM, depthM) * 0.01);
+  const edge: number[] = [];
+  for (let i = 0; i < gridW; i++) edge.push(i);
+  for (let j = 0; j < gridH; j++) edge.push(j * gridW + gridW - 1);
+  for (let i = gridW - 1; i >= 0; i--) edge.push((gridH - 1) * gridW + i);
+  for (let j = gridH - 1; j >= 0; j--) edge.push(j * gridW);
+  for (let e = 0; e < edgeCount; e++) {
+    const from = edge[e] * 8;
+    const to = (vertCount + e) * 8;
+    for (let k = 0; k < 8; k++) vertices[to + k] = vertices[from + k];
+    vertices[to + 1] -= skirtM;
+  }
+
   const quads = (gridW - 1) * (gridH - 1);
-  const indices = new Uint32Array(quads * 6);
+  const indices = new Uint32Array(quads * 6 + edgeCount * 6);
   let ptr = 0;
   for (let j = 0; j < gridH - 1; j++) {
     for (let i = 0; i < gridW - 1; i++) {
@@ -83,7 +101,19 @@ export function buildTerrainGeometry(scene: Place3DData): TerrainGeometry3D {
     }
   }
 
-  return { vertices, indices };
+  // (the skirt's triangles: round the place north, east, south, west, each facing out)
+  for (let e = 0; e < edgeCount; e++) {
+    const n = (e + 1) % edgeCount;
+    if (edge[e] === edge[n]) continue;
+    indices[ptr++] = edge[e];
+    indices[ptr++] = edge[n];
+    indices[ptr++] = vertCount + e;
+    indices[ptr++] = edge[n];
+    indices[ptr++] = vertCount + n;
+    indices[ptr++] = vertCount + e;
+  }
+
+  return { vertices, indices: indices.subarray(0, ptr) };
 }
 
 /**

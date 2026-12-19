@@ -1,13 +1,16 @@
 import { SURROUND_STRIDE } from './surroundMesh';
 
 /*
- * The ground a flight goes over: the world about the camera, wherever it is.
+ * The land beyond the place: the world about the camera, wherever it is. Made for a flight, which
+ * leaves the place, and used by every camera, since it is finer by the place than what was there.
  *
- * The ground about a place (surroundMesh.ts) is rings about the place, each coarser than the last:
- * right for a camera that stays in the place, wrong for one that leaves it, since twenty kilometres
- * off a ring is two kilometres wide. Here the ground is square sheets about the camera instead, one
- * inside another: each of the same number of cells, each cell twice the size of the sheet's within
- * it, so the ground is fine under the camera and coarse at the horizon, wherever the camera is.
+ * The first ground about a place (surroundMesh.ts) is rings about the place, each coarser than the
+ * last, the nearest of the world's own cells: three hundred metres wide by a town on a wide map,
+ * its shore in teeth, and twenty kilometres off a ring is two kilometres wide. Here the ground is
+ * square sheets about the camera instead, one inside another: each of the same number of cells,
+ * each cell twice the size of the sheet's within it, so the ground is fine under the camera and
+ * coarse at the horizon, wherever the camera is. The rings are drawn only until the sheets are
+ * ready, in the first moments of the view.
  *
  * A sheet's points stand on a lattice of its own cell that does not move: as the camera flies the
  * sheet is shifted by whole cells (an even number, so that its edge lies on the next sheet's lines),

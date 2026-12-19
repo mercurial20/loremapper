@@ -77,6 +77,47 @@ vec3 finishColor(
   outCol = acesTone(outCol * exposure);
   return pow(outCol, vec3(1.0 / 2.2));
 }
+
+// The ground's grain: what bare land looks like by the point alone, the same over the place's own ground and over
+// the land beyond it, so that the two are one ground and neither is a flat colour beside a tilled field. From afar
+// the land's wide patches; nearer the patches of a meadow, drier and greener; close by the tufts of its grass.
+// Gives the colour, and in grain what the rock after it is drawn by (the near patches, the far ones, how near).
+vec3 groundGrain(vec3 srgb, vec2 p, float dist, float snow, out vec3 grain) {
+  float nearFade = 1.0 - smoothstep(140.0, 950.0, dist);
+  float midFade = 1.0 - smoothstep(1200.0, 14000.0, dist);
+  float macroNear = fbm3(p * 0.022);
+  float micro = vnoise(p * 0.35);
+  float macroFar = fbm3(p * 0.00075);
+  float nearGrain = mix(1.0, 0.88 + 0.24 * macroNear + 0.09 * (micro - 0.5), (0.55 + 0.45 * nearFade) * midFade);
+  float farGrain = mix(1.0, 0.90 + 0.20 * macroFar, 1.0 - nearFade * 0.7);
+  srgb *= nearGrain * farGrain;
+
+  float bare = 1.0 - snow;
+  // (patches some ten metres wide: here the grass is drier and paler, there thicker and darker)
+  float meadowFade = (1.0 - smoothstep(300.0, 1600.0, dist)) * bare;
+  float meadow = fbm3(p * 0.11 + 31.7) - 0.5;
+  srgb = mix(srgb, srgb * mix(vec3(0.90, 0.97, 0.84), vec3(1.10, 1.05, 0.90), meadow + 0.5), meadowFade * 0.75);
+  // (tufts a metre or so wide, and the blades among them, each told only as near as a pixel can tell it)
+  float tuftFade = (1.0 - smoothstep(70.0, 380.0, dist)) * bare;
+  float bladeFade = (1.0 - smoothstep(18.0, 110.0, dist)) * bare;
+  float tuft = vnoise(p * 1.3 + 7.1) - 0.5;
+  float blade = vnoise(p * 4.7 + 3.3) - 0.5;
+  srgb *= 1.0 + tuft * 0.22 * tuftFade + blade * 0.16 * bladeFade;
+
+  grain = vec3(macroNear, macroFar, midFade);
+  return srgb;
+}
+
+// Rock where the ground is steep (unless thick snow lies on it), in bands along its height. Gives the colour in linear light.
+vec3 groundRock(vec3 srgb, vec3 N, float rawY, vec2 p, float snow, vec3 grain) {
+  float slope = 1.0 - clamp(N.y, 0.0, 1.0);
+  float rockMask = smoothstep(0.14, 0.34, slope) * (1.0 - snow * 0.65);
+  float strataNear = sin(rawY * 0.45 + fbm3(p * 0.04) * 3.0) * 0.5 + 0.5;
+  float strataFar = sin(rawY * 0.045 + grain.y * 4.5) * 0.5 + 0.5;
+  float strata = mix(strataFar, strataNear, grain.z);
+  vec3 rockSrgb = mix(vec3(0.37, 0.35, 0.32), vec3(0.53, 0.49, 0.44), strata) * (0.88 + 0.24 * mix(grain.y, grain.x, grain.z));
+  return toLinear(mix(srgb, rockSrgb, rockMask * 0.88));
+}
 `;
 
 /*
@@ -304,25 +345,11 @@ void main() {
   vec3 baseSrgb = samp.rgb;
   float snow = samp.a;
 
-  // Procedural multi-scale ground detail matching SURROUND_FS identically across the place border
+  // (the ground's grain and its rock: the same as over the land beyond the place, see groundGrain)
   float dist = length(vWorld - uEyePos);
-  float nearFade = 1.0 - smoothstep(140.0, 950.0, dist);
-  float midFade = 1.0 - smoothstep(1200.0, 14000.0, dist);
-  float macroNear = fbm3(vWorld.xz * 0.022);
-  float micro = vnoise(vWorld.xz * 0.35);
-  float macroFar = fbm3(vWorld.xz * 0.00075);
-  float nearGrain = mix(1.0, 0.91 + 0.18 * macroNear + 0.07 * (micro - 0.5), (0.55 + 0.45 * nearFade) * midFade);
-  float farGrain = mix(1.0, 0.90 + 0.20 * macroFar, 1.0 - nearFade * 0.7);
-  baseSrgb *= nearGrain * farGrain;
-
-  // Automatic rocky cliff exposure on steep slopes (unless covered by thick snow)
-  float slope = 1.0 - clamp(N.y, 0.0, 1.0);
-  float rockMask = smoothstep(0.14, 0.34, slope) * (1.0 - snow * 0.65);
-  float strataNear = sin(vRawY * 0.45 + fbm3(vWorld.xz * 0.04) * 3.0) * 0.5 + 0.5;
-  float strataFar = sin(vRawY * 0.045 + macroFar * 4.5) * 0.5 + 0.5;
-  float strata = mix(strataFar, strataNear, midFade);
-  vec3 rockSrgb = mix(vec3(0.37, 0.35, 0.32), vec3(0.53, 0.49, 0.44), strata) * (0.88 + 0.24 * mix(macroFar, macroNear, midFade));
-  vec3 base = toLinear(mix(baseSrgb, rockSrgb, rockMask * 0.88));
+  vec3 grain;
+  baseSrgb = groundGrain(baseSrgb, vWorld.xz, dist, snow, grain);
+  vec3 base = groundRock(baseSrgb, N, vRawY, vWorld.xz, snow, grain);
 
   float ndl = max(dot(N, uSunDir), 0.0);
   float shadow = ndl > 0.01 ? sampleShadow(vLightPos, N, uSunDir) : 0.0;
@@ -402,17 +429,10 @@ void main() {
   float snow = vMeta.x;
   float forest = vMeta.y;
 
-  // Match inner terrain detail seamlessly at Ring 0, then transition to macro regional landscape texture.
+  // (the ground's grain and its rock: the same as over the place's own ground, see groundGrain)
   float dist = length(vWorld - uEyePos);
-  float nearFade = 1.0 - smoothstep(140.0, 950.0, dist);
-  float midFade = 1.0 - smoothstep(1200.0, 14000.0, dist);
-  float macroNear = fbm3(vWorld.xz * 0.022);
-  float micro = vnoise(vWorld.xz * 0.35);
-  float macroFar = fbm3(vWorld.xz * 0.00075);
-
-  float nearGrain = mix(1.0, 0.91 + 0.18 * macroNear + 0.07 * (micro - 0.5), (0.55 + 0.45 * nearFade) * midFade);
-  float farGrain = mix(1.0, 0.90 + 0.20 * macroFar, 1.0 - nearFade * 0.7);
-  baseSrgb *= nearGrain * farGrain;
+  vec3 grain;
+  baseSrgb = groundGrain(baseSrgb, vWorld.xz, dist, snow, grain);
 
   // Distant forest canopy mottling so outer wooded hills blend naturally with the 3D tree collar.
   float canopyFade = smoothstep(250.0, 1600.0, dist) * (1.0 - smoothstep(35000.0, 110000.0, dist));
@@ -420,14 +440,7 @@ void main() {
   vec3 forestShade = mix(vec3(0.16, 0.28, 0.14), vec3(0.28, 0.40, 0.20), canopy);
   baseSrgb = mix(baseSrgb, baseSrgb * 0.55 + forestShade * 0.45, forest * canopyFade * 0.52);
 
-  // Automatic rocky cliff exposure on steep mountain faces (matching inner terrain + macro alpine strata).
-  float slope = 1.0 - clamp(N.y, 0.0, 1.0);
-  float rockMask = smoothstep(0.14, 0.34, slope) * (1.0 - snow * 0.65);
-  float strataNear = sin(vRawY * 0.45 + fbm3(vWorld.xz * 0.04) * 3.0) * 0.5 + 0.5;
-  float strataFar = sin(vRawY * 0.045 + macroFar * 4.5) * 0.5 + 0.5;
-  float strata = mix(strataFar, strataNear, midFade);
-  vec3 rockSrgb = mix(vec3(0.37, 0.35, 0.32), vec3(0.53, 0.49, 0.44), strata) * (0.88 + 0.24 * mix(macroFar, macroNear, midFade));
-  vec3 base = toLinear(mix(baseSrgb, rockSrgb, rockMask * 0.88));
+  vec3 base = groundRock(baseSrgb, N, vRawY, vWorld.xz, snow, grain);
 
   float ndl = max(dot(N, uSunDir), 0.0);
   float shadow = ndl > 0.01 ? sampleShadow(vLightPos, N, uSunDir) : 0.0;
@@ -455,6 +468,9 @@ uniform mat4 uLightVP;
 uniform vec3 uEyePos;
 uniform float uReliefScale;
 uniform float uInv2Reff;
+// how much what is laid on the ground is raised for each metre it is from the eye: none in the place; a little beyond it,
+// where the ground far off is drawn coarsely and would else come through a road or a field
+uniform float uFarLift;
 
 out vec3 vWorld;
 out vec3 vNormal;
@@ -467,6 +483,7 @@ void main() {
   vec3 wp = vec3(aPos.x, aPos.y * uReliefScale + aLiftY, aPos.z);
   vLightPos = uLightVP * vec4(wp, 1.0);
   vec2 dCam = wp.xz - uEyePos.xz;
+  wp.y += uFarLift * length(dCam);
   wp.y -= dot(dCam, dCam) * uInv2Reff;
   vWorld = wp;
   vNormal = normalize(vec3(aNormal.x * uReliefScale, aNormal.y, aNormal.z * uReliefScale));
@@ -500,8 +517,10 @@ uniform float uExposure;
 
 ${COMMON_GLSL}
 ${SHADOW_SAMPLE_GLSL}
+${CUT_GLSL}
 
 void main() {
+  if (cutAway(vWorld.xz)) discard;
   vec3 N = normalize(vNormal);
   vec3 col = vColor;
   float kind = vMeta.x;

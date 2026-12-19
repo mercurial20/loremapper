@@ -17,6 +17,7 @@ import {
   type Building,
   type RoofCover,
 } from '../../model/buildings';
+import { COVER } from '../buildingGeometry';
 import { reached } from '../drawn/joined';
 import type { Place3DData } from './sceneData';
 
@@ -52,18 +53,8 @@ export interface StructureMesh {
 }
 
 /** Exact Loremapper roof cover palette (matches buildingGeometry.ts). */
-const ROOF_COLORS: Record<RoofCover, [number, number, number][]> = {
-  tile: [[0.68, 0.37, 0.27], [0.74, 0.44, 0.28], [0.6, 0.33, 0.26], [0.55, 0.38, 0.3], [0.7, 0.5, 0.36], [0.52, 0.3, 0.24]],
-  thatch: [[0.64, 0.55, 0.35], [0.58, 0.5, 0.34], [0.7, 0.62, 0.42], [0.5, 0.46, 0.36], [0.6, 0.52, 0.3], [0.46, 0.42, 0.32]],
-  slate: [[0.45, 0.48, 0.53], [0.38, 0.41, 0.47], [0.5, 0.52, 0.52], [0.42, 0.46, 0.44], [0.34, 0.36, 0.4], [0.55, 0.56, 0.6]],
-  shingle: [[0.52, 0.42, 0.32], [0.45, 0.38, 0.3], [0.6, 0.5, 0.38], [0.4, 0.35, 0.3], [0.55, 0.48, 0.4], [0.48, 0.4, 0.28]],
-  turf: [[0.42, 0.5, 0.3], [0.46, 0.52, 0.28], [0.38, 0.46, 0.3], [0.5, 0.54, 0.34], [0.36, 0.44, 0.26], [0.44, 0.48, 0.36]],
-  canvas: [[0.86, 0.82, 0.7], [0.8, 0.76, 0.64], [0.9, 0.87, 0.78], [0.74, 0.7, 0.58], [0.72, 0.3, 0.26], [0.3, 0.4, 0.6]],
-  clay: [[0.8, 0.68, 0.5], [0.74, 0.61, 0.44], [0.85, 0.74, 0.57], [0.7, 0.56, 0.42], [0.78, 0.6, 0.45], [0.66, 0.54, 0.4]],
-  plaster: [[0.95, 0.94, 0.9], [0.9, 0.89, 0.84], [0.97, 0.96, 0.94], [0.88, 0.9, 0.9], [0.92, 0.84, 0.74], [0.9, 0.8, 0.76]],
-  glaze: [[0.2, 0.66, 0.68], [0.16, 0.42, 0.66], [0.22, 0.44, 0.78], [0.2, 0.56, 0.42], [0.84, 0.68, 0.26], [0.3, 0.72, 0.74]],
-  felt: [[0.88, 0.86, 0.8], [0.78, 0.76, 0.7], [0.94, 0.93, 0.89], [0.68, 0.64, 0.57], [0.82, 0.78, 0.68], [0.6, 0.56, 0.5]],
-};
+/** A roof's colours are the map's own: a building is of one colour in 2D and in 3D. */
+const ROOF_COLORS = COVER;
 
 const ROOF_PAT: Record<RoofCover, number> = {
   tile: 1,
@@ -117,6 +108,9 @@ const FENCE_LOOKS: Record<string, { col: [number, number, number]; mat: number; 
   'fence-gate': { col: [0.5, 0.39, 0.26], mat: 14 },
   'fence-cart': { col: [0.46, 0.35, 0.23], mat: 14 },
 };
+
+/** How wide a bay of a wall with windows is, metres, by the wall's material: what the shader draws it by (STRUCT_FS in shaders3d.ts). */
+const BAY_M: Record<number, number> = { 10: 2.7, 11: 4.2, 12: 2.9, 13: 2.8 };
 
 const CHIMNEY_KINDS = new Set([
   'house', 'house-wing', 'house-outshot', 'house-porch', 'house-two', 'house-cross',
@@ -197,6 +191,7 @@ export class StructureBuilder {
     seed: number,
     uStart = 0,
     vStart = 0,
+    uLen?: number,
   ) {
     const dx = bx - ax;
     const dz = bz - az;
@@ -206,10 +201,12 @@ export class StructureBuilder {
     const nx = dz / segLen;
     const nz = -dx / segLen;
     const h = y1 - y0;
+    // (how much of the wall's pattern the face takes: its own length, unless it is to hold whole bays, see bayed)
+    const uEnd = uStart + (uLen ?? segLen);
     const b0 = this.pushVert(ax, groundY, az, y0, nx, 0, nz, col[0], col[1], col[2], uStart, vStart, mat, seed);
     const t0 = this.pushVert(ax, groundY, az, y1, nx, 0, nz, col[0], col[1], col[2], uStart, vStart + h, mat, seed);
-    const t1 = this.pushVert(bx, groundY, bz, y1, nx, 0, nz, col[0], col[1], col[2], uStart + segLen, vStart + h, mat, seed);
-    const b1 = this.pushVert(bx, groundY, bz, y0, nx, 0, nz, col[0], col[1], col[2], uStart + segLen, vStart, mat, seed);
+    const t1 = this.pushVert(bx, groundY, bz, y1, nx, 0, nz, col[0], col[1], col[2], uEnd, vStart + h, mat, seed);
+    const b1 = this.pushVert(bx, groundY, bz, y0, nx, 0, nz, col[0], col[1], col[2], uEnd, vStart, mat, seed);
     this.idx.push(b0, t0, t1, b0, t1, b1);
   }
 
@@ -328,6 +325,11 @@ function wallStyle(whole: Building, part: Building, tint: number): { col: [numbe
     const isCurtain = FORTIFIED_KINDS.has(kind) && part.roof === 'flat' && Math.min(part.w, part.d) <= 3.6;
     const mat = isCurtain || kind === 'ovoo' || kind === 'fountain' ? 17 : 11;
     return { col: [warm[0] * tint, warm[1] * tint, warm[2] * tint], mat, plinth: [warm[0] * 0.74, warm[1] * 0.73, warm[2] * 0.7] };
+  }
+  // (a round part that is none of these, the drum under a dome or a minaret: plain, of the building's own clay or of pale stone; no timber frame goes round a drum)
+  if (part.figure === 'round') {
+    const base = whole.cover === 'clay' ? ROOF_COLORS.clay[(whole.tone ?? 0) % COVER_TONES] : ([0.78, 0.75, 0.69] as [number, number, number]);
+    return { col: [base[0] * tint, base[1] * tint, base[2] * tint], mat: whole.cover === 'clay' ? 12 : 11, plinth };
   }
   // Default medieval half-timbered plaster house wall (warm cream / buff / soft ochre variation)
   const wv = hashId(whole.id + ':wall');
@@ -581,6 +583,12 @@ function addBuilding(out: StructureBuilder, whole: Building, scene: Place3DData)
     const effectiveWallH = isFountain ? 1.1 : isWell ? 1.0 : isOvoo ? 0.6 : isTent ? wallH * 0.55 : isYurt ? 2.1 : wallH;
 
     // 1. Foundation plinth + vertical walls
+    // A wall with windows is drawn in bays (see BAY_M), and holds whole ones: each face of a house by itself, a round
+    // wall all the way round. Else the pattern ran on round the corners, and a window or a beam was cut by one.
+    const bay = BAY_M[wallMat];
+    let around = 0;
+    for (let i = 0; i < ringXZ.length; i++) around += Math.hypot(ringXZ[(i + 1) % ringXZ.length][0] - ringXZ[i][0], ringXZ[(i + 1) % ringXZ.length][1] - ringXZ[i][1]);
+    const roundFit = bay && around > 0 ? (Math.max(1, Math.round(around / bay)) * bay) / around : 1;
     let uAccum = 0;
     for (let i = 0; i < ringXZ.length; i++) {
       const a = ringXZ[i];
@@ -588,13 +596,16 @@ function addBuilding(out: StructureBuilder, whole: Building, scene: Place3DData)
       const seg = Math.hypot(c[0] - a[0], c[1] - a[1]);
       if (b.figure === 'round') {
         // Smooth radial normal for cylinders.
+        const uLen = seg * roundFit;
         addRoundWallQuad(out, bx, bz, a, c, skirtBottom, 0, baseGroundY, plinthCol, 0, partSeed, uAccum, 0);
-        addRoundWallQuad(out, bx, bz, a, c, 0, effectiveWallH, baseGroundY, wallCol, wallMat, partSeed, uAccum, 0);
+        addRoundWallQuad(out, bx, bz, a, c, 0, effectiveWallH, baseGroundY, wallCol, wallMat, partSeed, uAccum, 0, uLen);
+        uAccum += uLen;
       } else {
+        const uLen = bay ? Math.max(1, Math.round(seg / bay)) * bay : seg;
         out.wallQuad(a[0], a[1], c[0], c[1], skirtBottom, 0, baseGroundY, plinthCol, 0, partSeed, uAccum, 0);
-        out.wallQuad(a[0], a[1], c[0], c[1], 0, effectiveWallH, baseGroundY, wallCol, wallMat, partSeed, uAccum, 0);
+        out.wallQuad(a[0], a[1], c[0], c[1], 0, effectiveWallH, baseGroundY, wallCol, wallMat, partSeed, uAccum, 0, uLen);
+        uAccum += uLen;
       }
-      uAccum += seg;
     }
 
     // 2. Special open-frame well roof supports & water basin for fountains
@@ -703,9 +714,11 @@ function addRoundWallQuad(
   seed: number,
   uStart: number,
   vStart: number,
+  uLen?: number,
 ) {
   const segLen = Math.hypot(b[0] - a[0], b[1] - a[1]);
   if (segLen < 1e-4 || y1 <= y0) return;
+  const uEnd = uStart + (uLen ?? segLen);
   const la = Math.hypot(a[0] - cx, a[1] - cz) || 1;
   const lb = Math.hypot(b[0] - cx, b[1] - cz) || 1;
   const nax = (a[0] - cx) / la, naz = (a[1] - cz) / la;
@@ -713,8 +726,8 @@ function addRoundWallQuad(
   const h = y1 - y0;
   const b0 = out.pushVert(a[0], groundY, a[1], y0, nax, 0, naz, col[0], col[1], col[2], uStart, vStart, mat, seed);
   const t0 = out.pushVert(a[0], groundY, a[1], y1, nax, 0, naz, col[0], col[1], col[2], uStart, vStart + h, mat, seed);
-  const t1 = out.pushVert(b[0], groundY, b[1], y1, nbx, 0, nbz, col[0], col[1], col[2], uStart + segLen, vStart + h, mat, seed);
-  const b1 = out.pushVert(b[0], groundY, b[1], y0, nbx, 0, nbz, col[0], col[1], col[2], uStart + segLen, vStart, mat, seed);
+  const t1 = out.pushVert(b[0], groundY, b[1], y1, nbx, 0, nbz, col[0], col[1], col[2], uEnd, vStart + h, mat, seed);
+  const b1 = out.pushVert(b[0], groundY, b[1], y0, nbx, 0, nbz, col[0], col[1], col[2], uEnd, vStart, mat, seed);
   out.idx.push(b0, t0, t1, b0, t1, b1);
 }
 

@@ -36,31 +36,6 @@ export interface SurroundGeometry3D {
   maxRadiusM: number;
   /** Number of concentric rings (including Ring 0 at the place edge). */
   ringCount: number;
-  /**
-   * The rings one by one, from the place's edge outwards: how far out each lies (`off`, metres),
-   * how far it has gone from the place's rectangle to a circle (`round`, 0 to 1), and where the
-   * ground and the water within it end in their index lists. With these the ground may be drawn
-   * out to a ring and no farther (see `collar`).
-   */
-  rings: { off: number; round: number; indexEnd: number; waterIndexEnd: number }[];
-}
-
-/**
- * The ground about the place kept when the land beyond is drawn by other means (a flight's ground):
- * the rings out to half as far again as `reachM`, where the place's own relief is told no more.
- * Gives how many indices of the ground and of the water to draw, the line the collar ends on (how
- * far out, how round: the other water is cut along it), and a line within it, at `reachM` (the
- * other ground is cut along that one, so the two lie one over the other between the lines and no
- * gap shows where their triangles differ).
- */
-export function collar(
-  s: SurroundGeometry3D,
-  reachM: number,
-): { indices: number; waterIndices: number; off: number; round: number; innerOff: number; innerRound: number } {
-  const last = s.rings[s.rings.length - 1];
-  const ring = s.rings.find((r) => r.off >= reachM * 1.5) ?? last;
-  const inner = s.rings.find((r) => r.off >= reachM) ?? last;
-  return { indices: ring.indexEnd, waterIndices: ring.waterIndexEnd, off: ring.off, round: ring.round, innerOff: inner.off, innerRound: inner.round };
 }
 
 export interface SurroundBuildInput {
@@ -457,7 +432,6 @@ export function buildSurroundGeometry(inp: SurroundBuildInput): SurroundGeometry
   // Build watertight CCW (+Y) triangle index buffer across all rings.
   const triIdx: number[] = [];
   // (where each ring's strip ends in the list: ring r+1's is the strip from ring r out to it)
-  const stripEnd: number[] = [0];
   for (let r = 0; r < ringCount - 1; r++) {
     const inner = rings[r];
     const outer = rings[r + 1];
@@ -484,7 +458,6 @@ export function buildSurroundGeometry(inp: SurroundBuildInput): SurroundGeometry
         triIdx.push(a, b, B, a, B, A);
       }
     }
-    stripEnd.push(triIdx.length);
   }
   const indices = new Uint32Array(triIdx);
 
@@ -573,9 +546,7 @@ export function buildSurroundGeometry(inp: SurroundBuildInput): SurroundGeometry
     return id;
   };
 
-  const waterEnd: number[] = [];
   for (let t = 0; t < indices.length; t += 3) {
-    while (waterEnd.length < ringCount && stripEnd[waterEnd.length] <= t) waterEnd.push(wIdx.length);
     const i0 = indices[t];
     const i1 = indices[t + 1];
     const i2 = indices[t + 2];
@@ -588,7 +559,6 @@ export function buildSurroundGeometry(inp: SurroundBuildInput): SurroundGeometry
     wIdx.push(getWVert(i0, level), getWVert(i1, level), getWVert(i2, level));
   }
 
-  while (waterEnd.length < ringCount) waterEnd.push(wIdx.length);
   return {
     vertices,
     indices,
@@ -596,6 +566,5 @@ export function buildSurroundGeometry(inp: SurroundBuildInput): SurroundGeometry
     waterIndices: new Uint32Array(wIdx),
     maxRadiusM: baseR + maxOff,
     ringCount,
-    rings: rings.map((rm, r) => ({ off: rm.off, round: smoothstep(0, morphSpan, rm.off), indexEnd: stripEnd[r], waterIndexEnd: waterEnd[r] })),
   };
 }

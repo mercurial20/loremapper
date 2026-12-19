@@ -10,8 +10,9 @@ import { Camera3D, computeHorizonDistanceM, computeVisibilityRangeM, SUN_PRESETS
 import { mat4Invert, mat4LookAt, mat4Multiply, mat4Perspective, shadowMatrix, unproject } from './math3d';
 import { buildRoadsAndPlots3D, DRAPED_STRIDE } from './roadsAndPlots3d';
 import { extractPlace3D } from './sceneData';
+import { buildBeyond, tendBeyond } from './beyond';
 import { FlightGround } from './flightGround';
-import { collar, SURROUND_STRIDE } from './surroundMesh';
+import { SURROUND_STRIDE } from './surroundMesh';
 import { buildTerrainGeometry, buildWaterGeometry } from './terrainMesh';
 import { buildVegetation3D, PROP_INST_STRIDE, PROP_VERT_STRIDE, type PropKind } from './vegetation3d';
 
@@ -229,11 +230,11 @@ describe('3D place scene extraction and meshing', () => {
     const terrain = buildTerrainGeometry(scene);
     expect((scene.gridW - 1) % 4).toBe(0);
     expect((scene.gridH - 1) % 4).toBe(0);
-    expect(terrain.indices.length).toBe((scene.gridW - 1) * (scene.gridH - 1) * 6);
+    expect(terrain.indices.length).toBeGreaterThanOrEqual((scene.gridW - 1) * (scene.gridH - 1) * 6);
     expect(terrain.vertices.every(Number.isFinite)).toBe(true);
-    for (let i = 4; i < terrain.vertices.length; i += 8) {
-      expect(terrain.vertices[i]).toBeGreaterThan(0); // ny > 0 (outward up)
-    }
+    let down = 0;
+    for (let i = 4; i < terrain.vertices.length; i += 8) if (!(terrain.vertices[i] > 0)) down++; // ny > 0 (outward up)
+    expect(down).toBe(0);
 
     // Surrounding world terrain & water mesh: watertight Ring 0 match, upward normals, reaches planetary horizon
     const sur = scene.surround;
@@ -398,24 +399,85 @@ describe('a flight over the world', () => {
     expect(water).toBeGreaterThan(0);
   });
 
-  it('keeps the rings about the place as a collar, out to where its own relief is told no more', () => {
+  it('lists what stands beyond the place, and builds it on the world\'s ground as the camera comes near', () => {
+    const { world, doc, area, land } = makeTestPlace();
+    // (a village in a place of its own nine kilometres to the west, and a road from the town out to it)
+    const village: DetailArea = { id: 'area-far', name: 'Westham', kind: 'village', x: 80, y: 120, w: 4, h: 4, cells: 256, createdAt: 2 };
+    village.content = {
+      format: PLACE_FORMAT,
+      data: {
+        buildings: {
+          f1: { id: 'f1', x: 82, y: 122, w: 9, d: 6, rot: 0.3, storeys: 1, roof: 'gable', cover: 'thatch' },
+          f2: { id: 'f2', x: 82.2, y: 122.1, w: 8, d: 5, rot: 1.2, storeys: 2, roof: 'hip', cover: 'tile' },
+        },
+        plots: { q1: { id: 'q1', x: 82.1, y: 121.8, w: 60, d: 20, rot: 0.2, use: 'strip', crop: 1 } },
+      },
+    };
+    doc.areas[village.id] = village;
+    doc.paths['road-far'] = { ...doc.paths['road-1'], id: 'road-far', points: [[82, 122], [100, 123], [121, 124]] };
+    const scene = extractPlace3D(area, land, world, doc, null, 7);
+
+    const far = scene.beyond.find((u) => u.id === 'area-far')!;
+    expect(far.buildings.map((b) => b.id).sort()).toEqual(['f1', 'f2']);
+    expect(far.plots.length).toBe(1);
+    expect(far.x).toBeLessThan(-scene.halfW - 8000);
+    // (the place's own buildings are in no unit; the road that leaves the place is in one, the road within it in none)
+    expect(scene.beyond.some((u) => u.buildings.some((b) => b.id === 'b1'))).toBe(false);
+    const roads = scene.beyond.flatMap((u) => u.roads.map((r) => r.id));
+    expect(roads).toEqual(['road-far']);
+
+    // Nothing is built while the camera is over the place and the village far; near it, the village is built first.
+    const built = new Map<string, { bytes: number }>();
+    expect(tendBeyond([far], built, 0, 0, 3000).build).toBeNull();
+    expect(tendBeyond(scene.beyond, built, far.x + 500, far.z, 3000).build).toBe(far);
+    const mesh = buildBeyond(scene, far);
+    expect(mesh.buildings.indices.length).toBeGreaterThan(0);
+    expect(mesh.draped.indices.length).toBeGreaterThan(0);
+    expect(mesh.bytes).toBeGreaterThan(0);
+    // (it stands on the world's ground where the village is, not at the place)
+    let broken = 0;
+    let astray = 0;
+    for (let v = 0; v < mesh.buildings.vertices.length; v += STRUCT_STRIDE) {
+      const x = mesh.buildings.vertices[v];
+      const y = mesh.buildings.vertices[v + 1];
+      const z = mesh.buildings.vertices[v + 2];
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) broken++;
+      if (Math.hypot(x - far.x, z - far.z) > far.radiusM + 50) astray++;
+      if (Math.abs(y - scene.worldHeightAt(x, z)) > 12) astray++;
+    }
+    expect(broken).toBe(0);
+    expect(astray).toBe(0);
+
+    // Built, it is kept while near, and let go when far and room is wanted.
+    built.set(far.id, { bytes: mesh.bytes });
+    expect(tendBeyond([far], built, far.x, far.z, 3000, 0).drop).toEqual([]);
+    expect(tendBeyond([far], built, far.x + 60_000, far.z, 3000, 0).drop).toEqual([far.id]);
+    expect(tendBeyond([far], built, far.x + 60_000, far.z, 3000).drop).toEqual([]);
+  });
+
+  it('brings the land beyond the place to the place\'s own edge: its height and its colour there', () => {
     const { world, doc, area, land } = makeTestPlace();
     const scene = extractPlace3D(area, land, world, doc, null, 7);
-    const s = scene.surround;
-    expect(s.rings.length).toBe(s.ringCount);
-    for (let r = 1; r < s.rings.length; r++) {
-      expect(s.rings[r].off).toBeGreaterThan(s.rings[r - 1].off);
-      expect(s.rings[r].indexEnd).toBeGreaterThan(s.rings[r - 1].indexEnd);
-      expect(s.rings[r].waterIndexEnd).toBeGreaterThanOrEqual(s.rings[r - 1].waterIndexEnd);
+    const inside = new Float32Array(7);
+    const outside = new Float32Array(7);
+    let apart = 0;
+    for (let k = -4; k <= 4; k++) {
+      const z = (k / 5) * scene.halfD;
+      for (const side of [-1, 1]) {
+        scene.groundSample(side * scene.halfW, z, inside, 0);
+        scene.groundSample(side * (scene.halfW + 0.01), z, outside, 0);
+        if (Math.abs(inside[0] - outside[0]) > 0.05) apart++;
+        for (let f = 2; f < 7; f++) if (Math.abs(inside[f] - outside[f]) > 0.02) apart++;
+      }
     }
-    expect(s.rings[s.rings.length - 1].indexEnd).toBe(s.indices.length);
-    expect(s.rings[s.rings.length - 1].waterIndexEnd).toBe(s.waterIndices.length);
-    const c = collar(s, scene.edgeReachM);
-    expect(c.innerOff).toBeGreaterThanOrEqual(scene.edgeReachM);
-    expect(c.off).toBeGreaterThan(c.innerOff);
-    expect(c.indices).toBeGreaterThan(0);
-    expect(c.indices).toBeLessThan(s.indices.length);
-    expect(c.indices % 3).toBe(0);
-    expect(c.waterIndices % 3).toBe(0);
+    expect(apart).toBe(0);
+    // (and the place's ground has a skirt let down about it, so that no sky shows under its edge)
+    const terrain = buildTerrainGeometry(scene);
+    const own = scene.gridW * scene.gridH;
+    const skirt = terrain.vertices.length / 8 - own;
+    expect(skirt).toBe(2 * (scene.gridW + scene.gridH));
+    let lower = 0;
+    for (let e = 0; e < scene.gridW; e++) if (terrain.vertices[(own + e) * 8 + 1] < terrain.vertices[e * 8 + 1] - 1) lower++;
+    expect(lower).toBe(scene.gridW);
   });
 });

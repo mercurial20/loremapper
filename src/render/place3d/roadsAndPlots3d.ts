@@ -461,9 +461,9 @@ function addRoadAndBridges(
 
   for (const rawRun of runs) {
     if (rawRun.length < 2) continue;
-    // Resample run at ~5 m steps so road drapes cleanly across terrain undulations & bridges.
+    // Resample run at ~5 m steps (wider beyond the place) so road drapes cleanly across terrain undulations & bridges.
     const pts: [number, number][] = [rawRun[0]];
-    const maxStep = 5.5;
+    const maxStep = scene.roadStepM ?? 5.5;
     for (let i = 1; i < rawRun.length; i++) {
       const a = pts[pts.length - 1];
       const b = rawRun[i];
