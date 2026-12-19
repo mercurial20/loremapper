@@ -151,11 +151,13 @@ bool cutAway(vec2 p) {
 const SHADOW_SAMPLE_GLSL = /* glsl */ `
 uniform highp sampler2DShadow uShadowMap;
 uniform float uShadowTexel;
+// how much of the shadows is cast: none when the shadow map is too coarse to tell a house's
+uniform float uShadowStrength;
 
 float sampleShadow(vec4 lightSpacePos, vec3 N, vec3 sunDir) {
   vec3 proj = lightSpacePos.xyz / lightSpacePos.w;
   proj = proj * 0.5 + 0.5;
-  if (proj.x <= 0.01 || proj.x >= 0.99 || proj.y <= 0.01 || proj.y >= 0.99 || proj.z >= 1.0) {
+  if (uShadowStrength <= 0.0 || proj.x <= 0.01 || proj.x >= 0.99 || proj.y <= 0.01 || proj.y >= 0.99 || proj.z >= 1.0) {
     return 1.0;
   }
   float edge = min(min(proj.x, 1.0 - proj.x), min(proj.y, 1.0 - proj.y));
@@ -169,7 +171,7 @@ float sampleShadow(vec4 lightSpacePos, vec3 N, vec3 sunDir) {
   sum += texture(uShadowMap, vec3(proj.xy + vec2(-uShadowTexel,  uShadowTexel), z)) * 0.18;
   sum += texture(uShadowMap, vec3(proj.xy + vec2( uShadowTexel, -uShadowTexel), z)) * 0.18;
   sum += texture(uShadowMap, vec3(proj.xy + vec2(-uShadowTexel, -uShadowTexel), z)) * 0.18;
-  return mix(1.0, sum, fade);
+  return mix(1.0, sum, fade * uShadowStrength);
 }
 `;
 
@@ -647,9 +649,32 @@ uniform float uVisRange;
 uniform float uAmbient;
 uniform float uExposure;
 uniform float uWindowGlow;
+// the fronts of walls (facadeAtlas.ts): a sheet to a layer, what is drawn over a wall, its colour times its cover
+uniform highp sampler2DArray uFronts;
+// how many metres of a wall one whole sheet is across
+uniform float uFrontSpan;
 
 ${COMMON_GLSL}
 ${SHADOW_SAMPLE_GLSL}
+
+// A roof's covering laid in courses: each rowH up the slope, its pieces colW wide, a course half a piece aside of
+// the one under it. A piece has a tone of its own, a joint to either side, and the shadow of the course over it along
+// its top. Told only as near as a pixel can tell a course: from afar the roof is of its mean shade.
+float roofCourses(vec2 p, float rowH, float colW, float tone, float seed, float mpp) {
+  float r = p.y / rowH;
+  float row = floor(r);
+  float fy = fract(r);
+  float c = p.x / colW + 0.5 * mod(row, 2.0) + 0.37 * hash21(vec2(row, seed * 91.0));
+  float fx = fract(c);
+  float piece = hash21(vec2(floor(c), row) + seed * 17.0);
+  float joint = smoothstep(0.0, 0.09, min(fx, 1.0 - fx));
+  float lap = mix(1.05, 0.74, smoothstep(0.66, 1.0, fy));
+  float k = (1.0 + tone * (piece - 0.5)) * mix(0.8, 1.0, joint) * lap;
+  float seen = 1.0 - smoothstep(rowH * 0.3, rowH * 0.85, mpp);
+  // (how its courses' tones come and go over a few metres, which is still seen when the courses are not)
+  float worn = 0.95 + 0.1 * vnoise(p * 0.55 + seed * 23.0);
+  return mix(0.95, k, seen) * worn;
+}
 
 void main() {
   vec3 N = normalize(vNormal);
@@ -658,7 +683,9 @@ void main() {
   float mat = vMat.x;
   float seed = vMat.y;
   vec2 p = vUV;
-  float mpp = max(length(dFdx(p)), length(dFdy(p)));
+  vec2 pdx = dFdx(p);
+  vec2 pdy = dFdy(p);
+  float mpp = max(length(pdx), length(pdy));
   float crisp = clamp(1.0 - mpp * 1.4, 0.0, 1.0);
   float emissive = 0.0;
   float specPower = 0.0;
@@ -668,19 +695,41 @@ void main() {
   if (mat >= 0.5 && mat < 5.5) {
     float k = 1.0;
     if (mat < 1.5) {
-      float row = floor(p.y / 0.45);
-      k = (0.87 + 0.16 * smoothstep(0.0, 0.3, fract(p.y / 0.45))) * (0.93 + 0.14 * hash21(vec2(floor(p.x / 0.32 + 0.5 * mod(row, 2.0)), row)));
+      // (clay tiles: each a little rounded across)
+      k = roofCourses(p, 0.36, 0.27, 0.2, seed, mpp);
     } else if (mat < 2.5) {
-      k = (0.87 + 0.2 * hash21(vec2(floor(p.x / 0.24), floor(p.y / 1.6)))) * (0.94 + 0.09 * fract(p.y / 2.0));
+      // (thatch: its straws run down the slope, laid in thick layers)
+      float layer = fract(p.y / 1.15);
+      float straw = vnoise(vec2(p.x * 11.0, p.y * 0.9) + seed * 13.0);
+      k = (0.9 + 0.18 * straw) * mix(1.04, 0.8, smoothstep(0.8, 1.0, layer)) * (0.95 + 0.1 * vnoise(p * 0.5));
+      k = mix(0.95, k, 1.0 - smoothstep(0.12, 0.5, mpp));
     } else if (mat < 3.5) {
-      float row = floor(p.y / 0.36);
-      k = (0.91 + 0.12 * smoothstep(0.0, 0.28, fract(p.y / 0.36))) * (0.91 + 0.16 * hash21(vec2(floor(p.x / 0.44 + 0.5 * mod(row, 2.0)), row)));
+      k = roofCourses(p, 0.3, 0.4, 0.16, seed, mpp);
     } else if (mat < 4.5) {
-      k = 0.86 + 0.24 * hash21(vec2(floor(p.x / 0.26), floor(p.y / 0.6)));
+      k = roofCourses(p, 0.3, 0.2, 0.26, seed, mpp);
     } else {
       k = 0.84 + 0.28 * vnoise(p * 1.4);
     }
-    col *= mix(1.0, k, crisp);
+    col *= k;
+  } else if (mat >= 19.5) {
+    // ---- A wall with its front laid on it
+    float sheet = floor(seed + 0.5);
+    vec4 f = textureGrad(uFronts, vec3(p, sheet), pdx, pdy);
+    // (told as near as a pixel can tell a window; farther off the wall is of its own colour, a little darker for what was on it)
+    float seen = 1.0 - smoothstep(0.75, 1.7, mpp * uFrontSpan);
+    f *= seen;
+    col *= mix(0.92, 1.0, seen) * (0.95 + 0.09 * vnoise(vWorld.xz * 0.7 + vLocalY * 0.9 + sheet));
+    // (its foot is darker: splashed by the rain)
+    col *= 1.0 - 0.2 * (1.0 - smoothstep(0.15, 0.6, vLocalY));
+    col = col * (1.0 - f.a) + f.rgb;
+    // (glass: what is drawn in ink and filled; by evening half the windows are lit)
+    float lum = dot(f.rgb, vec3(0.3, 0.5, 0.2)) / max(f.a, 0.001);
+    float glass = smoothstep(0.9, 0.99, f.a) * (1.0 - smoothstep(0.18, 0.24, lum));
+    float litWin = step(0.5, hash21(floor(vWorld.xz * 0.45) + floor(vLocalY / 2.9) * 7.0));
+    col = mix(col, vec3(1.0, 0.72, 0.32), glass * uWindowGlow * litWin * 0.9);
+    emissive = glass * uWindowGlow * litWin * 0.9;
+    specPower = 32.0;
+    specAmt = glass * 0.3;
   } else if (mat >= 5.5 && mat < 7.0) {
     specPower = 52.0;
     specAmt = 0.72;
@@ -794,10 +843,14 @@ void main() {
   float ao = 0.7 + 0.3 * smoothstep(-0.2, 2.8, vLocalY);
   float ndl = max(dot(N, uSunDir), 0.0);
   float shadow = ndl > 0.01 ? sampleShadow(vLightPos, N, uSunDir) : 0.0;
+  // From afar a house is a few pixels, its lit and its shaded walls a pixel each: a town was a field of light and dark
+  // specks. So the farther off, the nearer a wall's light is to the mean of all its sides.
+  float small = smoothstep(0.5, 2.2, length(fwidth(vWorld)));
+  float sun = mix(ndl * shadow, 0.42, small * 0.75);
   vec3 hemi = skyLight(N, uGroundBounce, uSkyTop, uSkyHorizon, uAmbient);
   vec3 sunL = toLinear(uSunColor);
   float backLight = max(dot(N, normalize(vec3(-uSunDir.x, 0.35, -uSunDir.z))), 0.0) * 0.15;
-  vec3 lit = base * ao * (hemi + sunL * (ndl * shadow * 1.15 + backLight * 0.4));
+  vec3 lit = base * mix(ao, 0.88, small) * (hemi + sunL * (sun * 1.15 + backLight * 0.4));
 
   if (specAmt > 0.001) {
     vec3 H = normalize(uSunDir + V);

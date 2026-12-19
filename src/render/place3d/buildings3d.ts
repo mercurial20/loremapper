@@ -17,8 +17,10 @@ import {
   type Building,
   type RoofCover,
 } from '../../model/buildings';
+import { localKind } from '../../model/architecture';
 import { COVER } from '../buildingGeometry';
 import { reached } from '../drawn/joined';
+import type { FacadeAtlas, FacadeRect } from './facadeAtlas';
 import type { Place3DData } from './sceneData';
 
 /*
@@ -43,7 +45,15 @@ import type { Place3DData } from './sceneData';
  *   14 timber plank wall (barns, sheds, mills, stables)
  *   15 canvas / felt wall (tents, yurts)
  *   16 weathered ruin stone / bare site timber
+ *   17 solid ashlar (curtain walls, parapets)
+ *   20 a wall with its front laid on it (facadeAtlas.ts): uv is the front's place on its sheet, seed the sheet
  */
+
+/** The material of a wall that has its front laid on it. */
+export const FACADE_MAT = 20;
+
+/** What stands on posts, its ground floor open: no door or window is drawn there. */
+const STILTED = new Set(['house-stilts', 'north-store', 'east-grain', 'ridge-grain', 'east-garden']);
 
 export const STRUCT_STRIDE = 14;
 
@@ -175,6 +185,21 @@ export class StructureBuilder {
     const v1 = this.pushVert(p1[0], groundY, p1[2], p1[1], nx, ny, nz, col[0], col[1], col[2], u1[0], u1[1], mat, seed);
     const v2 = this.pushVert(p2[0], groundY, p2[2], p2[1], nx, ny, nz, col[0], col[1], col[2], u2[0], u2[1], mat, seed);
     this.idx.push(v0, v1, v2);
+  }
+
+  /** A wall's face along the plan's edge `(a -> b)` from `y0` to `y1`, with its front laid on it: the front's left is at b, as it is drawn. */
+  facadeQuad(ax: number, az: number, bx: number, bz: number, y0: number, y1: number, groundY: number, col: [number, number, number], at: FacadeRect) {
+    const dx = bx - ax;
+    const dz = bz - az;
+    const segLen = Math.hypot(dx, dz);
+    if (segLen < 1e-4 || y1 <= y0) return;
+    const nx = dz / segLen;
+    const nz = -dx / segLen;
+    const b0 = this.pushVert(ax, groundY, az, y0, nx, 0, nz, col[0], col[1], col[2], at.x1, at.bottom, FACADE_MAT, at.sheet);
+    const t0 = this.pushVert(ax, groundY, az, y1, nx, 0, nz, col[0], col[1], col[2], at.x1, at.top, FACADE_MAT, at.sheet);
+    const t1 = this.pushVert(bx, groundY, bz, y1, nx, 0, nz, col[0], col[1], col[2], at.x0, at.top, FACADE_MAT, at.sheet);
+    const b1 = this.pushVert(bx, groundY, bz, y0, nx, 0, nz, col[0], col[1], col[2], at.x0, at.bottom, FACADE_MAT, at.sheet);
+    this.idx.push(b0, t0, t1, b0, t1, b1);
   }
 
   /** Push a vertical outward-facing quad along a CW-from-above plan edge `(a -> b)` from `y0` to `y1`. */
@@ -344,20 +369,23 @@ function wallStyle(whole: Building, part: Building, tint: number): { col: [numbe
   return { col: [p[0] * tint, p[1] * tint, p[2] * tint], mat: 10, plinth };
 }
 
-/** Build the complete 3D geometry for an arbitrary list of buildings (full place, ghost, or selection). */
-export function buildBuildings3DList(scene: Place3DData, list: readonly Building[]): StructureMesh {
+/**
+ * Build the complete 3D geometry for an arbitrary list of buildings (full place, ghost, or selection). With an atlas
+ * of fronts their walls have the fronts the map draws for them; with none, a pattern by the wall's material.
+ */
+export function buildBuildings3DList(scene: Place3DData, list: readonly Building[], fronts: FacadeAtlas | null = null): StructureMesh {
   const builder = new StructureBuilder();
   // (a length of wall is drawn right up to the tower or the gatehouse at its end, as the map draws it: the plan leaves a step between them)
   const joints = scene.buildings.filter(isWallJoint);
   for (const whole of list) {
-    addBuilding(builder, isWall(whole) && joints.length ? reached(whole, joints, scene.scale) : whole, scene);
+    addBuilding(builder, isWall(whole) && joints.length ? reached(whole, joints, scene.scale) : whole, scene, fronts);
   }
   return builder.build();
 }
 
 /** Build the complete 3D geometry for every building in the place. */
-export function buildBuildings3D(scene: Place3DData): StructureMesh {
-  return buildBuildings3DList(scene, scene.buildings);
+export function buildBuildings3D(scene: Place3DData, fronts: FacadeAtlas | null = null): StructureMesh {
+  return buildBuildings3DList(scene, scene.buildings, fronts);
 }
 
 /**
@@ -515,7 +543,7 @@ function addFence(out: StructureBuilder, b: Building, scene: Place3DData, tint: 
   }
 }
 
-function addBuilding(out: StructureBuilder, whole: Building, scene: Place3DData) {
+function addBuilding(out: StructureBuilder, whole: Building, scene: Place3DData, fronts: FacadeAtlas | null) {
   const seed = hashId(whole.id);
   const tint = 0.93 + 0.14 * seed;
   if (isFence(whole)) {
@@ -586,6 +614,15 @@ function addBuilding(out: StructureBuilder, whole: Building, scene: Place3DData)
     // A wall with windows is drawn in bays (see BAY_M), and holds whole ones: each face of a house by itself, a round
     // wall all the way round. Else the pattern ran on round the corners, and a window or a beam was cut by one.
     const bay = BAY_M[wallMat];
+    // A wall that has a front: a house's, a hall's, a tower's or a gatehouse's straight one. Not a length of curtain
+    // wall, a tent, or what is too low for a floor; a round wall keeps its pattern, fitted all the way round.
+    const fronted = fronts && !isWall(whole) && b.figure !== 'round' && b.storeys >= 0.5 && effectiveWallH === wallH && wallH >= 1.8 && wallMat >= 10 && wallMat <= 14;
+    const kind = whole.kind ?? '';
+    const keep = isWallJoint(whole) || kind === 'castle' || localKind.get(kind)?.use === 'keep';
+    const stone = wallMat === 11;
+    const passage = !!fronted && (isGatehouse(whole) ? pi === (parts.length > 1 ? 1 : 0) : kind === 'townhouse-arch' && pi === 0);
+    const defended = keep && (kind !== 'castle' || b.roof === 'flat');
+    const main = parts.length === 1 || Math.abs(b.w - whole.w) < 1e-6;
     let around = 0;
     for (let i = 0; i < ringXZ.length; i++) around += Math.hypot(ringXZ[(i + 1) % ringXZ.length][0] - ringXZ[i][0], ringXZ[(i + 1) % ringXZ.length][1] - ringXZ[i][1]);
     const roundFit = bay && around > 0 ? (Math.max(1, Math.round(around / bay)) * bay) / around : 1;
@@ -603,7 +640,11 @@ function addBuilding(out: StructureBuilder, whole: Building, scene: Place3DData)
       } else {
         const uLen = bay ? Math.max(1, Math.round(seg / bay)) * bay : seg;
         out.wallQuad(a[0], a[1], c[0], c[1], skirtBottom, 0, baseGroundY, plinthCol, 0, partSeed, uAccum, 0);
-        out.wallQuad(a[0], a[1], c[0], c[1], 0, effectiveWallH, baseGroundY, wallCol, wallMat, partSeed, uAccum, 0, uLen);
+        const front = fronted && seg >= 1.2
+          ? fronts.wall({ kind: whole.kind, cover: b.cover, w: seg, height: wallH, storeys: b.storeys, side: i, stone, passage, defended, stilt: STILTED.has(kind), main })
+          : null;
+        if (front) out.facadeQuad(a[0], a[1], c[0], c[1], 0, effectiveWallH, baseGroundY, wallCol, front);
+        else out.wallQuad(a[0], a[1], c[0], c[1], 0, effectiveWallH, baseGroundY, wallCol, wallMat, partSeed, uAccum, 0, uLen);
         uAccum += uLen;
       }
     }
@@ -649,7 +690,7 @@ function addBuilding(out: StructureBuilder, whole: Building, scene: Place3DData)
     } else if (b.roof === 'flat') {
       addFlatRoof(out, b, toXZ, ringXZ, effectiveWallH, baseGroundY, roofCol, wallCol, fortified(whole), partSeed);
     } else {
-      addPitchedRoof(out, b, onFig, effectiveWallH, baseGroundY, roofCol, wallCol, roofMat, wallMat, partSeed);
+      addPitchedRoof(out, b, onFig, effectiveWallH, baseGroundY, roofCol, wallCol, roofMat, wallMat, partSeed, fronted ? fronts : null);
     }
 
     // 4. Landmark architectural touches (windmill sails, church spire, gatehouse arch, crane jib, chimneys)
@@ -684,7 +725,7 @@ function addBuilding(out: StructureBuilder, whole: Building, scene: Place3DData)
       }
     }
     // (the part the way goes through: the middle one of a gate of three parts, else the second, or the gate itself)
-    if (isGatehouse(whole) && pi === (parts.length > 1 ? 1 : 0)) {
+    if (isGatehouse(whole) && pi === (parts.length > 1 ? 1 : 0) && !passage) {
       // Dark recessed archway portals on front and back faces of the gate passage
       const gw = Math.min(b.w * 0.52, 3.6) / 2;
       const gh = Math.min(effectiveWallH * 0.72, 4.2);
@@ -743,6 +784,7 @@ function addPitchedRoof(
   roofMat: number,
   wallMat: number,
   seed: number,
+  fronts: FacadeAtlas | null,
 ) {
   const eavesPad = 0.34;
   const hw = b.w / 2;
@@ -750,47 +792,72 @@ function addPitchedRoof(
   const sx = (hw + eavesPad) / Math.max(0.5, hw);
   const sz = (hd + eavesPad) / Math.max(0.5, hd);
 
+  const under: [number, number, number] = [roofCol[0] * 0.66, roofCol[1] * 0.64, roofCol[2] * 0.62];
   for (const face of roofFaces(b)) {
-    const end = Math.abs(face.normal[0]) > Math.abs(face.normal[1]);
-    const pts3: [number, number, number][] = [];
-    const uvs: [number, number][] = [];
+    // (the way the face slopes down, on the plan)
+    const nl = Math.hypot(face.normal[0], face.normal[1]) || 1;
+    const nu = face.normal[0] / nl;
+    const nv = face.normal[1] / nl;
+    const laid: [number, number, number, boolean][] = [];
+    let low = Infinity;
+    let far = -Infinity;
     for (const [u, v, zUp] of face.points) {
       // Extend eaves slightly beyond the walls, lowering eave edges by eavesPad * ROOF_PITCH.
       const isEave = zUp < 1e-4;
       const pu = isEave ? u * sx : b.roof === 'gable' ? u * sx : u;
       const pv = isEave ? v * sz : v;
       const py = eavesY + zUp - (isEave ? eavesPad * ROOF_PITCH * 0.65 : 0);
+      laid.push([pu, pv, py, isEave]);
+      low = Math.min(low, py);
+      far = Math.max(far, pu * nu + pv * nv);
+    }
+    // The covering is laid in metres along the eaves and up the slope from them, so that its courses are level and
+    // of their true size (they were laid by a measure that hardly grew up the slope, and drawn out into long stripes).
+    const pts3: [number, number, number][] = [];
+    const uvs: [number, number][] = [];
+    for (const [pu, pv, py] of laid) {
       const [wx, wz] = onFig(pu, pv);
       pts3.push([wx, py, wz]);
-      uvs.push(end ? [pv, Math.hypot(pu, zUp)] : [pu, Math.hypot(pv, zUp)]);
+      uvs.push([pv * nu - pu * nv, Math.hypot(far - (pu * nu + pv * nv), py - low)]);
     }
     // Reverse fan order (0, i+1, i) so CW-from-above roof face becomes CCW outward-upward!
     for (let i = 1; i + 1 < pts3.length; i++) {
       out.tri(pts3[0], pts3[i + 1], pts3[i], groundY, roofCol, roofMat, seed, [uvs[0], uvs[i + 1], uvs[i]]);
     }
+    // (the roof's edge over the wall has a thickness: a board under it, all along the eaves)
+    for (let i = 0; i < laid.length; i++) {
+      const j = (i + 1) % laid.length;
+      if (!laid[i][3] || !laid[j][3]) continue;
+      out.wallQuad(pts3[i][0], pts3[i][2], pts3[j][0], pts3[j][2], low - 0.15, low + 0.02, groundY, under, 0, seed);
+    }
   }
+  // (a cap along the ridge, where the slopes meet)
+  const ridgeY = eavesY + (b.roof === 'gable' || b.w > b.d ? hd : hw) * ROOF_PITCH;
+  const cap: [number, number, number] = [roofCol[0] * 0.8, roofCol[1] * 0.78, roofCol[2] * 0.76];
+  if (b.roof === 'gable') out.localBox(onFig, -hw * sx, -0.15, hw * sx, 0.15, ridgeY - 0.1, ridgeY + 0.09, groundY, cap, 0, seed);
+  else if (b.w > b.d + 0.6) out.localBox(onFig, -(hw - hd) - 0.1, -0.15, hw - hd + 0.1, 0.15, ridgeY - 0.1, ridgeY + 0.09, groundY, cap, 0, seed);
+  else if (b.d > b.w + 0.6) out.localBox(onFig, -0.15, -(hd - hw) - 0.1, 0.15, hd - hw + 0.1, ridgeY - 0.1, ridgeY + 0.09, groundY, cap, 0, seed);
 
   // Close the two triangular gable walls at u = -hw and u = +hw.
   if (b.roof === 'gable') {
     const rise = hd * ROOF_PITCH;
+    // (a gable has a front of its own: the wall's pattern, run on up into it, had its windows and beams cut by the roof)
+    const front = fronts?.gable(2 * hd, rise, wallMat === 10 || wallMat === 14) ?? null;
+    const mat = front ? FACADE_MAT : wallMat === 10 || wallMat === 11 || wallMat === 12 || wallMat === 13 ? 0 : wallMat;
+    const uvs: [[number, number], [number, number], [number, number]] = front
+      ? [[front.x0, front.bottom], [(front.x0 + front.x1) / 2, front.top], [front.x1, front.bottom]]
+      : [[0, eavesY], [hd, eavesY + rise], [2 * hd, eavesY]];
+    const sheet = front ? front.sheet : seed;
     // West gable (-hw): looking down, wall goes SW (-hw, +hd) -> NW (-hw, -hd), outward normal = -u
     const sw = onFig(-hw, hd);
     const nw = onFig(-hw, -hd);
     const wPeak = onFig(-hw, 0);
-    out.tri([sw[0], eavesY, sw[1]], [wPeak[0], eavesY + rise, wPeak[1]], [nw[0], eavesY, nw[1]], groundY, wallCol, wallMat, seed, [
-      [0, eavesY],
-      [hd, eavesY + rise],
-      [2 * hd, eavesY],
-    ]);
+    out.tri([sw[0], eavesY, sw[1]], [wPeak[0], eavesY + rise, wPeak[1]], [nw[0], eavesY, nw[1]], groundY, wallCol, mat, sheet, uvs);
     // East gable (+hw): wall goes NE (+hw, -hd) -> SE (+hw, +hd), outward normal = +u
     const ne = onFig(hw, -hd);
     const se = onFig(hw, hd);
     const ePeak = onFig(hw, 0);
-    out.tri([ne[0], eavesY, ne[1]], [ePeak[0], eavesY + rise, ePeak[1]], [se[0], eavesY, se[1]], groundY, wallCol, wallMat, seed, [
-      [0, eavesY],
-      [hd, eavesY + rise],
-      [2 * hd, eavesY],
-    ]);
+    out.tri([ne[0], eavesY, ne[1]], [ePeak[0], eavesY + rise, ePeak[1]], [se[0], eavesY, se[1]], groundY, wallCol, mat, sheet, uvs);
   }
 }
 

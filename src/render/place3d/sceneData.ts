@@ -302,18 +302,12 @@ export function extractPlace3D(
       if (h > maxRaw) maxRaw = h;
 
       // Lake / dry lowland / sea check
-      const ix = clamp(Math.floor(ax), 0, sm.W - 1);
-      const iy = clamp(Math.floor(ay), 0, sm.H - 1);
-      const lv = sm.lake.get(ix, iy);
-      const isDry = lv === DRY_LAND && h < seaLevel;
-      if (isDry) dryMask[idx] = 1;
-
-      if (isLake(lv) && h < lv + 0.05) {
-        rawWater[idx] = lv;
-      } else if (h < seaLevel && !isDry) {
-        rawWater[idx] = seaLevel;
-      } else {
+      const level = standingWater(sm, ax, ay, h);
+      if (Number.isNaN(level)) {
+        if (h < seaLevel) dryMask[idx] = 1;
         landCount++;
+      } else {
+        rawWater[idx] = level;
       }
 
       // The place's calculated water: where it stands deeper than the lake or the sea found above, or on ground they leave dry.
@@ -451,14 +445,8 @@ export function extractPlace3D(
   const worldWaterAt = (x: number, z: number): number | null => {
     if (Math.abs(x) <= halfW && Math.abs(z) <= halfD) return waterAt(x, z);
     const [wx, wy] = toWorldFar(x, z);
-    const rawH = world.drawnHeightAt(wx, wy);
-    const ix = clamp(Math.floor(wx), 0, world.W - 1);
-    const iy = clamp(Math.floor(wy), 0, world.H - 1);
-    const lv = world.lake.get(ix, iy);
-    const isDry = lv === DRY_LAND && rawH < seaLevel;
-    if (isLake(lv) && rawH < lv + 0.05) return lv - refY;
-    if (rawH < seaLevel && !isDry) return seaY;
-    return null;
+    const level = standingWater(world, wx, wy, world.drawnHeightAt(wx, wy));
+    return Number.isNaN(level) ? null : level - refY;
   };
 
   const worldSurfaceAt = (x: number, z: number): number => {
@@ -480,9 +468,8 @@ export function extractPlace3D(
       return dryMask[gz * gridW + gx] === 1;
     }
     const [wx, wy] = toWorldFar(x, z);
-    const ix = clamp(Math.floor(wx), 0, world.W - 1);
-    const iy = clamp(Math.floor(wy), 0, world.H - 1);
-    return world.lake.get(ix, iy) === DRY_LAND && world.drawnHeightAt(wx, wy) < seaLevel;
+    const h = world.drawnHeightAt(wx, wy);
+    return h < seaLevel && Number.isNaN(standingWater(world, wx, wy, h));
   };
 
   // Extract river ribbons crossing the place and extending naturally through nearby valleys.
@@ -578,13 +565,8 @@ export function extractPlace3D(
     }
     const [wx, wy] = toWorldFar(x, z);
     const rawH = worldHeightAt(x, z) + refY;
-    const ix = clamp(Math.floor(wx), 0, world.W - 1);
-    const iy = clamp(Math.floor(wy), 0, world.H - 1);
-    const lv = world.lake.get(ix, iy);
-    const isDry = lv === DRY_LAND && rawH < seaLevel;
-    let rawW = NaN;
-    if (isLake(lv) && rawH < lv + 0.05) rawW = lv;
-    else if (rawH < seaLevel && !isDry) rawW = seaLevel;
+    const rawW = standingWater(world, wx, wy, rawH);
+    const isDry = rawH < seaLevel && Number.isNaN(rawW);
     let wet = 0;
     let channel = false;
     const wp = world.water.sample(wx / world.water.scale, wy / world.water.scale);
@@ -711,6 +693,30 @@ export function extractPlace3D(
     worldW: world.W,
     worldCellM,
   };
+}
+
+/**
+ * The level of the water that stands over a point of a land, whose ground is at `h` there: a lake's or the sea's, or
+ * NaN where the ground is dry. A lake's water is told by its cells and the sea's by the cells that are neither a
+ * lake's nor marked dry (TerrainModel.seaAt), but the shore is the ground's: a lake's cell whose ground is over the
+ * lake's level is its dry shore, not sea (it stood as a block of sea high over the lowland about the lake), and a
+ * lake's water goes on into the cell beside it as far as the ground there is under its level, so that the shore is a
+ * line of the ground and not the cells' own squares.
+ */
+function standingWater(m: TerrainModel, x: number, y: number, h: number): number {
+  const ix = clamp(Math.floor(x), 0, m.W - 1);
+  const iy = clamp(Math.floor(y), 0, m.H - 1);
+  const lv = m.lake.get(ix, iy);
+  if (isLake(lv)) return h < lv + 0.05 ? lv : NaN;
+  // (the cells this point is nearest to: across the nearer side each way, and across that corner)
+  const nx = clamp(x - ix < 0.5 ? ix - 1 : ix + 1, 0, m.W - 1);
+  const ny = clamp(y - iy < 0.5 ? iy - 1 : iy + 1, 0, m.H - 1);
+  let level = NaN;
+  for (const v of [m.lake.get(nx, iy), m.lake.get(ix, ny), m.lake.get(nx, ny)]) {
+    if (isLake(v) && h < v + 0.05 && !(level >= v)) level = v;
+  }
+  if (!Number.isNaN(level)) return level;
+  return lv !== DRY_LAND && h < m.seaLevel ? m.seaLevel : NaN;
 }
 
 function buildTerrainAlbedo(

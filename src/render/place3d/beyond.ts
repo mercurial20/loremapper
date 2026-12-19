@@ -2,6 +2,7 @@ import type { Building } from '../../model/buildings';
 import type { Plot } from '../../model/plots';
 import type { PathFeature } from '../../model/types';
 import { buildBuildings3D, type StructureMesh } from './buildings3d';
+import type { FacadeAtlas } from './facadeAtlas';
 import { buildRoadsAndPlots3D } from './roadsAndPlots3d';
 import type { BeyondUnit, Place3DData } from './sceneData';
 
@@ -59,9 +60,9 @@ export function buildRoadDraft(scene: Place3DData, road: PathFeature): Structure
 }
 
 /** A unit built on the world's ground. */
-export function buildBeyond(scene: Place3DData, unit: BeyondUnit): BeyondMesh {
+export function buildBeyond(scene: Place3DData, unit: BeyondUnit, fronts: FacadeAtlas | null = null): BeyondMesh {
   const view = worldView(scene, unit.buildings, unit.plots, unit.roads, ROAD_STEP_M);
-  const buildings = buildBuildings3D(view);
+  const buildings = buildBuildings3D(view, fronts);
   const laid = buildRoadsAndPlots3D(view);
   return { buildings, structures: laid.structures, draped: laid.draped, bytes: size(buildings) + size(laid.structures) + size(laid.draped) };
 }

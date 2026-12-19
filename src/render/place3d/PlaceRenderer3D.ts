@@ -4,6 +4,7 @@ import type { PathFeature } from '../../model/types';
 import { hexToRgb } from '../styles';
 import { buildBeyond, buildRoadDraft, tendBeyond } from './beyond';
 import { buildBuildings3D, buildBuildings3DList, raycastBuildings3D, STRUCT_STRIDE, type StructureMesh } from './buildings3d';
+import { FACADE_PPM, FACADE_SIDE, FacadeAtlas } from './facadeAtlas';
 import { Camera3D, computeVisibilityRangeM, SUN_PRESETS, type CameraMode, type SunPreset } from './camera3d';
 import { FlightGround, flightIndices, type FlightSheet } from './flightGround';
 import { shadowMatrix, unproject, type Mat4 } from './math3d';
@@ -141,6 +142,12 @@ export class PlaceRenderer3D {
   private skyVao!: WebGLVertexArrayObject;
   private albedoTex!: WebGLTexture;
   private shadowTex!: WebGLTexture;
+  /** The fronts of walls: the sheets they are drawn on, the texture that holds them (a sheet to a layer) and how many layers it has room for. */
+  private fronts = FacadeAtlas.make();
+  private frontsTex: WebGLTexture | null = null;
+  private frontsRoom = 0;
+  /** How much of the shadows is cast, 0 to 1 (see where it is set). */
+  private shadowStrength = 1;
   private shadowFbo!: WebGLFramebuffer;
 
   private sunPreset: SunPreset = 'day';
@@ -208,7 +215,7 @@ export class PlaceRenderer3D {
     // Build all 3D geometry on CPU.
     const terrainGeo = buildTerrainGeometry(scene);
     const waterGeo = buildWaterGeometry(scene);
-    const buildingsGeo = buildBuildings3D(scene);
+    const buildingsGeo = buildBuildings3D(scene, this.fronts);
     const roadsPlots = buildRoadsAndPlots3D(scene);
     this.orchardTrees = roadsPlots.orchardTrees;
     this.roadSegments = roadsPlots.roadSegments;
@@ -318,7 +325,7 @@ export class PlaceRenderer3D {
   syncBuildings(buildings: Building[], plots?: Plot[], immediateTrees = false): Place3DStats {
     if (this.destroyed) return this.stats;
     this.scene.buildings = buildings;
-    const bMesh = buildBuildings3D(this.scene);
+    const bMesh = buildBuildings3D(this.scene, this.fronts);
     this.updateDrawable(this.buildings, bMesh.vertices, bMesh.indices, false);
     this.stats.buildings = buildings.length;
 
@@ -612,6 +619,55 @@ export class PlaceRenderer3D {
     this.onCameraTick?.(this.camera.yaw, this.camera.mode, Math.round(this.visRangeM / 1000));
   };
 
+  /**
+   * The fronts of walls given to the buildings' program, on the third texture unit. The texture holds the atlas's
+   * sheets, a sheet to a layer: it is made anew with more room when there are more sheets than it holds, and a sheet
+   * drawn on since the last frame (a building of a new kind was placed, a place beyond came near) is sent again.
+   */
+  private bindFronts(p: ProgramHandle) {
+    const gl = this.gl;
+    const atlas = this.fronts;
+    const sheets = atlas?.sheets ?? [];
+    gl.activeTexture(gl.TEXTURE2);
+    let fresh = false;
+    if (!this.frontsTex || sheets.length > this.frontsRoom) {
+      if (this.frontsTex) {
+        gl.deleteTexture(this.frontsTex);
+        this.textures = this.textures.filter((t) => t !== this.frontsTex);
+      }
+      this.frontsRoom = Math.max(1, sheets.length > 1 ? sheets.length + 2 : 1);
+      const side = atlas ? FACADE_SIDE : 1;
+      const tex = gl.createTexture()!;
+      this.textures.push(tex);
+      this.frontsTex = tex;
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
+      gl.texStorage3D(gl.TEXTURE_2D_ARRAY, atlas ? 5 : 1, gl.RGBA8, side, side, this.frontsRoom);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, atlas ? gl.LINEAR_MIPMAP_LINEAR : gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, atlas ? gl.LINEAR : gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+      if (aniso && atlas) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number));
+      fresh = true;
+    } else {
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.frontsTex);
+    }
+    if (atlas) {
+      const changed = atlas.taken();
+      const send = fresh ? sheets.map((_, i) => i) : changed;
+      if (send.length) {
+        // (a sheet's colours are sent already multiplied by their cover, so that its clear parts do not darken the smaller levels)
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+        for (const i of send) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, FACADE_SIDE, FACADE_SIDE, 1, gl.RGBA, gl.UNSIGNED_BYTE, sheets[i]);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+      }
+    }
+    gl.uniform1i(loc(gl, p, 'uFronts'), 2);
+    gl.uniform1f(loc(gl, p, 'uFrontSpan'), FACADE_SIDE / FACADE_PPM);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+
   private setCommonLighting(p: ProgramHandle, lightVP: Mat4 | null) {
     const gl = this.gl;
     const sun = SUN_PRESETS[this.sunPreset];
@@ -648,6 +704,8 @@ export class PlaceRenderer3D {
     if (uGlow) gl.uniform1f(uGlow, sun.windowGlow);
     const uShad = loc(gl, p, 'uShadowMap');
     if (uShad) gl.uniform1i(uShad, 1);
+    const uStrength = loc(gl, p, 'uShadowStrength');
+    if (uStrength) gl.uniform1f(uStrength, this.shadowStrength);
     const uTexel = loc(gl, p, 'uShadowTexel');
     if (uTexel) gl.uniform1f(uTexel, 1.35 / SHADOW_SIZE);
   }
@@ -741,7 +799,7 @@ export class PlaceRenderer3D {
     const { build, drop } = tendBeyond(units, this.beyond, eye[0], eye[2]);
     for (const id of drop) this.letGo(id);
     if (build) {
-      const mesh = buildBeyond(this.scene, build);
+      const mesh = buildBeyond(this.scene, build, this.fronts);
       this.beyond.set(build.id, {
         bytes: mesh.bytes,
         buildings: this.uploadStructMesh(mesh.buildings, STRUCT_STRIDE),
@@ -786,6 +844,10 @@ export class PlaceRenderer3D {
       focusRadius = Math.min(Math.max(placeRadius, 3000), Math.max(140, cam.heightAboveGround * 1.4));
     }
     const lightVP = shadowMatrix(sun.dir, focus[0], focus[1], focus[2], focusRadius, SHADOW_SIZE);
+    // Shadows are cast only as finely as the shadow map can tell them: looked at from afar, a cell of it is wider than
+    // a house, and a town lay under blots of false shade. They fade as its cell grows from one metre to two and a half.
+    const shadowCellM = (2 * focusRadius) / SHADOW_SIZE;
+    this.shadowStrength = 1 - Math.min(1, Math.max(0, (shadowCellM - 1) / 1.5));
 
     // The land beyond the place: sheets about the camera (see flightGround.ts), in every camera, right up to the
     // place's edge. Until they are ready (the first moments of the view) it is the rings made with the scene.
@@ -943,6 +1005,7 @@ export class PlaceRenderer3D {
       const st = this.programs.struct;
       gl.useProgram(st.prog);
       this.setCommonLighting(st, lightVP);
+      this.bindFronts(st);
       this.draw(this.buildings);
       this.draw(this.extras);
       for (const u of this.beyond.values()) {
