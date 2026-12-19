@@ -10,14 +10,14 @@ A free fantasy map editor that runs in your browser.<br/>
 Sculpt real terrain, paint forests and deserts, draw rivers, roads and borders,<br/>
 drop in castles and dragons, and hide the unexplored under fog of war.
 
-[![Version](https://img.shields.io/badge/version-1.5.7--alpha.2-e6a94f)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.5.8--alpha.1-e6a94f)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-3f8f5a)](LICENSE)
 [![Try it online](https://img.shields.io/badge/try%20it-online-e6a94f?logo=github)](https://mercurial20.github.io/loremapper/)
 [![Self-hosted](https://img.shields.io/badge/self--hosted-docker%20compose%20up-2f5d9a)](#b-docker)
 [![Local-first](https://img.shields.io/badge/your%20maps-stay%20on%20your%20computer-6b4f9a)](#-where-your-maps-live)
 [![Non-commercial](https://img.shields.io/badge/non--commercial-hobby%20project-8f3a5c)](#-a-non-commercial-project)
 
-**[▶ Open the app](https://mercurial20.github.io/loremapper/)** · [Quick start](#-quick-start) · [First map in 5 minutes](#-your-first-map-in-5-minutes) · [Features](#-features) · [Saving & export](#-saving-backups-and-export) · [Report a bug](https://github.com/mercurial20/loremapper/issues/new/choose)
+**[▶ Open the app](https://mercurial20.github.io/loremapper/)** · [Quick start](#-quick-start) · [First map in 5 minutes](#-your-first-map-in-5-minutes) · [Features](#-features) · [Saving & export](#-saving-backups-and-export) · [Report a bug](https://github.com/mercurial20/loremapper/issues/new/choose) · [Support on Ko-fi](https://ko-fi.com/loremapper)
 
 <br/>
 
@@ -43,8 +43,11 @@ drop in castles and dragons, and hide the unexplored under fog of war.
 
 Loremapper is a hobby project made for the worldbuilding and tabletop community.
 It is **not developed for commercial purposes**: there is no paid version, no
-premium features, no ads, no tracking of you or your maps, and no plans to monetise it. The code is
+premium features, no ads, and no tracking of you or your maps. The code is
 open under the [MIT License](LICENSE).
+
+If Loremapper is of use to you, you can [support it on Ko-fi](https://ko-fi.com/loremapper). It is
+voluntary and unlocks nothing: everything is free for everyone, whether they give or not.
 
 The fine relief drawn when you zoom in comes from small patches of real land, cut from the open
 [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) dataset (SRTM, GMTED2010, ETOPO1 and
@@ -469,6 +472,7 @@ uses two small analytics services and a counter, only so we can see whether the 
   | a picture or a biome of your own was added to a drawn map | a drawing or a texture; the biome made or changed (never its name or the picture) |
   | a lake, a sea, an island or a land of a drawn map was changed as one thing | water or land; named, removed, or painted with a biome |
   | *What's new* was shown, closed, or one of its buttons pressed | which card or button |
+  | the small card about supporting the project was shown or closed, or the Ko-fi page opened | which of them, and from where: the top bar, the card, the window after an export, *What's new* (never whether anything was given) |
   | creating, generating, exporting, importing or settling failed | which of them (never the error message) |
 
 - The **Real land** generator (alpha), when you choose it, reads the relief of real
