@@ -158,9 +158,11 @@ const noLists = (): Lists => ({ tuft: [], flower: [], tussock: [], shrub: [], st
 
 export class GroundCover {
   private scene: Place3DData;
-  /** Whether a point is taken by a road, a plot or a building. */
+  /** Whether a point is taken by a road, a plot or a building, in the place or beyond it. */
   private taken: (x: number, z: number) => boolean;
   private cells = new Map<string, Lists>();
+  /** The squares grown before what is built or laid last changed: kept, and shown, until each is grown again. */
+  private stale = new Set<string>();
   private buf = new Float32Array(7);
 
   constructor(scene: Place3DData, taken: (x: number, z: number) => boolean) {
@@ -168,10 +170,12 @@ export class GroundCover {
     this.taken = taken;
   }
 
-  /** What is built or laid has changed: what grows is told anew. */
-  retake(taken: (x: number, z: number) => boolean) {
-    this.taken = taken;
-    this.cells.clear();
+  /**
+   * What is built or laid has changed: what grows is told anew, a few squares a frame as ever, and till a square's turn
+   * comes it stands as it stood, so the grass does not go and come back all at once.
+   */
+  retake() {
+    this.stale = new Set(this.cells.keys());
   }
 
   /**
@@ -193,19 +197,21 @@ export class GroundCover {
           if (d > ring.reachM + ring.cellM * 0.75) continue;
           const key = `${r}:${i}:${j}`;
           wanted.add(key);
-          if (!this.cells.has(key)) missing.push({ key, ring: r, i, j, d });
+          if (!this.cells.has(key) || this.stale.has(key)) missing.push({ key, ring: r, i, j, d });
         }
       }
     });
     for (const key of this.cells.keys()) {
       if (!wanted.has(key)) {
         this.cells.delete(key);
+        this.stale.delete(key);
         changed = true;
       }
     }
     missing.sort((a, b) => a.d - b.d);
     for (const m of missing.slice(0, PER_FRAME)) {
       this.cells.set(m.key, m.ring === 0 ? this.near(m.i, m.j) : this.far(m.i, m.j));
+      this.stale.delete(m.key);
       changed = true;
     }
     return changed;
@@ -226,11 +232,9 @@ export class GroundCover {
 
   /** The ground at a point, for what may grow there: null on water, snow, or what is built or laid. Else its height, its colour and how wooded it is. */
   private ground(x: number, z: number): Float32Array | null {
-    const sc = this.scene;
-    const inPlace = Math.abs(x) <= sc.halfW && Math.abs(z) <= sc.halfD;
-    if (inPlace && this.taken(x, z)) return null;
+    if (this.taken(x, z)) return null;
     const g = this.buf;
-    sc.groundSample(x, z, g, 0);
+    this.scene.groundSample(x, z, g, 0);
     if (!Number.isNaN(g[1]) || g[5] > 0.4) return null;
     return g;
   }

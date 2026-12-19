@@ -145,6 +145,8 @@ export class PlaceRenderer3D {
   private roadSegments: RoadSegment3D[] = [];
   /** What grows on the ground about the camera (groundCover.ts), and what of it is drawn, by kind. */
   private cover!: GroundCover;
+  /** Where in the place nothing grows: what is built and laid there. */
+  private placeTaken: (x: number, z: number) => boolean = () => false;
   private coverByKind = new Map<CoverKind, InstancedDrawable>();
   /** The birds over the land (birds.ts). */
   private birds!: Birds;
@@ -183,7 +185,7 @@ export class PlaceRenderer3D {
   private flight: FlightGround | null = null;
   private flightDrawn = new Map<number, { sheet: FlightSheet | null; version: number; ground: Drawable; water: Drawable }>();
   /** What is built of the world beyond the place (see beyond.ts), by the unit's id. */
-  private beyond = new Map<string, { bytes: number; buildings: Drawable; structures: Drawable; draped: Drawable }>();
+  private beyond = new Map<string, { bytes: number; buildings: Drawable; structures: Drawable; draped: Drawable; taken: (x: number, z: number) => boolean }>();
   /** How clear the air is now: 1 about the place, FLIGHT_CLARITY in a flight, eased between the two. */
   private clarity = 1;
   private flightIbo: WebGLBuffer | null = null;
@@ -284,7 +286,12 @@ export class PlaceRenderer3D {
       this.propsByKind.set(kind, d);
     }
 
-    this.cover = new GroundCover(scene, clearings(scene, this.roadSegments, 0.6));
+    this.placeTaken = clearings(scene, this.roadSegments, 0.6);
+    this.cover = new GroundCover(scene, (x, z) => {
+      if (Math.abs(x) <= scene.halfW && Math.abs(z) <= scene.halfD) return this.placeTaken(x, z);
+      for (const u of this.beyond.values()) if (u.taken(x, z)) return true;
+      return false;
+    });
     const shapes = coverPrototypes();
     for (const kind of COVER_KINDS) {
       this.coverByKind.set(kind, this.uploadInstancedOf(shapes[kind].vertices, shapes[kind].indices, new Float32Array(0), 0, [
@@ -433,7 +440,8 @@ export class PlaceRenderer3D {
     }
     this.stats.trees = treeTotal;
     // (and the grass, which keeps off what is built and laid as the trees do)
-    this.cover.retake(clearings(this.scene, this.roadSegments, 0.6));
+    this.placeTaken = clearings(this.scene, this.roadSegments, 0.6);
+    this.cover.retake();
   }
 
   private updateDrawable(d: Drawable, verts: Float32Array, indices: Uint32Array, dynamic: boolean) {
@@ -856,6 +864,7 @@ export class PlaceRenderer3D {
     this.free(u.structures);
     this.free(u.draped);
     this.beyond.delete(id);
+    this.cover?.retake();
   }
 
   /** The world beyond the place kept about the camera: the nearest unit not built is built (one a frame), the far ones let go when room is wanted. */
@@ -869,10 +878,12 @@ export class PlaceRenderer3D {
       const mesh = buildBeyond(this.scene, build, this.fronts);
       this.beyond.set(build.id, {
         bytes: mesh.bytes,
+        taken: mesh.taken,
         buildings: this.uploadStructMesh(mesh.buildings, STRUCT_STRIDE),
         structures: this.uploadStructMesh(mesh.structures, STRUCT_STRIDE),
         draped: this.uploadStructMesh(mesh.draped, DRAPED_STRIDE),
       });
+      this.cover.retake();
     }
   }
 

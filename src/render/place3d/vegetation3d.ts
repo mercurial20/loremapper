@@ -252,10 +252,11 @@ export interface RoadSegment3D {
 }
 
 /**
- * Where in the place nothing may grow: under a building and about it, on a plot, on a road, in a river's bed. `plots`:
- * whether a plot counts (trees keep off fields and gardens; so does grass, for a tilled field is not a meadow).
+ * Where nothing may grow: under a building and within `aboutM` of it, on a plot (a tilled field is not a meadow), on a
+ * road, and in a river's bed where the scene is a place with its own ground (`riverBeds`; a view of the world beyond a
+ * place has none of its own, see beyond.ts).
  */
-export function clearings(scene: Place3DData, roadSegments: RoadSegment3D[], aboutM = 2.8): (x: number, z: number) => boolean {
+export function clearings(scene: Place3DData, roadSegments: RoadSegment3D[], aboutM = 2.8, riverBeds = true): (x: number, z: number) => boolean {
   const lots = new ClearZone();
   for (const b of scene.buildings) {
     const [bx, bz] = scene.worldTo3D(b.x, b.y);
@@ -268,9 +269,11 @@ export function clearings(scene: Place3DData, roadSegments: RoadSegment3D[], abo
   const roads = new RoadClearZone();
   for (const s of roadSegments) roads.addSeg(s.ax, s.az, s.bx, s.bz, s.halfW);
   return (x, z) => {
-    const gx = clamp(Math.round(((x + scene.halfW) / scene.widthM) * (scene.gridW - 1)), 0, scene.gridW - 1);
-    const gz = clamp(Math.round(((z + scene.halfD) / scene.depthM) * (scene.gridH - 1)), 0, scene.gridH - 1);
-    if (scene.riverMask[gz * scene.gridW + gx] > 140) return true;
+    if (riverBeds) {
+      const gx = clamp(Math.round(((x + scene.halfW) / scene.widthM) * (scene.gridW - 1)), 0, scene.gridW - 1);
+      const gz = clamp(Math.round(((z + scene.halfD) / scene.depthM) * (scene.gridH - 1)), 0, scene.gridH - 1);
+      if (scene.riverMask[gz * scene.gridW + gx] > 140) return true;
+    }
     return lots.has(x, z) || roads.has(x, z);
   };
 }

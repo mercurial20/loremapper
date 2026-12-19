@@ -4,6 +4,7 @@ import type { PathFeature } from '../../model/types';
 import { buildBuildings3D, type StructureMesh } from './buildings3d';
 import type { FacadeAtlas } from './facadeAtlas';
 import { buildRoadsAndPlots3D } from './roadsAndPlots3d';
+import { clearings } from './vegetation3d';
 import type { BeyondUnit, Place3DData } from './sceneData';
 
 /*
@@ -27,11 +28,12 @@ export const BEYOND_ROOM = 160 * 1024 * 1024;
 /** How far apart a road's points are laid beyond the place, metres: the world's ground is smooth there. */
 const ROAD_STEP_M = 18;
 
-/** A unit built: its buildings, what stands on its plots and roads (fences, bridges, stacks), and what is laid on the ground (plots, roads). */
+/** A unit built: its buildings, what stands on its plots and roads (fences, bridges, stacks), what is laid on the ground (plots, roads), and where, for all of these, nothing grows (see groundCover.ts). */
 export interface BeyondMesh {
   buildings: StructureMesh;
   structures: StructureMesh;
   draped: StructureMesh;
+  taken: (x: number, z: number) => boolean;
   bytes: number;
 }
 
@@ -64,7 +66,13 @@ export function buildBeyond(scene: Place3DData, unit: BeyondUnit, fronts: Facade
   const view = worldView(scene, unit.buildings, unit.plots, unit.roads, ROAD_STEP_M);
   const buildings = buildBuildings3D(view, fronts);
   const laid = buildRoadsAndPlots3D(view);
-  return { buildings, structures: laid.structures, draped: laid.draped, bytes: size(buildings) + size(laid.structures) + size(laid.draped) };
+  return {
+    buildings,
+    structures: laid.structures,
+    draped: laid.draped,
+    taken: clearings(view, laid.roadSegments, 0.6, false),
+    bytes: size(buildings) + size(laid.structures) + size(laid.draped),
+  };
 }
 
 /** How far the camera is from a unit's edge, metres along the ground (none: over it). */

@@ -514,6 +514,9 @@ describe('what lives on the land', () => {
       }
     }
     expect(total).toBeGreaterThan(500);
+    // (told anew, it stands as it stood until each square's turn comes, and then is the same)
+    cover.retake();
+    expect(cover.gather('tuft').length).toBeGreaterThan(0);
     const again = grow().cover;
     for (const kind of COVER_KINDS) expect(Array.from(again.gather(kind)).sort()).toEqual(Array.from(cover.gather(kind)).sort());
     // (what stood about the camera is let go when the camera rises out of its reach)
