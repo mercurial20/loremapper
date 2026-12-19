@@ -79,6 +79,8 @@ const SCHEMA = {
   settlement_changed: { action: ['remove', 'rebuild'] },
   // (a town drawn by hand with the Building tool: a wall laid from corner to corner (once a wall), a tower or a gatehouse set into a wall, a row drawn out along a stretch of a road, several buildings picked with a frame, moved, taken away, or made again beside themselves; a plot laid by hand)
   building_edit: { action: ['wall', 'joint', 'row', 'frame', 'group_move', 'group_remove', 'duplicate', 'kind_search', 'kind_recent', 'plot', 'fence', 'gate'], fence: ['rail', 'wattle', 'picket', 'palisade', 'stone', 'hedge', 'iron'] },
+  // (a place seen in 3D: the view opened, building begun in it, a camera chosen: round the place, on foot in it, or a flight over the world)
+  place_3d: { action: ['open', 'build', 'camera'], camera: ['orbit', 'walk', 'fly'] },
   // (what stands in a place picked with Select, as a road is: a building, a plot, buildings in a frame; once a visit for each)
   select_built: { what: ['building', 'plot', 'frame'] },
   // (a road drawn: which of its ends were put on another road, whether it took the kind of the road it was begun on, and whether it was laid straight from click to click)

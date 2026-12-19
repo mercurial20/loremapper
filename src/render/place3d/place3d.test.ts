@@ -10,7 +10,8 @@ import { Camera3D, computeHorizonDistanceM, computeVisibilityRangeM, SUN_PRESETS
 import { mat4Invert, mat4LookAt, mat4Multiply, mat4Perspective, shadowMatrix, unproject } from './math3d';
 import { buildRoadsAndPlots3D, DRAPED_STRIDE } from './roadsAndPlots3d';
 import { extractPlace3D } from './sceneData';
-import { SURROUND_STRIDE } from './surroundMesh';
+import { FlightGround } from './flightGround';
+import { collar, SURROUND_STRIDE } from './surroundMesh';
 import { buildTerrainGeometry, buildWaterGeometry } from './terrainMesh';
 import { buildVegetation3D, PROP_INST_STRIDE, PROP_VERT_STRIDE, type PropKind } from './vegetation3d';
 
@@ -312,5 +313,109 @@ describe('3D place scene extraction and meshing', () => {
     expect(totalProps).toBeGreaterThan(rp.orchardTrees.length);
 
     land.dispose();
+  });
+});
+
+describe('a flight over the world', () => {
+  it('takes off from where the camera is, keeps above the ground and within the world, and lands back over the place', () => {
+    const { world, doc, area, land } = makeTestPlace();
+    const scene = extractPlace3D(area, land, world, doc, null, 7);
+    const cam = new Camera3D(
+      { halfW: scene.halfW, halfD: scene.halfD, minY: scene.minY, maxY: scene.maxY, seaY: scene.seaY },
+      (x, z) => scene.worldSurfaceAt(x, z),
+      scene.inv2Reff,
+    );
+    cam.flightRect = scene.flightRect;
+    const before = [...cam.eye];
+    cam.setMode('fly');
+    expect(cam.mode).toBe('fly');
+    // (the take-off does not move the camera, and it looks down as the orbit did)
+    for (let i = 0; i < 3; i++) expect(cam.eye[i]).toBeCloseTo(before[i], 3);
+    expect(cam.target[1]).toBeLessThan(cam.eye[1]);
+
+    // Forward and down for a long while: it comes to the ground and stays above it.
+    for (let i = 0; i < 600; i++) {
+      cam.moveFlight(1, 0, -1, 0.05, true);
+      cam.tick(0.05);
+      const ground = scene.worldSurfaceAt(cam.eye[0], cam.eye[2]);
+      expect(cam.eye[1]).toBeGreaterThanOrEqual(ground + 2.2 - 1e-3);
+    }
+    // West for a long while, high up: it leaves the place and stops at the world's edge.
+    cam.goalYaw = cam.yaw = Math.PI / 2;
+    cam.goalFlyPitch = cam.flyPitch = 0;
+    for (let i = 0; i < 4000; i++) {
+      cam.moveFlight(1, 0, 0.4, 0.05, true);
+      cam.tick(0.05);
+    }
+    expect(cam.eye[0]).toBeLessThan(-scene.halfW * 3);
+    expect(cam.eye[0]).toBeGreaterThanOrEqual(scene.flightRect[0] - 1e-3);
+    expect(cam.eye[0]).toBeCloseTo(scene.flightRect[0], 0);
+    expect(cam.heightAboveGround).toBeGreaterThan(2);
+    // (the higher, the faster; faster still with Shift)
+    expect(cam.flightSpeed(true)).toBeGreaterThan(cam.flightSpeed(false));
+
+    cam.setMode('orbit');
+    expect(cam.mode).toBe('orbit');
+    expect(Math.abs(cam.tx)).toBeLessThanOrEqual(scene.halfW);
+    expect(Math.abs(cam.tz)).toBeLessThanOrEqual(scene.halfD);
+    for (const v of cam.vp) expect(Number.isFinite(v)).toBe(true);
+  });
+
+  it('tells the ground at any point: the place\'s own within it, the world\'s beyond, the sea as water', () => {
+    const { world, doc, area, land } = makeTestPlace();
+    const scene = extractPlace3D(area, land, world, doc, null, 7);
+    const out = new Float32Array(7);
+    // (within the place: its own ground)
+    scene.groundSample(-300, 200, out, 0);
+    expect(out[0]).toBeCloseTo(scene.heightAt(-300, 200), 3);
+    // (far west of it: the world's hill country, dry)
+    scene.groundSample(-9000, 0, out, 0);
+    expect(out[0]).toBeCloseTo(scene.worldSurfaceAt(-9000, 0), 3);
+    expect(Number.isNaN(out[1])).toBe(true);
+    // (far east: the sea, with its level above the bed)
+    scene.groundSample(9000, 0, out, 0);
+    expect(out[1]).toBeCloseTo(scene.seaY, 3);
+    expect(out[0]).toBeLessThan(out[1]);
+    for (let f = 2; f < 7; f++) {
+      expect(out[f]).toBeGreaterThanOrEqual(0);
+      expect(out[f]).toBeLessThanOrEqual(1);
+    }
+    // (a flat map ends at its edges, and a flight is kept to it)
+    expect(scene.worldRect).not.toBeNull();
+    expect(scene.flightRect[0]).toBeLessThan(-scene.halfW);
+    expect(scene.flightRect[2]).toBeGreaterThan(scene.halfW);
+
+    // The flight's ground made of it is whole and finite, with water over the sea.
+    const sheets = new FlightGround(scene.groundSample, Math.max(2, scene.worldCellM / 16), 40_000).settle(0, 0, 800);
+    expect(sheets.length).toBeGreaterThan(1);
+    let water = 0;
+    let broken = 0;
+    for (const s of sheets) {
+      for (const v of s.vertices) if (!Number.isFinite(v)) broken++;
+      water += s.waterIndices.length;
+    }
+    expect(broken).toBe(0);
+    expect(water).toBeGreaterThan(0);
+  });
+
+  it('keeps the rings about the place as a collar, out to where its own relief is told no more', () => {
+    const { world, doc, area, land } = makeTestPlace();
+    const scene = extractPlace3D(area, land, world, doc, null, 7);
+    const s = scene.surround;
+    expect(s.rings.length).toBe(s.ringCount);
+    for (let r = 1; r < s.rings.length; r++) {
+      expect(s.rings[r].off).toBeGreaterThan(s.rings[r - 1].off);
+      expect(s.rings[r].indexEnd).toBeGreaterThan(s.rings[r - 1].indexEnd);
+      expect(s.rings[r].waterIndexEnd).toBeGreaterThanOrEqual(s.rings[r - 1].waterIndexEnd);
+    }
+    expect(s.rings[s.rings.length - 1].indexEnd).toBe(s.indices.length);
+    expect(s.rings[s.rings.length - 1].waterIndexEnd).toBe(s.waterIndices.length);
+    const c = collar(s, scene.edgeReachM);
+    expect(c.innerOff).toBeGreaterThanOrEqual(scene.edgeReachM);
+    expect(c.off).toBeGreaterThan(c.innerOff);
+    expect(c.indices).toBeGreaterThan(0);
+    expect(c.indices).toBeLessThan(s.indices.length);
+    expect(c.indices % 3).toBe(0);
+    expect(c.waterIndices % 3).toBe(0);
   });
 });

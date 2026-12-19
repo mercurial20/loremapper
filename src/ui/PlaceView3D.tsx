@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { track } from '../analytics';
 import { clamp } from '../core/math';
+import { formatHeight, formatLength } from '../core/units';
 import { areaLands } from '../editor/areaLands';
 import { pickedBuildings, turnInHand } from '../editor/buildingPick';
 import { editor } from '../editor/Editor';
@@ -19,8 +21,9 @@ const WHEEL_PER_TURN = 40;
 
 /**
  * Full-stage 3D view of the detail place currently entered (`insideArea`), supporting
- * both free viewing (Orbit / Walk) and interactive 3D building placement, smart snapping,
- * wall-chain laying, picking, moving, and live property editing synced 1:1 with 2D & Undo/Redo.
+ * free viewing (Orbit / Walk about the place, a Flight over it and out across the world) and
+ * interactive 3D building placement, smart snapping, wall-chain laying, picking, moving, and
+ * live property editing synced 1:1 with 2D & Undo/Redo.
  */
 export function PlaceView3D() {
   const { t } = useTranslation();
@@ -42,6 +45,7 @@ export function PlaceView3D() {
   const compassRef = useRef<SVGSVGElement>(null);
   const visRef = useRef<HTMLSpanElement>(null);
   const lastVisKmRef = useRef(-1);
+  const lastHeightRef = useRef(-1);
   const rendererRef = useRef<PlaceRenderer3D | null>(null);
   const buildRef = useRef<Place3DBuildController | null>(null);
   const sceneKey = `${areaId ?? ''}:${styleId}`;
@@ -60,6 +64,17 @@ export function PlaceView3D() {
     rendererRef.current?.setMode(mode);
   }, [mode]);
 
+  // (counted: the view opened, each camera chosen after the first, building begun)
+  const counted = useRef<string | null>(null);
+  useEffect(() => {
+    if (counted.current === null) track('place_3d', { action: 'open' });
+    else if (counted.current !== mode) track('place_3d', { action: 'camera', camera: mode });
+    counted.current = mode;
+  }, [mode]);
+  useEffect(() => {
+    if (building3D) track('place_3d', { action: 'build' });
+  }, [building3D]);
+
   useEffect(() => {
     rendererRef.current?.setSun(sun);
   }, [sun]);
@@ -69,7 +84,10 @@ export function PlaceView3D() {
   }, [relief]);
 
   useEffect(() => {
-    if (resetRev > 0) rendererRef.current?.camera.reset(false);
+    if (resetRev <= 0) return;
+    rendererRef.current?.camera.reset(false);
+    // (the frame of the whole place is the orbit's: the bar is told so)
+    if (useEditor.getState().place3DMode !== 'orbit') useEditor.getState().set({ place3DMode: 'orbit' });
   }, [resetRev]);
 
   // Mount & build the 3D scene for the active detail place.
@@ -174,14 +192,24 @@ export function PlaceView3D() {
         renderer.setReliefScale(st.place3DRelief);
         renderer.resize(hostRef.current.clientWidth, hostRef.current.clientHeight);
         lastVisKmRef.current = -1;
-        renderer.onCamera((yaw, _mode, visKm) => {
+        renderer.onCamera((yaw, camMode, visKm) => {
           if (compassRef.current) {
             const deg = (yaw * 180) / Math.PI;
             compassRef.current.style.transform = `rotate(${deg.toFixed(1)}deg)`;
           }
-          if (visRef.current && visKm !== lastVisKmRef.current) {
+          // (a flight: how high above the ground, told in round numbers so the line does not flicker)
+          let heightKey = -1;
+          if (camMode === 'fly') {
+            const h = renderer.flightState().heightM;
+            const step = h < 100 ? 1 : h < 1000 ? 10 : h < 10_000 ? 100 : 1000;
+            heightKey = Math.round(h / step) * step;
+          }
+          if (visRef.current && (visKm !== lastVisKmRef.current || heightKey !== lastHeightRef.current)) {
             lastVisKmRef.current = visKm;
-            visRef.current.textContent = ` · ${t('Visibility ~{km} km', { km: visKm })}`;
+            lastHeightRef.current = heightKey;
+            const units = useEditor.getState().units;
+            const high = heightKey < 0 ? '' : ` · ${t('{h} above the ground', { h: heightKey < 1000 ? formatHeight(heightKey, units) : formatLength(heightKey / 1000, units) })}`;
+            visRef.current.textContent = `${high} · ${t('Visibility ~{km} km', { km: visKm })}`;
           }
         });
         rendererRef.current = renderer;
@@ -295,6 +323,10 @@ export function PlaceView3D() {
       if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'].includes(e.code)) {
         rendererRef.current?.setKey(e.code, true);
         if (e.code.startsWith('Arrow')) e.preventDefault();
+      } else if ((e.code === 'Space' || e.code === 'KeyC') && useEditor.getState().place3DMode === 'fly') {
+        // (a flight's own: Space rises, C sinks)
+        rendererRef.current?.setKey(e.code, true);
+        e.preventDefault();
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -505,7 +537,8 @@ export function PlaceView3D() {
     const rect = e.currentTarget.getBoundingClientRect();
     const hit = renderer.camera.raycastTerrain(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height);
     const sc = renderer.scene;
-    if (hit && Math.abs(hit[0]) <= sc.halfW && Math.abs(hit[2]) <= sc.halfD) {
+    // (a flight goes towards any point of the world; the other cameras keep to the place)
+    if (hit && (renderer.camera.mode === 'fly' || (Math.abs(hit[0]) <= sc.halfW && Math.abs(hit[2]) <= sc.halfD))) {
       renderer.camera.focusOn(hit[0], hit[2]);
     }
   };
@@ -521,8 +554,10 @@ export function PlaceView3D() {
     } else {
       hintText = t('Click: place / pick · Shift+Click road: row · R / Shift+Wheel: rotate · Alt: free · Drag: orbit · Esc: view');
     }
+  } else if (mode === 'fly') {
+    hintText = t('Drag: look · WASD: fly · E / Q: up / down · Shift: faster · Wheel: forward / back · Double-click: fly there · V: orbit · Esc: 2D');
   } else if (mode === 'walk') {
-    hintText = t('Drag: look · WASD / arrows: walk · Shift: faster · Wheel: height · B: build · V: orbit · Esc: 2D');
+    hintText = t('Drag: look · WASD / arrows: walk · Shift: faster · Wheel: height · B: build · V: fly · Esc: 2D');
   } else {
     hintText = t('Drag: orbit · Right-drag: pan · Wheel: zoom · WASD: move · Double-click: focus · B: build · V: walk · Esc: 2D');
   }

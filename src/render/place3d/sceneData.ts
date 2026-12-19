@@ -11,8 +11,9 @@ import { DRY_LAND, isLake, type TerrainModel } from '../../terrain/TerrainModel'
 import { riverDistance } from '../../terrain/riverField';
 import type { TileGrid } from '../../terrain/TileGrid';
 import { isOpenWater } from '../../terrain/lakes';
-import { STYLE_PRESETS, type StylePreset } from '../styles';
-import { buildSurroundGeometry, makeLandPalette, sampleLandColor, type SurroundGeometry3D } from './surroundMesh';
+import { hexToRgb, STYLE_PRESETS, type StylePreset } from '../styles';
+import type { GroundSampler } from './flightGround';
+import { buildSurroundGeometry, makeLandPalette, sampleLandColor, sampleWorldBiomes, type SurroundGeometry3D } from './surroundMesh';
 
 /*
  * Self-contained snapshot of everything inside a detail place, transformed into
@@ -93,6 +94,14 @@ export interface Place3DData {
   horizonMaxM: number;
   /** Watertight surrounding world terrain & water mesh extending to the planetary/human horizon. */
   surround: SurroundGeometry3D;
+  /** How far from the place's edge its own relief is still told in the ground about it (metres): beyond it the ground is the world's alone. */
+  edgeReachM: number;
+  /** What the ground is at any point, in the place or anywhere in the world: what a flight's ground is made of (see flightGround.ts). */
+  groundSample: GroundSampler;
+  /** The world's own rectangle in the scene's metres (west, north, east, south) on a flat map, which ends at its edges; null on a globe, which goes round. */
+  worldRect: [number, number, number, number] | null;
+  /** How far a flight may go: west, north, east, south, metres. */
+  flightRect: [number, number, number, number];
   /** All buildings inside the place (including any nested child areas). */
   buildings: Building[];
   /** All plots inside the place (including any nested child areas). */
@@ -481,6 +490,73 @@ export function extractPlace3D(
     toWorldFar,
   });
 
+  // What the ground is at any point, for a flight: the place's own inside it; beyond, the world's height, water, rivers and
+  // cover, coloured as the rings about the place are, so the two are one land.
+  const pal = makeLandPalette(style, world, biomeVis);
+  const channelHex = hexToRgb(style.water[Math.min(1, style.water.length - 1)]?.[1] ?? '#4c88b0');
+  const channelRgb = [channelHex[0] / 255, channelHex[1] / 255, channelHex[2] / 255];
+  const biomeBuf = new Float32Array(BIOME_CHANNELS);
+  const rgbBuf: [number, number, number] = [0, 0, 0];
+  const riverReachM = Math.max(12, worldCellM * 0.25);
+  const groundSample: GroundSampler = (x, z, out, at) => {
+    if (Math.abs(x) <= halfW && Math.abs(z) <= halfD) {
+      const gi = clamp(Math.round(((x + halfW) / widthM) * (gridW - 1)), 0, gridW - 1);
+      const gj = clamp(Math.round(((z + halfD) / depthM) * (gridH - 1)), 0, gridH - 1);
+      const o = (gj * gridW + gi) * 4;
+      const w = waterAt(x, z);
+      out[at] = heightAt(x, z);
+      out[at + 1] = w === null ? NaN : w;
+      out[at + 2] = albedoTex[o] / 255;
+      out[at + 3] = albedoTex[o + 1] / 255;
+      out[at + 4] = albedoTex[o + 2] / 255;
+      out[at + 5] = albedoTex[o + 3] / 255;
+      out[at + 6] = biomes[(gj * gridW + gi) * BIOME_CHANNELS + 1] / 255;
+      return;
+    }
+    const [wx, wy] = toWorldFar(x, z);
+    const rawH = worldHeightAt(x, z) + refY;
+    const ix = clamp(Math.floor(wx), 0, world.W - 1);
+    const iy = clamp(Math.floor(wy), 0, world.H - 1);
+    const lv = world.lake.get(ix, iy);
+    const isDry = lv === DRY_LAND && rawH < seaLevel;
+    let rawW = NaN;
+    if (isLake(lv) && rawH < lv + 0.05) rawW = lv;
+    else if (rawH < seaLevel && !isDry) rawW = seaLevel;
+    let wet = 0;
+    let channel = false;
+    const wp = world.water.sample(wx / world.water.scale, wy / world.water.scale);
+    if (wp > 120) {
+      wet = clamp(wp / 255, 0, 1);
+      channel = wp > 180;
+    }
+    if (worldRivers && Number.isNaN(rawW)) {
+      const bankM = riverDistance(worldRivers, wx, wy) * worldCellM;
+      if (bankM < riverReachM) {
+        wet = Math.max(wet, clamp(1 - bankM / riverReachM, 0, 1));
+        if (bankM <= 0) channel = true;
+      }
+    }
+    sampleWorldBiomes(world, wx, wy, biomeBuf);
+    const info = sampleLandColor(pal, rawH, rawW, isDry, biomeBuf, 0, wet, rgbBuf);
+    const k = channel && Number.isNaN(rawW) ? 0.55 : 0;
+    out[at] = rawH - refY;
+    out[at + 1] = Number.isNaN(rawW) ? NaN : rawW - refY;
+    out[at + 2] = rgbBuf[0] * (1 - k) + channelRgb[0] * k;
+    out[at + 3] = rgbBuf[1] * (1 - k) + channelRgb[1] * k;
+    out[at + 4] = rgbBuf[2] * (1 - k) + channelRgb[2] * k;
+    out[at + 5] = info.snow;
+    out[at + 6] = info.forest;
+  };
+
+  // The world's own rectangle, and how far a flight may go. A flat map ends at its edges; a globe goes round, and a
+  // flight over it is kept to half the way round and short of the poles.
+  const west = geo.flat ? (0 - centerX) * mx : (-world.W / 2) * mx;
+  const east = geo.flat ? (world.W - centerX) * mx : (world.W / 2) * mx;
+  const north = (0 - centerY) * my;
+  const south = (world.H - centerY) * my;
+  const worldRect: [number, number, number, number] | null = geo.flat ? [west, north, east, south] : null;
+  const flightRect: [number, number, number, number] = [Math.min(west, -halfW), Math.min(north, -halfD), Math.max(east, halfW), Math.max(south, halfD)];
+
   // Gather buildings & plots from this place and any child places contained inside it.
   const buildings: Building[] = [];
   const plots: Plot[] = [];
@@ -557,6 +633,10 @@ export function extractPlace3D(
     inv2Reff,
     horizonMaxM,
     surround,
+    edgeReachM: blendSpan * 4.5,
+    groundSample,
+    worldRect,
+    flightRect,
     buildings,
     plots,
     roads,

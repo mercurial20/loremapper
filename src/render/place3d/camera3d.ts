@@ -1,7 +1,7 @@
 import { clamp } from '../../core/math';
 import { mat4Invert, mat4LookAt, mat4Multiply, mat4Perspective, unproject, type Mat4, type Vec3 } from './math3d';
 
-export type CameraMode = 'orbit' | 'walk';
+export type CameraMode = 'orbit' | 'walk' | 'fly';
 export type SunPreset = 'morning' | 'day' | 'golden' | 'dusk';
 
 export interface SunConfig {
@@ -115,8 +115,13 @@ export interface Bounds3D {
 }
 
 /**
- * Smoothly damped 3D camera supporting both diorama Orbit and street-level Walk modes.
+ * Smoothly damped 3D camera supporting diorama Orbit, street-level Walk and free Flight.
  * Right-handed coordinates in metres: +X east, +Y up, +Z south.
+ *
+ * Orbit and Walk are kept to the place. A flight is not: the camera is a point in the air with a
+ * heading, it goes where it looks (and sideways, up and down), over the place and out over the
+ * world as far as `flightRect` lets it, never under the ground. It flies the faster the higher it
+ * is, so a valley is crossed at a walk's pace close to the ground and a continent from high above.
  */
 export class Camera3D {
   mode: CameraMode = 'orbit';
@@ -141,6 +146,20 @@ export class Camera3D {
   goalWalkHeight = 2.6;
   walkPitch = 0.04;
   goalWalkPitch = 0.04;
+
+  /** A flight: where the camera is, and how far up or down it looks (radians, up positive). Its heading is `yaw`. */
+  flyX = 0;
+  flyY = 300;
+  flyZ = 0;
+  goalFlyX = 0;
+  goalFlyY = 300;
+  goalFlyZ = 0;
+  flyPitch = -0.35;
+  goalFlyPitch = -0.35;
+  /** How far a flight may go: west, north, east, south, metres. */
+  flightRect: [number, number, number, number] = [-1e7, -1e7, 1e7, 1e7];
+  /** How high above the ground the camera is now (metres as drawn). */
+  heightAboveGround = 300;
 
   fovY = (46 * Math.PI) / 180;
   aspect = 1.6;
@@ -191,6 +210,8 @@ export class Camera3D {
 
   /** Frame the whole place (or a specific focus point + span). */
   reset(instant = false, focusX = 0, focusZ = 0, spanM?: number) {
+    // (from a flight: landed first, so the camera glides to the frame from where it is)
+    if (this.mode === 'fly') this.setMode('orbit');
     this.mode = 'orbit';
     const span = spanM ?? Math.max(this.bounds.halfW * 2, this.bounds.halfD * 2);
     this.goalTx = clamp(focusX, -this.bounds.halfW * 0.95, this.bounds.halfW * 0.95);
@@ -211,6 +232,48 @@ export class Camera3D {
 
   setMode(mode: CameraMode) {
     if (mode === this.mode) return;
+    const was = this.mode;
+    if (mode === 'fly') {
+      // Take off from where the camera is, looking the way it looks; from a walk, rising clear of the roofs.
+      this.flyX = this.goalFlyX = this.eye[0];
+      this.flyY = this.goalFlyY = this.eye[1];
+      this.flyZ = this.goalFlyZ = this.eye[2];
+      this.flyPitch = this.goalFlyPitch = was === 'walk' ? this.walkPitch : -this.pitch;
+      if (was === 'walk') {
+        this.goalFlyY = this.eye[1] + 60;
+        this.goalFlyPitch = -0.3;
+      }
+      this.goalYaw = this.yaw;
+      this.mode = mode;
+      this.updateMatrices();
+      return;
+    }
+    if (was === 'fly') {
+      // Land: over the place where the flight was, as high as it was; from beyond the place, at its nearest point.
+      const up = Math.max(2, this.heightAboveGround);
+      this.tx = this.goalTx = clamp(this.flyX, -this.bounds.halfW, this.bounds.halfW);
+      this.tz = this.goalTz = clamp(this.flyZ, -this.bounds.halfD, this.bounds.halfD);
+      this.ty = this.surfaceAt(this.tx, this.tz) * this.reliefScale;
+      this.goalYaw = this.yaw;
+      this.pitch = this.goalPitch = clamp(-this.flyPitch, 0.2, 1.3);
+      this.dist = this.goalDist = clamp(up / Math.sin(this.pitch), this.minDist, this.maxDist);
+      if (Math.abs(this.flyX) > this.bounds.halfW || Math.abs(this.flyZ) > this.bounds.halfD) {
+        // (the flight was beyond the place: the camera comes back to the frame of the whole of it)
+        this.goalTx = 0;
+        this.goalTz = 0;
+        this.goalPitch = 0.58;
+        this.goalDist = clamp(Math.max(this.bounds.halfW, this.bounds.halfD) * 2 * 0.88, this.minDist, this.maxDist);
+      }
+      this.mode = mode;
+      if (mode === 'walk') {
+        this.walkHeight = Math.min(up, 25);
+        this.goalWalkHeight = 2.6;
+        this.walkPitch = clamp(this.flyPitch, -0.78, 1.05);
+        this.goalWalkPitch = 0.04;
+      }
+      this.updateMatrices();
+      return;
+    }
     this.mode = mode;
     if (mode === 'walk') {
       // Keep position at current orbit target and look straight ahead horizontally.
@@ -238,6 +301,11 @@ export class Camera3D {
 
   /** Orbit drag (or Street-View look drag in walk mode), pixel deltas. */
   dragRotate(dx: number, dy: number) {
+    if (this.mode === 'fly') {
+      this.goalYaw += dx * 0.0045;
+      this.goalFlyPitch = clamp(this.goalFlyPitch + dy * 0.0038, -1.5, 1.2);
+      return;
+    }
     if (this.mode === 'walk') {
       this.goalYaw += dx * 0.0045;
       this.goalWalkPitch = clamp(this.goalWalkPitch + dy * 0.0038, -0.78, 1.05);
@@ -249,7 +317,7 @@ export class Camera3D {
 
   /** Ground-plane pan in orbit mode, pixel deltas. */
   dragPan(dx: number, dy: number, viewportH: number) {
-    if (this.mode === 'walk') {
+    if (this.mode === 'walk' || this.mode === 'fly') {
       this.dragRotate(dx, dy);
       return;
     }
@@ -265,6 +333,13 @@ export class Camera3D {
 
   /** Zoom by a multiplicative factor (< 1 zooms in, > 1 zooms out). */
   zoom(factor: number) {
+    if (this.mode === 'fly') {
+      // (the wheel carries the camera along its look: in, towards what it looks at; out, back from it)
+      const step = (1 - factor) * Math.max(30, this.heightAboveGround) * 1.6;
+      const cp = Math.cos(this.flyPitch);
+      this.flyTo(this.goalFlyX - Math.sin(this.yaw) * cp * step, this.goalFlyY + Math.sin(this.flyPitch) * step, this.goalFlyZ - Math.cos(this.yaw) * cp * step);
+      return;
+    }
     if (this.mode === 'walk') {
       this.goalWalkHeight = clamp(this.goalWalkHeight * factor, 1.8, 70);
       return;
@@ -274,12 +349,48 @@ export class Camera3D {
 
   /** Smoothly move focus to a 3D terrain point (e.g. on double-click). */
   focusOn(x: number, z: number, closeFactor = 0.55) {
+    if (this.mode === 'fly') {
+      // (a flight goes two thirds of the way to the point, keeping its height above the ground there)
+      const gx = this.goalFlyX + (x - this.goalFlyX) * 0.66;
+      const gz = this.goalFlyZ + (z - this.goalFlyZ) * 0.66;
+      this.flyTo(gx, this.surfaceAt(gx, gz) * this.reliefScale + this.heightAboveGround * 0.66, gz);
+      return;
+    }
     this.goalTx = clamp(x, -this.bounds.halfW, this.bounds.halfW);
     this.goalTz = clamp(z, -this.bounds.halfD, this.bounds.halfD);
     if (this.mode === 'orbit') {
       this.goalDist = clamp(Math.min(this.goalDist * closeFactor, 260), this.minDist * 1.4, this.maxDist);
       this.goalPitch = clamp(this.goalPitch, 0.25, 0.85);
     }
+  }
+
+  /** How fast a flight goes, metres a second: about its own height above the ground each second, so the ground passes at one pace near and far. */
+  flightSpeed(fast: boolean): number {
+    return clamp(this.heightAboveGround * 0.9, 18, 60_000) * (fast ? 4 : 1);
+  }
+
+  /** A flight is sent to a point: kept within its bounds, above the ground and below the top of the air. */
+  private flyTo(x: number, y: number, z: number) {
+    const r = this.flightRect;
+    this.goalFlyX = clamp(x, r[0], r[2]);
+    this.goalFlyZ = clamp(z, r[1], r[3]);
+    const ground = this.surfaceAt(this.goalFlyX, this.goalFlyZ) * this.reliefScale;
+    this.goalFlyY = clamp(y, ground + 2.2, ground + 120_000);
+  }
+
+  /** A flight's movement: `forward` along the look (so looking down, it descends), `strafe` to the right, `rise` straight up. */
+  moveFlight(forward: number, strafe: number, rise: number, dt: number, fast: boolean) {
+    if (!forward && !strafe && !rise) return;
+    const step = this.flightSpeed(fast) * dt;
+    const cosY = Math.cos(this.yaw);
+    const sinY = Math.sin(this.yaw);
+    const cp = Math.cos(this.flyPitch);
+    const sp = Math.sin(this.flyPitch);
+    this.flyTo(
+      this.goalFlyX + (-sinY * cp * forward + cosY * strafe) * step,
+      this.goalFlyY + (sp * forward + rise) * step,
+      this.goalFlyZ + (-cosY * cp * forward - sinY * strafe) * step,
+    );
   }
 
   /** WASD / Arrow movement in camera heading; `forward` (+1 forward, -1 back), `strafe` (+1 right, -1 left). */
@@ -301,6 +412,22 @@ export class Camera3D {
   /** Advance smooth damping by `dt` seconds. Returns true if camera moved noticeably. */
   tick(dt: number): boolean {
     const k = 1 - Math.exp(-Math.min(0.1, dt) * 11);
+    if (this.mode === 'fly') {
+      const was = [this.flyX, this.flyY, this.flyZ, this.yaw, this.flyPitch];
+      this.flyX += (this.goalFlyX - this.flyX) * k;
+      this.flyY += (this.goalFlyY - this.flyY) * k;
+      this.flyZ += (this.goalFlyZ - this.flyZ) * k;
+      this.yaw += (this.goalYaw - this.yaw) * k;
+      this.flyPitch += (this.goalFlyPitch - this.flyPitch) * k;
+      this.updateMatrices();
+      return (
+        Math.abs(this.flyX - was[0]) > 1e-3 ||
+        Math.abs(this.flyY - was[1]) > 1e-3 ||
+        Math.abs(this.flyZ - was[2]) > 1e-3 ||
+        Math.abs(this.yaw - was[3]) > 1e-5 ||
+        Math.abs(this.flyPitch - was[4]) > 1e-5
+      );
+    }
     const prev = [this.tx, this.ty, this.tz, this.yaw, this.pitch, this.dist, this.walkHeight, this.walkPitch];
 
     this.goalTx = clamp(this.goalTx, -this.bounds.halfW, this.bounds.halfW);
@@ -331,7 +458,16 @@ export class Camera3D {
   updateMatrices() {
     const sinY = Math.sin(this.yaw);
     const cosY = Math.cos(this.yaw);
-    if (this.mode === 'walk') {
+    if (this.mode === 'fly') {
+      // (never under the ground, whatever lies between where it was and where it is going)
+      const ground = this.surfaceAt(this.flyX, this.flyZ) * this.reliefScale;
+      if (this.flyY < ground + 2.2) this.flyY = ground + 2.2;
+      this.heightAboveGround = this.flyY - ground;
+      const cp = Math.cos(this.flyPitch);
+      const sp = Math.sin(this.flyPitch);
+      this.eye = [this.flyX, this.flyY, this.flyZ];
+      this.target = [this.flyX - sinY * cp * 30, this.flyY + sp * 30, this.flyZ - cosY * cp * 30];
+    } else if (this.mode === 'walk') {
       const ground = this.surfaceAt(this.tx, this.tz) * this.reliefScale;
       const eyeY = ground + this.walkHeight;
       this.eye = [this.tx, eyeY, this.tz];
@@ -350,9 +486,11 @@ export class Camera3D {
       this.eye = [ex, ey, ez];
       this.target = [this.tx, this.ty, this.tz];
     }
+    if (this.mode !== 'fly') this.heightAboveGround = Math.max(2, this.eye[1] - this.surfaceAt(this.eye[0], this.eye[2]) * this.reliefScale);
 
     const span = Math.max(this.bounds.halfW * 2, this.bounds.halfD * 2);
-    const near = this.mode === 'walk' ? 0.6 : Math.max(1.2, Math.min(18, this.dist * 0.015));
+    // (a flight: what is nearer than a little of the camera's height is not drawn, which keeps far ground from flickering through near)
+    const near = this.mode === 'fly' ? clamp(this.heightAboveGround * 0.04, 0.6, 400) : this.mode === 'walk' ? 0.6 : Math.max(1.2, Math.min(18, this.dist * 0.015));
     const far = Math.max(12_000, this.visRangeM * 1.25 + this.dist * 2.5, span * 4.5);
     mat4LookAt(this.eye, this.target, [0, 1, 0], this.view);
     mat4Perspective(this.fovY, this.aspect, near, far, this.proj);
@@ -383,7 +521,7 @@ export class Camera3D {
       return this.surfaceAt(x, z) * this.reliefScale - (rx * rx + rz * rz) * this.inv2Reff;
     };
 
-    const maxT = Math.min(250_000, Math.max(this.visRangeM * 1.02, Math.max(this.bounds.halfW, this.bounds.halfD) * 4 + this.dist * 2));
+    const maxT = Math.min(this.mode === 'fly' ? 600_000 : 250_000, Math.max(this.visRangeM * 1.02, Math.max(this.bounds.halfW, this.bounds.halfD) * 4 + this.dist * 2));
     const steps = 160;
     let prevT = 0;
 

@@ -1,4 +1,4 @@
-import { Box, Check, Footprints, Hammer, MapPin, Mountain, Orbit, Pause, Pencil, Play, RotateCcw, Shuffle, SquareDashed, Sun, Undo2, Wand2, Waves } from 'lucide-react';
+import { Box, Check, Footprints, Hammer, MapPin, Mountain, Orbit, Pause, Pencil, Plane, Play, RotateCcw, Shuffle, SquareDashed, Sun, Undo2, Wand2, Waves } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatFlow, formatLength, formatVolume } from '../core/units';
@@ -163,6 +163,14 @@ export function PlaceBar() {
             title={t('Walk at ground level (V)')}
           >
             <Footprints size={13} /> {t('Walk')}
+          </button>
+          <button
+            className={mode3D === 'fly' ? 'btn small primary' : 'btn small'}
+            aria-pressed={mode3D === 'fly'}
+            onClick={() => set({ place3DMode: 'fly' })}
+            title={t('Fly over the place and out across the world (V)')}
+          >
+            <Plane size={13} /> {t('Fly')}
           </button>
         </div>
         <label className="place-3d-select" title={t('Time of day lighting')}>

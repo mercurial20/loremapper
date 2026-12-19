@@ -71,6 +71,34 @@ vec3 finishColor(
 }
 `;
 
+/*
+ * What of a ground or of its water is left out. A flight's ground (flightGround.ts) lies in sheets,
+ * one within another, about a place that has ground of its own: each sheet is cut where the finer
+ * sheet lies, all of them where the place and the ground drawn about it lie, and on a flat map
+ * where the world ends. Left as they begin, at nothing, the three cut nothing.
+ */
+const CUT_GLSL = /* glsl */ `
+// a square left out: its west, north, east and south (none: nothing)
+uniform vec4 uCutRect;
+// the place and the ground about it, left out: half its width, half its depth, how far out its ground goes, how round that line is
+uniform vec4 uCutPlace;
+// the world's own rectangle, beyond which nothing is: west, north, east, south (none: nothing)
+uniform vec4 uKeepRect;
+
+bool cutAway(vec2 p) {
+  if (uCutRect.z > uCutRect.x && p.x > uCutRect.x && p.x < uCutRect.z && p.y > uCutRect.y && p.y < uCutRect.w) return true;
+  if (uKeepRect.z > uKeepRect.x && (p.x < uKeepRect.x || p.x > uKeepRect.z || p.y < uKeepRect.y || p.y > uKeepRect.w)) return true;
+  if (uCutPlace.x > 0.0) {
+    vec2 a = max(abs(p), vec2(1e-3));
+    float r = length(p);
+    // (how far the place's edge is from its middle that way; the ground about it ends a set way beyond, on a line between the rectangle's and a circle's)
+    float edge = r * min(uCutPlace.x / a.x, uCutPlace.y / a.y);
+    if (r < edge + uCutPlace.z + uCutPlace.w * (length(uCutPlace.xy) - edge)) return true;
+  }
+  return false;
+}
+`;
+
 const SHADOW_SAMPLE_GLSL = /* glsl */ `
 uniform highp sampler2DShadow uShadowMap;
 uniform float uShadowTexel;
@@ -357,8 +385,10 @@ uniform float uExposure;
 
 ${COMMON_GLSL}
 ${SHADOW_SAMPLE_GLSL}
+${CUT_GLSL}
 
 void main() {
+  if (cutAway(vWorld.xz)) discard;
   vec3 N = normalize(vNormal);
   vec3 baseSrgb = vColor;
   float snow = vMeta.x;
@@ -887,9 +917,10 @@ uniform float uTime;
 
 ${COMMON_GLSL}
 ${SHADOW_SAMPLE_GLSL}
+${CUT_GLSL}
 
 void main() {
-  if (vDepth < -0.15) discard;
+  if (vDepth < -0.15 || cutAway(vWorld.xz)) discard;
   vec3 toEye = uEyePos - vWorld;
   float dist = length(toEye);
   vec3 V = toEye / max(dist, 0.001);

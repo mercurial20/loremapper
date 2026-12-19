@@ -247,7 +247,8 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
         else st3.set({ placeView3D: false });
         e.preventDefault();
       } else if (e.code === 'KeyV' && !e.altKey) {
-        st3.set({ place3DMode: st3.place3DMode === 'orbit' ? 'walk' : 'orbit' });
+        // (V goes round the three cameras: orbit, walk, flight)
+        st3.set({ place3DMode: st3.place3DMode === 'orbit' ? 'walk' : st3.place3DMode === 'walk' ? 'fly' : 'orbit' });
         e.preventDefault();
       } else if ((e.code === 'KeyB' || e.code === 'KeyJ') && !e.altKey) {
         if (building3D) {

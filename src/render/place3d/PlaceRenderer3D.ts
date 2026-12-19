@@ -3,6 +3,7 @@ import type { Plot } from '../../model/plots';
 import { hexToRgb } from '../styles';
 import { buildBuildings3D, buildBuildings3DList, raycastBuildings3D, STRUCT_STRIDE, type StructureMesh } from './buildings3d';
 import { Camera3D, computeVisibilityRangeM, SUN_PRESETS, type CameraMode, type SunPreset } from './camera3d';
+import { FlightGround, flightIndices, type FlightSheet } from './flightGround';
 import { shadowMatrix, unproject, type Mat4 } from './math3d';
 import { buildRoadsAndPlots3D, DRAPED_STRIDE, type OrchardTree } from './roadsAndPlots3d';
 import type { Place3DData } from './sceneData';
@@ -28,7 +29,7 @@ import {
   WATER_FS,
   WATER_VS,
 } from './shaders3d';
-import { SURROUND_STRIDE } from './surroundMesh';
+import { collar, SURROUND_STRIDE } from './surroundMesh';
 import { buildTerrainGeometry, buildWaterGeometry } from './terrainMesh';
 import { buildVegetation3D, PROP_INST_STRIDE, PROP_VERT_STRIDE, type PropKind } from './vegetation3d';
 
@@ -37,6 +38,9 @@ import { buildVegetation3D, PROP_INST_STRIDE, PROP_VERT_STRIDE, type PropKind } 
  * Owns all GPU resources (programs, VAOs, VBOs, textures, shadow map) and
  * disposes them cleanly on unmount.
  */
+
+/** How much farther one sees in a flight than from the place: the air of a flight is clear, so that the land it goes over can be told from afar. */
+const FLIGHT_CLARITY = 1.8;
 
 const SHADOW_SIZE = 2048;
 
@@ -151,6 +155,14 @@ export class PlaceRenderer3D {
   private keys = new Set<string>();
   private onCameraTick: ((yaw: number, mode: CameraMode, visKm: number) => void) | null = null;
 
+  /** A flight's ground (made at the first flight), what of it is on the card (a sheet's ground and water, by the sheet's number), and the triangles all its sheets share. */
+  private flight: FlightGround | null = null;
+  private flightDrawn = new Map<number, { sheet: FlightSheet | null; version: number; ground: Drawable; water: Drawable }>();
+  /** How clear the air is now: 1 about the place, FLIGHT_CLARITY in a flight, eased between the two. */
+  private clarity = 1;
+  private flightIbo: WebGLBuffer | null = null;
+  private flightIndexCount = 0;
+
   constructor(canvas: HTMLCanvasElement, scene: Place3DData, initialFocus?: { x: number; z: number; spanM?: number }) {
     this.canvas = canvas;
     this.scene = scene;
@@ -261,6 +273,12 @@ export class PlaceRenderer3D {
 
   setMode(mode: CameraMode) {
     this.camera.setMode(mode);
+  }
+
+  /** How high the camera is above the ground under it and, in a flight, how fast it goes (metres, metres a second; as drawn). */
+  flightState(): { heightM: number; speedM: number } {
+    const fast = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    return { heightM: this.camera.heightAboveGround, speedM: this.camera.flightSpeed(fast) };
   }
 
   /** Update the live 3D placement ghost preview (null hides it). */
@@ -533,9 +551,17 @@ export class PlaceRenderer3D {
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) strafe += 1;
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) strafe -= 1;
     const fast = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
-    if (fwd || strafe) this.camera.moveHorizontal(fwd, strafe, dt, fast);
-    if (this.keys.has('KeyQ')) this.camera.zoom(Math.exp(dt * 1.1));
-    if (this.keys.has('KeyE')) this.camera.zoom(Math.exp(-dt * 1.1));
+    if (this.camera.mode === 'fly') {
+      // (a flight: forward is along the look; E and Space rise, Q and C sink)
+      let rise = 0;
+      if (this.keys.has('KeyE') || this.keys.has('Space')) rise += 1;
+      if (this.keys.has('KeyQ') || this.keys.has('KeyC')) rise -= 1;
+      this.camera.moveFlight(fwd, strafe, rise, dt, fast);
+    } else {
+      if (fwd || strafe) this.camera.moveHorizontal(fwd, strafe, dt, fast);
+      if (this.keys.has('KeyQ')) this.camera.zoom(Math.exp(dt * 1.1));
+      if (this.keys.has('KeyE')) this.camera.zoom(Math.exp(-dt * 1.1));
+    }
 
     this.camera.tick(dt);
     this.render((now - this.startT) / 1000);
@@ -582,6 +608,68 @@ export class PlaceRenderer3D {
     if (uTexel) gl.uniform1f(uTexel, 1.35 / SHADOW_SIZE);
   }
 
+  /** What of a ground or its water is left out (see CUT_GLSL): a square, the place with the ground about it, all beyond the world's rectangle. None given: nothing. */
+  private setCuts(p: ProgramHandle, rect: readonly number[] | null, place: readonly number[] | null, keep: readonly number[] | null) {
+    const gl = this.gl;
+    const none = [0, 0, 0, 0];
+    gl.uniform4fv(loc(gl, p, 'uCutRect'), rect ?? none);
+    gl.uniform4fv(loc(gl, p, 'uCutPlace'), place ?? none);
+    gl.uniform4fv(loc(gl, p, 'uKeepRect'), keep ?? none);
+  }
+
+  /** The sheets of a flight's ground to draw this frame, the coarsest first, each on the card as it now is. None: the ground is not ready, or this is no flight. */
+  private flightSheets(): FlightSheet[] {
+    const cam = this.camera;
+    if (cam.mode !== 'fly') return [];
+    const scene = this.scene;
+    if (!this.flight) {
+      // (no finer than the world's own land can tell; as far as is ever seen)
+      let reach = 0;
+      for (const s of Object.values(SUN_PRESETS)) reach = Math.max(reach, s.visMaxM);
+      reach = Math.min(reach, Math.max(25_000, scene.planetRadiusM * 0.21)) * FLIGHT_CLARITY * 1.1;
+      this.flight = new FlightGround(scene.groundSample, Math.min(24, Math.max(2, scene.worldCellM / 16)), reach);
+    }
+    const sheets = this.flight.update(cam.eye[0], cam.eye[2], cam.heightAboveGround, 5);
+    const gl = this.gl;
+    for (const sheet of sheets) {
+      let on = this.flightDrawn.get(sheet.k);
+      if (!on) {
+        if (!this.flightIbo) {
+          const indices = flightIndices();
+          this.flightIbo = this.makeBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
+          this.flightIndexCount = indices.length;
+        }
+        const vao = this.makeVao();
+        gl.bindVertexArray(vao);
+        const vbo = this.makeBuffer(gl.ARRAY_BUFFER, new Float32Array(0));
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.flightIbo);
+        const at = [0, 3, 6, 9];
+        const size = [3, 3, 3, 2];
+        for (let a = 0; a < 4; a++) {
+          gl.enableVertexAttribArray(a);
+          gl.vertexAttribPointer(a, size[a], gl.FLOAT, false, SURROUND_STRIDE * 4, at[a] * 4);
+        }
+        gl.bindVertexArray(null);
+        const water = this.uploadMesh(new Float32Array(0), new Uint32Array(0), [
+          { loc: 0, size: 3, stride: 6, offset: 0 },
+          { loc: 1, size: 1, stride: 6, offset: 3 },
+          { loc: 2, size: 2, stride: 6, offset: 4 },
+        ]);
+        on = { sheet: null, version: 0, ground: { vao, vbo, ibo: this.flightIbo, count: this.flightIndexCount }, water };
+        this.flightDrawn.set(sheet.k, on);
+      }
+      if (on.sheet !== sheet || on.version !== sheet.version) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, on.ground.vbo);
+        gl.bufferData(gl.ARRAY_BUFFER, sheet.vertices, gl.DYNAMIC_DRAW);
+        gl.bindVertexArray(null);
+        this.updateDrawable(on.water, sheet.waterVertices, sheet.waterIndices, true);
+        on.sheet = sheet;
+        on.version = sheet.version;
+      }
+    }
+    return sheets;
+  }
+
   private render(time: number) {
     const gl = this.gl;
     if (gl.isContextLost()) return;
@@ -590,7 +678,8 @@ export class PlaceRenderer3D {
 
     // Update altitude-dependent human visibility range and curved horizon dip before matrix projection.
     const eyeAboveSeaPhys = cam.eye[1] / this.reliefScale + this.scene.refY - this.scene.seaLevel;
-    this.visRangeM = computeVisibilityRangeM(eyeAboveSeaPhys, sun, this.scene.planetRadiusM);
+    this.clarity += ((cam.mode === 'fly' ? FLIGHT_CLARITY : 1) - this.clarity) * 0.06;
+    this.visRangeM = computeVisibilityRangeM(eyeAboveSeaPhys, sun, this.scene.planetRadiusM) * this.clarity;
     cam.setVisibilityRange(this.visRangeM);
     const eyeAboveSeaRend = Math.max(0, cam.eye[1] - this.scene.seaY * this.reliefScale);
     const horizonDip = Math.sqrt(4 * eyeAboveSeaRend * this.scene.inv2Reff);
@@ -598,8 +687,31 @@ export class PlaceRenderer3D {
     // Fit shadow frustum tightly around the camera's focus point for crisp building & tree shadows up close
     // and full diorama coverage when zoomed out.
     const placeRadius = Math.hypot(this.scene.halfW, this.scene.halfD) * 1.06;
-    const focusRadius = cam.mode === 'walk' ? Math.min(placeRadius, 260) : Math.min(placeRadius, Math.max(140, cam.dist * 1.15));
-    const lightVP = shadowMatrix(sun.dir, cam.tx, cam.ty, cam.tz, focusRadius, SHADOW_SIZE);
+    let focusRadius = cam.mode === 'walk' ? Math.min(placeRadius, 260) : Math.min(placeRadius, Math.max(140, cam.dist * 1.15));
+    let focus: [number, number, number] = [cam.tx, cam.ty, cam.tz];
+    if (cam.mode === 'fly') {
+      // (a flight: the shadows are gathered about the place's ground a little ahead of the camera, wider the higher it flies)
+      const ahead = Math.min(cam.heightAboveGround * 1.2, 4000);
+      const fx = Math.min(this.scene.halfW, Math.max(-this.scene.halfW, cam.eye[0] - Math.sin(cam.yaw) * ahead));
+      const fz = Math.min(this.scene.halfD, Math.max(-this.scene.halfD, cam.eye[2] - Math.cos(cam.yaw) * ahead));
+      focus = [fx, this.scene.worldSurfaceAt(fx, fz) * this.reliefScale, fz];
+      focusRadius = Math.min(placeRadius, Math.max(140, cam.heightAboveGround * 1.4));
+    }
+    const lightVP = shadowMatrix(sun.dir, focus[0], focus[1], focus[2], focusRadius, SHADOW_SIZE);
+
+    // A flight's ground, if this is a flight and it is ready: then the rings about the place are kept only as a
+    // collar about it, and beyond the collar the land is the flight's sheets.
+    const sheets = this.flightSheets();
+    const ring = sheets.length ? collar(this.scene.surround, this.scene.edgeReachM) : null;
+    const keep = this.scene.worldRect;
+    const cutFor = (i: number): number[] | null => {
+      const finer = sheets[i + 1];
+      if (!finer) return null;
+      // (a hair within the finer sheet's edge, so that no pixel between the two is left out)
+      const r = finer.rect;
+      const m = finer.cell * 0.1;
+      return [r[0] + m, r[1] + m, r[2] - m, r[3] - m];
+    };
 
     // ---- 1. Shadow Map Pass
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFbo);
@@ -688,7 +800,22 @@ export class PlaceRenderer3D {
       const sur = this.programs.surround;
       gl.useProgram(sur.prog);
       this.setCommonLighting(sur, lightVP);
-      this.draw(this.surround);
+      this.setCuts(sur, null, null, ring ? keep : null);
+      if (ring) {
+        gl.bindVertexArray(this.surround.vao);
+        gl.drawElements(gl.TRIANGLES, ring.indices, gl.UNSIGNED_INT, 0);
+        // (the sheets lie a little behind the collar where the two overlap, so the collar is what shows there)
+        gl.enable(gl.POLYGON_OFFSET_FILL);
+        gl.polygonOffset(1.0, 2.0);
+        const place = [this.scene.halfW, this.scene.halfD, ring.innerOff, ring.innerRound];
+        sheets.forEach((sheet, i) => {
+          this.setCuts(sur, cutFor(i), place, keep);
+          this.draw(this.flightDrawn.get(sheet.k)!.ground);
+        });
+        gl.disable(gl.POLYGON_OFFSET_FILL);
+      } else {
+        this.draw(this.surround);
+      }
     }
 
     // 2c. Draped Plots & Roads (polygon offset prevents any z-fighting against hillsides)
@@ -725,7 +852,7 @@ export class PlaceRenderer3D {
     }
 
     // 2f. Transparent Animated Water (place sea/lakes/rivers + surrounding sea/lakes to curved horizon)
-    if (this.water.count > 0 || this.surroundWater.count > 0) {
+    if (this.water.count > 0 || this.surroundWater.count > 0 || ring) {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
@@ -738,7 +865,21 @@ export class PlaceRenderer3D {
       gl.uniform3fv(loc(gl, wt, 'uShallowWater'), this.shallowWater);
       gl.uniform3fv(loc(gl, wt, 'uDeepWater'), this.deepWater);
       gl.uniform1f(loc(gl, wt, 'uTime'), time);
-      this.draw(this.surroundWater);
+      this.setCuts(wt, null, null, ring ? keep : null);
+      if (ring) {
+        if (ring.waterIndices > 0) {
+          gl.bindVertexArray(this.surroundWater.vao);
+          gl.drawElements(gl.TRIANGLES, ring.waterIndices, gl.UNSIGNED_INT, 0);
+        }
+        const place = [this.scene.halfW, this.scene.halfD, ring.off, ring.round];
+        sheets.forEach((sheet, i) => {
+          this.setCuts(wt, cutFor(i), place, keep);
+          this.draw(this.flightDrawn.get(sheet.k)!.water);
+        });
+        this.setCuts(wt, null, null, null);
+      } else {
+        this.draw(this.surroundWater);
+      }
       this.draw(this.water);
       gl.disable(gl.POLYGON_OFFSET_FILL);
       gl.depthMask(true);

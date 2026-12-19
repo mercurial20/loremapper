@@ -147,7 +147,7 @@ interface EditorState {
   /** Looking at the current detail place in read-only 3D view (editing stays in 2D). */
   placeView3D: boolean;
   /** 3D place view camera mode: orbit diorama or ground-level walk. */
-  place3DMode: 'orbit' | 'walk';
+  place3DMode: 'orbit' | 'walk' | 'fly';
   /** 3D place view sun lighting preset. */
   place3DSun: 'morning' | 'day' | 'golden' | 'dusk';
   /** 3D place view vertical relief exaggeration (buildings keep true proportions). */
