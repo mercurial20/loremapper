@@ -15,6 +15,9 @@ import {
   DRAPED_VS,
   GHOST_FS,
   GHOST_VS,
+  BIRD_FS,
+  BIRD_VS,
+  COVER_VS,
   PROP_FS,
   PROP_VS,
   SHADOW_FS,
@@ -34,7 +37,9 @@ import {
 } from './shaders3d';
 import { SURROUND_STRIDE } from './surroundMesh';
 import { buildTerrainGeometry, buildWaterGeometry } from './terrainMesh';
-import { buildVegetation3D, PROP_INST_STRIDE, PROP_VERT_STRIDE, type PropKind } from './vegetation3d';
+import { buildVegetation3D, clearings, PROP_INST_STRIDE, PROP_VERT_STRIDE, type PropKind, type RoadSegment3D } from './vegetation3d';
+import { COVER_INST_STRIDE, COVER_KINDS, COVER_REACH, COVER_VERT_STRIDE, coverPrototypes, GroundCover, type CoverKind } from './groundCover';
+import { BIRD_INST_STRIDE, BIRD_WINGS, Birds } from './birds';
 
 /*
  * Self-contained WebGL2 3D renderer for a detail place.
@@ -137,7 +142,13 @@ export class PlaceRenderer3D {
   private props: InstancedDrawable[] = [];
   private propsByKind = new Map<PropKind, InstancedDrawable>();
   private orchardTrees: OrchardTree[] = [];
-  private roadSegments: { ax: number; az: number; bx: number; bz: number; halfW: number }[] = [];
+  private roadSegments: RoadSegment3D[] = [];
+  /** What grows on the ground about the camera (groundCover.ts), and what of it is drawn, by kind. */
+  private cover!: GroundCover;
+  private coverByKind = new Map<CoverKind, InstancedDrawable>();
+  /** The birds over the land (birds.ts). */
+  private birds!: Birds;
+  private birdsDraw!: InstancedDrawable;
   private vegTimer = 0;
   private skyVao!: WebGLVertexArrayObject;
   private albedoTex!: WebGLTexture;
@@ -148,6 +159,8 @@ export class PlaceRenderer3D {
   private frontsRoom = 0;
   /** How much of the shadows is cast, 0 to 1 (see where it is set). */
   private shadowStrength = 1;
+  /** The time the clouds go by, seconds (see cloudShade in the shaders). */
+  private cloudTime = 0;
   private shadowFbo!: WebGLFramebuffer;
 
   private sunPreset: SunPreset = 'day';
@@ -270,6 +283,19 @@ export class PlaceRenderer3D {
       this.props.push(d);
       this.propsByKind.set(kind, d);
     }
+
+    this.cover = new GroundCover(scene, clearings(scene, this.roadSegments, 0.6));
+    const shapes = coverPrototypes();
+    for (const kind of COVER_KINDS) {
+      this.coverByKind.set(kind, this.uploadInstancedOf(shapes[kind].vertices, shapes[kind].indices, new Float32Array(0), 0, [
+        [3, 3, 3],
+        COVER_VERT_STRIDE,
+        [3, 2, 3],
+        COVER_INST_STRIDE,
+      ]));
+    }
+    this.birds = new Birds(scene);
+    this.birdsDraw = this.uploadInstancedOf(BIRD_WINGS.vertices, BIRD_WINGS.indices, this.birds.instances, 0, [[3], 3, [3, 3], BIRD_INST_STRIDE]);
 
     this.startT = performance.now();
     this.lastT = this.startT;
@@ -406,6 +432,8 @@ export class PlaceRenderer3D {
       gl.bufferData(gl.ARRAY_BUFFER, veg.instances[kind], gl.STATIC_DRAW);
     }
     this.stats.trees = treeTotal;
+    // (and the grass, which keeps off what is built and laid as the trees do)
+    this.cover.retake(clearings(this.scene, this.roadSegments, 0.6));
   }
 
   private updateDrawable(d: Drawable, verts: Float32Array, indices: Uint32Array, dynamic: boolean) {
@@ -474,6 +502,8 @@ export class PlaceRenderer3D {
       draped: createProgram(gl, DRAPED_VS, DRAPED_FS),
       struct: createProgram(gl, STRUCT_VS, STRUCT_FS),
       prop: createProgram(gl, PROP_VS, PROP_FS),
+      cover: createProgram(gl, COVER_VS, PROP_FS),
+      bird: createProgram(gl, BIRD_VS, BIRD_FS),
       water: createProgram(gl, WATER_VS, WATER_FS),
       ghost: createProgram(gl, GHOST_VS, GHOST_FS),
     };
@@ -583,6 +613,41 @@ export class PlaceRenderer3D {
     gl.vertexAttribPointer(5, 3, gl.FLOAT, false, iStride, 12);
     gl.vertexAttribDivisor(5, 1);
 
+    gl.bindVertexArray(null);
+    return { vao, vbo, ibo, instVbo, indexCount: protoIdx.length, instCount };
+  }
+
+  /**
+   * A shape drawn many times over. `layout`: the sizes of a vertex's attributes and its stride, then those of an
+   * instance's and its stride, in floats; the attributes are numbered in that order.
+   */
+  private uploadInstancedOf(
+    protoVerts: Float32Array,
+    protoIdx: Uint32Array,
+    instData: Float32Array,
+    instCount: number,
+    layout: [number[], number, number[], number],
+  ): InstancedDrawable {
+    const gl = this.gl;
+    const vao = this.makeVao();
+    gl.bindVertexArray(vao);
+    const vbo = this.makeBuffer(gl.ARRAY_BUFFER, protoVerts);
+    const ibo = this.makeBuffer(gl.ELEMENT_ARRAY_BUFFER, protoIdx);
+    let at = 0;
+    let off = 0;
+    for (const size of layout[0]) {
+      gl.enableVertexAttribArray(at);
+      gl.vertexAttribPointer(at++, size, gl.FLOAT, false, layout[1] * 4, off);
+      off += size * 4;
+    }
+    const instVbo = this.makeBuffer(gl.ARRAY_BUFFER, instData);
+    off = 0;
+    for (const size of layout[2]) {
+      gl.enableVertexAttribArray(at);
+      gl.vertexAttribPointer(at, size, gl.FLOAT, false, layout[3] * 4, off);
+      gl.vertexAttribDivisor(at++, 1);
+      off += size * 4;
+    }
     gl.bindVertexArray(null);
     return { vao, vbo, ibo, instVbo, indexCount: protoIdx.length, instCount };
   }
@@ -704,6 +769,8 @@ export class PlaceRenderer3D {
     if (uGlow) gl.uniform1f(uGlow, sun.windowGlow);
     const uShad = loc(gl, p, 'uShadowMap');
     if (uShad) gl.uniform1i(uShad, 1);
+    const uCloud = loc(gl, p, 'uCloudTime');
+    if (uCloud) gl.uniform1f(uCloud, this.cloudTime);
     const uStrength = loc(gl, p, 'uShadowStrength');
     if (uStrength) gl.uniform1f(uStrength, this.shadowStrength);
     const uTexel = loc(gl, p, 'uShadowTexel');
@@ -812,6 +879,7 @@ export class PlaceRenderer3D {
   private render(time: number) {
     const gl = this.gl;
     if (gl.isContextLost()) return;
+    this.cloudTime = time;
     const sun = SUN_PRESETS[this.sunPreset];
     const cam = this.camera;
 
@@ -939,6 +1007,7 @@ export class PlaceRenderer3D {
     gl.uniform3fv(loc(gl, sky, 'uGroundBounce'), sun.groundBounce);
     gl.uniform1f(loc(gl, sky, 'uHorizonDip'), horizonDip);
     gl.uniform1f(loc(gl, sky, 'uExposure'), sun.exposure);
+    gl.uniform1f(loc(gl, sky, 'uCloudTime'), time);
     gl.bindVertexArray(this.skyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -1025,6 +1094,46 @@ export class PlaceRenderer3D {
         gl.bindVertexArray(p.vao);
         gl.drawElementsInstanced(gl.TRIANGLES, p.indexCount, gl.UNSIGNED_INT, 0, p.instCount);
       }
+    }
+
+    // 2e'. What grows on the ground about the camera: kept up as the camera goes, a few squares a frame.
+    if (this.cover.tend(cam.eye[0], cam.eye[2], cam.heightAboveGround)) {
+      for (const kind of COVER_KINDS) {
+        const d = this.coverByKind.get(kind)!;
+        const data = this.cover.gather(kind);
+        d.instCount = data.length / COVER_INST_STRIDE;
+        gl.bindBuffer(gl.ARRAY_BUFFER, d.instVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+      }
+    }
+    {
+      const cv = this.programs.cover;
+      gl.useProgram(cv.prog);
+      this.setCommonLighting(cv, lightVP);
+      gl.uniform1f(loc(gl, cv, 'uTime'), time);
+      // (a blade is a leaf with two sides)
+      gl.disable(gl.CULL_FACE);
+      for (const kind of COVER_KINDS) {
+        const d = this.coverByKind.get(kind)!;
+        if (!d.instCount) continue;
+        gl.uniform2fv(loc(gl, cv, 'uReach'), COVER_REACH[kind]);
+        gl.bindVertexArray(d.vao);
+        gl.drawElementsInstanced(gl.TRIANGLES, d.indexCount, gl.UNSIGNED_INT, 0, d.instCount);
+      }
+
+      // 2e''. Birds
+      const n = this.birds.fly(time, cam.eye[0], cam.eye[2], this.reliefScale);
+      if (n) {
+        const bd = this.programs.bird;
+        gl.useProgram(bd.prog);
+        this.setCommonLighting(bd, null);
+        gl.uniform1f(loc(gl, bd, 'uTime'), time);
+        gl.bindVertexArray(this.birdsDraw.vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.birdsDraw.instVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, this.birds.instances, gl.DYNAMIC_DRAW);
+        gl.drawElementsInstanced(gl.TRIANGLES, this.birdsDraw.indexCount, gl.UNSIGNED_INT, 0, n);
+      }
+      gl.enable(gl.CULL_FACE);
     }
 
     // 2f. Transparent Animated Water (place sea/lakes/rivers + surrounding sea/lakes to curved horizon)

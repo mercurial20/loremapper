@@ -48,6 +48,18 @@ float fbm3(vec2 p) {
   return 0.54 * vnoise(p) + 0.30 * vnoise(p * 2.13 + 11.7) + 0.16 * vnoise(p * 4.37 + 31.3);
 }
 
+// the time the clouds go by, seconds
+uniform float uCloudTime;
+
+// The sun's share that reaches a point of the land under the clouds that drift over it: all of it in the open, less
+// under a cloud. Clouds a kilometre or two across, going with the wind as fast as a wind goes; the same for the ground,
+// for what is laid and built on it and for what grows on it, so that a cloud's shade passes over them as one.
+float cloudShade(vec2 p) {
+  vec2 q = p * 0.00062 + vec2(uCloudTime * 0.0055, uCloudTime * 0.0024);
+  float c = 0.66 * fbm3(q) + 0.34 * vnoise(q * 2.9 + 17.0);
+  return 1.0 - 0.55 * smoothstep(0.5, 0.62, c);
+}
+
 vec3 acesTone(vec3 x) {
   const float a = 2.51;
   const float b = 0.03;
@@ -219,7 +231,7 @@ void main() {
     col = mix(skyHorL, skyTopL, t);
     // Soft high-altitude clouds
     if (h > 0.025) {
-      vec2 skyUV = dir.xz / (h + 0.2) * 1.45;
+      vec2 skyUV = dir.xz / (h + 0.2) * 1.45 + vec2(uCloudTime * 0.004, uCloudTime * 0.0017);
       float cloud = smoothstep(0.5, 0.8, fbm3(skyUV + vec2(2.3, 1.7)));
       float cloudFade = smoothstep(0.025, 0.2, h) * (1.0 - smoothstep(0.55, 0.92, h));
       vec3 cloudCol = mix(skyHorL * 1.18, sunColL * 1.25, 0.35);
@@ -356,7 +368,7 @@ void main() {
   float ndl = max(dot(N, uSunDir), 0.0);
   float shadow = ndl > 0.01 ? sampleShadow(vLightPos, N, uSunDir) : 0.0;
   vec3 skyL = skyLight(N, uGroundBounce, uSkyTop, uSkyHorizon, uAmbient);
-  vec3 sunL = toLinear(uSunColor);
+  vec3 sunL = toLinear(uSunColor) * cloudShade(vWorld.xz);
   float backLight = max(dot(N, normalize(vec3(-uSunDir.x, 0.4, -uSunDir.z))), 0.0) * 0.14;
   vec3 lit = base * (skyL + sunL * (ndl * shadow * 1.15 + backLight * 0.35));
 
@@ -447,7 +459,7 @@ void main() {
   float ndl = max(dot(N, uSunDir), 0.0);
   float shadow = ndl > 0.01 ? sampleShadow(vLightPos, N, uSunDir) : 0.0;
   vec3 skyL = skyLight(N, uGroundBounce, uSkyTop, uSkyHorizon, uAmbient);
-  vec3 sunL = toLinear(uSunColor);
+  vec3 sunL = toLinear(uSunColor) * cloudShade(vWorld.xz);
   float backLight = max(dot(N, normalize(vec3(-uSunDir.x, 0.4, -uSunDir.z))), 0.0) * 0.14;
   vec3 lit = base * (skyL + sunL * (ndl * shadow * 1.15 + backLight * 0.35));
 
@@ -582,7 +594,7 @@ void main() {
   float ndl = max(dot(N, uSunDir), 0.0);
   float shadow = ndl > 0.01 ? sampleShadow(vLightPos, N, uSunDir) : 0.0;
   vec3 hemi = skyLight(N, uGroundBounce, uSkyTop, uSkyHorizon, uAmbient);
-  vec3 lit = base * (hemi + toLinear(uSunColor) * ndl * shadow * 1.12);
+  vec3 lit = base * (hemi + toLinear(uSunColor) * cloudShade(vWorld.xz) * ndl * shadow * 1.12);
 
   fragColor = vec4(finishColor(lit, vWorld, uEyePos, uFogColor, uSkyHorizon, uVisRange, uExposure), 1.0);
 }
@@ -848,7 +860,7 @@ void main() {
   float small = smoothstep(0.5, 2.2, length(fwidth(vWorld)));
   float sun = mix(ndl * shadow, 0.42, small * 0.75);
   vec3 hemi = skyLight(N, uGroundBounce, uSkyTop, uSkyHorizon, uAmbient);
-  vec3 sunL = toLinear(uSunColor);
+  vec3 sunL = toLinear(uSunColor) * cloudShade(vWorld.xz);
   float backLight = max(dot(N, normalize(vec3(-uSunDir.x, 0.35, -uSunDir.z))), 0.0) * 0.15;
   vec3 lit = base * mix(ao, 0.88, small) * (hemi + sunL * (sun * 1.15 + backLight * 0.4));
 
@@ -937,9 +949,115 @@ void main() {
   float ndl = max(dot(N, uSunDir), 0.0);
   float shadow = ndl > 0.01 ? sampleShadow(vLightPos, N, uSunDir) : 0.0;
   vec3 hemi = skyLight(N, uGroundBounce, uSkyTop, uSkyHorizon, uAmbient);
-  vec3 sunL = toLinear(uSunColor);
+  vec3 sunL = toLinear(uSunColor) * cloudShade(vWorld.xz);
   float trans = pow(clamp(dot(-V, uSunDir), 0.0, 1.0), 3.0) * vSway * 0.24 * (0.4 + 0.6 * shadow);
   vec3 lit = base * (hemi + sunL * (ndl * shadow * 1.12 + trans));
+  fragColor = vec4(finishColor(lit, vWorld, uEyePos, uFogColor, uSkyHorizon, uVisRange, uExposure), 1.0);
+}
+`;
+
+// ------------------------------------------------------------ What grows about the camera (groundCover.ts)
+
+// A tuft, a flower, a shrub or a stone, one of many: lit as a tree is (PROP_FS). It bends in the wind by its tip, takes
+// the colour of the ground it grows from, and grows small towards the edge of what is kept about the camera, so that
+// none of it comes or goes at once.
+export const COVER_VS = /* glsl */ `#version 300 es
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec3 aLook; // shade, sway, how much of the colour is the instance's own
+layout(location = 3) in vec3 iPos;
+layout(location = 4) in vec2 iMeta; // scale, rotY
+layout(location = 5) in vec3 iColor;
+
+uniform mat4 uVP;
+uniform mat4 uLightVP;
+uniform vec3 uEyePos;
+uniform float uReliefScale;
+uniform float uInv2Reff;
+uniform float uTime;
+// within the first all of it stands, at the second none
+uniform vec2 uReach;
+
+out vec3 vWorld;
+out vec3 vNormal;
+out vec3 vColor;
+out float vSway;
+out vec4 vLightPos;
+
+void main() {
+  float away = length(iPos.xz - uEyePos.xz);
+  // (each has its own distance at which it is gone, some near and some at the very edge: the growth thins out with
+  // distance and has no line where it ends; what is left far off stands a little larger, to be seen at all)
+  float own = fract(sin(dot(iPos.xz, vec2(12.9898, 78.233))) * 43758.5453);
+  float gone = mix(uReach.x * 0.45, uReach.y, own * own);
+  float sc = iMeta.x * (1.0 - smoothstep(gone * 0.8, gone, away)) * (1.0 + 0.5 * away / uReach.y);
+  float c = cos(iMeta.y);
+  float s = sin(iMeta.y);
+  vec3 lp = vec3(aPos.x * c - aPos.z * s, aPos.y, aPos.x * s + aPos.z * c) * sc;
+  vec3 ln = vec3(aNormal.x * c - aNormal.z * s, aNormal.y, aNormal.x * s + aNormal.z * c);
+  // (the wind: a slow swell over the land, and a quicker tremble of each)
+  float swell = sin(uTime * 0.9 + iPos.x * 0.045 + iPos.z * 0.06);
+  float tremble = sin(uTime * 3.1 + iPos.x * 1.7 + iPos.z * 2.3);
+  float wind = (0.6 * swell + 0.25 * tremble + 0.3) * 0.16 * aLook.y * sc;
+  vec3 wp = vec3(iPos.x + lp.x + wind, iPos.y * uReliefScale + lp.y, iPos.z + lp.z + wind * 0.55);
+  vLightPos = uLightVP * vec4(wp, 1.0);
+  vec2 dCam = wp.xz - uEyePos.xz;
+  wp.y -= dot(dCam, dCam) * uInv2Reff;
+  vWorld = wp;
+  vNormal = normalize(ln);
+  vColor = mix(vec3(0.34, 0.43, 0.2), iColor, aLook.z) * aLook.x;
+  vSway = aLook.y;
+  gl_Position = uVP * vec4(wp, 1.0);
+}
+`;
+
+// ------------------------------------------------------------ Birds
+
+// A bird of a flock: two wings that beat, seen dark against the sky and the land.
+export const BIRD_VS = /* glsl */ `#version 300 es
+layout(location = 0) in vec3 aPos; // along the wing, how much of a tip it is, along the body
+layout(location = 1) in vec3 iPos;
+layout(location = 2) in vec3 iMeta; // heading, beat, size
+
+uniform mat4 uVP;
+uniform vec3 uEyePos;
+uniform float uInv2Reff;
+uniform float uTime;
+
+out vec3 vWorld;
+
+void main() {
+  float beat = sin(uTime * 7.5 + iMeta.y);
+  // (it glides a while between beats)
+  float glide = smoothstep(-0.2, 0.5, sin(uTime * 0.6 + iMeta.y * 1.7));
+  float lift = aPos.y * (0.1 + 0.42 * beat * glide);
+  float c = cos(iMeta.x);
+  float s = sin(iMeta.x);
+  vec3 lp = vec3(aPos.x * c - aPos.z * s, lift, aPos.x * s + aPos.z * c) * iMeta.z;
+  vec3 wp = iPos + lp;
+  vec2 dCam = wp.xz - uEyePos.xz;
+  wp.y -= dot(dCam, dCam) * uInv2Reff;
+  vWorld = wp;
+  gl_Position = uVP * vec4(wp, 1.0);
+}
+`;
+
+export const BIRD_FS = /* glsl */ `#version 300 es
+precision highp float;
+in vec3 vWorld;
+out vec4 fragColor;
+
+uniform vec3 uEyePos;
+uniform vec3 uSkyHorizon;
+uniform vec3 uFogColor;
+uniform float uVisRange;
+uniform float uAmbient;
+uniform float uExposure;
+
+${COMMON_GLSL}
+
+void main() {
+  vec3 lit = toLinear(vec3(0.2, 0.19, 0.2)) * (0.5 + uAmbient);
   fragColor = vec4(finishColor(lit, vWorld, uEyePos, uFogColor, uSkyHorizon, uVisRange, uExposure), 1.0);
 }
 `;
@@ -1042,7 +1160,7 @@ void main() {
 
   float shadow = sampleShadow(vLightPos, vec3(0.0, 1.0, 0.0), uSunDir);
   float ndl = max(dot(N, uSunDir), 0.0);
-  vec3 sunL = toLinear(uSunColor);
+  vec3 sunL = toLinear(uSunColor) * cloudShade(vWorld.xz);
   vec3 waterCol = bodyCol * (uAmbient * 0.65 + 0.85 * ndl * (0.45 + 0.55 * shadow));
   vec3 col = mix(waterCol, skyRefl, fresnel * 0.68);
 
@@ -1050,7 +1168,9 @@ void main() {
   float spec = pow(max(dot(N, H), 0.0), mix(56.0, 120.0, nearWave)) * mix(0.85, 1.8, nearWave) * shadow;
   col += sunL * spec;
 
-  float foamFade = 1.0 - smoothstep(1600.0, 7500.0, dist);
+  // (foam is a thing of the surf, seen close: a river is shallow all its width, and from a height its foam ran together
+  // into one white streak across the land; so a stream has little of it, and none is seen from afar)
+  float foamFade = (1.0 - smoothstep(350.0, 1800.0, dist)) * (flowLen > 0.05 ? 0.3 : 1.0);
   float foamWave = vnoise(vWorld.xz * 0.6 + driftA * 0.8);
   float foam = (1.0 - smoothstep(0.0, 0.65, vDepth)) * smoothstep(0.34, 0.74, foamWave) * smoothstep(-0.08, 0.06, vDepth) * foamFade;
   vec3 foamCol = toLinear(vec3(0.92, 0.95, 0.96)) * (uAmbient * 0.75 + sunL * ndl * 0.55);

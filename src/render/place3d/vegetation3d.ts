@@ -172,7 +172,7 @@ function makePrototypes(): Record<PropKind, PropPrototype> {
       addBlob(b, 0.6, 0.6, 0.3, 0.85, 0.7, 0.8, 5, 3, [0.39, 0.52, 0.27], 0.35, 0.15);
     }),
     rock: make('rock', (b) => {
-      addBlob(b, 0, 0.35, 0, 1.35, 0.9, 1.15, 6, 3, [0.54, 0.52, 0.49], 0.0, 0.38);
+      addBlob(b, 0, 0.35, 0, 1.35, 0.9, 1.15, 6, 3, [0.63, 0.6, 0.55], 0.0, 0.38);
     }),
   };
 }
@@ -243,11 +243,43 @@ class RoadClearZone {
   }
 }
 
+export interface RoadSegment3D {
+  ax: number;
+  az: number;
+  bx: number;
+  bz: number;
+  halfW: number;
+}
+
+/**
+ * Where in the place nothing may grow: under a building and about it, on a plot, on a road, in a river's bed. `plots`:
+ * whether a plot counts (trees keep off fields and gardens; so does grass, for a tilled field is not a meadow).
+ */
+export function clearings(scene: Place3DData, roadSegments: RoadSegment3D[], aboutM = 2.8): (x: number, z: number) => boolean {
+  const lots = new ClearZone();
+  for (const b of scene.buildings) {
+    const [bx, bz] = scene.worldTo3D(b.x, b.y);
+    lots.addRect(bx, bz, Math.cos(b.rot), Math.sin(b.rot), b.w / 2 + aboutM, b.d / 2 + aboutM);
+  }
+  for (const p of scene.plots) {
+    const [px, pz] = scene.worldTo3D(p.x, p.y);
+    lots.addRect(px, pz, Math.cos(p.rot), Math.sin(p.rot), p.w / 2 + aboutM / 2, p.d / 2 + aboutM / 2);
+  }
+  const roads = new RoadClearZone();
+  for (const s of roadSegments) roads.addSeg(s.ax, s.az, s.bx, s.bz, s.halfW);
+  return (x, z) => {
+    const gx = clamp(Math.round(((x + scene.halfW) / scene.widthM) * (scene.gridW - 1)), 0, scene.gridW - 1);
+    const gz = clamp(Math.round(((z + scene.halfD) / scene.depthM) * (scene.gridH - 1)), 0, scene.gridH - 1);
+    if (scene.riverMask[gz * scene.gridW + gx] > 140) return true;
+    return lots.has(x, z) || roads.has(x, z);
+  };
+}
+
 /** Generate instanced trees, bushes, boulders, and orchard trees across the place. */
 export function buildVegetation3D(
   scene: Place3DData,
   orchardTrees: OrchardTree[],
-  roadSegments: { ax: number; az: number; bx: number; bz: number; halfW: number }[],
+  roadSegments: RoadSegment3D[],
 ): Vegetation3D {
   const prototypes = makePrototypes();
   const lists: Record<PropKind, number[]> = {
@@ -264,19 +296,7 @@ export function buildVegetation3D(
     lists.broadleaf.push(ot.x, ot.groundY, ot.z, ot.scale, ot.rot, ot.tint);
   }
 
-  // Build spatial clearance indices for buildings, plots, and roads.
-  const lots = new ClearZone();
-  for (const b of scene.buildings) {
-    const [bx, bz] = scene.worldTo3D(b.x, b.y);
-    lots.addRect(bx, bz, Math.cos(b.rot), Math.sin(b.rot), b.w / 2 + 2.8, b.d / 2 + 2.8);
-  }
-  for (const p of scene.plots) {
-    const [px, pz] = scene.worldTo3D(p.x, p.y);
-    lots.addRect(px, pz, Math.cos(p.rot), Math.sin(p.rot), p.w / 2 + 1.4, p.d / 2 + 1.4);
-  }
-
-  const roads = new RoadClearZone();
-  for (const s of roadSegments) roads.addSeg(s.ax, s.az, s.bx, s.bz, s.halfW);
+  const taken = clearings(scene, roadSegments);
 
   // Adaptive lattice spacing so small places have dense 7 m trees and huge 10 km places cap smoothly (~18k trees max).
   const areaM2 = scene.widthM * scene.depthM;
@@ -289,12 +309,7 @@ export function buildVegetation3D(
   const canPlace = (x: number, z: number): boolean => {
     if (Math.abs(x) > scene.halfW - 2 || Math.abs(z) > scene.halfD - 2) return false;
     if (scene.waterAt(x, z) !== null) return false;
-    // Also skip riverbank water mask
-    const gx = clamp(Math.round(((x + scene.halfW) / scene.widthM) * (scene.gridW - 1)), 0, scene.gridW - 1);
-    const gz = clamp(Math.round(((z + scene.halfD) / scene.depthM) * (scene.gridH - 1)), 0, scene.gridH - 1);
-    if (scene.riverMask[gz * scene.gridW + gx] > 140) return false;
-    if (lots.has(x, z) || roads.has(x, z)) return false;
-    return true;
+    return !taken(x, z);
   };
 
   let treeTotal = orchardTrees.length;
@@ -383,7 +398,8 @@ export function buildVegetation3D(
         lists.rock.push(x, scene.heightAt(x, z) - 0.15, z, (0.65 + 1.2 * c * c) * Math.min(1.8, treeScaleBoost), b * Math.PI * 2, 0.82 + 0.3 * b);
         rockCount++;
       } else if ((desert > 0.4 || steppe > 0.4) && a < 0.16) {
-        if (b < 0.55) {
+        // (a steppe has a boulder now and then, a desert many: grey stones all over a grassland are dark specks on it)
+        if (b < (desert > 0.4 ? 0.55 : 0.15)) {
           lists.rock.push(x, scene.heightAt(x, z) - 0.12, z, 0.55 + 0.85 * c, b * Math.PI * 2, 0.9 + 0.2 * c);
         } else {
           lists.bush.push(x, scene.heightAt(x, z), z, 0.7 + 0.45 * c, b * Math.PI * 2, 0.76 + 0.2 * c);

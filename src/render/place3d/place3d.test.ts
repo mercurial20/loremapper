@@ -14,7 +14,9 @@ import { buildBeyond, tendBeyond } from './beyond';
 import { FlightGround } from './flightGround';
 import { SURROUND_STRIDE } from './surroundMesh';
 import { buildTerrainGeometry, buildWaterGeometry } from './terrainMesh';
-import { buildVegetation3D, PROP_INST_STRIDE, PROP_VERT_STRIDE, type PropKind } from './vegetation3d';
+import { buildVegetation3D, clearings, PROP_INST_STRIDE, PROP_VERT_STRIDE, type PropKind } from './vegetation3d';
+import { COVER_INST_STRIDE, COVER_KINDS, COVER_VERT_STRIDE, coverPrototypes, GroundCover } from './groundCover';
+import { BIRD_INST_STRIDE, BIRD_WINGS, Birds } from './birds';
 
 function makeTestPlace() {
   const planet = flatMap(40, 40, 'standard');
@@ -479,5 +481,66 @@ describe('a flight over the world', () => {
     let lower = 0;
     for (let e = 0; e < scene.gridW; e++) if (terrain.vertices[(own + e) * 8 + 1] < terrain.vertices[e * 8 + 1] - 1) lower++;
     expect(lower).toBe(scene.gridW);
+  });
+});
+
+describe('what lives on the land', () => {
+  it('grows grass about the camera: none on water, a road, a plot or under a building, the same when grown again, none from high up', () => {
+    const { world, doc, area, land } = makeTestPlace();
+    const scene = extractPlace3D(area, land, world, doc, null, 7);
+    const rp = buildRoadsAndPlots3D(scene);
+    const taken = clearings(scene, rp.roadSegments, 0.6);
+    const grow = () => {
+      const cover = new GroundCover(scene, taken);
+      let turns = 0;
+      while (cover.tend(0, 0, 2) && turns < 2000) turns++;
+      return { cover, turns };
+    };
+    const { cover, turns } = grow();
+    // (a few squares a turn, so the first frames are not held up)
+    expect(turns).toBeGreaterThan(10);
+    expect(turns).toBeLessThan(2000);
+    let total = 0;
+    for (const kind of COVER_KINDS) {
+      const data = cover.gather(kind);
+      expect(data.length % COVER_INST_STRIDE).toBe(0);
+      for (let i = 0; i < data.length; i += COVER_INST_STRIDE) {
+        const x = data[i];
+        const z = data[i + 2];
+        expect(Number.isFinite(data[i + 1])).toBe(true);
+        expect(scene.worldWaterAt(x, z)).toBeNull();
+        if (Math.abs(x) <= scene.halfW && Math.abs(z) <= scene.halfD) expect(taken(x, z)).toBe(false);
+        total++;
+      }
+    }
+    expect(total).toBeGreaterThan(500);
+    const again = grow().cover;
+    for (const kind of COVER_KINDS) expect(Array.from(again.gather(kind)).sort()).toEqual(Array.from(cover.gather(kind)).sort());
+    // (what stood about the camera is let go when the camera rises out of its reach)
+    cover.tend(0, 0, 5000);
+    for (const kind of COVER_KINDS) expect(cover.gather(kind).length).toBe(0);
+    const shapes = coverPrototypes();
+    for (const kind of COVER_KINDS) {
+      expect(shapes[kind].vertices.length % COVER_VERT_STRIDE).toBe(0);
+      expect(Math.max(...shapes[kind].indices)).toBe(shapes[kind].vertices.length / COVER_VERT_STRIDE - 1);
+    }
+  });
+
+  it('keeps flocks of birds over the land, each wheeling about its own point wherever the camera is', () => {
+    const { world, doc, area, land } = makeTestPlace();
+    const scene = extractPlace3D(area, land, world, doc, null, 7);
+    const birds = new Birds(scene);
+    const n = birds.fly(10, 0, 0, 1);
+    expect(n).toBeGreaterThan(0);
+    const at = Array.from(birds.instances.slice(0, n * BIRD_INST_STRIDE));
+    expect(at.every(Number.isFinite)).toBe(true);
+    // (the same birds from another point of view, and moved on a moment later)
+    const m = new Birds(scene).fly(10, 300, -200, 1);
+    expect(m).toBeGreaterThan(0);
+    birds.fly(11, 0, 0, 1);
+    const moved = Math.hypot(birds.instances[0] - at[0], birds.instances[2] - at[2]);
+    expect(moved).toBeGreaterThan(5);
+    expect(moved).toBeLessThan(25);
+    expect(Math.max(...BIRD_WINGS.indices)).toBe(BIRD_WINGS.vertices.length / 3 - 1);
   });
 });
