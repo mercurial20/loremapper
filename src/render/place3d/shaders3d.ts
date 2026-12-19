@@ -19,6 +19,14 @@ vec3 toLinear(vec3 c) {
   return pow(max(c, vec3(0.0)), vec3(2.2));
 }
 
+// The light of the sky on a face that looks along N: of the whole sky, pale at the horizon and blue only
+// overhead, and not of its zenith alone, which made every shadow and every shaded wall blue.
+vec3 skyLight(vec3 N, vec3 groundBounce, vec3 skyTop, vec3 skyHorizon, float ambient) {
+  vec3 sky = mix(toLinear(skyHorizon), toLinear(skyTop), 0.3);
+  sky = mix(vec3(dot(sky, vec3(0.2126, 0.7152, 0.0722))), sky, 0.55) * 0.62;
+  return mix(toLinear(groundBounce), sky, 0.5 + 0.5 * N.y) * ambient;
+}
+
 float hash21(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
@@ -318,7 +326,7 @@ void main() {
 
   float ndl = max(dot(N, uSunDir), 0.0);
   float shadow = ndl > 0.01 ? sampleShadow(vLightPos, N, uSunDir) : 0.0;
-  vec3 skyL = mix(toLinear(uGroundBounce), toLinear(uSkyTop), 0.5 + 0.5 * N.y) * uAmbient;
+  vec3 skyL = skyLight(N, uGroundBounce, uSkyTop, uSkyHorizon, uAmbient);
   vec3 sunL = toLinear(uSunColor);
   float backLight = max(dot(N, normalize(vec3(-uSunDir.x, 0.4, -uSunDir.z))), 0.0) * 0.14;
   vec3 lit = base * (skyL + sunL * (ndl * shadow * 1.15 + backLight * 0.35));
@@ -423,7 +431,7 @@ void main() {
 
   float ndl = max(dot(N, uSunDir), 0.0);
   float shadow = ndl > 0.01 ? sampleShadow(vLightPos, N, uSunDir) : 0.0;
-  vec3 skyL = mix(toLinear(uGroundBounce), toLinear(uSkyTop), 0.5 + 0.5 * N.y) * uAmbient;
+  vec3 skyL = skyLight(N, uGroundBounce, uSkyTop, uSkyHorizon, uAmbient);
   vec3 sunL = toLinear(uSunColor);
   float backLight = max(dot(N, normalize(vec3(-uSunDir.x, 0.4, -uSunDir.z))), 0.0) * 0.14;
   vec3 lit = base * (skyL + sunL * (ndl * shadow * 1.15 + backLight * 0.35));
@@ -552,7 +560,7 @@ void main() {
   vec3 base = toLinear(col);
   float ndl = max(dot(N, uSunDir), 0.0);
   float shadow = ndl > 0.01 ? sampleShadow(vLightPos, N, uSunDir) : 0.0;
-  vec3 hemi = mix(toLinear(uGroundBounce), toLinear(uSkyTop), 0.5 + 0.5 * N.y) * uAmbient;
+  vec3 hemi = skyLight(N, uGroundBounce, uSkyTop, uSkyHorizon, uAmbient);
   vec3 lit = base * (hemi + toLinear(uSunColor) * ndl * shadow * 1.12);
 
   fragColor = vec4(finishColor(lit, vWorld, uEyePos, uFogColor, uSkyHorizon, uVisRange, uExposure), 1.0);
@@ -767,7 +775,7 @@ void main() {
   float ao = 0.7 + 0.3 * smoothstep(-0.2, 2.8, vLocalY);
   float ndl = max(dot(N, uSunDir), 0.0);
   float shadow = ndl > 0.01 ? sampleShadow(vLightPos, N, uSunDir) : 0.0;
-  vec3 hemi = mix(toLinear(uGroundBounce), toLinear(uSkyTop), 0.5 + 0.5 * N.y) * uAmbient;
+  vec3 hemi = skyLight(N, uGroundBounce, uSkyTop, uSkyHorizon, uAmbient);
   vec3 sunL = toLinear(uSunColor);
   float backLight = max(dot(N, normalize(vec3(-uSunDir.x, 0.35, -uSunDir.z))), 0.0) * 0.15;
   vec3 lit = base * ao * (hemi + sunL * (ndl * shadow * 1.15 + backLight * 0.4));
@@ -856,7 +864,7 @@ void main() {
   vec3 base = toLinear(vColor);
   float ndl = max(dot(N, uSunDir), 0.0);
   float shadow = ndl > 0.01 ? sampleShadow(vLightPos, N, uSunDir) : 0.0;
-  vec3 hemi = mix(toLinear(uGroundBounce), toLinear(uSkyTop), 0.5 + 0.5 * N.y) * uAmbient;
+  vec3 hemi = skyLight(N, uGroundBounce, uSkyTop, uSkyHorizon, uAmbient);
   vec3 sunL = toLinear(uSunColor);
   float trans = pow(clamp(dot(-V, uSunDir), 0.0, 1.0), 3.0) * vSway * 0.24 * (0.4 + 0.6 * shadow);
   vec3 lit = base * (hemi + sunL * (ndl * shadow * 1.12 + trans));

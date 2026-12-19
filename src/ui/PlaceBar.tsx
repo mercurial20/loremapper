@@ -187,18 +187,18 @@ export function PlaceBar() {
             <option value="dusk">{t('Dusk')}</option>
           </select>
         </label>
-        <label className="place-3d-select" title={t('Terrain height exaggeration (buildings stay true to scale)')}>
+        <label className="place-3d-select" title={t('How tall the land is drawn. "As it is" shows the true heights; the others draw the land taller than it is, so that gentle hills are easier to see. Buildings keep their true size.')}>
           <Mountain size={13} />
           <select
             className="place-kind"
             value={relief3D}
             onChange={(e) => set({ place3DRelief: Number(e.target.value) })}
-            aria-label={t('Terrain height exaggeration')}
+            aria-label={t('How tall the land is drawn')}
           >
-            <option value={1}>1×</option>
-            <option value={1.5}>1.5×</option>
-            <option value={2}>2×</option>
-            <option value={3}>3×</option>
+            <option value={1}>{t('Heights as they are')}</option>
+            <option value={1.5}>{t('Heights ×{n}', { n: '1.5' })}</option>
+            <option value={2}>{t('Heights ×{n}', { n: '2' })}</option>
+            <option value={3}>{t('Heights ×{n}', { n: '3' })}</option>
           </select>
         </label>
         <button className="btn small" onClick={() => set({ place3DResetRev: resetRev + 1 })} title={t('Frame the whole place')}>

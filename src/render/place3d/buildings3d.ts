@@ -5,6 +5,7 @@ import {
   isFence,
   isGatehouse,
   isWall,
+  isWallJoint,
   onFigure,
   outline,
   partsOf,
@@ -16,6 +17,7 @@ import {
   type Building,
   type RoofCover,
 } from '../../model/buildings';
+import { reached } from '../drawn/joined';
 import type { Place3DData } from './sceneData';
 
 /*
@@ -343,8 +345,10 @@ function wallStyle(whole: Building, part: Building, tint: number): { col: [numbe
 /** Build the complete 3D geometry for an arbitrary list of buildings (full place, ghost, or selection). */
 export function buildBuildings3DList(scene: Place3DData, list: readonly Building[]): StructureMesh {
   const builder = new StructureBuilder();
+  // (a length of wall is drawn right up to the tower or the gatehouse at its end, as the map draws it: the plan leaves a step between them)
+  const joints = scene.buildings.filter(isWallJoint);
   for (const whole of list) {
-    addBuilding(builder, whole, scene);
+    addBuilding(builder, isWall(whole) && joints.length ? reached(whole, joints, scene.scale) : whole, scene);
   }
   return builder.build();
 }
