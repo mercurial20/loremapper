@@ -4,12 +4,12 @@ import { BUILDING_PACK, PLACE_FORMAT, type Building } from '../../model/building
 import type { Plot } from '../../model/plots';
 import { emptyDocument, type DetailArea } from '../../model/types';
 import { AreaLand } from '../../terrain/areaLand';
-import { TerrainModel } from '../../terrain/TerrainModel';
+import { DRY_LAND, TerrainModel } from '../../terrain/TerrainModel';
 import { buildBuildings3D, buildBuildings3DList, raycastBuildings3D, STRUCT_STRIDE } from './buildings3d';
 import { Camera3D, computeHorizonDistanceM, computeVisibilityRangeM, SUN_PRESETS } from './camera3d';
 import { mat4Invert, mat4LookAt, mat4Multiply, mat4Perspective, shadowMatrix, unproject } from './math3d';
 import { buildRoadsAndPlots3D, DRAPED_STRIDE } from './roadsAndPlots3d';
-import { extractPlace3D } from './sceneData';
+import { extractPlace3D, standingWater } from './sceneData';
 import { buildBeyond, tendBeyond } from './beyond';
 import { FlightGround } from './flightGround';
 import { SURROUND_STRIDE } from './surroundMesh';
@@ -481,6 +481,47 @@ describe('a flight over the world', () => {
     let lower = 0;
     for (let e = 0; e < scene.gridW; e++) if (terrain.vertices[(own + e) * 8 + 1] < terrain.vertices[e * 8 + 1] - 1) lower++;
     expect(lower).toBe(scene.gridW);
+  });
+});
+
+describe('standing water', () => {
+  it('stands nowhere the map draws dry lowland: not on the ground that goes under the sea\'s level beside a marked cell', () => {
+    const planet = flatMap(8, 8, 'standard');
+    planet.gridWidth = 64;
+    planet.gridHeight = 64;
+    planet.cellKm = 0.25;
+    const world = new TerrainModel(planet);
+    const sea = world.seaLevel;
+    // (a lowland 20 m under the sea's level in the middle of land 12 m over it, each of its cells marked dry; and a bay
+    // of the sea itself, as low and not marked, far from it)
+    const h = new Float32Array(world.W * world.H).fill(sea + 12);
+    const low = (x: number, y: number) => x >= 20 && x < 30 && y >= 20 && y < 30;
+    const bay = (x: number, y: number) => x >= 44 && x < 54 && y >= 20 && y < 30;
+    for (let y = 0; y < world.H; y++) for (let x = 0; x < world.W; x++) if (low(x, y) || bay(x, y)) h[y * world.W + x] = sea - 20;
+    world.height.loadFull(h);
+    const marks = new Float32Array(world.W * world.H).fill(world.lake.defaultValue);
+    for (let y = 20; y < 30; y++) for (let x = 20; x < 30; x++) marks[y * world.W + x] = DRY_LAND;
+    world.lake.loadFull(marks);
+
+    let wetByLowland = 0;
+    let under = 0;
+    for (let y = 18; y < 32; y += 0.1) {
+      for (let x = 18; x < 32; x += 0.1) {
+        const at = world.heightAt(x, y);
+        if (at >= sea) continue;
+        under++;
+        if (!Number.isNaN(standingWater(world, x, y, at))) wetByLowland++;
+      }
+    }
+    // (the ground does go under the sea's level on cells that are not marked: that was the water that stood there)
+    let underUnmarked = 0;
+    for (let y = 18; y < 32; y += 0.1) for (let x = 18; x < 32; x += 0.1) if (world.heightAt(x, y) < sea && !low(Math.floor(x), Math.floor(y))) underUnmarked++;
+    expect(underUnmarked).toBeGreaterThan(0);
+    expect(under).toBeGreaterThan(5000);
+    expect(wetByLowland).toBe(0);
+    // (and the sea is the sea still)
+    expect(standingWater(world, 49, 25, world.heightAt(49, 25))).toBe(sea);
+    expect(Number.isNaN(standingWater(world, 38, 25, world.heightAt(38, 25)))).toBe(true);
   });
 });
 

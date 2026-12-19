@@ -695,15 +695,46 @@ export function extractPlace3D(
   };
 }
 
+/** The weights of the cubic B-spline for the four cells about a point that lies `t` of the way from the second's middle to the third's. */
+function bspline(t: number): [number, number, number, number] {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return [(1 - 3 * t + 3 * t2 - t3) / 6, (4 - 6 * t2 + 3 * t3) / 6, (1 + 3 * t + 3 * t2 - 3 * t3) / 6, t3 / 6];
+}
+
+/**
+ * Whether a point is dry lowland as the map draws it (render/shaders.ts, "dry land under the sea's level"): the cells'
+ * marks of dry land (DRY_LAND) blended between their middles as the ground is, and the point dry where the blend is
+ * over a little. So dry land reaches a cell and a half past the marked cells, as it must: only a cell whose own height
+ * is under the sea's level is marked, and the ground, smooth between the cells, goes under that level before the next
+ * cell's middle, on ground of a cell that is not marked.
+ */
+function dryLowland(m: TerrainModel, x: number, y: number): boolean {
+  const ix = Math.floor(x - 0.5);
+  const iy = Math.floor(y - 0.5);
+  const wx = bspline(x - 0.5 - ix);
+  const wy = bspline(y - 0.5 - iy);
+  let dry = 0;
+  for (let j = 0; j < 4; j++) {
+    const cy = clamp(iy + j - 1, 0, m.H - 1);
+    for (let i = 0; i < 4; i++) {
+      if (m.lake.get(clamp(ix + i - 1, 0, m.W - 1), cy) === DRY_LAND) dry += wx[i] * wy[j];
+    }
+  }
+  // (the map's own measure: its smoothstep from 0.003 to 0.05 is a half here)
+  return dry >= 0.0265;
+}
+
 /**
  * The level of the water that stands over a point of a land, whose ground is at `h` there: a lake's or the sea's, or
- * NaN where the ground is dry. A lake's water is told by its cells and the sea's by the cells that are neither a
- * lake's nor marked dry (TerrainModel.seaAt), but the shore is the ground's: a lake's cell whose ground is over the
- * lake's level is its dry shore, not sea (it stood as a block of sea high over the lowland about the lake), and a
- * lake's water goes on into the cell beside it as far as the ground there is under its level, so that the shore is a
- * line of the ground and not the cells' own squares.
+ * NaN where the ground is dry. A lake's water is told by its cells, and the sea is where the ground is under the sea's
+ * level and the map does not draw dry lowland (see dryLowland: the map's own rule, so that no water stands in the 3D
+ * view where the map has none). The shore is the ground's: a lake's cell whose ground is over the lake's level is its
+ * dry shore, not sea (it stood as a block of sea high over the lowland about the lake), and a lake's water goes on
+ * into the cell beside it as far as the ground there is under its level, so that the shore is a line of the ground and
+ * not the cells' own squares.
  */
-function standingWater(m: TerrainModel, x: number, y: number, h: number): number {
+export function standingWater(m: TerrainModel, x: number, y: number, h: number): number {
   const ix = clamp(Math.floor(x), 0, m.W - 1);
   const iy = clamp(Math.floor(y), 0, m.H - 1);
   const lv = m.lake.get(ix, iy);
@@ -716,7 +747,7 @@ function standingWater(m: TerrainModel, x: number, y: number, h: number): number
     if (isLake(v) && h < v + 0.05 && !(level >= v)) level = v;
   }
   if (!Number.isNaN(level)) return level;
-  return lv !== DRY_LAND && h < m.seaLevel ? m.seaLevel : NaN;
+  return h < m.seaLevel && lv !== DRY_LAND && !dryLowland(m, x, y) ? m.seaLevel : NaN;
 }
 
 function buildTerrainAlbedo(
