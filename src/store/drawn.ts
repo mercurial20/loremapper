@@ -33,7 +33,7 @@ export const DRAWN_TASK_TOOLS: Record<DrawnTask, DrawnTool[]> = {
   show: ['fog'],
 };
 
-export type DrawnDialog = 'maps' | 'new' | 'generate' | 'export' | 'biome' | 'shortcuts' | 'place' | null;
+export type DrawnDialog = 'maps' | 'new' | 'generate' | 'export' | 'biome' | 'shortcuts' | 'place' | 'share' | null;
 
 /** Tasks whose first tool is not taken up with them: a click with it would make something at once. */
 const QUIET: DrawnTask[] = ['places', 'realms', 'names'];

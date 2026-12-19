@@ -112,6 +112,8 @@ const SCHEMA = {
   biome_made: { action: ['made', 'changed'] },
   // (a lake, a sea, an island or a land taken as one thing: named, taken away, painted with a biome)
   region_changed: { what: ['water', 'land'], action: ['name', 'remove', 'biome'] },
+  // (a way to support the project: the card shown or closed, a way opened and from where)
+  support: { action: ['shown', 'opened', 'closed'], from: ['bar', 'card', 'export', 'news'] },
   whats_new: { action: ['shown', 'close', 'ideas', 'drawn', 'drawnWorlds', 'drawnStreets', 'drawnOwn', 'real', 'cities', 'peopled', 'shores', 'marks', 'straight', 'places', 'fields', 'walls', 'group', 'ground', 'snap', 'secrets', 'settle', 'towns', 'peoples', 'steads', 'land', 'workspace', 'realms', 'areas', 'roads'] },
 } as const;
 

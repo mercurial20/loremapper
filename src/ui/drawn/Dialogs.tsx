@@ -16,6 +16,8 @@ import { useEditor } from '../../store/editorStore';
 import type { Sketch } from '../../terrain/drawn/sketch';
 import { Hint, Segmented, Select, Slider, TextField, Toggle } from '../controls/controls';
 import { Modal } from '../dialogs/Modal';
+import { ShareDialog } from '../dialogs/ShareDialog';
+import { shouldOfferShare } from '../share';
 import { BiomeDialog } from './BiomeDialog';
 import { Civilization, type Layer } from './Civilization';
 import { scaleOf } from '../../terrain/drawn/scale';
@@ -59,7 +61,8 @@ function ExportDialog({ onClose }: { onClose: () => void }) {
       if (!blob) throw new Error(say('the picture is too large for this browser'));
       downloadBlob(blob, `${safeFileName(doc.name)}${reader === 'players' ? '-player' : ''}-${w}.${type === 'image/png' ? 'png' : 'jpg'}`);
       track('map_exported', { format: 'image', projection: 'flat', audience: reader, secrets: secrets ? 'some' : 'none' });
-      onClose();
+      if (shouldOfferShare()) useDrawn.getState().set({ dialog: 'share' });
+      else onClose();
     } catch (e) {
       track('operation_failed', { op: 'export' });
       notify(say('Export failed: {error}', { error: errorText(e) }), 'error');
@@ -301,6 +304,7 @@ export function DrawnDialogs({ missing }: { missing: boolean }) {
   if (dialog === 'place') return <PlaceDialog />;
   if (dialog === 'export') return <ExportDialog onClose={close} />;
   if (dialog === 'biome') return <BiomeDialog />;
+  if (dialog === 'share') return <ShareDialog onClose={close} />;
   if (dialog === 'shortcuts') return <Shortcuts onClose={close} />;
   return null;
 }

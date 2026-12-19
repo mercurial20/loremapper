@@ -20,6 +20,7 @@ import { PanelToggle } from './ui/PanelToggle';
 import { EnterOffer } from './ui/EnterOffer';
 import { PlaceBar } from './ui/PlaceBar';
 import { ProjectionBanner } from './ui/ProjectionBanner';
+import { SupportCard } from './ui/support/Support';
 import { Toast } from './ui/Toast';
 import { ViewerNotice } from './ui/ViewerNotice';
 import { Welcome } from './ui/Welcome';
@@ -37,6 +38,7 @@ export default function App() {
   // the editor's inspector lies over the map; what sits at the map's right edge makes room for it
   const hasInspector = useInspecting();
   const inspecting = hasInspector && !readOnly && !panelHidden;
+  const quiet = useEditor((s) => !s.busy && !s.dialog && !s.welcome);
   const projected = useEditor((s) => s.viewProjection !== null);
   const style = useDoc((s) => s.doc.view.style);
   const preset = STYLE_PRESETS[style] ?? STYLE_PRESETS.parchment;
@@ -73,6 +75,7 @@ export default function App() {
           <MiniGlobe />
           <Toast />
           <OnlineCount />
+          {!readOnly && <SupportCard ready={quiet} />}
           {readOnly ? <ViewerNotice /> : <Welcome />}
           <Busy />
           {!readOnly && (

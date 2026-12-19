@@ -8,12 +8,14 @@ import { kindOf } from '../../model/buildings';
 import { setSetting } from '../../persistence/db';
 import { useEditor } from '../../store/editorStore';
 import { APP_VERSION } from '../../version';
+import { holdToday } from '../support/reminder';
+import { SupportLink } from '../support/Support';
 import { Modal } from './Modal';
 
 /**
  * What is new in this release, for those who used Loremapper before it: shown once after the
  * update (not on a first visit, not to viewers of a shared map), and from the top bar again.
- * For the next one: bump ANNOUNCEMENT and NEWS_SINCE, write its LATEST, and move this one's down to BEFORE.
+ * For the next one: bump ANNOUNCEMENT and NEWS_SINCE, write its news at the head of the dialog, and move this one's down to BEFORE.
  * A smaller release bumps NEWS_SINCE alone: the dialog is not opened for it, a dot on the top bar's button
  * says it is there (see announcement.ts).
  */
@@ -29,49 +31,50 @@ interface News {
   chief?: boolean;
 }
 
-/** What the latest release has brought (NEWS_SINCE), at the head of the dialog. */
-const LATEST: News[] = [
-  {
-    id: 'drawn',
-    title: N_('Drawn maps'),
-    text: N_(
-      'A second kind of map, painted by hand. Lay land, seas and forests with a brush, set mountains, ships and monsters as drawings, draw rivers, roads and realms, or have the whole map generated and change what you like. There are no heights, and nothing is simulated: the map is what you draw. New map → Drawn map.',
-    ),
-    image: 'whats-new/drawn.jpg',
-    alpha: true,
-    chief: true,
-  },
-  {
-    id: 'drawnWorlds',
-    title: N_('Ten kinds of drawn worlds'),
-    text: N_(
-      'Like the Earth, islands, volcanoes, ice, deserts, jungles, giant mushrooms, crystals, ashes or a patchwork of all. From a valley to a whole planet that turns as a ball, with rivers, realms, roads and settlements. Do not like it? Generate it anew.',
-    ),
-    image: 'whats-new/drawn-worlds.jpg',
-    alpha: true,
-  },
-  {
-    id: 'drawnStreets',
-    title: N_('From the planet down to the streets'),
-    text: N_(
-      'Zoom in on a drawn map and it is drawn anew for every scale, down to the houses on a market square. Towns, villages and castles are generated as on the other maps, with walls, harbours and fields, and may be built house by house.',
-    ),
-    image: 'whats-new/drawn-streets.jpg',
-    alpha: true,
-  },
-  {
-    id: 'drawnOwn',
-    title: N_('Your own biomes and drawings'),
-    text: N_(
-      'Make a biome with its own ground, colour and trees, and bring in your own pictures. Or trace: put a snapshot of one of your worlds, or any picture, under the sheet and draw over it. Secrets, fog of war and a map for the players work here too.',
-    ),
-    image: 'whats-new/drawn-own.jpg',
-    alpha: true,
-  },
-];
-
-/** The releases before that one, the latest first: their cards stay, each release's under its own heading. */
+/** The releases before the latest one (whose news, the way to support the project, is told in `support` below), the latest first: their cards stay, each release's under its own heading. */
 const BEFORE: { in: string; news: News[] }[] = [
+  {
+    in: '1.5.6',
+    news: [
+      {
+        id: 'drawn',
+        title: N_('Drawn maps'),
+        text: N_(
+          'A second kind of map, painted by hand. Lay land, seas and forests with a brush, set mountains, ships and monsters as drawings, draw rivers, roads and realms, or have the whole map generated and change what you like. There are no heights, and nothing is simulated: the map is what you draw. New map → Drawn map.',
+        ),
+        image: 'whats-new/drawn.jpg',
+        alpha: true,
+        chief: true,
+      },
+      {
+        id: 'drawnWorlds',
+        title: N_('Ten kinds of drawn worlds'),
+        text: N_(
+          'Like the Earth, islands, volcanoes, ice, deserts, jungles, giant mushrooms, crystals, ashes or a patchwork of all. From a valley to a whole planet that turns as a ball, with rivers, realms, roads and settlements. Do not like it? Generate it anew.',
+        ),
+        image: 'whats-new/drawn-worlds.jpg',
+        alpha: true,
+      },
+      {
+        id: 'drawnStreets',
+        title: N_('From the planet down to the streets'),
+        text: N_(
+          'Zoom in on a drawn map and it is drawn anew for every scale, down to the houses on a market square. Towns, villages and castles are generated as on the other maps, with walls, harbours and fields, and may be built house by house.',
+        ),
+        image: 'whats-new/drawn-streets.jpg',
+        alpha: true,
+      },
+      {
+        id: 'drawnOwn',
+        title: N_('Your own biomes and drawings'),
+        text: N_(
+          'Make a biome with its own ground, colour and trees, and bring in your own pictures. Or trace: put a snapshot of one of your worlds, or any picture, under the sheet and draw over it. Secrets, fog of war and a map for the players work here too.',
+        ),
+        image: 'whats-new/drawn-own.jpg',
+        alpha: true,
+      },
+    ],
+  },
   {
     in: '1.5.5',
     news: [
@@ -294,6 +297,7 @@ export function WhatsNewDialog() {
   const set = useEditor((s) => s.set);
   // (opened, the quiet news is seen: the dot on the top bar's button goes)
   useEffect(() => {
+    holdToday();
     void setSetting(NEWS_KEY, NEWS_SINCE);
     useEditor.getState().set({ newsUnseen: false });
   }, []);
@@ -395,6 +399,15 @@ export function WhatsNewDialog() {
       </div>
     </aside>
   );
+  // (the news of 1.5.8)
+  const support = (
+    <aside className="whats-new-invite">
+      <p>
+        <b>{t('Loremapper can now be supported.')}</b> {t('It stays free, with no ads and no paid features. If it is of use to you, you can help it grow.')}
+      </p>
+      <SupportLink from="news" />
+    </aside>
+  );
   return (
     <Modal
       title={t("What's new in Loremapper {v}", { v: NEWS_SINCE })}
@@ -417,7 +430,7 @@ export function WhatsNewDialog() {
     >
       <div className="whats-new">
         <h4 className="whats-new-earlier first">{t('New in {v}', { v: NEWS_SINCE })}</h4>
-        {LATEST.map(card)}
+        {support}
         {BEFORE.map((b) => (
           <Fragment key={b.in}>
             <h4 className="whats-new-earlier">{t('In {v}', { v: b.in })}</h4>

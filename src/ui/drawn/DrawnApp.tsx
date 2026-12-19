@@ -19,6 +19,7 @@ import '../../styles/drawn.css';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { CompassRose } from '../icons';
 import { LanguageSwitch } from '../LanguageSwitch';
+import { SupportButton, SupportCard } from '../support/Support';
 import { useHeaderFit } from '../topbar/useHeaderFit';
 import { UnitsSwitch } from '../UnitsSwitch';
 import { Canvas } from './Canvas';
@@ -103,6 +104,7 @@ function TopBar() {
       <span className="dm-saved">{saved ? say('Saved') : say('Saving…')}</span>
       <UnitsSwitch />
       <LanguageSwitch />
+      <SupportButton />
       <div className="tb-tools">
         <button className="icon-btn" onClick={() => set({ dialog: 'shortcuts' })} title={say('Keys')} aria-label={say('Keys')}>
           <Keyboard size={18} />
@@ -299,6 +301,7 @@ export default function DrawnApp({ id }: { id: string }) {
   const planet = useDrawn((s) => s.planet && s.packs > 0);
   const round = useDrawn((s) => s.doc?.kind === 'planet');
   const built = useDrawn((s) => s.tool === 'select' && (s.build.picked.length > 0 || !!s.build.plot));
+  const quiet = useDrawn((s) => s.packs > 0 && !s.dialog && !s.busy) && !missing;
   useKeys();
   return (
     <div className={'app drawn' + (pick || region || built ? ' inspecting' : '')}>
@@ -334,6 +337,7 @@ export default function DrawnApp({ id }: { id: string }) {
             )}
           </div>
           <Notice />
+          <SupportCard ready={quiet} />
           <ErrorBoundary label={say('Tools')}>
             <PlaceBar />
           </ErrorBoundary>

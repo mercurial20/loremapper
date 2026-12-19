@@ -11,3 +11,6 @@ export const COMMUNITY_LINKS = {
   suggestWorld: { label: N_('Suggest a world'), title: N_('Suggest a new built-in world on GitHub'), href: 'https://github.com/mercurial20/loremapper/issues/new?template=world_preset.yml' },
   feedback: { label: N_('Feedback'), title: N_('Report a bug or suggest a feature (GitHub issues)'), href: 'https://github.com/mercurial20/loremapper/issues/new/choose' },
 };
+
+/** Where the project can be supported: its page on Ko-fi. Whoever pays does it there; nothing of it passes through the app. */
+export const SUPPORT_HREF = 'https://ko-fi.com/loremapper';

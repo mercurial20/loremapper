@@ -2015,6 +2015,13 @@ input[type='range']::-moz-range-thumb {
   width: 130px;
 }
 
+.topbar[data-fit='5'] .support-btn span {
+  display: none;
+}
+.topbar[data-fit='5'] .project-name input {
+  width: 90px;
+}
+
 .panel-error {
   display: flex;
   flex-direction: column;
@@ -3024,6 +3031,10 @@ input[type='range']::-moz-range-thumb {
 
 /* ------------------------------------------------------------ share after export */
 
+/* (wide enough for its three answers in a row) */
+.modal:has(.share-body) {
+  width: min(560px, calc(100vw - 32px));
+}
 .share-body {
   display: flex;
   gap: 14px;
@@ -3053,7 +3064,7 @@ input[type='range']::-moz-range-thumb {
   cursor: pointer;
 }
 .share-foot {
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   white-space: nowrap;
 }
 
@@ -3618,3 +3629,76 @@ input[type='range']::-moz-range-thumb {
 .place-bar .btn.ground-harbour { box-shadow: inset 0 -3px 0 #2f86c9; }
 .place-bar .btn.ground-wall { box-shadow: inset 0 -3px 0 #9a8f80; }
 .place-bar .place-bar-sep { width: 1px; align-self: stretch; background: var(--border-2); margin: 2px 2px; }
+
+/* ------------------------------------------------------------ support: the bar's button, the corner card, the line after an export */
+
+/* (framed, so it is seen; no fill and no motion, so it does not shout) */
+.support-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid rgba(230, 169, 79, 0.45);
+  border-radius: 7px;
+  color: var(--accent-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.support-btn svg,
+.support-go svg {
+  color: var(--accent);
+}
+.support-btn:hover,
+.support-btn:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+/* (over the scale, where neither the small globe nor the inspector is) */
+.support-card {
+  position: absolute;
+  left: 16px;
+  bottom: 64px;
+  z-index: 4;
+  width: 264px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-2);
+  border-radius: 12px;
+  background: rgba(14, 16, 20, 0.92);
+  box-shadow: var(--shadow);
+  animation: support-in 0.25s ease-out;
+}
+.support-card > .icon-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+.support-card p {
+  margin: 4px 0 10px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+@keyframes support-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .support-card {
+    animation: none;
+  }
+}
+.share-support {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+}
