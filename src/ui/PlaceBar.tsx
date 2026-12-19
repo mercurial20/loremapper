@@ -16,6 +16,7 @@ import { CULTURES, CULTURE_NAMES, FAITHS, FAITH_NAMES, type Culture, type Faith 
 import type { AreaKind } from '../model/types';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
+import { RoadIcon } from './icons';
 import { PLACE_KINDS } from './placeKinds';
 
 function WaterBar({ name }: { name: string }) {
@@ -122,6 +123,13 @@ export function PlaceBar() {
   if (running) return <WaterBar name={name} />;
   if (view3D) {
     const building3D = !readOnly && tool === 'building' && buildingMode === 'buildings';
+    const road3D = !readOnly && tool === 'road';
+    const toggleRoad3D = () => {
+      if (road3D) return setTool('select');
+      setTool('road');
+      // (the Road tool's settings are in the panel: its kind, its line, whether it is laid straight)
+      set({ taskPanelOpen: true });
+    };
     const toggleBuild3D = () => {
       if (building3D) {
         setTool('select');
@@ -134,8 +142,8 @@ export function PlaceBar() {
     return (
       <div className="projection-banner place-bar place-3d-bar" role="status">
         <Box size={14} /> <b>{name}</b>
-        <span className={'place-3d-badge' + (building3D ? ' building' : '')}>
-          {building3D ? t('3D · building') : t('3D · view')}
+        <span className={'place-3d-badge' + (building3D || road3D ? ' building' : '')}>
+          {building3D ? t('3D · building') : road3D ? t('3D · road') : t('3D · view')}
         </span>
         {!readOnly && (
           <button
@@ -145,6 +153,16 @@ export function PlaceBar() {
             title={t('Place, rotate, move and edit buildings directly in 3D (B)')}
           >
             <Hammer size={13} /> {t('Build')}
+          </button>
+        )}
+        {!readOnly && (
+          <button
+            className={road3D ? 'btn small primary' : 'btn small'}
+            aria-pressed={road3D}
+            onClick={toggleRoad3D}
+            title={t('Lay a road directly in 3D: click its points on the ground, in the place or beyond it')}
+          >
+            <RoadIcon width={13} height={13} /> {t('Road')}
           </button>
         )}
         <div className="place-3d-seg" role="group" aria-label={t('Camera mode')}>

@@ -1,7 +1,7 @@
 import { track } from '../analytics';
 import { simplifyPath, uid } from '../core/math';
 import { addFeature, addFeatures } from '../editor/commands';
-import { addRoad } from '../editor/fieldRoads';
+import { drawRoad } from '../editor/fieldRoads';
 import { areaLands } from '../editor/areaLands';
 import { editor } from '../editor/Editor';
 import { addCrestLine, snapToCrest } from '../editor/ranges';
@@ -11,7 +11,7 @@ import { history } from '../model/history';
 import { pathLayerOf } from '../model/layers';
 import { mapSpan } from '../model/names';
 import { autoNameSize, joinRealm } from '../model/realms';
-import { roadKindOf, roadSnapAt, type RoadSnap } from '../model/roadSnap';
+import { roadSnapAt, type RoadSnap } from '../model/roadSnap';
 import { curveLengths, riverCurve, riverNet, widthAt } from '../model/rivers';
 import type { PathFeature, Territory, Vec2 } from '../model/types';
 import { hexToNumber } from '../render/styles';
@@ -359,13 +359,17 @@ export function drawTool(s: Session, source: SourceTool) {
       };
       addFeature('path', border, t('Draw border'));
       st.select([{ kind: 'path', id: border.id }]);
-    } else if ((tool === 'river' || tool === 'road') && pts.length >= 2) {
-      const def = tool === 'river' ? st.pathDefaults.river : st.pathDefaults.road;
+    } else if (tool === 'road' && pts.length >= 2) {
+      s.overlay().set({ snap: null });
+      // (the same command draws a road in a place's 3D view)
+      drawRoad(pts, on);
+    } else if (tool === 'river' && pts.length >= 2) {
+      const def = st.pathDefaults.river;
       // a river's mouth meets the sea, a lake or another river; one drawn on through a lake
       // goes on as a second river flowing out of it
       // (drawn by clicks, it finds its way down the land between them)
       const model = editor.model!;
-      const follow = tool === 'river' && st.riverFollow && !st.riverCarve;
+      const follow = st.riverFollow && !st.riverCarve;
       const cellM = geo.kmPerCellY * 1000;
       const heightAt = (x: number, y: number) => {
         const land = areaLands.closeAt(x, y);
@@ -373,15 +377,11 @@ export function drawTool(s: Session, source: SourceTool) {
         return model.drawnHeightAt(x, y);
       };
       const course = follow ? routeRiverThrough({ w: model.W, h: model.H, seaLevel: model.seaLevel, heightAt }, pts, cellM) : pts;
-      const snapped: SnappedRiver = tool === 'river' ? snapRiver(model, useDoc.getState().doc.paths, course, riverSnapRadius(zoom)) : { points: pts };
+      const snapped: SnappedRiver = snapRiver(model, useDoc.getState().doc.paths, course, riverSnapRadius(zoom));
       s.overlay().set({ snap: null });
       // a width on the map, the same whatever the zoom it is drawn at; a tributary starts narrower
       // than the river it joins, so it does not come out as wide as it, or as a thread
       const paths = useDoc.getState().doc.paths;
-      // (a road begun on another may be of that road's kind: its class, true width and surface, and its line's look)
-      const startOn = tool === 'road' ? (on[0] ?? null) : null;
-      const endOn = tool === 'road' ? (on[pts.length - 1] ?? null) : null;
-      const like = startOn && st.pathDefaults.road.inherit ? paths[startOn] : undefined;
       const net = riverNet(paths);
       const widthFor = (r: SnappedRiver) => {
         const w = st.pathDefaults.river.widthM / (1000 * geo.kmPerCellY);
@@ -392,29 +392,25 @@ export function drawTool(s: Session, source: SourceTool) {
       };
       const make = (r: SnappedRiver): PathFeature => ({
         id: uid('path-'),
-        kind: tool,
+        kind: 'river',
         points: r.points,
         ...(r.outlet ? { outlet: r.outlet } : {}),
-        width: tool === 'river' ? widthFor(r) : st.pathDefaults.road.share * mapSpan(editor.model!.W, editor.model!.H),
-        ...(tool === 'river' ? { physicalWidth: true, followLand: follow } : {}),
+        width: widthFor(r),
+        physicalWidth: true,
+        followLand: follow,
         color: def.color,
-        style: tool === 'road' ? st.pathDefaults.road.style : 'solid',
-        taper: tool === 'river' ? st.pathDefaults.river.taper : false,
+        style: 'solid',
+        taper: def.taper,
         name: '',
         hidden: false,
         locked: false,
-        ...(like ? roadKindOf(like) : {}),
-        ...(tool === 'road' && st.pathDefaults.road.straight ? { corners: true } : {}),
       });
       const all = [snapped, ...(snapped.more ?? [])].filter((r) => r.points.length >= 2).map(make);
       if (!all.length) return;
-      if (tool === 'river' && st.riverCarve) for (const p of all) addRiverWithValley(p);
+      if (st.riverCarve) for (const p of all) addRiverWithValley(p);
       else if (all.length > 1) addFeatures('path', all, t('Draw river'));
-      else if (tool === 'river') addFeature('path', all[0], t('Draw river'));
-      // (a road drawn over fields parts them: it runs between two fields, not over one)
-      else addRoad(all[0], t('Draw road'));
-      if (tool === 'river') track('river_drawn', { follow: st.riverFollow ? 'on' : 'off', carve: st.riverCarve ? 'on' : 'off', into: snapped.outlet?.kind === 'path' ? 'river' : snapped.outlet ? 'water' : 'land' });
-      if (tool === 'road') track('road_drawn', { snap: startOn ? (endOn ? 'both' : 'start') : endOn ? 'end' : 'none', kind: like ? 'as_joined' : 'own', lay: st.pathDefaults.road.straight ? 'straight' : 'curve' });
+      else addFeature('path', all[0], t('Draw river'));
+      track('river_drawn', { follow: st.riverFollow ? 'on' : 'off', carve: st.riverCarve ? 'on' : 'off', into: snapped.outlet?.kind === 'path' ? 'river' : snapped.outlet ? 'water' : 'land' });
       st.select(all.map((p) => ({ kind: 'path' as const, id: p.id })));
     } else if (tool === 'territory' && pts.length >= 3) addTerritory(pts);
   }

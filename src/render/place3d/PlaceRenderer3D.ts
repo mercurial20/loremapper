@@ -1,13 +1,14 @@
 import type { Building } from '../../model/buildings';
 import type { Plot } from '../../model/plots';
+import type { PathFeature } from '../../model/types';
 import { hexToRgb } from '../styles';
-import { buildBeyond, tendBeyond } from './beyond';
+import { buildBeyond, buildRoadDraft, tendBeyond } from './beyond';
 import { buildBuildings3D, buildBuildings3DList, raycastBuildings3D, STRUCT_STRIDE, type StructureMesh } from './buildings3d';
 import { Camera3D, computeVisibilityRangeM, SUN_PRESETS, type CameraMode, type SunPreset } from './camera3d';
 import { FlightGround, flightIndices, type FlightSheet } from './flightGround';
 import { shadowMatrix, unproject, type Mat4 } from './math3d';
 import { buildRoadsAndPlots3D, DRAPED_STRIDE, type OrchardTree } from './roadsAndPlots3d';
-import type { Place3DData } from './sceneData';
+import { ROAD_UNIT, type BeyondUnit, type Place3DData } from './sceneData';
 import {
   DRAPED_FS,
   DRAPED_VS,
@@ -129,6 +130,8 @@ export class PlaceRenderer3D {
   private water!: Drawable;
   private ghost!: Drawable;
   private picked!: Drawable;
+  /** A road being laid in the view (see setRoadDraft). */
+  private roadDraft!: Drawable;
   private ghostOk = true;
   private props: InstancedDrawable[] = [];
   private propsByKind = new Map<PropKind, InstancedDrawable>();
@@ -247,6 +250,7 @@ export class PlaceRenderer3D {
     this.extras = this.uploadStructMesh(roadsPlots.structures, STRUCT_STRIDE);
     this.ghost = this.uploadStructMesh({ vertices: new Float32Array(0), indices: new Uint32Array(0) }, STRUCT_STRIDE);
     this.picked = this.uploadStructMesh({ vertices: new Float32Array(0), indices: new Uint32Array(0) }, STRUCT_STRIDE);
+    this.roadDraft = this.uploadStructMesh({ vertices: new Float32Array(0), indices: new Uint32Array(0) }, DRAPED_STRIDE);
     this.water = this.uploadMesh(waterGeo.vertices, waterGeo.indices, [
       { loc: 0, size: 3, stride: 6, offset: 0 },
       { loc: 1, size: 1, stride: 6, offset: 3 },
@@ -320,20 +324,58 @@ export class PlaceRenderer3D {
 
     if (plots && plots !== this.scene.plots) {
       this.scene.plots = plots;
-      const rp = buildRoadsAndPlots3D(this.scene);
-      this.orchardTrees = rp.orchardTrees;
-      this.roadSegments = rp.roadSegments;
-      this.updateDrawable(this.draped, rp.draped.vertices, rp.draped.indices, false);
-      this.updateDrawable(this.extras, rp.structures.vertices, rp.structures.indices, false);
-      this.stats.plots = plots.length;
+      this.relay();
     }
 
     // Re-cull trees under new building footprints (immediately on add/delete, gently debounced during slider drags).
+    this.regrow(immediateTrees);
+    return { ...this.stats };
+  }
+
+  /**
+   * The roads changed (one drawn in the view, or undone): those of the place are laid anew with
+   * what stands by them, and those beyond it are built again when next wanted. `roads`, `squares`:
+   * see sceneRoads.
+   */
+  syncRoads(roads: PathFeature[], squares: BeyondUnit[]): Place3DStats {
+    if (this.destroyed) return this.stats;
+    this.scene.roads = roads;
+    this.scene.beyond = [...this.scene.beyond.filter((u) => !u.id.startsWith(ROAD_UNIT)), ...squares];
+    for (const id of [...this.beyond.keys()]) if (id.startsWith(ROAD_UNIT)) this.letGo(id);
+    this.relay();
+    this.regrow(true);
+    return { ...this.stats };
+  }
+
+  /** A road being laid in the view, shown as it will lie (null: none). */
+  setRoadDraft(road: PathFeature | null) {
+    if (this.destroyed) return;
+    if (!road) {
+      this.roadDraft.count = 0;
+      return;
+    }
+    const mesh = buildRoadDraft(this.scene, road);
+    this.updateDrawable(this.roadDraft, mesh.vertices, mesh.indices, true);
+  }
+
+  /** The place's plots and roads laid anew, with what stands on them. */
+  private relay() {
+    const rp = buildRoadsAndPlots3D(this.scene);
+    this.orchardTrees = rp.orchardTrees;
+    this.roadSegments = rp.roadSegments;
+    this.updateDrawable(this.draped, rp.draped.vertices, rp.draped.indices, false);
+    this.updateDrawable(this.extras, rp.structures.vertices, rp.structures.indices, false);
+    this.stats.plots = this.scene.plots.length;
+    this.stats.roads = this.scene.roads.length;
+  }
+
+  /** The trees set anew, clear of what has been built or laid: at once, or a moment after the last change (while a slider is dragged). */
+  private regrow(atOnce: boolean) {
     if (this.vegTimer) {
       window.clearTimeout(this.vegTimer);
       this.vegTimer = 0;
     }
-    if (immediateTrees) {
+    if (atOnce) {
       this.rebuildVegetation();
     } else {
       this.vegTimer = window.setTimeout(() => {
@@ -341,7 +383,6 @@ export class PlaceRenderer3D {
         if (!this.destroyed) this.rebuildVegetation();
       }, 180);
     }
-    return { ...this.stats };
   }
 
   private rebuildVegetation() {
@@ -682,19 +723,23 @@ export class PlaceRenderer3D {
     this.buffers = this.buffers.filter((b) => b !== d.vbo && b !== d.ibo);
   }
 
+  /** A unit of the world beyond the place taken off the card. */
+  private letGo(id: string) {
+    const u = this.beyond.get(id);
+    if (!u) return;
+    this.free(u.buildings);
+    this.free(u.structures);
+    this.free(u.draped);
+    this.beyond.delete(id);
+  }
+
   /** The world beyond the place kept about the camera: the nearest unit not built is built (one a frame), the far ones let go when room is wanted. */
   private tendBeyond() {
     const units = this.scene.beyond;
     if (!units.length) return;
     const eye = this.camera.eye;
     const { build, drop } = tendBeyond(units, this.beyond, eye[0], eye[2]);
-    for (const id of drop) {
-      const u = this.beyond.get(id)!;
-      this.free(u.buildings);
-      this.free(u.structures);
-      this.free(u.draped);
-      this.beyond.delete(id);
-    }
+    for (const id of drop) this.letGo(id);
     if (build) {
       const mesh = buildBeyond(this.scene, build);
       this.beyond.set(build.id, {
@@ -867,7 +912,7 @@ export class PlaceRenderer3D {
     }
 
     // 2c. Draped Plots & Roads (polygon offset prevents any z-fighting against hillsides)
-    if (this.draped.count > 0 || this.beyond.size) {
+    if (this.draped.count > 0 || this.beyond.size || this.roadDraft.count > 0) {
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(-1.5, -2.5);
       const dr = this.programs.draped;
@@ -882,6 +927,13 @@ export class PlaceRenderer3D {
         this.setCuts(dr, [-s.halfW, -s.halfD, s.halfW, s.halfD], null, null);
         gl.uniform1f(loc(gl, dr, 'uFarLift'), 0.0012);
         for (const u of this.beyond.values()) this.draw(u.draped);
+      }
+      if (this.roadDraft.count > 0) {
+        // (a road being laid: over the roads that are there)
+        this.setCuts(dr, null, null, null);
+        gl.uniform1f(loc(gl, dr, 'uFarLift'), 0.0012);
+        gl.polygonOffset(-3.0, -5.0);
+        this.draw(this.roadDraft);
       }
       gl.disable(gl.POLYGON_OFFSET_FILL);
     }

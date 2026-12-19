@@ -10,10 +10,12 @@ import { inside } from '../model/areas';
 import { buildingsOf, isFenceRun, isWall, type Building } from '../model/buildings';
 import { plotsOf, type Plot } from '../model/plots';
 import { PlaceRenderer3D, type Place3DStats } from '../render/place3d/PlaceRenderer3D';
-import { extractPlace3D } from '../render/place3d/sceneData';
+import { extractPlace3D, sceneRoads } from '../render/place3d/sceneData';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
+import type { PathFeature } from '../model/types';
 import { createPlace3DBuild, type Place3DBuildController } from './place3dBuild';
+import { createPlace3DRoad, type Place3DRoadController } from './place3dRoad';
 
 const CLICK_PX = 5;
 const WHEEL_TURN = (5 * Math.PI) / 180;
@@ -39,6 +41,7 @@ export function PlaceView3D() {
   const wallToolActive = useEditor((s) => s.buildingInHand && !s.buildingPick.length && (isWall(s.buildingShape) || isFenceRun(s.buildingShape)));
   const styleId = useDoc((s) => s.doc.view.style);
   const building3D = !readOnly && tool === 'building' && buildingMode === 'buildings';
+  const road3D = !readOnly && tool === 'road';
 
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -48,6 +51,7 @@ export function PlaceView3D() {
   const lastHeightRef = useRef(-1);
   const rendererRef = useRef<PlaceRenderer3D | null>(null);
   const buildRef = useRef<Place3DBuildController | null>(null);
+  const roadRef = useRef<Place3DRoadController | null>(null);
   const sceneKey = `${areaId ?? ''}:${styleId}`;
   const [viewState, setViewState] = useState<{ key: string; error: string | null; stats: Place3DStats | null }>({
     key: '',
@@ -55,6 +59,7 @@ export function PlaceView3D() {
     stats: null,
   });
   const [subMode, setSubMode] = useState<'idle' | 'wall' | 'move'>('idle');
+  const [roadLaying, setRoadLaying] = useState(false);
   const loading = viewState.key !== sceneKey;
   const error = loading ? null : viewState.error;
   const stats = loading ? null : viewState.stats;
@@ -74,6 +79,9 @@ export function PlaceView3D() {
   useEffect(() => {
     if (building3D) track('place_3d', { action: 'build' });
   }, [building3D]);
+  useEffect(() => {
+    if (road3D) track('place_3d', { action: 'road' });
+  }, [road3D]);
 
   useEffect(() => {
     rendererRef.current?.setSun(sun);
@@ -100,6 +108,15 @@ export function PlaceView3D() {
       const ctrl = buildRef.current;
       const next = ctrl?.moving() ? 'move' : ctrl?.layingWall() ? 'wall' : 'idle';
       setSubMode((cur) => (cur === next ? cur : next));
+      setRoadLaying(roadRef.current?.laying() ?? false);
+    };
+
+    /** Whether the roads of one document are others than those of another: one drawn, changed or taken away (a river or a border changed is none of the view's roads). */
+    const roadsDiffer = (a: Record<string, PathFeature>, b: Record<string, PathFeature>): boolean => {
+      if (a === b) return false;
+      for (const k in a) if (a[k].kind === 'road' && a[k] !== b[k]) return true;
+      for (const k in b) if (b[k].kind === 'road' && !(k in a)) return true;
+      return false;
     };
 
     const gatherPlaceContents = (): { buildings: Building[]; plots: Plot[] } | null => {
@@ -214,6 +231,7 @@ export function PlaceView3D() {
         });
         rendererRef.current = renderer;
         buildRef.current = createPlace3DBuild(areaId, () => rendererRef.current);
+        roadRef.current = createPlace3DRoad(() => rendererRef.current);
         syncPickedHighlight();
         setViewState({ key, error: null, stats: { ...renderer.stats } });
       } catch (e) {
@@ -224,25 +242,38 @@ export function PlaceView3D() {
 
     void mount();
 
-    // Live incremental sync whenever buildings/plots change (from 3D clicks, BuildingOptions sliders, or Undo/Redo).
+    // Live incremental sync whenever buildings/plots change (from 3D clicks, BuildingOptions sliders, or Undo/Redo),
+    // and whenever the roads do (one laid in the view, changed in the panel, undone).
     const unsubDoc = useDoc.subscribe((cur, prev) => {
-      if (cur.doc.areas === prev.doc.areas) return;
       const renderer = rendererRef.current;
       if (!renderer) return;
-      const data = gatherPlaceContents();
-      if (!data) return;
-      const prevCount = renderer.scene.buildings.length;
-      const plotsChanged = data.plots.length !== renderer.scene.plots.length;
-      const nextStats = renderer.syncBuildings(data.buildings, plotsChanged ? data.plots : undefined, data.buildings.length !== prevCount);
-      syncPickedHighlight();
-      buildRef.current?.refresh();
+      const built = cur.doc.areas !== prev.doc.areas;
+      const roads = roadsDiffer(cur.doc.paths, prev.doc.paths) || cur.doc.systemLayers.roads.visible !== prev.doc.systemLayers.roads.visible;
+      if (!built && !roads) return;
+      let nextStats: Place3DStats | null = null;
+      const data = built ? gatherPlaceContents() : null;
+      if (data) {
+        const prevCount = renderer.scene.buildings.length;
+        const plotsChanged = data.plots.length !== renderer.scene.plots.length;
+        nextStats = renderer.syncBuildings(data.buildings, plotsChanged ? data.plots : undefined, data.buildings.length !== prevCount);
+        syncPickedHighlight();
+        buildRef.current?.refresh();
+      }
+      if (roads) {
+        const sc = renderer.scene;
+        const now = sceneRoads(cur.doc, sc.worldTo3D, sc.halfW, sc.halfD);
+        nextStats = renderer.syncRoads(now.roads, now.squares);
+        roadRef.current?.refresh();
+      }
       syncSubMode();
-      setViewState((vs) => (vs.key === key ? { ...vs, stats: nextStats } : vs));
+      if (nextStats) setViewState((vs) => (vs.key === key ? { ...vs, stats: nextStats } : vs));
     });
 
     const unsubEd = useEditor.subscribe((st, was) => {
       const ctrl = buildRef.current;
       if (!ctrl) return;
+      // (the Road tool put down gives up the road being laid; its settings changed, the road is shown by them)
+      if (st.tool !== was.tool || st.pathDefaults !== was.pathDefaults || st.snap !== was.snap) roadRef.current?.refresh();
       if (st.tool !== was.tool || st.buildingMode !== was.buildingMode) {
         if (!ctrl.active()) ctrl.reset();
         else ctrl.refresh();
@@ -276,8 +307,16 @@ export function PlaceView3D() {
       if (target && (target.isContentEditable || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return;
       const ctrl = buildRef.current;
 
+      const road = roadRef.current;
       if (e.key === 'Alt') {
         ctrl?.refresh(true);
+        road?.refresh(true);
+        return;
+      }
+      // (a road being laid: Enter ends it, Backspace takes its last point away, Esc gives it up)
+      if (road?.active() && ((e.key === 'Enter' && road.finish()) || (e.key === 'Backspace' && road.back()) || (e.key === 'Escape' && road.cancel()))) {
+        syncSubMode();
+        e.preventDefault();
         return;
       }
       if (e.key === 'Escape') {
@@ -298,7 +337,7 @@ export function PlaceView3D() {
           e.preventDefault();
           return;
         }
-        if (st.tool === 'building') {
+        if (st.tool === 'building' || st.tool === 'road') {
           st.setTool('select');
           e.preventDefault();
           return;
@@ -331,7 +370,10 @@ export function PlaceView3D() {
     };
     const onKeyUp = (e: KeyboardEvent) => {
       rendererRef.current?.setKey(e.code, false);
-      if (e.key === 'Alt') buildRef.current?.refresh(false);
+      if (e.key === 'Alt') {
+        buildRef.current?.refresh(false);
+        roadRef.current?.refresh(false);
+      }
     };
     const onBlur = () => rendererRef.current?.clearKeys();
 
@@ -374,6 +416,8 @@ export function PlaceView3D() {
       window.removeEventListener('blur', onBlur);
       buildRef.current?.reset();
       buildRef.current = null;
+      roadRef.current?.cancel();
+      roadRef.current = null;
       rendererRef.current?.destroy();
       rendererRef.current = null;
       useEditor.getState().set({ cursor: null });
@@ -453,6 +497,7 @@ export function PlaceView3D() {
     if (ctrl?.active()) {
       ctrl.hover(sx, sy, rect.width, rect.height, e.altKey);
     }
+    if (roadRef.current?.active()) roadRef.current.hover(sx, sy, rect.width, rect.height, e.altKey);
 
     // Lightly throttled terrain hover raycast so the status bar shows real elevation & biome.
     const now = performance.now();
@@ -505,7 +550,14 @@ export function PlaceView3D() {
     if (press && press.id === e.pointerId) {
       pressInfo.current = null;
       const ctrl = buildRef.current;
-      if (!press.moved && ctrl?.active()) {
+      const road = roadRef.current;
+      if (!press.moved && road?.active()) {
+        // (the Road tool in hand: a click puts a point of the road, a right click ends it)
+        const rect = e.currentTarget.getBoundingClientRect();
+        if (press.button === 0) road.click(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height, e.altKey);
+        else if (press.button === 2) road.finish();
+        setRoadLaying(road.laying());
+      } else if (!press.moved && ctrl?.active()) {
         const rect = e.currentTarget.getBoundingClientRect();
         const sx = e.clientX - rect.left;
         const sy = e.clientY - rect.top;
@@ -531,7 +583,7 @@ export function PlaceView3D() {
   };
 
   const onDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (buildRef.current?.active()) return;
+    if (buildRef.current?.active() || roadRef.current?.active()) return;
     const renderer = rendererRef.current;
     if (!renderer) return;
     const rect = e.currentTarget.getBoundingClientRect();
@@ -544,7 +596,11 @@ export function PlaceView3D() {
   };
 
   let hintText: string;
-  if (building3D) {
+  if (road3D) {
+    hintText = roadLaying
+      ? t('Road in 3D: click the next point · Enter / Double-click / Right-click: finish · Backspace: one point back · Alt: free · Esc: give up')
+      : t('Road in 3D: click on the ground to begin a road · Alt: free of other roads · Drag: turn the view · Esc: view');
+  } else if (building3D) {
     if (subMode === 'move') {
       hintText = t('Move building: click to drop · R / Shift+Wheel: rotate · Alt: free · Esc / Right-click: cancel');
     } else if (subMode === 'wall' || wallToolActive) {
@@ -566,13 +622,14 @@ export function PlaceView3D() {
     <div className="place-3d-host" ref={hostRef}>
       <canvas
         ref={canvasRef}
-        className={'place-3d-canvas' + (building3D ? ' building' : '')}
+        className={'place-3d-canvas' + (building3D || road3D ? ' building' : '')}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
         onPointerLeave={() => {
           buildRef.current?.leave();
+          roadRef.current?.leave();
           useEditor.getState().set({ cursor: null });
         }}
         onDoubleClick={onDoubleClick}

@@ -1,3 +1,6 @@
+import type { Building } from '../../model/buildings';
+import type { Plot } from '../../model/plots';
+import type { PathFeature } from '../../model/types';
 import { buildBuildings3D, type StructureMesh } from './buildings3d';
 import { buildRoadsAndPlots3D } from './roadsAndPlots3d';
 import type { BeyondUnit, Place3DData } from './sceneData';
@@ -33,10 +36,9 @@ export interface BeyondMesh {
 
 const size = (m: StructureMesh) => m.vertices.byteLength + m.indices.byteLength;
 
-/** A unit built on the world's ground. */
-export function buildBeyond(scene: Place3DData, unit: BeyondUnit): BeyondMesh {
-  // (the place's scene, but with no edge, on the world's ground, and holding the unit's things)
-  const view: Place3DData = {
+/** The place's scene, but with no edge, on the world's ground, and holding these things alone. */
+function worldView(scene: Place3DData, buildings: Building[], plots: Plot[], roads: PathFeature[], roadStepM: number): Place3DData {
+  return {
     ...scene,
     halfW: 1e9,
     halfD: 1e9,
@@ -44,11 +46,21 @@ export function buildBeyond(scene: Place3DData, unit: BeyondUnit): BeyondMesh {
     surfaceAt: scene.worldSurfaceAt,
     waterAt: scene.worldWaterAt,
     rivers: [],
-    roadStepM: ROAD_STEP_M,
-    buildings: unit.buildings,
-    plots: unit.plots,
-    roads: unit.roads,
+    roadStepM,
+    buildings,
+    plots,
+    roads,
   };
+}
+
+/** A road being laid in the view, as it will lie: in the place or beyond it, wherever its points are. What is laid on the ground only: its bridges come when it is put on the map. */
+export function buildRoadDraft(scene: Place3DData, road: PathFeature): StructureMesh {
+  return buildRoadsAndPlots3D(worldView(scene, [], [], [road], 5.5)).draped;
+}
+
+/** A unit built on the world's ground. */
+export function buildBeyond(scene: Place3DData, unit: BeyondUnit): BeyondMesh {
+  const view = worldView(scene, unit.buildings, unit.plots, unit.roads, ROAD_STEP_M);
   const buildings = buildBuildings3D(view);
   const laid = buildRoadsAndPlots3D(view);
   return { buildings, structures: laid.structures, draped: laid.draped, bytes: size(buildings) + size(laid.structures) + size(laid.draped) };

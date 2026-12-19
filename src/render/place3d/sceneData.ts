@@ -41,6 +41,50 @@ export interface BeyondUnit {
 
 /** The side of a square of the map whose roads are built together, metres. */
 const ROAD_SQUARE_M = 8000;
+/** What the id of a unit of roads begins with (a unit of a place has the place's id). */
+export const ROAD_UNIT = 'roads:';
+
+/**
+ * The roads a scene draws, of the map's visible ones. With the place: those that touch it or come
+ * within a little of it. Beyond it: every road that leaves the place or lies outside it, by
+ * squares of the map (see BeyondUnit). A road that crosses the place's edge is in both: within, it
+ * is drawn with the place; beyond, with its square, cut at the place's edge. `to3D`: a point of
+ * the map in the scene's metres; `halfW`, `halfD`: half the place's width and depth.
+ */
+export function sceneRoads(
+  doc: MapDocument,
+  to3D: (wx: number, wy: number) => [number, number],
+  halfW: number,
+  halfD: number,
+): { roads: PathFeature[]; squares: BeyondUnit[] } {
+  const roads: PathFeature[] = [];
+  const squares = new Map<string, BeyondUnit>();
+  if (!doc.systemLayers.roads.visible) return { roads, squares: [] };
+  const padX = Math.max(halfW * 0.16, 60);
+  const padZ = Math.max(halfD * 0.16, 60);
+  for (const p of Object.values(doc.paths)) {
+    if (p.kind !== 'road' || p.hidden || p.points.length < 2) continue;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const [px, py] of p.points) {
+      const [x, z] = to3D(px, py);
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+      z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+    }
+    if (x1 >= -halfW - padX && x0 <= halfW + padX && z1 >= -halfD - padZ && z0 <= halfD + padZ) roads.push(p);
+    if (x0 >= -halfW && x1 <= halfW && z0 >= -halfD && z1 <= halfD) continue;
+    const cx = (x0 + x1) / 2;
+    const cz = (z0 + z1) / 2;
+    const key = `${Math.floor(cx / ROAD_SQUARE_M)}:${Math.floor(cz / ROAD_SQUARE_M)}`;
+    let unit = squares.get(key);
+    if (!unit) {
+      unit = { id: `${ROAD_UNIT}${key}`, x: (Math.floor(cx / ROAD_SQUARE_M) + 0.5) * ROAD_SQUARE_M, z: (Math.floor(cz / ROAD_SQUARE_M) + 0.5) * ROAD_SQUARE_M, radiusM: ROAD_SQUARE_M * 0.71, buildings: [], plots: [], roads: [] };
+      squares.set(key, unit);
+    }
+    unit.roads.push(p);
+    unit.radiusM = Math.max(unit.radiusM, Math.hypot(Math.max(x1 - unit.x, unit.x - x0), Math.max(z1 - unit.z, unit.z - z0)));
+  }
+  return { roads, squares: [...squares.values()] };
+}
 
 export interface Place3DData {
   area: DetailArea;
@@ -599,34 +643,8 @@ export function extractPlace3D(
     for (const p of Object.values(plotsOf(a))) plots.push(p);
   }
 
-  // Gather visible roads intersecting the place.
-  const padX = Math.max(area.w * 0.08, 60 / mx);
-  const padY = Math.max(area.h * 0.08, 60 / my);
-  const roads: PathFeature[] = [];
-  if (doc.systemLayers.roads.visible) {
-    for (const p of Object.values(doc.paths)) {
-      if (p.kind !== 'road' || p.hidden || p.points.length < 2) continue;
-      let hit = false;
-      for (const [px, py] of p.points) {
-        const dx = geo.deltaX(area.x, px);
-        if (dx >= -padX && dx <= area.w + padX && py >= area.y - padY && py <= area.y + area.h + padY) {
-          hit = true;
-          break;
-        }
-      }
-      if (!hit) {
-        // Also catch long straight road segments whose endpoints straddle the place.
-        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-        for (const [px, py] of p.points) {
-          const dx = geo.deltaX(area.x, px);
-          x0 = Math.min(x0, dx); x1 = Math.max(x1, dx);
-          y0 = Math.min(y0, py); y1 = Math.max(y1, py);
-        }
-        hit = x1 >= -padX && x0 <= area.w + padX && y1 >= area.y - padY && y0 <= area.y + area.h + padY;
-      }
-      if (hit) roads.push(p);
-    }
-  }
+  // The roads: those of the place, and those that go beyond it.
+  const { roads, squares } = sceneRoads(doc, worldTo3D, halfW, halfD);
 
   // What stands beyond the place: every other place of the world (those within this one are part of it already), and
   // the roads that go beyond it, by squares of the map. A road that crosses the place's edge is in both: within, it is
@@ -640,30 +658,7 @@ export function extractPlace3D(
     const [ax, az] = worldTo3D(geo.wrapX(a.x + a.w / 2), a.y + a.h / 2);
     beyond.push({ id: a.id, x: ax, z: az, radiusM: Math.hypot(a.w * mx, a.h * my) / 2, buildings: theirs, plots: lots, roads: [] });
   }
-  if (doc.systemLayers.roads.visible) {
-    const squares = new Map<string, BeyondUnit>();
-    for (const p of Object.values(doc.paths)) {
-      if (p.kind !== 'road' || p.hidden || p.points.length < 2) continue;
-      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-      for (const [px, py] of p.points) {
-        const [x, z] = worldTo3D(px, py);
-        x0 = Math.min(x0, x); x1 = Math.max(x1, x);
-        z0 = Math.min(z0, z); z1 = Math.max(z1, z);
-      }
-      if (x0 >= -halfW && x1 <= halfW && z0 >= -halfD && z1 <= halfD) continue;
-      const cx = (x0 + x1) / 2;
-      const cz = (z0 + z1) / 2;
-      const key = `${Math.floor(cx / ROAD_SQUARE_M)}:${Math.floor(cz / ROAD_SQUARE_M)}`;
-      let unit = squares.get(key);
-      if (!unit) {
-        unit = { id: `roads:${key}`, x: (Math.floor(cx / ROAD_SQUARE_M) + 0.5) * ROAD_SQUARE_M, z: (Math.floor(cz / ROAD_SQUARE_M) + 0.5) * ROAD_SQUARE_M, radiusM: ROAD_SQUARE_M * 0.71, buildings: [], plots: [], roads: [] };
-        squares.set(key, unit);
-        beyond.push(unit);
-      }
-      unit.roads.push(p);
-      unit.radiusM = Math.max(unit.radiusM, Math.hypot(Math.max(x1 - unit.x, unit.x - x0), Math.max(z1 - unit.z, unit.z - z0)));
-    }
-  }
+  beyond.push(...squares);
 
   return {
     beyond,

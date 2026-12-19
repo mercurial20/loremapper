@@ -470,8 +470,8 @@ export const useEditor = create<EditorState>((set, get) => ({
       set({ viewProjection: null });
       get().notify(t('Back to the editable map: editing works in the equirectangular view'));
     }
-    // 3D place view supports viewing & placing buildings; picking another editing tool returns to 2D editing
-    if (get().placeView3D && !get().readOnly && tool !== 'select' && tool !== 'pan' && tool !== 'building') {
+    // 3D place view supports viewing, placing buildings and laying roads; picking another editing tool returns to 2D editing
+    if (get().placeView3D && !get().readOnly && tool !== 'select' && tool !== 'pan' && tool !== 'building' && tool !== 'road') {
       set({ placeView3D: false });
       get().notify(t('Back to 2D: editing works in the 2D view'));
     }
