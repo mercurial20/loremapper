@@ -19,6 +19,7 @@ import { Busy } from './ui/Busy';
 import { PanelToggle } from './ui/PanelToggle';
 import { EnterOffer } from './ui/EnterOffer';
 import { PlaceBar } from './ui/PlaceBar';
+import { PlaceView3D } from './ui/PlaceView3D';
 import { ProjectionBanner } from './ui/ProjectionBanner';
 import { Toast } from './ui/Toast';
 import { ViewerNotice } from './ui/ViewerNotice';
@@ -38,10 +39,11 @@ export default function App() {
   const hasInspector = useInspecting();
   const inspecting = hasInspector && !readOnly && !panelHidden;
   const projected = useEditor((s) => s.viewProjection !== null);
+  const place3D = useEditor((s) => s.placeView3D && s.insideArea !== null);
   const style = useDoc((s) => s.doc.view.style);
   const preset = STYLE_PRESETS[style] ?? STYLE_PRESETS.parchment;
   return (
-    <div className={'app' + (readOnly ? ' viewer' : '') + (panelHidden ? ' panel-hidden' : '') + (inspecting ? ' inspecting' : '') + (projected ? ' projected' : '')}>
+    <div className={'app' + (readOnly ? ' viewer' : '') + (panelHidden ? ' panel-hidden' : '') + (inspecting ? ' inspecting' : '') + (projected ? ' projected' : '') + (place3D ? ' place-3d' : '')}>
       <ErrorBoundary label={t('Top bar')}>
         <TopBar />
       </ErrorBoundary>
@@ -59,6 +61,11 @@ export default function App() {
         )}
         <main className="stage" data-style={style}>
           <MapView />
+          {place3D && (
+            <ErrorBoundary label={t('3D view')}>
+              <PlaceView3D />
+            </ErrorBoundary>
+          )}
           <div className="vignette" style={{ background: preset.vignette }} />
           <div className="map-chrome compass">
             <CompassRose size={70} />

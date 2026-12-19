@@ -1,0 +1,316 @@
+import { describe, expect, it } from 'vitest';
+import { flatMap } from '../../core/planet';
+import { BUILDING_PACK, PLACE_FORMAT, type Building } from '../../model/buildings';
+import type { Plot } from '../../model/plots';
+import { emptyDocument, type DetailArea } from '../../model/types';
+import { AreaLand } from '../../terrain/areaLand';
+import { TerrainModel } from '../../terrain/TerrainModel';
+import { buildBuildings3D, buildBuildings3DList, raycastBuildings3D, STRUCT_STRIDE } from './buildings3d';
+import { Camera3D, computeHorizonDistanceM, computeVisibilityRangeM, SUN_PRESETS } from './camera3d';
+import { mat4Invert, mat4LookAt, mat4Multiply, mat4Perspective, shadowMatrix, unproject } from './math3d';
+import { buildRoadsAndPlots3D, DRAPED_STRIDE } from './roadsAndPlots3d';
+import { extractPlace3D } from './sceneData';
+import { SURROUND_STRIDE } from './surroundMesh';
+import { buildTerrainGeometry, buildWaterGeometry } from './terrainMesh';
+import { buildVegetation3D, PROP_INST_STRIDE, PROP_VERT_STRIDE, type PropKind } from './vegetation3d';
+
+function makeTestPlace() {
+  const planet = flatMap(40, 40, 'standard');
+  planet.gridWidth = 256;
+  planet.gridHeight = 256;
+  planet.cellKm = 0.25;
+  const world = new TerrainModel(planet);
+
+  // Sculpt a hill sloping down into a coastal sea on the east side and paint forest on the west.
+  const h = new Float32Array(world.W * world.H);
+  for (let y = 0; y < world.H; y++) {
+    for (let x = 0; x < world.W; x++) {
+      const dx = (x - 120) / 14;
+      const dy = (y - 128) / 14;
+      const hill = 90 * Math.exp(-(dx * dx + dy * dy));
+      const coast = (138 - x) * 3.5;
+      h[y * world.W + x] = coast + hill;
+    }
+  }
+  world.height.loadFull(h);
+
+  // Paint forest biome in the western half of the place.
+  const bw = world.biome.W;
+  const bh = world.biome.H;
+  const bTile = world.biome.ensureTile(0, 0);
+  for (let by = 56; by < 72; by++) {
+    for (let bx = 56; bx < 66; bx++) {
+      if (bx < bw && by < bh) {
+        const o = (by * world.biome.TS + bx) * world.biome.channels;
+        bTile[o + 1] = 220; // forest
+      }
+    }
+  }
+
+  const area: DetailArea = {
+    id: 'area-test',
+    name: 'Hillport',
+    kind: 'city',
+    x: 120,
+    y: 120,
+    w: 8, // 2 km
+    h: 8, // 2 km
+    cells: 512,
+    createdAt: 1,
+  };
+
+  // Sample a wide variety of buildings (gable, hip, flat, dome, round, skew, multi-part, site, ruin)
+  const buildings: Record<string, Building> = {
+    b1: { id: 'b1', x: 123.5, y: 123.5, ...BUILDING_PACK.find((k) => k.id === 'church')!.shape, kind: 'church' },
+    b2: { id: 'b2', x: 124.2, y: 124.0, ...BUILDING_PACK.find((k) => k.id === 'mosque')!.shape, kind: 'mosque' },
+    b3: { id: 'b3', x: 123.0, y: 124.5, ...BUILDING_PACK.find((k) => k.id === 'castle')!.shape, kind: 'castle' },
+    b4: { id: 'b4', x: 124.5, y: 123.0, ...BUILDING_PACK.find((k) => k.id === 'windmill')!.shape, kind: 'windmill' },
+    b5: { id: 'b5', x: 123.8, y: 125.0, w: 9, d: 6, rot: 0.4, storeys: 2, roof: 'gable', cover: 'tile', figure: 'skew' },
+    b6: { id: 'b6', x: 124.0, y: 125.3, w: 10, d: 7, rot: 0.2, storeys: 1, roof: 'gable', cover: 'thatch', state: 'site' },
+    b7: { id: 'b7', x: 124.3, y: 125.6, w: 11, d: 8, rot: 1.1, storeys: 2, roof: 'hip', cover: 'slate', state: 'ruin' },
+    b8: { id: 'b8', x: 123.6, y: 123.9, ...BUILDING_PACK.find((k) => k.id === 'fountain')!.shape, kind: 'fountain' },
+    b9: { id: 'b9', x: 123.4, y: 124.1, ...BUILDING_PACK.find((k) => k.id === 'well')!.shape, kind: 'well' },
+  };
+
+  const plots: Record<string, Plot> = {
+    p1: { id: 'p1', x: 123.2, y: 123.0, w: 80, d: 24, rot: 0.2, use: 'strip', crop: 0 },
+    p2: { id: 'p2', x: 123.2, y: 123.3, w: 60, d: 20, rot: 0.2, use: 'strip', crop: 5 },
+    p3: { id: 'p3', x: 123.9, y: 123.7, w: 22, d: 18, rot: 0, use: 'orchard' },
+    p4: { id: 'p4', x: 124.0, y: 123.5, w: 16, d: 14, rot: 0, use: 'garden' },
+    p5: { id: 'p5', x: 127.0, y: 124.0, w: 24, d: 6, rot: 0, use: 'jetty' },
+    p6: { id: 'p6', x: 123.7, y: 123.8, w: 26, d: 22, rot: 0, use: 'square' },
+  };
+
+  area.content = { format: PLACE_FORMAT, data: { buildings, plots } };
+
+  const doc = emptyDocument();
+  doc.areas[area.id] = area;
+  doc.paths['riv-1'] = {
+    id: 'riv-1',
+    kind: 'river',
+    points: [[122, 118], [124.8, 122], [125.0, 126], [128, 130]],
+    width: 0.12,
+    physicalWidth: true,
+    color: '#4f86ad',
+    style: 'solid',
+    taper: false,
+    name: 'Hillbrook',
+    hidden: false,
+    locked: false,
+  };
+  doc.paths['road-1'] = {
+    id: 'road-1',
+    kind: 'road',
+    points: [[121, 124], [124.8, 124], [126.5, 124]],
+    width: 0.05,
+    widthM: 6,
+    roadClass: 'road',
+    surface: 'stone',
+    color: '#7a5532',
+    style: 'solid',
+    taper: false,
+    name: 'King’s Way',
+    hidden: false,
+    locked: false,
+  };
+
+  const land = new AreaLand(world, area);
+  land.bake(doc.paths);
+  land.syncRivers(doc.paths, false);
+  land.derive();
+
+  return { world, doc, area, land };
+}
+
+describe('3D math & camera', () => {
+  it('inverts a view-projection matrix and unprojects cleanly', () => {
+    const view = mat4LookAt([0, 80, 150], [0, 0, 0]);
+    const proj = mat4Perspective(Math.PI / 4, 1.5, 1, 2000);
+    const vp = mat4Multiply(proj, view);
+    const inv = mat4Invert(vp);
+    expect(inv).not.toBeNull();
+    const ident = mat4Multiply(vp, inv!);
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 4; c++) {
+        expect(ident[c * 4 + r]).toBeCloseTo(r === c ? 1 : 0, 4);
+      }
+    }
+    const nearP = unproject(inv!, 0, 0, -1);
+    const farP = unproject(inv!, 0, 0, 1);
+    expect(farP[2]).toBeLessThan(nearP[2]);
+    const sm = shadowMatrix([-0.5, 0.7, -0.5], 10, 5, -10, 200, 2048);
+    expect(sm.every(Number.isFinite)).toBe(true);
+  });
+
+  it('keeps the camera above terrain and raycasts cleanly onto the ground', () => {
+    const cam = new Camera3D({ halfW: 500, halfD: 500, minY: 0, maxY: 60, seaY: 0 }, (x, z) => 20 + 0.02 * x - 0.01 * z);
+    cam.resize(1200, 800);
+    // Tilt down very low over a rising slope: eye must stay above surface + clearance.
+    cam.dragRotate(0, -1000);
+    for (let i = 0; i < 30; i++) cam.tick(0.05);
+    const groundUnderEye = 20 + 0.02 * cam.eye[0] - 0.01 * cam.eye[2];
+    expect(cam.eye[1]).toBeGreaterThan(groundUnderEye + 1.5);
+
+    // Center of viewport should raycast close to the orbit target.
+    cam.reset(true);
+    const hit = cam.raycastTerrain(600, 400, 1200, 800);
+    expect(hit).not.toBeNull();
+    expect(Math.hypot(hit![0] - cam.tx, hit![2] - cam.tz)).toBeLessThan(5);
+
+    // Walk mode sits cleanly at human eye level above ground and cannot leave the place bounds.
+    cam.setMode('walk');
+    for (let i = 0; i < 40; i++) cam.tick(0.05);
+    const groundAtWalk = 20 + 0.02 * cam.tx - 0.01 * cam.tz;
+    expect(cam.eye[1]).toBeGreaterThan(groundAtWalk + 2.0);
+    expect(cam.eye[1]).toBeLessThan(groundAtWalk + 3.5);
+
+    // Trying to walk, pan, or focus far outside the place remains strictly inside [-halfW, halfW] x [-halfD, halfD].
+    for (let i = 0; i < 120; i++) {
+      cam.moveHorizontal(1, 0.5, 0.2, true);
+      cam.tick(0.05);
+    }
+    expect(Math.abs(cam.tx)).toBeLessThanOrEqual(500);
+    expect(Math.abs(cam.tz)).toBeLessThanOrEqual(500);
+    expect(Math.abs(cam.eye[0])).toBeLessThanOrEqual(500);
+    expect(Math.abs(cam.eye[2])).toBeLessThanOrEqual(500);
+
+    cam.setMode('orbit');
+    cam.focusOn(9000, -9000);
+    for (let i = 0; i < 40; i++) cam.tick(0.05);
+    expect(Math.abs(cam.tx)).toBeLessThanOrEqual(500);
+    expect(Math.abs(cam.tz)).toBeLessThanOrEqual(500);
+  });
+
+  it('computes physically bounded planetary horizon and altitude-dependent human visibility', () => {
+    const earthR = 6_371_000;
+    const inv2Reff = 1 / (2 * (earthR / 0.87));
+    // Standing at 2 m on a beach: refracted sea horizon ≈ 5.4 km.
+    const beachHor = computeHorizonDistanceM(2, inv2Reff);
+    expect(beachHor).toBeGreaterThan(4500);
+    expect(beachHor).toBeLessThan(6500);
+
+    // Standing on a 2500 m mountain: refracted sea horizon ≈ 191 km.
+    const peakHor = computeHorizonDistanceM(2500, inv2Reff);
+    expect(peakHor).toBeGreaterThan(170_000);
+    expect(peakHor).toBeLessThan(210_000);
+
+    // Human atmospheric visibility increases with elevation from boundary-layer air up to alpine ceiling.
+    const day = SUN_PRESETS.day;
+    const visBeach = computeVisibilityRangeM(2, day, earthR);
+    const visHill = computeVisibilityRangeM(1000, day, earthR);
+    const visEverest = computeVisibilityRangeM(8848, day, earthR);
+    expect(visBeach).toBeGreaterThan(40_000);
+    expect(visBeach).toBeLessThan(55_000);
+    expect(visHill).toBeGreaterThan(visBeach);
+    expect(visEverest).toBeGreaterThan(visHill);
+    expect(visEverest).toBeLessThanOrEqual(day.visMaxM);
+
+    // Smaller planet tightens both geometric curvature horizon and visibility cap.
+    const moonR = 1_000_000;
+    const moonVis = computeVisibilityRangeM(5000, day, moonR);
+    expect(moonVis).toBeLessThanOrEqual(day.visMaxM);
+  });
+});
+
+describe('3D place scene extraction and meshing', () => {
+  it('builds valid finite geometry for terrain, water, buildings, roads, plots, bridges, and trees', () => {
+    const { world, doc, area, land } = makeTestPlace();
+    const scene = extractPlace3D(area, land, world, doc, null, 42.5);
+
+    expect(scene.widthM).toBeCloseTo(2000, 0);
+    expect(scene.depthM).toBeCloseTo(2000, 0);
+    expect(scene.buildings.length).toBe(9);
+    expect(scene.plots.length).toBe(6);
+    expect(scene.roads.length).toBe(1);
+    expect(scene.rivers.length).toBeGreaterThan(0);
+
+    // Terrain geometry: upward normals (+Y) and finite vertices, segment counts divisible by 4 for 2:1 stitching
+    const terrain = buildTerrainGeometry(scene);
+    expect((scene.gridW - 1) % 4).toBe(0);
+    expect((scene.gridH - 1) % 4).toBe(0);
+    expect(terrain.indices.length).toBe((scene.gridW - 1) * (scene.gridH - 1) * 6);
+    expect(terrain.vertices.every(Number.isFinite)).toBe(true);
+    for (let i = 4; i < terrain.vertices.length; i += 8) {
+      expect(terrain.vertices[i]).toBeGreaterThan(0); // ny > 0 (outward up)
+    }
+
+    // Surrounding world terrain & water mesh: watertight Ring 0 match, upward normals, reaches planetary horizon
+    const sur = scene.surround;
+    const surVertCount = sur.vertices.length / SURROUND_STRIDE;
+    expect(surVertCount).toBeGreaterThan(2000);
+    expect(sur.indices.length).toBeGreaterThan(6000);
+    expect(sur.vertices.every(Number.isFinite)).toBe(true);
+    expect(sur.maxRadiusM).toBeGreaterThanOrEqual(60_000);
+    for (let i = 0; i < sur.indices.length; i++) {
+      expect(sur.indices[i]).toBeLessThan(surVertCount);
+    }
+    for (let i = 4; i < sur.vertices.length; i += SURROUND_STRIDE) {
+      expect(sur.vertices[i]).toBeGreaterThan(0); // ny > 0 (outward up)
+    }
+    // Ring 0 NW corner vertex (index 0) must exactly match inner terrain NW corner (-halfW, heights[0], -halfD).
+    expect(sur.vertices[0]).toBeCloseTo(-scene.halfW, 4);
+    expect(sur.vertices[1]).toBeCloseTo(scene.heights[0], 4);
+    expect(sur.vertices[2]).toBeCloseTo(-scene.halfD, 4);
+    // Surrounding ocean water must be emitted on the eastern coastal sea.
+    expect(sur.waterIndices.length).toBeGreaterThan(0);
+    expect(sur.waterVertices.every(Number.isFinite)).toBe(true);
+    // Outer world height sampler matches real world.drawnHeightAt far outside the place.
+    const farX = 6000;
+    const farZ = -4000;
+    const [fwx, fwy] = scene.toWorldFar(farX, farZ);
+    expect(scene.worldHeightAt(farX, farZ) + scene.refY).toBeCloseTo(world.drawnHeightAt(fwx, fwy), 3);
+
+    // Water geometry (sea + river ribbon)
+    const water = buildWaterGeometry(scene);
+    expect(water.indices.length).toBeGreaterThan(0);
+    expect(water.vertices.every(Number.isFinite)).toBe(true);
+
+    // Buildings (multi-part church, mosque dome, castle crenellations, windmill sails, skew, site, ruin, fountain, well)
+    const buildings = buildBuildings3D(scene);
+    const bVertCount = buildings.vertices.length / STRUCT_STRIDE;
+    expect(bVertCount).toBeGreaterThan(200);
+    expect(buildings.indices.length).toBeGreaterThan(300);
+    expect(buildings.vertices.every(Number.isFinite)).toBe(true);
+    for (let i = 0; i < buildings.indices.length; i++) {
+      expect(buildings.indices[i]).toBeLessThan(bVertCount);
+    }
+
+    // Single-building ghost mesh & true 3D OBB raycast picking against building volume
+    const church = scene.buildings.find((b) => b.id === 'b1')!;
+    const ghostMesh = buildBuildings3DList(scene, [church]);
+    expect(ghostMesh.indices.length).toBeGreaterThan(30);
+    expect(ghostMesh.vertices.every(Number.isFinite)).toBe(true);
+    const [cx, cz] = scene.worldTo3D(church.x, church.y);
+    const baseH = scene.heightAt(cx, cz);
+    // Cast a horizontal ray at wall/roof height straight at the church from 60 m south
+    const pickHit = raycastBuildings3D(scene, [cx, baseH + 4, cz + 60], [0, 0, -1], 1, scene.inv2Reff);
+    expect(pickHit?.building.id).toBe('b1');
+    // Excluding the church passes cleanly past it
+    const pickSkip = raycastBuildings3D(scene, [cx, baseH + 4, cz + 60], [0, 0, -1], 1, scene.inv2Reff, new Set(['b1']));
+    expect(pickSkip?.building.id).not.toBe('b1');
+
+    // Plots, roads, fences, jetties, haystacks, bridges, orchard trees
+    const rp = buildRoadsAndPlots3D(scene);
+    const dVertCount = rp.draped.vertices.length / DRAPED_STRIDE;
+    const sVertCount = rp.structures.vertices.length / STRUCT_STRIDE;
+    expect(dVertCount).toBeGreaterThan(40);
+    expect(sVertCount).toBeGreaterThan(40); // fences + jetty + haystacks + bridge over river
+    expect(rp.draped.vertices.every(Number.isFinite)).toBe(true);
+    expect(rp.structures.vertices.every(Number.isFinite)).toBe(true);
+    expect(rp.orchardTrees.length).toBeGreaterThan(0);
+
+    // Instanced vegetation & props
+    const veg = buildVegetation3D(scene, rp.orchardTrees, rp.roadSegments);
+    let totalProps = 0;
+    for (const kind of Object.keys(veg.prototypes) as PropKind[]) {
+      const proto = veg.prototypes[kind];
+      expect(proto.vertices.length % PROP_VERT_STRIDE).toBe(0);
+      expect(proto.vertices.every(Number.isFinite)).toBe(true);
+      expect(veg.instances[kind].length).toBe(veg.counts[kind] * PROP_INST_STRIDE);
+      totalProps += veg.counts[kind];
+    }
+    expect(totalProps).toBeGreaterThan(rp.orchardTrees.length);
+
+    land.dispose();
+  });
+});

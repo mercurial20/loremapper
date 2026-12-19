@@ -1,4 +1,4 @@
-import { Check, MapPin, Pause, Pencil, Play, RotateCcw, Shuffle, SquareDashed, Undo2, Wand2, Waves } from 'lucide-react';
+import { Box, Check, Footprints, Hammer, MapPin, Mountain, Orbit, Pause, Pencil, Play, RotateCcw, Shuffle, SquareDashed, Sun, Undo2, Wand2, Waves } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatFlow, formatLength, formatVolume } from '../core/units';
@@ -105,12 +105,106 @@ export function PlaceBar() {
   const villageForm = useEditor((s) => s.villageForm);
   const culture = useEditor((s) => s.settleCulture);
   const faith = useEditor((s) => s.settleFaith);
+  const view3D = useEditor((s) => s.placeView3D);
+  const mode3D = useEditor((s) => s.place3DMode);
+  const sun3D = useEditor((s) => s.place3DSun);
+  const relief3D = useEditor((s) => s.place3DRelief);
+  const resetRev = useEditor((s) => s.place3DResetRev);
+  const readOnly = useEditor((s) => s.readOnly);
+  const tool = useEditor((s) => s.tool);
+  const buildingMode = useEditor((s) => s.buildingMode);
+  const setTool = useEditor((s) => s.setTool);
   // (what the user chose to generate, kept while the place and its kind are the same)
   const [chosen, setChosen] = useState<{ area: string; kind: AreaKind | undefined; what: Generated } | null>(null);
   const kept = useDoc((s) => !!(id && s.doc.areas[id]?.water));
   const running = usePlaceFlow((s) => s.land !== null);
   if (!id || name === undefined) return null;
   if (running) return <WaterBar name={name} />;
+  if (view3D) {
+    const building3D = !readOnly && tool === 'building' && buildingMode === 'buildings';
+    const toggleBuild3D = () => {
+      if (building3D) {
+        setTool('select');
+      } else {
+        setTool('building');
+        // (building in 3D begins with a building in hand: the next click places one)
+        set({ task: 'places', taskPanelOpen: true, buildingMode: 'buildings', buildingInHand: true, buildingPick: [] });
+      }
+    };
+    return (
+      <div className="projection-banner place-bar place-3d-bar" role="status">
+        <Box size={14} /> <b>{name}</b>
+        <span className={'place-3d-badge' + (building3D ? ' building' : '')}>
+          {building3D ? t('3D · building') : t('3D · view')}
+        </span>
+        {!readOnly && (
+          <button
+            className={building3D ? 'btn small primary' : 'btn small'}
+            aria-pressed={building3D}
+            onClick={toggleBuild3D}
+            title={t('Place, rotate, move and edit buildings directly in 3D (B)')}
+          >
+            <Hammer size={13} /> {t('Build')}
+          </button>
+        )}
+        <div className="place-3d-seg" role="group" aria-label={t('Camera mode')}>
+          <button
+            className={mode3D === 'orbit' ? 'btn small primary' : 'btn small'}
+            aria-pressed={mode3D === 'orbit'}
+            onClick={() => set({ place3DMode: 'orbit' })}
+            title={t('Orbit around the place (V)')}
+          >
+            <Orbit size={13} /> {t('Orbit')}
+          </button>
+          <button
+            className={mode3D === 'walk' ? 'btn small primary' : 'btn small'}
+            aria-pressed={mode3D === 'walk'}
+            onClick={() => set({ place3DMode: 'walk' })}
+            title={t('Walk at ground level (V)')}
+          >
+            <Footprints size={13} /> {t('Walk')}
+          </button>
+        </div>
+        <label className="place-3d-select" title={t('Time of day lighting')}>
+          <Sun size={13} />
+          <select
+            className="place-kind"
+            value={sun3D}
+            onChange={(e) => set({ place3DSun: e.target.value as 'morning' | 'day' | 'golden' | 'dusk' })}
+            aria-label={t('Time of day lighting')}
+          >
+            <option value="morning">{t('Morning')}</option>
+            <option value="day">{t('Day')}</option>
+            <option value="golden">{t('Golden hour')}</option>
+            <option value="dusk">{t('Dusk')}</option>
+          </select>
+        </label>
+        <label className="place-3d-select" title={t('Terrain height exaggeration (buildings stay true to scale)')}>
+          <Mountain size={13} />
+          <select
+            className="place-kind"
+            value={relief3D}
+            onChange={(e) => set({ place3DRelief: Number(e.target.value) })}
+            aria-label={t('Terrain height exaggeration')}
+          >
+            <option value={1}>1×</option>
+            <option value={1.5}>1.5×</option>
+            <option value={2}>2×</option>
+            <option value={3}>3×</option>
+          </select>
+        </label>
+        <button className="btn small" onClick={() => set({ place3DResetRev: resetRev + 1 })} title={t('Frame the whole place')}>
+          <RotateCcw size={13} /> {t('Reset')}
+        </button>
+        <button className="btn small primary" onClick={() => set({ placeView3D: false })} title={t('Back to 2D editing (Esc)')}>
+          {t('2D edit')}
+        </button>
+        <button className="btn small" onClick={() => set({ insideArea: null })} title={t('Leave the place')}>
+          {t('Leave')}
+        </button>
+      </div>
+    );
+  }
   // (a settlement's ground is being drawn by hand: what the next stroke draws, what is drawn so far, and on to its plan)
   if (pick && pick.area === id && pick.draw) {
     const draw = pick.draw;
@@ -330,6 +424,9 @@ export function PlaceBar() {
           {t('Remove saved water')}
         </button>
       )}
+      <button className="btn small" onClick={() => set({ placeView3D: true })} title={t('Open this place in 3D (view and place buildings)')}>
+        <Box size={13} /> {t('3D')}
+      </button>
       <button className="btn small" onClick={() => set({ insideArea: null })} title={t('Leave the place (Esc)')}>
         {t('Leave')}
       </button>

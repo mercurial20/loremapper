@@ -200,7 +200,7 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
   }
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if (isTyping(e)) return;
+    if (isTyping(e) || e.defaultPrevented) return;
     const k = keyOf(e);
     if (k === '\\' && !e.metaKey && !e.ctrlKey && !e.altKey) {
       togglePanel();
@@ -208,7 +208,62 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
     }
     // the viewer has no editing shortcuts; Escape still clears what is shown
     if (useEditor.getState().readOnly) {
-      if (e.key === 'Escape') useEditor.getState().deselect();
+      if (e.key === 'Escape') {
+        if (useEditor.getState().placeView3D) useEditor.getState().set({ placeView3D: false });
+        else useEditor.getState().deselect();
+      }
+      return;
+    }
+    // 3D place view shortcuts: V (Orbit/Walk), B/J (toggle 3D Building mode), Undo/Redo/Save,
+    // and building rotation / duplicate / delete when placing buildings in 3D.
+    if (useEditor.getState().placeView3D) {
+      const st3 = useEditor.getState();
+      const mod3 = e.metaKey || e.ctrlKey;
+      const building3D = st3.tool === 'building' && st3.buildingMode === 'buildings';
+      if (mod3) {
+        const lk = e.key.toLowerCase();
+        if (lk === 'z') {
+          e.preventDefault();
+          if (e.shiftKey) history.redo();
+          else history.undo();
+        } else if (lk === 'y') {
+          e.preventDefault();
+          history.redo();
+        } else if (lk === 's') {
+          e.preventDefault();
+          st3.set({ saveStatus: 'pending' });
+          void editor.saveNow();
+        } else if (lk === 'd' && building3D && st3.buildingPick.length) {
+          e.preventDefault();
+          if (duplicatePicked()) track('building_edit', { action: 'duplicate' });
+          else st3.notify(t('No room beside them for a copy: move them, or clear the ground on one side.'), 'error');
+        }
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (st3.buildingPick.length) st3.set({ buildingPick: [] });
+        else if (building3D && st3.buildingInHand) st3.set({ buildingInHand: false });
+        else if (st3.tool === 'building') st3.setTool('select');
+        else st3.set({ placeView3D: false });
+        e.preventDefault();
+      } else if (e.code === 'KeyV' && !e.altKey) {
+        st3.set({ place3DMode: st3.place3DMode === 'orbit' ? 'walk' : 'orbit' });
+        e.preventDefault();
+      } else if ((e.code === 'KeyB' || e.code === 'KeyJ') && !e.altKey) {
+        if (building3D) {
+          st3.setTool('select');
+        } else {
+          st3.setTool('building');
+          st3.set({ task: 'places', taskPanelOpen: true, buildingMode: 'buildings', buildingInHand: true, buildingPick: [] });
+        }
+        e.preventDefault();
+      } else if (building3D && (e.key === 'Delete' || e.key === 'Backspace') && st3.buildingPick.length) {
+        if (st3.buildingPick.length > 1) track('building_edit', { action: 'group_remove' });
+        removePicked();
+        e.preventDefault();
+      } else if (building3D && turnKey(e)) {
+        return;
+      }
       return;
     }
     s.shift = e.shiftKey;

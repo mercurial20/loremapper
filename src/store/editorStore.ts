@@ -144,6 +144,16 @@ interface EditorState {
   plotInHand: boolean;
   /** The detail area being worked inside (its relief brushes shape its own grid), if any. */
   insideArea: string | null;
+  /** Looking at the current detail place in read-only 3D view (editing stays in 2D). */
+  placeView3D: boolean;
+  /** 3D place view camera mode: orbit diorama or ground-level walk. */
+  place3DMode: 'orbit' | 'walk';
+  /** 3D place view sun lighting preset. */
+  place3DSun: 'morning' | 'day' | 'golden' | 'dusk';
+  /** 3D place view vertical relief exaggeration (buildings keep true proportions). */
+  place3DRelief: number;
+  /** Bumped to reset the 3D camera back to framing the place. */
+  place3DResetRev: number;
   /** A settlement is about to be generated and its site is being chosen: in which place, a village or a town, and the sites offered (the world's cells, the best first, each with what speaks for it). The next click on the map chooses: an offered site, or any point of the place. */
   sitePick: {
     area: string;
@@ -390,6 +400,11 @@ export const useEditor = create<EditorState>((set, get) => ({
   plotInHand: true,
   snap: storedSnap(),
   insideArea: null,
+  placeView3D: false,
+  place3DMode: 'orbit',
+  place3DSun: 'day',
+  place3DRelief: 1,
+  place3DResetRev: 0,
   sitePick: null,
   townSize: 'town',
   townFarms: true,
@@ -455,6 +470,11 @@ export const useEditor = create<EditorState>((set, get) => ({
       set({ viewProjection: null });
       get().notify(t('Back to the editable map: editing works in the equirectangular view'));
     }
+    // 3D place view supports viewing & placing buildings; picking another editing tool returns to 2D editing
+    if (get().placeView3D && !get().readOnly && tool !== 'select' && tool !== 'pan' && tool !== 'building') {
+      set({ placeView3D: false });
+      get().notify(t('Back to 2D: editing works in the 2D view'));
+    }
     const task = taskOf(tool, get().task);
     if (task) lastTool[task] = tool;
     set({ tool, task: task ?? get().task, prevTool: cur, assetPanelOpen: tool === 'object' ? true : get().assetPanelOpen, referenceEdit: false, ...keptOnSwitch(get(), tool) });
@@ -487,7 +507,12 @@ export const useEditor = create<EditorState>((set, get) => ({
     set({ brushes: { ...get().brushes, [g]: { ...get().brushes[g], radiusKm } } });
   },
   set(p) {
-    set(p);
+    const leave3D =
+      ('insideArea' in p && p.insideArea !== get().insideArea) ||
+      (p.sitePick && get().placeView3D) ||
+      (p.planPreview && get().placeView3D);
+    if (leave3D && !('placeView3D' in p)) set({ ...p, placeView3D: false });
+    else set(p);
   },
   select(selection) {
     // (one thing is picked at a time: a road or a symbol, or buildings, or a plot)
