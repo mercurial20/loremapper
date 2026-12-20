@@ -349,7 +349,20 @@ It covers heights and depths, brush sizes, distances, the scale bar, planet and 
 
 ### On phones and tablets
 
-Editing needs a desktop browser. A phone or tablet opens maps in a read-only viewer: drag to pan, pinch to zoom, tap land or water for its size. The map gets the whole screen; the panel with layers and lands opens from the button at the top right or when you tap something. Maps are stored in the browser that made them, so the viewer offers Earth, a sample world or a `.loremap` file to explore.
+Loremapper works by touch. What you get follows the width of the screen, and changes as it stands when a folding phone is opened or a tablet is turned:
+
+- **A tablet, or an open folding phone: the whole editor.** The map has the screen; the tasks are a bar under it (upright) or a rail beside it (on its side), and their panels lie over the map and fold away.
+- **A phone: the light editor.** Generate a map, paint land, sea, biomes and fog, draw rivers, roads and borders, place towns, symbols and names, move, rename and delete, undo. The world's relief brushes and the inside of a place (buildings, walls, plots) are left to a larger screen; a map made anywhere still opens whole.
+
+On the map, **one finger works the tool in hand and two fingers move and zoom the map**, whatever the tool. With *Select*, a tap picks, a finger dragged on what is picked moves it, and dragged anywhere else it moves the map. If you draw with a pen, fingers only move the map, so your hand may rest on the screen.
+
+What a keyboard does has buttons on the map: the keys a tool asks you to hold (*Add to selection*, *Erase instead*, …) stay lit until you tap them again, and a line being drawn has *Done*, *Take back a point* and *Cancel*. A place's 3D view has a stick for walking and flying.
+
+**Add it to the Home Screen** (in the browser's Share or ⋮ menu) and it opens as an app of its own. On an iPhone or iPad this also keeps your maps: Safari may delete the data of a site that was not opened for a week, but keeps a Home Screen app's. Either way, maps live in the browser that made them: export a map to a file to move it to another device.
+
+A phone or a tablet has far less memory than a computer, and closes a page that takes too much without a word. Loremapper keeps less in memory there (fewer undo steps on large maps, less drawn ahead), but a very large map, many detail places or a town of thousands of buildings in 3D may still be too much for a phone.
+
+`?viewer=1` in the address opens a map read-only on any device: drag to pan, pinch or scroll to zoom, tap land or water for its size.
 
 ### How big is it?
 
@@ -517,7 +530,7 @@ You need a desktop browser with **WebGL 2**, and a mouse or trackpad.
 | Firefox | ✅ Tested (Firefox 157, macOS). The console shows harmless WebGL notices. |
 | Safari | 🟡 Tested with its engine, WebKit 27.2, but not with the Safari app itself |
 | Edge, Opera, Brave | 🟡 Expected to work (Chromium-based), not tested yet |
-| Phones and tablets | 👀 Read-only viewer (pan, zoom, inspect); editing needs a desktop browser |
+| Phones and tablets | 🟡 The whole editor on a tablet or an open folding phone, a light editor on a phone. Checked in Chrome with an emulated touch screen at phone and tablet sizes; **not yet on real devices**, reports are very welcome |
 
 So far testing has been on macOS. Windows and Linux reports are very welcome.
 
@@ -532,7 +545,7 @@ So far testing has been on macOS. Windows and Linux reports are very welcome.
 - Each Loremapper version may build a different world from the same seed. Within one version, the same seed and settings always give the same world. In other browsers it can differ very slightly.
 - Very large image exports (over ~160 megapixels) are disabled.
 - Near the poles, brushes keep their real size in km, so they look very wide on the flat map.
-- Editing is desktop-only; phones and tablets get a read-only viewer.
+- On a phone, the world's relief brushes and the inside of a place are not offered (see [On phones and tablets](#on-phones-and-tablets)); touch has been checked in emulation, not yet on real devices.
 - Planets are edited in the equirectangular projection only; other projections (globe, polar, Equal Earth and more) are for viewing and exporting.
 
 ## ✅ Testing done for this release

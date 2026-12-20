@@ -347,24 +347,52 @@ html[data-compact] .popover:has(.view-menu) {
   }
 }
 
-/* ------------------------------------------------------------------ narrow: a phone held upright */
+/* ------------------------------------------------------------------ narrow: a phone */
 
+/* the tools at hand everywhere float at the map's edge; the bar, or the rail, is the tasks' */
+html[data-size='narrow'] .app:not(.viewer) .task-rail .tool-group:first-child {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  z-index: 5;
+  flex-direction: column;
+  height: auto;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border-2);
+  border-radius: 12px;
+  background: rgba(17, 19, 23, 0.86);
+  backdrop-filter: blur(6px);
+}
+html[data-size='narrow'] .place-bar {
+  border-radius: 14px;
+  /* (clear of the tools that float at the map's left edge) */
+  left: 64px;
+  justify-content: flex-start;
+}
+html[data-size='narrow'] .place-opts-toggle {
+  display: inline-flex;
+}
+html[data-size='narrow'] .place-bar:not(.opts-open) .place-opts {
+  display: none;
+}
+html[data-size='narrow'] .place-bar.opts-open .place-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  width: 100%;
+  order: 9;
+}
+html[data-size='narrow'] .place-bar .place-opts > * {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+html[data-size='narrow'] .map-chrome.compass {
+  display: none;
+}
+
+/* held upright */
 @media (orientation: portrait) {
-  /* the tools at hand everywhere float at the map's edge; the bar is the tasks' */
-  html[data-size='narrow'] .app:not(.viewer) .task-rail .tool-group:first-child {
-    position: absolute;
-    left: 8px;
-    top: 8px;
-    z-index: 5;
-    flex-direction: column;
-    height: auto;
-    gap: 2px;
-    padding: 3px;
-    border: 1px solid var(--border-2);
-    border-radius: 12px;
-    background: rgba(17, 19, 23, 0.86);
-    backdrop-filter: blur(6px);
-  }
   html[data-size='narrow'] .app:not(.viewer) .task-rail {
     padding-inline: 2px;
     justify-content: stretch;
@@ -396,31 +424,39 @@ html[data-compact] .popover:has(.view-menu) {
     width: auto;
     max-width: none;
   }
+}
+
+/* on its side: little height, so the rail holds the tasks alone, as icons, and the tools float beside it */
+@media (orientation: landscape) {
+  html[data-size='narrow'] .app:not(.viewer) .task-rail {
+    padding-block: 2px;
+    scrollbar-width: none;
+  }
+  html[data-size='narrow'] .app:not(.viewer) .task-rail .tool-group:first-child {
+    left: calc(62px + env(safe-area-inset-left) + 8px);
+  }
+  html[data-size='narrow'] .app:not(.viewer) .task-rail .tool-group.tasks {
+    flex: 1;
+    justify-content: space-between;
+    padding: 0;
+    gap: 0;
+  }
+  html[data-size='narrow'] .app:not(.viewer) .task-rail .task-btn {
+    min-height: 0;
+    flex: 1;
+    max-height: 46px;
+    padding: 0;
+    justify-content: center;
+  }
+  html[data-size='narrow'] .app:not(.viewer) .task-rail .task-btn span {
+    display: none;
+  }
+  /* (the tools float where a drawer opens: they go with the drawer's edge) */
+  html[data-size='narrow'] .app.panel-open:not(.viewer) .task-rail .tool-group:first-child {
+    left: calc(62px + env(safe-area-inset-left) + var(--drawer) + 8px);
+  }
   html[data-size='narrow'] .place-bar {
-    border-radius: 14px;
-    /* (clear of the tools that float at the map's left edge) */
-    left: 64px;
-    justify-content: flex-start;
-  }
-  html[data-size='narrow'] .place-opts-toggle {
-    display: inline-flex;
-  }
-  html[data-size='narrow'] .place-bar:not(.opts-open) .place-opts {
-    display: none;
-  }
-  html[data-size='narrow'] .place-bar.opts-open .place-opts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-    width: 100%;
-    order: 9;
-  }
-  html[data-size='narrow'] .place-bar .place-opts > * {
-    flex: 1 1 140px;
-    min-width: 0;
-  }
-  html[data-size='narrow'] .map-chrome.compass {
-    display: none;
+    left: calc(62px + 64px);
   }
 }
 

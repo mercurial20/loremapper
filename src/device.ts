@@ -33,9 +33,13 @@ export const NARROW_BELOW = 640;
 /** Below this width the panels do not fit beside the map. */
 export const WIDE_FROM = 1000;
 
-/** The size a window of this width is. */
-export function sizeOf(width: number): DeviceSize {
-  return width < NARROW_BELOW ? 'narrow' : width < WIDE_FROM ? 'medium' : 'wide';
+/**
+ * The size a window is: by its width, and under a finger by its shorter side too, for a phone
+ * held on its side is a phone still (wide enough for a tablet's layout, and too low for it).
+ */
+export function sizeOf(width: number, height = Infinity, touch = false): DeviceSize {
+  if (width < NARROW_BELOW || (touch && height < NARROW_BELOW)) return 'narrow';
+  return width < WIDE_FROM ? 'medium' : 'wide';
 }
 
 /** Whether a window of this size, worked so, is laid out compactly. */
@@ -56,7 +60,7 @@ function touchInAddress(): boolean | null {
 function read(): Device {
   if (typeof window === 'undefined' || typeof matchMedia !== 'function') return { touch: false, size: 'wide', compact: false };
   const touch = touchInAddress() ?? matchMedia('(hover: none) and (pointer: coarse)').matches;
-  const size = sizeOf(window.innerWidth);
+  const size = sizeOf(window.innerWidth, window.innerHeight, touch);
   return { touch, size, compact: compactOf(touch, size) };
 }
 

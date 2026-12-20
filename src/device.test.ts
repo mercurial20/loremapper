@@ -12,6 +12,15 @@ describe('the device', () => {
     expect(sizeOf(1180)).toBe('wide');
   });
 
+  it('takes a phone held on its side for a phone, and a low window of a computer for what its width says', () => {
+    expect(sizeOf(812, 375, true)).toBe('narrow');
+    expect(sizeOf(932, 430, true)).toBe('narrow');
+    // (an open folding phone and a tablet are high enough either way)
+    expect(sizeOf(720, 800, true)).toBe('medium');
+    expect(sizeOf(1024, 768, true)).toBe('wide');
+    expect(sizeOf(1400, 500, false)).toBe('wide');
+  });
+
   it('lays a window out compactly on a phone, and under a finger wherever the panels do not fit beside the map', () => {
     expect(compactOf(true, 'narrow')).toBe(true);
     expect(compactOf(true, 'medium')).toBe(true);
