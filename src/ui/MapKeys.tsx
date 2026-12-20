@@ -12,7 +12,8 @@ import { useDevice } from './useDevice';
 
 /** A line being drawn or a distance measured: what Enter, Backspace and Esc do to it. */
 export interface DraftKeys {
-  finish(): void;
+  /** Absent where a tap ends it (a building carried to its new place). */
+  finish?(): void;
   /** Take back the last point; absent where there is no such thing (a distance measured). */
   shorten?(): void;
   cancel(): void;
@@ -37,16 +38,18 @@ function DraftBar({ draft }: { draft: DraftKeys }) {
   const { t } = useTranslation();
   return (
     <div className="draft-bar" role="group">
-      <button className="btn primary" onClick={draft.finish}>
-        <Check size={16} /> {t('Done')}
-      </button>
+      {draft.finish && (
+        <button className="btn primary" onClick={draft.finish}>
+          <Check size={16} /> {t('Done')}
+        </button>
+      )}
       {draft.shorten && (
         <button className="btn" onClick={draft.shorten}>
           <Delete size={16} /> {t('Take back a point')}
         </button>
       )}
       <button className="btn" onClick={draft.cancel} aria-label={t('Cancel')} title={t('Cancel')}>
-        <X size={16} />
+        <X size={16} /> {!draft.finish && t('Cancel')}
       </button>
     </div>
   );

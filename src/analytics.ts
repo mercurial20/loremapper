@@ -90,7 +90,7 @@ const SCHEMA = {
     action: ['open', 'failed', 'close', 'camera', 'sun', 'relief', 'reset', 'build', 'road'],
     camera: ['orbit', 'walk', 'fly'],
     built: ['none', 'under_50', '50_500', 'over_500'],
-    why: ['graphics', 'ground', 'other'],
+    why: ['graphics', 'ground', 'lost', 'other'],
     sun: ['morning', 'day', 'golden', 'dusk'],
     relief: ['1', '1.5', '2', '3'],
     stay: ['under_10s', '10_60s', '1_5m', '5_15m', 'over_15m'],

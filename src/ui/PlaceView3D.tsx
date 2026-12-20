@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { track } from '../analytics';
 import { clamp } from '../core/math';
@@ -13,13 +13,21 @@ import { PlaceRenderer3D, type Place3DStats } from '../render/place3d/PlaceRende
 import { extractPlace3D, sceneRoads } from '../render/place3d/sceneData';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
+import { useHeld } from '../store/held';
 import type { PathFeature } from '../model/types';
+import { MapKeys, type DraftKeys } from './MapKeys';
+import { Stick3D } from './Stick3D';
+import type { TouchKey } from './touchKeys';
+import { N_ } from '../i18n/mark';
+import { useDevice } from './useDevice';
 import { createPlace3DBuild, type Place3DBuildController } from './place3dBuild';
 import { createPlace3DRoad, type Place3DRoadController } from './place3dRoad';
 
 const CLICK_PX = 5;
 const WHEEL_TURN = (5 * Math.PI) / 180;
 const WHEEL_PER_TURN = 40;
+/** The key the Building tool asks to be held in the view, as a touch screen offers it (the frame of the map's Building tool has no place here). */
+const BUILD_3D_KEYS: TouchKey[] = [{ key: 'shift', name: N_('A row along the road') }];
 
 /**
  * Full-stage 3D view of the detail place currently entered (`insideArea`), supporting
@@ -42,6 +50,7 @@ export function PlaceView3D() {
   const styleId = useDoc((s) => s.doc.view.style);
   const building3D = !readOnly && tool === 'building' && buildingMode === 'buildings';
   const road3D = !readOnly && tool === 'road';
+  const { touch } = useDevice();
 
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -243,6 +252,17 @@ export function PlaceView3D() {
           }
         });
         rendererRef.current = renderer;
+        // (a phone or a tablet short of memory takes the graphics away: said, with the way back, instead of a view that stands still)
+        canvasRef.current.addEventListener(
+          'webglcontextlost',
+          (e) => {
+            e.preventDefault();
+            if (cancelled) return;
+            setViewState({ key, error: t('This device took the 3D view’s graphics away: it ran short of memory. The map is as it was. Close other tabs or apps and open the view again.'), stats: null });
+            track('place_3d', { action: 'failed', why: 'lost' });
+          },
+          { once: true },
+        );
         buildRef.current = createPlace3DBuild(areaId, () => rendererRef.current);
         roadRef.current = createPlace3DRoad(() => rendererRef.current);
         syncPickedHighlight();
@@ -612,7 +632,7 @@ export function PlaceView3D() {
       if (!press.moved && road?.active()) {
         // (the Road tool in hand: a click puts a point of the road, a right click ends it)
         const rect = e.currentTarget.getBoundingClientRect();
-        if (press.button === 0) road.click(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height, e.altKey);
+        if (press.button === 0) road.click(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height, e.altKey || useHeld.getState().alt);
         else if (press.button === 2) road.finish();
         setRoadLaying(road.laying());
       } else if (!press.moved && ctrl?.active()) {
@@ -620,7 +640,8 @@ export function PlaceView3D() {
         const sx = e.clientX - rect.left;
         const sy = e.clientY - rect.top;
         if (press.button === 0) {
-          ctrl.click(sx, sy, rect.width, rect.height, e.shiftKey, e.altKey);
+          // (on a touch screen the keys are buttons on the view: see store/held.ts)
+          ctrl.click(sx, sy, rect.width, rect.height, e.shiftKey || useHeld.getState().shift, e.altKey || useHeld.getState().alt);
           const nextSub = ctrl.moving() ? 'move' : ctrl.layingWall() ? 'wall' : 'idle';
           setSubMode(nextSub);
         } else if (press.button === 2) {
@@ -653,8 +674,35 @@ export function PlaceView3D() {
     }
   };
 
+  /** The view's keys held by the stick and its buttons (see Stick3D). */
+  const setKey = useCallback((code: string, down: boolean) => rendererRef.current?.setKey(code, down), []);
+  /** What is being done in the view, as the buttons that stand for its keys where there is no keyboard: a road or a wall being laid, a building carried. */
+  const subOf = (ctrl: Place3DBuildController) => (ctrl.moving() ? 'move' : ctrl.layingWall() ? 'wall' : 'idle');
+  const draft: DraftKeys | null =
+    road3D && roadLaying
+      ? {
+          finish: () => (roadRef.current?.finish(), setRoadLaying(!!roadRef.current?.laying())),
+          shorten: () => (roadRef.current?.back(), setRoadLaying(!!roadRef.current?.laying())),
+          cancel: () => (roadRef.current?.cancel(), setRoadLaying(!!roadRef.current?.laying())),
+        }
+      : building3D && subMode !== 'idle'
+        ? {
+            finish: subMode === 'wall' ? () => (buildRef.current?.finishWall(), buildRef.current && setSubMode(subOf(buildRef.current))) : undefined,
+            cancel: () => (buildRef.current?.cancelActive(), buildRef.current && setSubMode(subOf(buildRef.current))),
+          }
+        : null;
+
   let hintText: string;
-  if (road3D) {
+  if (touch) {
+    // (no keys to name: what the fingers do)
+    hintText = road3D
+      ? t('Tap the ground: the next point of the road · One finger: turn the view · Two: move and zoom')
+      : building3D
+        ? t('Tap: place or pick · One finger: turn the view · Two: move and zoom')
+        : mode === 'orbit'
+          ? t('One finger: turn the view · Two: move and zoom · The stick: move over the ground')
+          : t('One finger: look around · The stick: go · Two fingers: move and zoom');
+  } else if (road3D) {
     hintText = roadLaying
       ? t('Road in 3D: click the next point · Enter / Double-click / Right-click: finish · Backspace: one point back · Alt: free · Esc: give up')
       : t('Road in 3D: click on the ground to begin a road · Alt: free of other roads · Drag: turn the view · Esc: view');
@@ -716,6 +764,9 @@ export function PlaceView3D() {
             {stats && stats.buildings > 0 && ` · ${t('{n} buildings', { n: stats.buildings })}`}
             <span ref={visRef} />
           </div>
+
+          {touch && <Stick3D setKey={setKey} fly={mode === 'fly'} />}
+          <MapKeys keys={building3D ? BUILD_3D_KEYS : undefined} draft={draft} />
 
           <button
             type="button"

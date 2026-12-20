@@ -130,7 +130,8 @@ export class Stage {
 
   private resize() {
     const r = this.canvas.parentElement!.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
+    // (no finer than two pixels to one, as a world's map is drawn: a phone's three to one is nine times the pixels for nothing the eye tells)
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
     if (!r.width || !r.height) return;
     this.size = { w: r.width, h: r.height, dpr };
     this.canvas.width = Math.round(r.width * dpr);
