@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.6.0-alpha.1] — 2026-12-20
+
 ### Added
 
 - **Tablets and phones.** Loremapper is worked by touch. A tablet, or an open folding phone, has the whole editor: the map takes the screen, the tasks are a bar under it or a rail beside it, and the panels lie over the map and fold away. A phone has a light editor: everything but the world's relief brushes and the inside of a place. The layout follows the window's width and changes as it stands when a folding phone is opened. Till now any touch device was given a read-only viewer, however large its screen.
@@ -712,7 +714,8 @@ First public beta.
 - Export to PNG (current view or whole planet, complete map or revealed areas only), 16/8-bit heightmap PNG, and `.loremap` project archives with re-import.
 - Docker image (nginx) and `compose.yaml` for one-command self-hosting.
 
-[Unreleased]: https://github.com/mercurial20/loremapper/compare/v1.5.9-alpha.1...HEAD
+[Unreleased]: https://github.com/mercurial20/loremapper/compare/v1.6.0-alpha.1...HEAD
+[1.6.0-alpha.1]: https://github.com/mercurial20/loremapper/compare/v1.5.9-alpha.1...v1.6.0-alpha.1
 [1.5.9-alpha.1]: https://github.com/mercurial20/loremapper/compare/v1.5.8-alpha.1...v1.5.9-alpha.1
 [1.5.8-alpha.1]: https://github.com/mercurial20/loremapper/compare/v1.5.7-alpha.2...v1.5.8-alpha.1
 [1.5.7-alpha.2]: https://github.com/mercurial20/loremapper/compare/v1.5.7-alpha.1...v1.5.7-alpha.2
