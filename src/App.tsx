@@ -4,6 +4,7 @@ import { useDoc } from './store/docStore';
 import { useEditor } from './store/editorStore';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import { CompassRose } from './ui/icons';
+import { MapKeys, type DraftKeys } from './ui/MapKeys';
 import { MapView } from './ui/MapView';
 import { MiniGlobe } from './ui/MiniGlobe';
 import { OnlineCount } from './ui/OnlineCount';
@@ -23,9 +24,20 @@ import { PlaceView3D } from './ui/PlaceView3D';
 import { ProjectionBanner } from './ui/ProjectionBanner';
 import { SupportCard } from './ui/support/Support';
 import { Toast } from './ui/Toast';
+import { WORLD_TOUCH_KEYS } from './ui/touchKeys';
+import { useLightWorld } from './ui/useLightEditor';
+import { tools } from './tools/ToolController';
 import { ViewerNotice } from './ui/ViewerNotice';
 import { Welcome } from './ui/Welcome';
 import { Dialogs } from './ui/dialogs/Dialogs';
+
+/** What the keyboard would do with the tool in hand, as buttons on the map of a touch screen. */
+function WorldKeys() {
+  const tool = useEditor((s) => s.tool);
+  const drafting = useEditor((s) => s.drafting);
+  const draft: DraftKeys | null = drafting && { finish: tools.draft.finish, shorten: drafting === 'line' ? tools.draft.shorten : undefined, cancel: tools.draft.cancel };
+  return <MapKeys keys={WORLD_TOUCH_KEYS[tool]} draft={draft} />;
+}
 
 /** The page: the bars, the tools, the map and what lies over it, the panels, the dialog. */
 export default function App() {
@@ -44,8 +56,9 @@ export default function App() {
   const place3D = useEditor((s) => s.placeView3D && s.insideArea !== null);
   const style = useDoc((s) => s.doc.view.style);
   const preset = STYLE_PRESETS[style] ?? STYLE_PRESETS.parchment;
+  useLightWorld();
   return (
-    <div className={'app' + (readOnly ? ' viewer' : '') + (panelHidden ? ' panel-hidden' : '') + (inspecting ? ' inspecting' : '') + (projected ? ' projected' : '') + (place3D ? ' place-3d' : '')}>
+    <div className={'app' + (readOnly ? ' viewer' : '') + (panelHidden ? ' panel-hidden' : '') + (inspecting ? ' inspecting' : '') + (projected ? ' projected' : '') + (place3D ? ' place-3d' : '') + ((taskPanelOpen || assetPanelOpen) && !readOnly ? ' panel-open' : '')}>
       <ErrorBoundary label={t('Top bar')}>
         <TopBar />
       </ErrorBoundary>
@@ -81,6 +94,7 @@ export default function App() {
           <EnterOffer />
           <MiniGlobe />
           <Toast />
+          {!readOnly && !place3D && <WorldKeys />}
           <OnlineCount />
           {!readOnly && <SupportCard ready={quiet} />}
           {readOnly ? <ViewerNotice /> : <Welcome />}

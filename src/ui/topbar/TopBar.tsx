@@ -9,6 +9,7 @@ import { APP_VERSION } from '../../version';
 import { CompassRose, GitHubMark, RedditMark } from '../icons';
 import { useTranslation } from 'react-i18next';
 import { SupportButton } from '../support/Support';
+import { BarTail } from './BarTail';
 import { Popover } from './Popover';
 import { SaveIndicator } from './SaveIndicator';
 import { ViewMenu } from './ViewMenu';
@@ -25,6 +26,22 @@ export function TopBar() {
   const setView = useDoc((s) => s.setView);
   const readOnly = useEditor((s) => s.readOnly);
   const newsUnseen = useEditor((s) => s.newsUnseen);
+  // (what the bar's middle holds is also offered from the More button, in a window too narrow for the bar: see BarTail)
+  const generate = !readOnly && (
+    <button className="btn" onClick={() => set({ dialog: 'generate' })} title={t('Generate world')}>
+      <WandSparkles size={16} /> <span>{t('Generate')}</span>
+    </button>
+  );
+  const fog = (
+    <button className={'chip' + (fogPreview ? ' on' : '')} onClick={() => set({ fogPreview: !fogPreview })} title={t('Show content hidden by fog (editor only)')}>
+      {fogPreview ? <Eye size={14} /> : <EyeOff size={14} />} <CloudFog size={14} /> {fogPreview ? t('See through fog') : t('Player view')}
+    </button>
+  );
+  const exportMap = (
+    <button className="btn primary" onClick={() => set({ dialog: 'export' })}>
+      <Download size={16} /> <span>{t('Export')}</span>
+    </button>
+  );
   return (
     <header ref={header} className={'topbar' + (readOnly ? ' viewer' : '')}>
       <div className="brand">
@@ -47,7 +64,7 @@ export function TopBar() {
           readOnly={readOnly}
         />
         <button className="btn ghost" onClick={() => set({ dialog: 'projects' })} title={t('All maps')}>
-          {t('Maps')} <ChevronDown size={14} />
+          <span>{t('Maps')}</span> <ChevronDown size={14} />
         </button>
       </div>
       {!readOnly && (
@@ -61,11 +78,7 @@ export function TopBar() {
         </div>
       )}
       <div className="tb-group">
-        {!readOnly && (
-          <button className="btn" onClick={() => set({ dialog: 'generate' })} title={t('Generate world')}>
-            <WandSparkles size={16} /> <span>{t('Generate')}</span>
-          </button>
-        )}
+        <div className="tb-mid">{generate}</div>
         <Popover
           button={(open, toggle) => (
             <button className={'btn' + (open ? ' on' : '')} onClick={toggle} title={t('View')}>
@@ -75,34 +88,44 @@ export function TopBar() {
         >
           <ViewMenu />
         </Popover>
-        <button className={'chip' + (view.contours ? ' on' : '')} onClick={() => setView({ contours: !view.contours })} title={t('Contour lines')}>
-          {t('Contours')}
-        </button>
-        <button className={'chip' + (view.heightOverlay ? ' on' : '')} onClick={() => setView({ heightOverlay: !view.heightOverlay })} title={t('Height overlay')}>
-          {t('Height')}
-        </button>
-        <button className={'chip' + (fogPreview ? ' on' : '')} onClick={() => set({ fogPreview: !fogPreview })} title={t('Show content hidden by fog (editor only)')}>
-          {fogPreview ? <Eye size={14} /> : <EyeOff size={14} />} <CloudFog size={14} /> {fogPreview ? t('See through fog') : t('Player view')}
-        </button>
+        <div className="tb-mid">
+          <button className={'chip' + (view.contours ? ' on' : '')} onClick={() => setView({ contours: !view.contours })} title={t('Contour lines')}>
+            {t('Contours')}
+          </button>
+          <button className={'chip' + (view.heightOverlay ? ' on' : '')} onClick={() => setView({ heightOverlay: !view.heightOverlay })} title={t('Height overlay')}>
+            {t('Height')}
+          </button>
+          {fog}
+        </div>
       </div>
       <div className="spacer" />
       {!readOnly && <SaveIndicator />}
-      <UnitsSwitch />
-      <LanguageSwitch />
-      <nav className="community-links" aria-label={t('Community')}>
-        <a href={COMMUNITY_LINKS.github.href} target="_blank" rel="noopener noreferrer" title={t(COMMUNITY_LINKS.github.title)}>
-          <GitHubMark /> <span>{COMMUNITY_LINKS.github.label}</span>
-        </a>
-        <a className="reddit" href={COMMUNITY_LINKS.reddit.href} target="_blank" rel="noopener noreferrer" title={t(COMMUNITY_LINKS.reddit.title)}>
-          <RedditMark /> <span>{COMMUNITY_LINKS.reddit.label}</span>
-        </a>
-        <a href={COMMUNITY_LINKS.feedback.href} target="_blank" rel="noopener noreferrer" title={t(COMMUNITY_LINKS.feedback.title)} aria-label={t(COMMUNITY_LINKS.feedback.title)}>
-          <MessageSquarePlus size={16} />
-        </a>
-      </nav>
-      <SupportButton />
-      {!readOnly && (
-        <>
+      <BarTail
+        extra={
+          readOnly ? undefined : (
+            <>
+              {generate}
+              {fog}
+              {exportMap}
+            </>
+          )
+        }
+      >
+        <UnitsSwitch />
+        <LanguageSwitch />
+        <nav className="community-links" aria-label={t('Community')}>
+          <a href={COMMUNITY_LINKS.github.href} target="_blank" rel="noopener noreferrer" title={t(COMMUNITY_LINKS.github.title)}>
+            <GitHubMark /> <span>{COMMUNITY_LINKS.github.label}</span>
+          </a>
+          <a className="reddit" href={COMMUNITY_LINKS.reddit.href} target="_blank" rel="noopener noreferrer" title={t(COMMUNITY_LINKS.reddit.title)}>
+            <RedditMark /> <span>{COMMUNITY_LINKS.reddit.label}</span>
+          </a>
+          <a href={COMMUNITY_LINKS.feedback.href} target="_blank" rel="noopener noreferrer" title={t(COMMUNITY_LINKS.feedback.title)} aria-label={t(COMMUNITY_LINKS.feedback.title)}>
+            <MessageSquarePlus size={16} />
+          </a>
+        </nav>
+        <SupportButton />
+        {!readOnly && (
           <div className="tb-tools">
             <button className="icon-btn" onClick={() => set({ dialog: 'planet' })} title={t('Map settings')}>
               <Globe size={18} />
@@ -114,11 +137,9 @@ export function TopBar() {
               <Sparkles size={18} />
             </button>
           </div>
-          <button className="btn primary" onClick={() => set({ dialog: 'export' })}>
-            <Download size={16} /> {t('Export')}
-          </button>
-        </>
-      )}
+        )}
+      </BarTail>
+      {!readOnly && <div className="tb-mid">{exportMap}</div>}
     </header>
   );
 }

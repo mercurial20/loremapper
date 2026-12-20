@@ -309,6 +309,8 @@ const pan: Tool = (() => {
 
 /** As on a world's map: clicks lay a line, its lengths written along it; Enter or a double click ends it, and it stays until the next click. */
 const measure: Tool = {
+  // (a distance is measured by taps: a finger dragged moves the map)
+  holds: () => false,
   down(a) {
     useDrawn.setState((s) => {
       const had = s.measureDone ? [] : (s.measure ?? []);

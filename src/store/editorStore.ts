@@ -213,6 +213,8 @@ interface EditorState {
   /** Which raise-brush preset the terrain brush follows ('custom' once a slider is moved). */
   terrainPreset: TerrainPreset;
   /** Read-only viewer (phones and tablets): look around, no editing. */
+  /** A line is being drawn by clicks, or a distance measured: its keys (Enter, Backspace, Esc) are offered as buttons where there is no keyboard. */
+  drafting: 'line' | 'measure' | null;
   readOnly: boolean;
   /** Landmass or water body shown in the inspector (found again by its anchor after edits); `small`: an islet or a pond the map draws and none of its cells holds, with what is known of it (its id is -1); `joined`: a cell of each other land (or water) the map draws as one with it, joined by a neck that passes no cell's middle. */
   inspect: { land: boolean; id: number; anchorX: number; anchorY: number; small?: RegionInfo; joined?: [number, number][] } | null;
@@ -436,6 +438,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   welcome: false,
   newsUnseen: false,
   terrainPreset: 'plains',
+  drafting: null,
   readOnly: detectViewer(),
   inspect: null,
   geography: null,

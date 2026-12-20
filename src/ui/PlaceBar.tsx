@@ -1,4 +1,4 @@
-import { Box, Check, Footprints, Hammer, MapPin, Mountain, Orbit, Pause, Pencil, Plane, Play, RotateCcw, Shuffle, SquareDashed, Sun, Undo2, Wand2, Waves } from 'lucide-react';
+import { Box, Check, Footprints, Hammer, MapPin, Mountain, Orbit, Pause, Pencil, Plane, Play, RotateCcw, Shuffle, SlidersHorizontal, SquareDashed, Sun, Undo2, Wand2, Waves } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatFlow, formatLength, formatVolume } from '../core/units';
@@ -117,6 +117,8 @@ export function PlaceBar() {
   const setTool = useEditor((s) => s.setTool);
   // (what the user chose to generate, kept while the place and its kind are the same)
   const [chosen, setChosen] = useState<{ area: string; kind: AreaKind | undefined; what: Generated } | null>(null);
+  /** On a phone what a place is to be is behind the bar's Options button: shown when asked for. */
+  const [optsOpen, setOptsOpen] = useState(false);
   const kept = useDoc((s) => !!(id && s.doc.areas[id]?.water));
   const running = usePlaceFlow((s) => s.land !== null);
   if (!id || name === undefined) return null;
@@ -345,100 +347,106 @@ export function PlaceBar() {
   /** What is chosen, generated: its best sites are offered, and the user chooses one or a place of their own (see editor/village.ts); a town with its villages is made at once. */
   const generate = () => void (what === 'country' ? generateCountry(id) : offerSites(id, what));
   return (
-    <div className="projection-banner place-bar" role="status">
+    <div className={'projection-banner place-bar' + (optsOpen ? ' opts-open' : '')} role="status">
       <SquareDashed size={14} /> <b>{name}</b>
-      <select className="place-kind" value={kind ?? 'relief'} onChange={(e) => setPlaceKind(id, e.target.value as AreaKind)} aria-label={t('What this place is')} title={t('What this place is')}>
-        {PLACE_KINDS.map((k) => (
-          <option key={k.value} value={k.value}>
-            {t(k.label)}
-          </option>
-        ))}
-      </select>
-      <select className="place-kind" value={what} onChange={(e) => setChosen({ area: id, kind, what: e.target.value as Generated })} aria-label={t('What to generate')} title={t('Choose a permanent settlement, a mobile camp or a standalone building complex.')}>
-        {GENERATED.map((g) => (
-          <option key={g.what} value={g.what}>
-            {t(g.label)}
-          </option>
-        ))}
-      </select>
-      {city && (
-        <select className="place-kind" value={townSize} onChange={(e) => set({ townSize: e.target.value as 'town' | 'city' | 'metropolis' })} aria-label={t('How large the town is to be')} title={t('How large the town is to be: a market town of some 400 buildings, a city of about a thousand, a great city of two thousand and more. A city wants a place of 4 km and more, a great city 6 km.')}>
-          <option value="town">{t('Market town')}</option>
-          <option value="city">{t('City')}</option>
-          <option value="metropolis">{t('Great city')}</option>
+      {/* (what the place is to be: in the bar, and on a phone behind its own button, see device.css) */}
+      <button className={'btn small place-opts-toggle' + (optsOpen ? ' on' : '')} onClick={() => setOptsOpen(!optsOpen)} aria-expanded={optsOpen}>
+        <SlidersHorizontal size={13} /> {t('Options')}
+      </button>
+      <div className="place-opts">
+        <select className="place-kind" value={kind ?? 'relief'} onChange={(e) => setPlaceKind(id, e.target.value as AreaKind)} aria-label={t('What this place is')} title={t('What this place is')}>
+          {PLACE_KINDS.map((k) => (
+            <option key={k.value} value={k.value}>
+              {t(k.label)}
+            </option>
+          ))}
         </select>
-      )}
-      {city && (
-        <label className="place-toggle" title={t('With its country: fields as far as a town of its size needs, farmsteads among them, hamlets of its own and a grange of barns by a road out of it. Without: the town alone, its gardens behind its houses, the land about it left as it is.')}>
-          <input type="checkbox" checked={townFarms} onChange={(e) => set({ townFarms: e.target.checked })} /> {t('Fields and farms')}
-        </label>
-      )}
-      {city && (
-        <>
-          <select className="place-kind" aria-label={t('Street layout')} value={townForm} onChange={(e) => set({ townForm: e.target.value as typeof townForm })}>
+        <select className="place-kind" value={what} onChange={(e) => setChosen({ area: id, kind, what: e.target.value as Generated })} aria-label={t('What to generate')} title={t('Choose a permanent settlement, a mobile camp or a standalone building complex.')}>
+          {GENERATED.map((g) => (
+            <option key={g.what} value={g.what}>
+              {t(g.label)}
+            </option>
+          ))}
+        </select>
+        {city && (
+          <select className="place-kind" value={townSize} onChange={(e) => set({ townSize: e.target.value as 'town' | 'city' | 'metropolis' })} aria-label={t('How large the town is to be')} title={t('How large the town is to be: a market town of some 400 buildings, a city of about a thousand, a great city of two thousand and more. A city wants a place of 4 km and more, a great city 6 km.')}>
+            <option value="town">{t('Market town')}</option>
+            <option value="city">{t('City')}</option>
+            <option value="metropolis">{t('Great city')}</option>
+          </select>
+        )}
+        {city && (
+          <label className="place-toggle" title={t('With its country: fields as far as a town of its size needs, farmsteads among them, hamlets of its own and a grange of barns by a road out of it. Without: the town alone, its gardens behind its houses, the land about it left as it is.')}>
+            <input type="checkbox" checked={townFarms} onChange={(e) => set({ townFarms: e.target.checked })} /> {t('Fields and farms')}
+          </label>
+        )}
+        {city && (
+          <>
+            <select className="place-kind" aria-label={t('Street layout')} value={townForm} onChange={(e) => set({ townForm: e.target.value as typeof townForm })}>
+              <option value="auto">{t('Streets by terrain')}</option>
+              <option value="market">{t('Market square')}</option>
+              <option value="street">{t('Along a highway')}</option>
+              <option value="grid">{t('Street grid')}</option>
+              <option value="bridge">{t('By a bridge')}</option>
+              <option value="harbour">{t('By a harbour')}</option>
+            </select>
+            <select className="place-kind" aria-label={t('Walls')} value={walls} onChange={(e) => set({ townWalls: e.target.value as typeof walls })}>
+              <option value="auto">{t('Walls by terrain')}</option>
+              <option value="yes">{t('With walls')}</option>
+              <option value="no">{t('Without walls')}</option>
+            </select>
+            {culture === 'nomad' && <label className="place-toggle"><input type="checkbox" checked={outskirts} onChange={(e) => set({ steppeOutskirts: e.target.checked })} />{t('Seasonal camp outside town')}</label>}
+          </>
+        )}
+        {what === 'village' && (
+          <select className="place-kind" aria-label={t('Street layout')} value={villageForm} onChange={(e) => set({ villageForm: e.target.value as typeof villageForm })}>
             <option value="auto">{t('Streets by terrain')}</option>
-            <option value="market">{t('Market square')}</option>
-            <option value="street">{t('Along a highway')}</option>
-            <option value="grid">{t('Street grid')}</option>
-            <option value="bridge">{t('By a bridge')}</option>
-            <option value="harbour">{t('By a harbour')}</option>
+            <option value="street">{t('One street')}</option>
+            <option value="cluster">{t('Clustered houses')}</option>
+            <option value="green">{t('Around a green')}</option>
+            <option value="row">{t('A row of houses')}</option>
+            <option value="waterside">{t('Along the water')}</option>
+            <option value="banks">{t('On both banks')}</option>
+            <option value="hamlets">{t('Several hamlets')}</option>
+            <option value="terraces">{t('Terraces')}</option>
           </select>
-          <select className="place-kind" aria-label={t('Walls')} value={walls} onChange={(e) => set({ townWalls: e.target.value as typeof walls })}>
-            <option value="auto">{t('Walls by terrain')}</option>
-            <option value="yes">{t('With walls')}</option>
-            <option value="no">{t('Without walls')}</option>
+        )}
+        {mobile ? (
+          <>
+            <select className="place-kind" aria-label={t('Camp size')} value={townSize} onChange={(e) => set({ townSize: e.target.value as typeof townSize })}>
+              <option value="town">{t('Small camp')}</option>
+              <option value="city">{t('Medium camp')}</option>
+              <option value="metropolis">{t('Large camp')}</option>
+            </select>
+            <select className="place-kind" aria-label={t('Family spacing')} value={camp.density} onChange={(e) => set({ campOptions: { ...camp, density: e.target.value as typeof camp.density } })}>
+              <option value="loose">{t('Spacious')}</option>
+              <option value="usual">{t('Regular spacing')}</option>
+              <option value="close">{t('Close together')}</option>
+            </select>
+            <label className="place-toggle"><input type="checkbox" checked={camp.pens} onChange={(e) => set({ campOptions: { ...camp, pens: e.target.checked } })} />{t('Livestock pens')}</label>
+            <label className="place-toggle"><input type="checkbox" checked={camp.market} onChange={(e) => set({ campOptions: { ...camp, market: e.target.checked } })} />{t('Trading stalls')}</label>
+          </>
+        ) : (
+          <select className="place-kind" value={culture} onChange={(e) => set({ settleCulture: e.target.value as Culture | 'auto' })} aria-label={t('Whose it is: the people that builds it')}>
+            <option value="auto">{t('People: by its land')}</option>
+            {CULTURES.map((c) => <option key={c} value={c}>{t(CULTURE_NAMES[c])}</option>)}
           </select>
-          {culture === 'nomad' && <label className="place-toggle"><input type="checkbox" checked={outskirts} onChange={(e) => set({ steppeOutskirts: e.target.checked })} />{t('Seasonal camp outside town')}</label>}
-        </>
-      )}
-      {what === 'village' && (
-        <select className="place-kind" aria-label={t('Street layout')} value={villageForm} onChange={(e) => set({ villageForm: e.target.value as typeof villageForm })}>
-          <option value="auto">{t('Streets by terrain')}</option>
-          <option value="street">{t('One street')}</option>
-          <option value="cluster">{t('Clustered houses')}</option>
-          <option value="green">{t('Around a green')}</option>
-          <option value="row">{t('A row of houses')}</option>
-          <option value="waterside">{t('Along the water')}</option>
-          <option value="banks">{t('On both banks')}</option>
-          <option value="hamlets">{t('Several hamlets')}</option>
-          <option value="terraces">{t('Terraces')}</option>
+        )}
+        <select
+          className="place-kind"
+          value={faith}
+          onChange={(e) => set({ settleFaith: e.target.value as Faith | 'auto' })}
+          aria-label={t('The faith it keeps')}
+          title={t('The faith it keeps, and so its house of prayer and which way it lies. By its people: the faith that people mostly keeps. Or a faith of your choice, whoever builds: a church lies east and west, its altar to the east; a mosque turns its prayer hall to the holy city, the same way all over the map, and has its schools; a temple of the old gods opens to the sunrise; those who pray to the open sky raise only a cairn.')}
+        >
+          <option value="auto">{t('Faith: by its people')}</option>
+          {FAITHS.map((f) => (
+            <option key={f} value={f}>
+              {t(FAITH_NAMES[f])}
+            </option>
+          ))}
         </select>
-      )}
-      {mobile ? (
-        <>
-          <select className="place-kind" aria-label={t('Camp size')} value={townSize} onChange={(e) => set({ townSize: e.target.value as typeof townSize })}>
-            <option value="town">{t('Small camp')}</option>
-            <option value="city">{t('Medium camp')}</option>
-            <option value="metropolis">{t('Large camp')}</option>
-          </select>
-          <select className="place-kind" aria-label={t('Family spacing')} value={camp.density} onChange={(e) => set({ campOptions: { ...camp, density: e.target.value as typeof camp.density } })}>
-            <option value="loose">{t('Spacious')}</option>
-            <option value="usual">{t('Regular spacing')}</option>
-            <option value="close">{t('Close together')}</option>
-          </select>
-          <label className="place-toggle"><input type="checkbox" checked={camp.pens} onChange={(e) => set({ campOptions: { ...camp, pens: e.target.checked } })} />{t('Livestock pens')}</label>
-          <label className="place-toggle"><input type="checkbox" checked={camp.market} onChange={(e) => set({ campOptions: { ...camp, market: e.target.checked } })} />{t('Trading stalls')}</label>
-        </>
-      ) : (
-        <select className="place-kind" value={culture} onChange={(e) => set({ settleCulture: e.target.value as Culture | 'auto' })} aria-label={t('Whose it is: the people that builds it')}>
-          <option value="auto">{t('People: by its land')}</option>
-          {CULTURES.map((c) => <option key={c} value={c}>{t(CULTURE_NAMES[c])}</option>)}
-        </select>
-      )}
-      <select
-        className="place-kind"
-        value={faith}
-        onChange={(e) => set({ settleFaith: e.target.value as Faith | 'auto' })}
-        aria-label={t('The faith it keeps')}
-        title={t('The faith it keeps, and so its house of prayer and which way it lies. By its people: the faith that people mostly keeps. Or a faith of your choice, whoever builds: a church lies east and west, its altar to the east; a mosque turns its prayer hall to the holy city, the same way all over the map, and has its schools; a temple of the old gods opens to the sunrise; those who pray to the open sky raise only a cairn.')}
-      >
-        <option value="auto">{t('Faith: by its people')}</option>
-        {FAITHS.map((f) => (
-          <option key={f} value={f}>
-            {t(FAITH_NAMES[f])}
-          </option>
-        ))}
-      </select>
+      </div>
       <button className="btn small" onClick={generate} title={title}>
         <Wand2 size={13} /> {t('Generate')}
       </button>

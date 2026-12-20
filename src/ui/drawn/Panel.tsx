@@ -10,6 +10,8 @@ import { BIOME_SHELVES } from '../../model/drawn/biomes';
 import type { DrawnBiome, RoadRank } from '../../model/drawn/types';
 import { PLACE_SIDES_KM } from '../../editor/drawn/settle';
 import { DRAWN_TASK_TOOLS, useDrawn, type DrawnTool } from '../../store/drawn';
+import { LIGHT_DRAWN, offered } from '../../store/light';
+import { useDevice } from '../useDevice';
 import { riverDefault, sizeLimits, sizeNow, type HandSize } from '../../store/drawnSizes';
 import { formatLength } from '../../core/units';
 import { setSnap, useEditor } from '../../store/editorStore';
@@ -24,6 +26,7 @@ import { ART_NAMES, REALM_COLORS, useArtName, useDashes, useLooks } from './word
 import { showPlayers } from '../../editor/drawn/fog';
 import { LandsList } from './LandsList';
 import { Layers, TASK_LAYERS } from './Layers';
+import { PanelFold } from '../PanelFold';
 import { ViewMenu } from './ViewMenu';
 import { TASK_DEFS, TOOL_DEFS, UNIVERSAL, useWord } from './toolDefs';
 
@@ -34,6 +37,7 @@ export function Rail() {
   const { t } = useTranslation();
   const word = useWord();
   const { tool, task, panelOpen, setTool, setTask } = useDrawn();
+  const light = useDevice().size === 'narrow';
   return (
     <nav className="toolbar task-rail" aria-label={say('Tools')}>
       <div className="tool-group">
@@ -52,7 +56,7 @@ export function Rail() {
         })}
       </div>
       <div className="tool-group tasks">
-        {TASK_DEFS.map((d) => (
+        {offered(TASK_DEFS, TASK_DEFS.filter((d) => LIGHT_DRAWN.tasks.includes(d.id)), light).map((d) => (
           <button
             key={d.id}
             className={'task-btn' + (task === d.id ? ' active' : '') + (task === d.id && !panelOpen ? ' folded' : '')}
@@ -466,7 +470,8 @@ export function Panel() {
   const { t } = useTranslation();
   const word = useWord();
   const { task, tool, setTool } = useDrawn();
-  const tools = DRAWN_TASK_TOOLS[task];
+  const light = useDevice().size === 'narrow';
+  const tools = offered(DRAWN_TASK_TOOLS[task], LIGHT_DRAWN.tools, light);
   const def = TASK_DEFS.find((d) => d.id === task)!;
   // the settings of the tool in hand: one of this task's, or one at hand everywhere (Select and Pan have nothing to set)
   const own = (tools.includes(tool) || UNIVERSAL.includes(tool)) && tool !== 'select' && tool !== 'pan';
@@ -474,6 +479,7 @@ export function Panel() {
     <aside className="task-panel" aria-label={word(def.name)}>
       <header className="task-head">
         <h2>{word(def.name)}</h2>
+        <PanelFold onFold={() => useDrawn.getState().set({ panelOpen: false })} />
       </header>
       <div className="task-scroll">
         {task === 'world' && <WorldActions />}
@@ -491,6 +497,7 @@ export function Panel() {
             })}
           </div>
         )}
+        {light && tools.length < DRAWN_TASK_TOOLS[task].length && <p className="hint light-note">{t('Buildings and walls are made on a tablet or a computer: this screen is too small for them.')}</p>}
         {own && (
           <Part title={word(TOOL_DEFS[tool].name)}>
             <Hint>{word(TOOL_DEFS[tool].help)}</Hint>

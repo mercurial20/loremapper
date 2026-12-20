@@ -34,12 +34,12 @@
   color: #222;
 }
 /* a narrow window: the least needed goes first (see useHeaderFit) */
-.drawn .topbar:is([data-fit='1'], [data-fit='2'], [data-fit='3'], [data-fit='4'], [data-fit='5']) .dm-style label span,
-.drawn .topbar:is([data-fit='3'], [data-fit='4'], [data-fit='5']) .dm-saved,
-.drawn .topbar:is([data-fit='4'], [data-fit='5']) .dm-mode,
-.drawn .topbar:is([data-fit='4'], [data-fit='5']) .chip span,
-.drawn .topbar[data-fit='5'] .stage,
-.drawn .topbar[data-fit='5'] .btn.primary span {
+.drawn .topbar:is([data-fit='1'], [data-fit='2'], [data-fit='3'], [data-fit='4'], [data-fit='5'], [data-fit='6'], [data-fit='7']) .dm-style label span,
+.drawn .topbar:is([data-fit='3'], [data-fit='4'], [data-fit='5'], [data-fit='6'], [data-fit='7']) .dm-saved,
+.drawn .topbar:is([data-fit='4'], [data-fit='5'], [data-fit='6'], [data-fit='7']) .dm-mode,
+.drawn .topbar:is([data-fit='4'], [data-fit='5'], [data-fit='6'], [data-fit='7']) .chip span,
+.drawn .topbar:is([data-fit='5'], [data-fit='6'], [data-fit='7']) .stage,
+.drawn .topbar:is([data-fit='5'], [data-fit='6'], [data-fit='7']) .btn.primary span {
   display: none;
 }
 /* (the fog's button has no second place in a menu here, so it stays, as its signs alone if need be) */

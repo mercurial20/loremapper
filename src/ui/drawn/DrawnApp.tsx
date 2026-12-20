@@ -22,6 +22,7 @@ import { COMMUNITY_LINKS } from '../../community';
 import { CompassRose, GitHubMark, RedditMark } from '../icons';
 import { LanguageSwitch } from '../LanguageSwitch';
 import { SupportButton, SupportCard } from '../support/Support';
+import { BarTail } from '../topbar/BarTail';
 import { Popover } from '../topbar/Popover';
 import { useHeaderFit } from '../topbar/useHeaderFit';
 import { UnitsSwitch } from '../UnitsSwitch';
@@ -29,6 +30,9 @@ import { deletePicked } from './askDelete';
 import { Canvas } from './Canvas';
 import { DrawnDialogs } from './Dialogs';
 import { Inspector, useInspecting } from './Inspector';
+import { MapKeys, type DraftKeys } from '../MapKeys';
+import { DRAWN_TOUCH_KEYS } from '../touchKeys';
+import { useLightDrawn } from '../useLightEditor';
 import { PanelToggle } from '../PanelToggle';
 import { Panel, Rail } from './Panel';
 import { PlaceBar } from './PlaceBar';
@@ -53,6 +57,22 @@ function TopBar() {
   const { set, undo, redo, apply } = useDrawn.getState();
   const players = !!doc?.view.players;
   const newsUnseen = useEditor((s) => s.newsUnseen);
+  // (what the bar's middle holds is also offered from the More button, in a window too narrow for the bar: see BarTail)
+  const generate = (
+    <button className="btn" onClick={() => set({ dialog: 'generate' })} disabled={!doc} title={say('Generate the map anew')}>
+      <WandSparkles size={16} /> <span>{say('Generation')}</span>
+    </button>
+  );
+  const fog = (
+    <button className={'chip' + (players ? '' : ' on')} onClick={() => showPlayers(!players)} disabled={!doc} title={say('Show content hidden by fog (editor only)')}>
+      {players ? <EyeOff size={14} /> : <Eye size={14} />} <CloudFog size={14} /> <span>{players ? say('Player view') : say('See through fog')}</span>
+    </button>
+  );
+  const exportMap = (
+    <button className="btn primary" onClick={() => set({ dialog: 'export' })}>
+      <Download size={16} /> <span>{say('Export')}</span>
+    </button>
+  );
   return (
     <header className="topbar" ref={header}>
       <div className="brand">
@@ -79,7 +99,7 @@ function TopBar() {
           }}
         />
         <button className="btn ghost" onClick={() => set({ dialog: 'maps' })}>
-          {say('Maps')} <ChevronDown size={14} />
+          <span>{say('Maps')}</span> <ChevronDown size={14} />
         </button>
       </div>
       <div className="tb-group">
@@ -101,42 +121,48 @@ function TopBar() {
           <ViewMenu />
         </Popover>
       </div>
-      <button className="btn" onClick={() => set({ dialog: 'generate' })} disabled={!doc} title={say('Generate the map anew')}>
-        <WandSparkles size={16} /> <span>{say('Generation')}</span>
-      </button>
-      <button className={'chip' + (players ? '' : ' on')} onClick={() => showPlayers(!players)} disabled={!doc} title={say('Show content hidden by fog (editor only)')}>
-        {players ? <EyeOff size={14} /> : <Eye size={14} />} <CloudFog size={14} /> <span>{players ? say('Player view') : say('See through fog')}</span>
-      </button>
+      <div className="tb-mid">
+        {generate}
+        {fog}
+      </div>
       <div className="spacer" />
       <span className="dm-saved">{saved ? say('Saved') : say('Saving…')}</span>
-      <UnitsSwitch />
-      <LanguageSwitch />
-      <nav className="community-links" aria-label={t('Community')}>
-        <a href={COMMUNITY_LINKS.github.href} target="_blank" rel="noopener noreferrer" title={t(COMMUNITY_LINKS.github.title)}>
-          <GitHubMark /> <span>{COMMUNITY_LINKS.github.label}</span>
-        </a>
-        <a className="reddit" href={COMMUNITY_LINKS.reddit.href} target="_blank" rel="noopener noreferrer" title={t(COMMUNITY_LINKS.reddit.title)}>
-          <RedditMark /> <span>{COMMUNITY_LINKS.reddit.label}</span>
-        </a>
-        <a href={COMMUNITY_LINKS.feedback.href} target="_blank" rel="noopener noreferrer" title={t(COMMUNITY_LINKS.feedback.title)} aria-label={t(COMMUNITY_LINKS.feedback.title)}>
-          <MessageSquarePlus size={16} />
-        </a>
-      </nav>
-      <SupportButton />
-      <div className="tb-tools">
-        <button className="icon-btn" onClick={() => set({ dialog: 'settings' })} disabled={!doc} title={t('Map settings')} aria-label={t('Map settings')}>
-          <Globe size={18} />
-        </button>
-        <button className="icon-btn" onClick={() => set({ dialog: 'shortcuts' })} title={t('Keyboard shortcuts (?)')} aria-label={t('Keyboard shortcuts (?)')}>
-          <Keyboard size={18} />
-        </button>
-        <button className={'icon-btn' + (newsUnseen ? ' has-news' : '')} onClick={() => set({ dialog: 'whatsNew' })} title={newsUnseen ? t("What's new: there is news you have not seen") : t("What's new")} aria-label={t("What's new")}>
-          <Sparkles size={18} />
-        </button>
-      </div>
-      <button className="btn primary" onClick={() => set({ dialog: 'export' })}>
-        <Download size={16} /> <span>{say('Export')}</span>
-      </button>
+      <BarTail
+        extra={
+          <>
+            {generate}
+            {fog}
+            {exportMap}
+          </>
+        }
+      >
+        <UnitsSwitch />
+        <LanguageSwitch />
+        <nav className="community-links" aria-label={t('Community')}>
+          <a href={COMMUNITY_LINKS.github.href} target="_blank" rel="noopener noreferrer" title={t(COMMUNITY_LINKS.github.title)}>
+            <GitHubMark /> <span>{COMMUNITY_LINKS.github.label}</span>
+          </a>
+          <a className="reddit" href={COMMUNITY_LINKS.reddit.href} target="_blank" rel="noopener noreferrer" title={t(COMMUNITY_LINKS.reddit.title)}>
+            <RedditMark /> <span>{COMMUNITY_LINKS.reddit.label}</span>
+          </a>
+          <a href={COMMUNITY_LINKS.feedback.href} target="_blank" rel="noopener noreferrer" title={t(COMMUNITY_LINKS.feedback.title)} aria-label={t(COMMUNITY_LINKS.feedback.title)}>
+            <MessageSquarePlus size={16} />
+          </a>
+        </nav>
+        <SupportButton />
+        <div className="tb-tools">
+          <button className="icon-btn" onClick={() => set({ dialog: 'settings' })} disabled={!doc} title={t('Map settings')} aria-label={t('Map settings')}>
+            <Globe size={18} />
+          </button>
+          <button className="icon-btn" onClick={() => set({ dialog: 'shortcuts' })} title={t('Keyboard shortcuts (?)')} aria-label={t('Keyboard shortcuts (?)')}>
+            <Keyboard size={18} />
+          </button>
+          <button className={'icon-btn' + (newsUnseen ? ' has-news' : '')} onClick={() => set({ dialog: 'whatsNew' })} title={newsUnseen ? t("What's new: there is news you have not seen") : t("What's new")} aria-label={t("What's new")}>
+            <Sparkles size={18} />
+          </button>
+        </div>
+      </BarTail>
+      <div className="tb-mid">{exportMap}</div>
     </header>
   );
 }
@@ -187,6 +213,20 @@ function Notice() {
       {busy}
     </div>
   ) : null;
+}
+
+/** What the keyboard would do with the tool in hand, as buttons on the map of a touch screen. */
+function DrawnKeys() {
+  const tool = useDrawn((s) => s.tool);
+  const line = useDrawn((s) => (s.line?.length ?? 0) > 0);
+  const measuring = useDrawn((s) => (s.measure?.length ?? 0) > 0 && !s.measureDone);
+  const set = useDrawn.getState().set;
+  const draft: DraftKeys | null = line
+    ? { finish: () => toolNow().finish?.(), shorten: () => set({ line: useDrawn.getState().line?.slice(0, -1) ?? null }), cancel: () => set({ line: null, frame: null }) }
+    : measuring
+      ? { finish: () => toolNow().finish?.(), cancel: () => set({ measure: null }) }
+      : null;
+  return <MapKeys keys={DRAWN_TOUCH_KEYS[tool]} draft={draft} />;
 }
 
 const BY_KEY = Object.fromEntries(OFFERED_TOOLS.map((d) => [`Key${d.key}`, d.id])) as Record<string, DrawnTool>;
@@ -321,8 +361,9 @@ export default function DrawnApp({ id }: { id: string }) {
   const quiet = useDrawn((s) => s.packs > 0 && !s.dialog && !s.busy) && !missing;
   useKeys();
   useNews();
+  useLightDrawn();
   return (
-    <div className={'app drawn' + (inspecting && !tucked ? ' inspecting' : '')}>
+    <div className={'app drawn' + (inspecting && !tucked ? ' inspecting' : '') + (open && ready ? ' panel-open' : '')}>
       <ErrorBoundary label={say('Top bar')}>
         <TopBar />
       </ErrorBoundary>
@@ -355,6 +396,7 @@ export default function DrawnApp({ id }: { id: string }) {
             )}
           </div>
           <Notice />
+          {!planet && <DrawnKeys />}
           <SupportCard ready={quiet} />
           <ErrorBoundary label={say('Tools')}>
             <PlaceBar />

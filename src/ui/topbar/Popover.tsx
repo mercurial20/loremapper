@@ -1,7 +1,18 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 /** A button in the bar and what drops from it. */
-export function Popover({ button, children, align = 'left' }: { button: (open: boolean, toggle: () => void) => ReactNode; children: ReactNode; align?: 'left' | 'right' }) {
+/** With `closeOnPick` it closes when a button or a link in it is pressed (a field or a list in it leaves it open). */
+export function Popover({
+  button,
+  children,
+  align = 'left',
+  closeOnPick = false,
+}: {
+  button: (open: boolean, toggle: () => void) => ReactNode;
+  children: ReactNode;
+  align?: 'left' | 'right';
+  closeOnPick?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -15,7 +26,11 @@ export function Popover({ button, children, align = 'left' }: { button: (open: b
   return (
     <div className="popover-anchor" ref={ref}>
       {button(open, () => setOpen(!open))}
-      {open && <div className={'popover ' + align}>{children}</div>}
+      {open && (
+        <div className={'popover ' + align} onClick={closeOnPick ? (e) => (e.target as HTMLElement).closest('button, a') && setOpen(false) : undefined}>
+          {children}
+        </div>
+      )}
     </div>
   );
 }

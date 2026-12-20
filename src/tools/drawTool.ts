@@ -55,6 +55,14 @@ export function drawTool(s: Session, source: SourceTool) {
   /** Draft for click-to-add drawing (paths, territories). `on`: for each point of a road, the road it was put on (none: put freely). */
   let draft: { tool: ToolId; points: Vec2[]; on: (string | null)[] } | null = null;
 
+  /** Whether a line is being drawn is told to the page (it offers the line's keys as buttons where there is no keyboard). */
+  function told() {
+    const st = useEditor.getState();
+    if (st.drafting === 'measure') return;
+    const now = draft ? 'line' : null;
+    if (st.drafting !== now) st.set({ drafting: now });
+  }
+
   function down(e: PointerEvent, x: number, y: number) {
     const tool = s.tool;
     const st = useEditor.getState();
@@ -260,6 +268,7 @@ export function drawTool(s: Session, source: SourceTool) {
           on[i] = snap.id;
         }
       draft = null;
+      told();
       commitDrawing(tool, pts, on);
       s.overlay().set({ draft: null });
       editor.requestRender();
@@ -282,11 +291,13 @@ export function drawTool(s: Session, source: SourceTool) {
     pts.push(pts.length ? [nearX(editor.model!.geo, pts[0][0], p[0]), p[1]] : p);
     draft.on.push(snap ? snap.on : null);
     showDraft(pts, null);
+    told();
   }
 
   function finishDraft() {
     const dr = draft;
     draft = null;
+    told();
     s.overlay().set({ draft: null });
     editor.requestRender();
     if (!dr) return;
@@ -323,6 +334,7 @@ export function drawTool(s: Session, source: SourceTool) {
 
   function cancelDraft() {
     draft = null;
+    told();
     s.overlay().set({ draft: null });
     editor.requestRender();
   }

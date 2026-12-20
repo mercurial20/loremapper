@@ -2,7 +2,9 @@ import { ChevronDown, ChevronRight, Download, Settings2, WandSparkles } from 'lu
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SystemLayerId } from '../model/types';
+import { LIGHT_WORLD, offered } from '../store/light';
 import { TASK_TOOLS, UNIVERSAL_TOOLS, type TaskId, type ToolId } from '../store/tools';
+import { useDevice } from './useDevice';
 import { useEditor } from '../store/editorStore';
 import { CACHE_SIZES } from '../terrain/detailCache';
 import { useDrawProbes } from '../store/viewInfo';
@@ -13,6 +15,7 @@ import { LayersPanel } from './panels/layers/LayersPanel';
 import { NameGroupsPanel } from './panels/NameStyles';
 import { ToolOptions } from './panels/toolOptions/ToolOptions';
 import { TASKS, toolDef } from './toolDefs';
+import { PanelFold } from './PanelFold';
 import { ViewMenu } from './topbar/ViewMenu';
 
 /**
@@ -66,6 +69,7 @@ export function TaskRail() {
   const task = useEditor((s) => s.task);
   const open = useEditor((s) => s.taskPanelOpen);
   const setTask = useEditor((s) => s.setTask);
+  const light = useDevice().size === 'narrow';
   return (
     <nav className="toolbar task-rail" aria-label={t('Tools')}>
       <div className="tool-group">
@@ -74,7 +78,7 @@ export function TaskRail() {
         ))}
       </div>
       <div className="tool-group tasks">
-        {TASKS.map((d) => {
+        {offered(TASKS, TASKS.filter((d) => LIGHT_WORLD.tasks.includes(d.id)), light).map((d) => {
           const Icon = d.icon;
           const on = task === d.id;
           return (
@@ -181,7 +185,8 @@ export function TaskPanel() {
   const task = useEditor((s) => s.task);
   const tool = useEditor((s) => s.tool);
   const def = TASKS.find((d) => d.id === task)!;
-  const tools = TASK_TOOLS[task];
+  const light = useDevice().size === 'narrow';
+  const tools = offered(TASK_TOOLS[task], LIGHT_WORLD.tools, light);
   // the settings of the tool in hand: one of this task's, or one at hand everywhere
   const own = tools.includes(tool) || UNIVERSAL_TOOLS.includes(tool);
   const layers = TASK_LAYERS[task];
@@ -193,6 +198,7 @@ export function TaskPanel() {
     <aside className="task-panel" aria-label={t(def.name)}>
       <header className="task-head">
         <h2>{t(def.name)}</h2>
+        <PanelFold onFold={() => useEditor.getState().set({ taskPanelOpen: false })} />
       </header>
       <div className="task-scroll">
         {task === 'world' && <WorldActions />}
@@ -203,6 +209,7 @@ export function TaskPanel() {
             ))}
           </div>
         )}
+        {light && tools.length < TASK_TOOLS[task].length && <p className="hint light-note">{t('Buildings, walls and new places are made on a tablet or a computer: this screen is too small for them.')}</p>}
         {placeTool && <PlacesBack />}
         {/* (Select and Pan have nothing to set) */}
         {own && tool !== 'select' && tool !== 'pan' && (

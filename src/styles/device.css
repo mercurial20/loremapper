@@ -1,0 +1,509 @@
+/*
+ * The page on a window narrower than a computer's, and under a finger.
+ *
+ * Both pages (a world's map and a drawn one) are laid out by the same classes, so one sheet serves
+ * both. It follows what device.ts tells of the device and writes on the page's root:
+ *
+ *   html[data-compact]        the map has the whole window; the panels lie over it and fold away.
+ *                             A phone's window, and any window under 1000 px worked by a finger.
+ *                             upright: the tasks are a bar under the map, the panels sheets that rise from it
+ *                             on its side: the rail stays at the left, the panels are drawers beside it
+ *   html[data-size='narrow']  under 640 px, a phone: the tools at hand float on the map, the bar holds the tasks
+ *   html[data-touch]          how large a button is, what a hover would have shown
+ *
+ * A computer's window keeps the layout it always had, whatever its width: rail, panel and map side
+ * by side.
+ *
+ * The read-only viewer (`.app.viewer`) has its own, older rules in app.css and is left to them.
+ */
+
+/* ------------------------------------------------------------------ every window */
+
+@supports (height: 100dvh) {
+  /* (a phone's browser hides and shows its own bars: the page is as tall as what is seen) */
+  .app {
+    height: 100dvh;
+  }
+  .modal {
+    max-height: calc(100dvh - 60px);
+  }
+  .popover {
+    max-height: calc(100dvh - 90px);
+  }
+}
+
+/* the top bar's middle and far end are in the bar while there is room, and drop from one button when there is not (BarTail) */
+.tb-mid,
+.tb-tail {
+  display: contents;
+}
+.tb-more {
+  display: none;
+}
+.tb-more-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tb-more-list > .tb-more-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.tb-more-row.extra {
+  display: none;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.topbar:is([data-fit='6'], [data-fit='7']) .tb-tail {
+  display: none;
+}
+.topbar:is([data-fit='6'], [data-fit='7']) .tb-more {
+  display: block;
+}
+.topbar[data-fit='7'] .tb-mid,
+.topbar[data-fit='7'] .brand {
+  display: none;
+}
+.topbar[data-fit='7'] .tb-more-row.extra {
+  display: flex;
+}
+.topbar[data-fit='7'] .project-name {
+  flex: 1;
+  min-width: 0;
+}
+.topbar[data-fit='7'] .project-name input {
+  flex: 1;
+  min-width: 40px;
+  width: 40px;
+}
+.topbar[data-fit='7'] .project-name .btn span,
+.topbar:is([data-fit='6'], [data-fit='7']) .btn.primary span {
+  display: none;
+}
+.topbar[data-fit='7'] .project-name .btn {
+  padding: 0 6px;
+}
+.topbar[data-fit='7'] .tb-group {
+  padding-left: 6px;
+  gap: 2px;
+}
+.topbar[data-fit='7'] {
+  gap: 6px;
+}
+.topbar[data-fit='7'] .spacer {
+  flex: 0 0 0;
+}
+/* (in the list every thing has its words back, whatever the bar had hidden) */
+.app .topbar .tb-more .tb-more-list .community-links span,
+.app .topbar .tb-more .tb-more-list .btn span,
+.app .topbar .tb-more .tb-more-list .chip span,
+.app .topbar .tb-more .tb-more-list .support-btn span,
+.app .topbar .tb-more .tb-more-list .save-ind span,
+.app .topbar .tb-more .tb-more-list .dm-saved {
+  display: inline;
+}
+.app .topbar .tb-more .tb-more-list .chip {
+  display: inline-flex;
+}
+.tb-more-list .tb-tools {
+  display: flex;
+  gap: 4px;
+}
+
+/* a place's bar: what it is to be stands in the bar, and on a phone behind the bar's Options button */
+.place-opts {
+  display: contents;
+}
+.place-opts-toggle {
+  display: none;
+}
+
+/* a panel's own button to fold it away: only where the panel lies over the map */
+.panel-fold {
+  display: none;
+  margin-left: auto;
+}
+
+/* what the keyboard would do, on the screen (DraftBar, HeldKeys) */
+.map-keys {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 14px;
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+.map-keys > * {
+  pointer-events: auto;
+}
+.draft-bar,
+.held-keys {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  padding: 5px;
+  border-radius: 12px;
+  border: 1px solid var(--border-2);
+  background: rgba(17, 19, 23, 0.88);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35);
+}
+/* (the held keys stay in one row: on a narrow screen the row is scrolled) */
+.held-keys {
+  flex-wrap: nowrap;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.held-keys .chip {
+  flex: none;
+  white-space: nowrap;
+}
+.held-keys .chip.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-2);
+}
+
+/* ------------------------------------------------------------------ compact: the map has the window */
+
+html[data-compact] .app:not(.viewer) {
+  grid-template-rows: auto 1fr 0;
+  --rail: 58px;
+}
+html[data-compact] .app:not(.viewer) .statusbar {
+  display: none;
+}
+html[data-compact] .app:not(.viewer) .topbar {
+  min-height: 50px;
+  padding-top: env(safe-area-inset-top);
+  padding-left: max(12px, env(safe-area-inset-left));
+  padding-right: max(12px, env(safe-area-inset-right));
+}
+html[data-compact] .app:not(.viewer) .workspace {
+  position: relative;
+}
+html[data-compact] .app:not(.viewer) .panel-fold {
+  display: inline-grid;
+}
+/* (nothing at the map's edge makes room for a card: the card lies over the map) */
+html[data-compact] .app.inspecting .map-chrome.compass {
+  right: 18px;
+}
+html[data-compact] .app.inspecting .panel-toggle {
+  right: 10px;
+}
+html[data-compact] .app.inspecting .mini-globe {
+  right: 12px;
+}
+html[data-compact] .app.inspecting .place-bar,
+html[data-compact] .place-bar {
+  left: 8px;
+  right: 8px;
+}
+html[data-compact] .popover {
+  max-width: calc(100vw - 16px);
+}
+html[data-compact] .popover:has(.view-menu) {
+  width: min(440px, calc(100vw - 16px));
+}
+
+/* upright: the tasks under the map, the panels as sheets */
+@media (orientation: portrait) {
+  html[data-compact] .app:not(.viewer) .workspace {
+    flex-direction: column;
+  }
+  html[data-compact] .app:not(.viewer) .stage {
+    order: 1;
+  }
+  html[data-compact] .app:not(.viewer) .task-rail {
+    order: 3;
+    width: auto;
+    height: calc(var(--rail) + env(safe-area-inset-bottom));
+    flex-direction: row;
+    justify-content: safe center;
+    align-items: flex-start;
+    gap: 0;
+    padding: 4px 6px env(safe-area-inset-bottom);
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-right: 0;
+    border-top: 1px solid var(--border);
+  }
+  html[data-compact] .app:not(.viewer) .task-rail .tool-group {
+    flex-direction: row;
+    align-items: center;
+    height: calc(var(--rail) - 8px);
+    padding: 0 6px;
+    border-bottom: 0;
+    border-right: 1px solid var(--border);
+  }
+  html[data-compact] .app:not(.viewer) .task-rail .tool-group:last-child {
+    border-right: 0;
+  }
+  html[data-compact] .app:not(.viewer) .task-panel,
+  html[data-compact] .app:not(.viewer) .asset-panel {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(var(--rail) + env(safe-area-inset-bottom));
+    width: auto;
+    height: var(--sheet-h);
+    z-index: 28;
+    border-right: 0;
+    border-top: 1px solid var(--border-2);
+    border-radius: 14px 14px 0 0;
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.35);
+  }
+  html[data-compact] .app:not(.viewer) .asset-panel {
+    z-index: 29;
+  }
+  html[data-compact] .app:not(.viewer) .right-panel.inspector {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    height: var(--sheet-h);
+    z-index: 32;
+    border-left: 0;
+    border-top: 1px solid var(--border-2);
+    border-radius: 14px 14px 0 0;
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.35);
+    transform: translateY(100%);
+  }
+  html[data-compact] .app:not(.viewer) .right-panel.inspector.open {
+    transform: none;
+  }
+  /* a sheet has one height, so what stands at the map's lower edge can stand above it */
+  html[data-compact] .app:not(.viewer) {
+    --sheet-h: min(44dvh, 420px);
+    --sheet: 0px;
+  }
+  html[data-compact] .app.panel-open:not(.viewer),
+  html[data-compact] .app.inspecting:not(.viewer) {
+    --sheet: var(--sheet-h);
+  }
+  html[data-compact] .app:not(.viewer) .map-chrome.scale {
+    bottom: calc(var(--sheet) + 10px);
+  }
+  html[data-compact] .app:not(.viewer) .map-keys {
+    bottom: calc(var(--sheet) + 10px);
+  }
+  html[data-compact] .app:not(.viewer) .toast {
+    bottom: calc(var(--sheet) + 16px);
+  }
+  /* (a sheet is wide and low: the tools stand side by side) */
+  html[data-compact] .app:not(.viewer) .task-tools {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 5px;
+  }
+}
+
+/* on its side: the rail at the left, the panels as drawers beside it */
+@media (orientation: landscape) {
+  html[data-compact] .app:not(.viewer) .task-rail {
+    padding-left: env(safe-area-inset-left);
+    width: calc(62px + env(safe-area-inset-left));
+  }
+  html[data-compact] .app:not(.viewer) .task-panel,
+  html[data-compact] .app:not(.viewer) .asset-panel {
+    position: absolute;
+    left: calc(62px + env(safe-area-inset-left));
+    top: 0;
+    bottom: 0;
+    width: min(318px, 55vw);
+    z-index: 28;
+    box-shadow: 14px 0 32px rgba(0, 0, 0, 0.32);
+  }
+  html[data-compact] .app:not(.viewer) .asset-panel {
+    z-index: 29;
+  }
+  html[data-compact] .app:not(.viewer) .right-panel.inspector {
+    width: min(318px, 50vw);
+    z-index: 32;
+  }
+  /* what stands at the map's lower edge keeps clear of an open drawer */
+  html[data-compact] .app.panel-open:not(.viewer) {
+    --drawer: min(318px, 55vw);
+  }
+  html[data-compact] .app.panel-open:not(.viewer) .map-keys {
+    left: calc(var(--drawer) + 8px);
+  }
+  html[data-compact] .app.panel-open:not(.viewer) .map-chrome.scale {
+    left: calc(var(--drawer) + 14px);
+  }
+  html[data-compact] .app.inspecting:not(.viewer) .map-keys {
+    right: calc(min(318px, 50vw) + 8px);
+  }
+}
+
+/* ------------------------------------------------------------------ narrow: a phone held upright */
+
+@media (orientation: portrait) {
+  /* the tools at hand everywhere float at the map's edge; the bar is the tasks' */
+  html[data-size='narrow'] .app:not(.viewer) .task-rail .tool-group:first-child {
+    position: absolute;
+    left: 8px;
+    top: 8px;
+    z-index: 5;
+    flex-direction: column;
+    height: auto;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--border-2);
+    border-radius: 12px;
+    background: rgba(17, 19, 23, 0.86);
+    backdrop-filter: blur(6px);
+  }
+  html[data-size='narrow'] .app:not(.viewer) .task-rail {
+    padding-inline: 2px;
+    justify-content: stretch;
+  }
+  html[data-size='narrow'] .app:not(.viewer) .task-rail .tool-group.tasks {
+    flex: 1;
+    padding: 0;
+    gap: 0;
+  }
+  html[data-size='narrow'] .app:not(.viewer) .task-rail .task-btn {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+    font-size: 9.5px;
+    letter-spacing: -0.01em;
+  }
+  html[data-size='narrow'] .app:not(.viewer) .task-rail .task-btn span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  html[data-size='narrow'] .popover,
+  html[data-size='narrow'] .popover:has(.view-menu) {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    top: calc(54px + env(safe-area-inset-top));
+    width: auto;
+    max-width: none;
+  }
+  html[data-size='narrow'] .place-bar {
+    border-radius: 14px;
+    /* (clear of the tools that float at the map's left edge) */
+    left: 64px;
+    justify-content: flex-start;
+  }
+  html[data-size='narrow'] .place-opts-toggle {
+    display: inline-flex;
+  }
+  html[data-size='narrow'] .place-bar:not(.opts-open) .place-opts {
+    display: none;
+  }
+  html[data-size='narrow'] .place-bar.opts-open .place-opts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    width: 100%;
+    order: 9;
+  }
+  html[data-size='narrow'] .place-bar .place-opts > * {
+    flex: 1 1 140px;
+    min-width: 0;
+  }
+  html[data-size='narrow'] .map-chrome.compass {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------------ under a finger */
+
+html[data-touch] .btn {
+  height: 40px;
+  padding: 0 13px;
+}
+html[data-touch] .btn.small,
+html[data-touch] .btn.ghost,
+html[data-touch] .chip {
+  height: 36px;
+}
+html[data-touch] .icon-btn {
+  width: 40px;
+  height: 40px;
+}
+html[data-touch] .icon-btn.small {
+  width: 34px;
+  height: 34px;
+}
+html[data-touch] .tool-btn {
+  width: 44px;
+  height: 44px;
+}
+html[data-touch] .task-btn {
+  min-height: 46px;
+}
+html[data-touch] .task-tool {
+  height: 44px;
+  font-size: 14px;
+}
+html[data-touch] .panel-toggle {
+  width: 40px;
+  height: 40px;
+}
+html[data-touch] .task-head {
+  height: 46px;
+}
+/* (nothing hovers under a finger: a tool's tip would stay up after the tap, and its key is not there to press) */
+html[data-touch] .tool-tip,
+html[data-touch] .task-tool kbd {
+  display: none !important;
+}
+/* (a field written in is not zoomed into by the phone's browser when its letters are 16 px) */
+html[data-touch] input:not([type='range']):not([type='checkbox']):not([type='radio']),
+html[data-touch] select,
+html[data-touch] textarea {
+  font-size: 16px;
+}
+html[data-touch] input[type='range'] {
+  height: 32px;
+}
+html[data-touch] input[type='range']::-webkit-slider-thumb {
+  width: 24px;
+  height: 24px;
+  margin-top: -10px;
+}
+html[data-touch] input[type='range']::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+}
+/* (what a hover reveals is there to be touched) */
+html[data-touch] .asset-tile .tile-menu-btn {
+  opacity: 1;
+}
+html[data-touch] .ns-pin:not(.on) {
+  opacity: 0.8;
+}
+/* (the page itself is not dragged or stretched under the map) */
+html[data-touch],
+html[data-touch] body {
+  overscroll-behavior: none;
+}
+html[data-touch] .app:has(.map-keys) .toast {
+  bottom: calc(var(--sheet, 0px) + 68px);
+}
+/* (and the scale's bar stands over them) */
+html[data-touch] .app:has(.map-keys) .map-chrome.scale {
+  bottom: calc(var(--sheet, 0px) + 66px);
+}
+html[data-touch] .app {
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}

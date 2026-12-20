@@ -153,6 +153,34 @@ export function selectTool(s: Session, look: PointerLook, building: BuildingTool
     if (movable.length) s.drag = moving({ start: [x, y], base: doc, refs: movable, moved: false, key, toggle });
   }
 
+  /**
+   * Whether a press here takes hold of what is already selected: one of its handles or points,
+   * its name, the thing itself, a building or the plot picked. Under a finger only such a press
+   * is dragged by the tool; from anywhere else a finger moves the map (see fingers.ts).
+   */
+  function holds(x: number, y: number): boolean {
+    const st = useEditor.getState();
+    const ctx = s.hitCtx();
+    const doc = ctx.doc;
+    const sel = st.selection;
+    if (sel.length === 1) {
+      const ref = sel[0];
+      if (selectedNameAt(x, y)) return true;
+      if (ref.kind === 'object' && doc.objects[ref.id] && objectHandleHit(ctx, ref.id, x, y, rotateHandle(doc.objects[ref.id], ctx.zoom)) !== null) return true;
+      if (ref.kind === 'path' || ref.kind === 'territory') {
+        const item = ref.kind === 'path' ? doc.paths[ref.id] : doc.territories[ref.id];
+        if (item && hitVertex(ctx.geo, item.points, x, y, ctx.zoom) >= 0) return true;
+      }
+    }
+    if (st.buildingPick.length) {
+      const house = buildingAt(x, y, (BUILDING_PICK_PX / editor.zoom) * scaleAt(y).my);
+      if (house && st.buildingPick.some((r) => r.id === house.b.id)) return true;
+    }
+    if (st.plot && building.plotPickAt(x, y)?.p.id === st.plot.id) return true;
+    const hit = hitAbove(ctx, x, y) ?? hitAny(ctx, x, y) ?? editor.layers!.names.hit(x, y);
+    return !!hit && sel.some((r) => r.id === hit.id);
+  }
+
   /** Nothing selected or picked any more: no line, symbol or realm, no building, no plot. */
   function letGo() {
     const st = useEditor.getState();
@@ -465,7 +493,7 @@ export function selectTool(s: Session, look: PointerLook, building: BuildingTool
     updateFeature('path', p.id, { points: pts, outlet }, t('Edit path'), d.key);
   }
 
-  return { selectDown, moving, hover, dblclick };
+  return { selectDown, moving, hover, dblclick, holds };
 }
 
 export type SelectTool = ReturnType<typeof selectTool>;

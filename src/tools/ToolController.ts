@@ -3,13 +3,16 @@ import { clampRadius, fitBrushToView } from '../editor/brushSize';
 import { editor } from '../editor/Editor';
 import { addOutline, pickSite, previewSettlement } from '../editor/village';
 import { useDoc } from '../store/docStore';
+import { useHeld } from '../store/held';
 import { brushGroupOf, useEditor } from '../store/editorStore';
 import type { ToolId } from '../store/tools';
 import { useViewInfo } from '../store/viewInfo';
 import { areaTool } from './areaTool';
 import { buildingTool } from './buildingTool';
 import { brushTool, layerLocked } from './brushTool';
+import { withHeld } from './heldKeys';
 import { drawTool } from './drawTool';
+import { fingers, type Fingers } from './fingers';
 import { keyboard } from './keyboard';
 import { labelTool } from './labelTool';
 import { lakeTool } from './lakeTool';
@@ -72,6 +75,8 @@ function toolController() {
 
   let unFrame: (() => void) | null = null;
   let keyboardInstalled = false;
+  /** Fingers on the map (fingers.ts): made with the canvas they are on. */
+  let touch: Fingers | null = null;
 
   function attach(canvas: HTMLCanvasElement) {
     detach();
@@ -87,6 +92,26 @@ function toolController() {
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     unFrame = editor.renderer!.onFrame(onFrame);
     look.updateCursorStyle();
+    touch = fingers(canvas, {
+      drags,
+      press: (e) => pressed(withHeld(e)),
+      move: (e) => moved(withHeld(e)),
+      // (a finger lifted is nowhere: no line runs on to where it was, no brush stands there)
+      release(e) {
+        released(withHeld(e));
+        onLeave();
+      },
+      // (what the tool had begun is ended where it stands: a stroke keeps what it painted, and Undo takes it back)
+      giveUp: (e) => released(withHeld(e)),
+      pan(dx, dy) {
+        editor.renderer!.camera.pan(dx, dy);
+        editor.renderer!.viewChanged();
+      },
+      zoom(k, sx, sy) {
+        editor.renderer!.camera.zoomAt(sx, sy, k, false);
+        editor.renderer!.viewChanged();
+      },
+    });
   }
 
   function detach() {
@@ -103,6 +128,7 @@ function toolController() {
     unFrame?.();
     s.canvas = null;
     s.drag = null;
+    touch = null;
   }
 
   function installKeyboard() {
@@ -132,6 +158,8 @@ function toolController() {
     draw.leave();
     s.overlay().set({ hover: null });
     look.updateCursorStyle();
+    // (the keys lit on a touch screen are the tool's: another tool begins with none held)
+    useHeld.getState().clear();
   }
 
   // ------------------------------------------------------------ pointer events
@@ -155,7 +183,11 @@ function toolController() {
     // keep focus where the UI put it (e.g. a new label's text box) and avoid text selection
     e.preventDefault();
     (document.activeElement as HTMLElement | null)?.blur?.();
-    s.canvas!.setPointerCapture(e.pointerId);
+    try {
+      s.canvas!.setPointerCapture(e.pointerId);
+    } catch {
+      // (a pointer the browser has already let go of cannot be held: its moves still come while it is over the map)
+    }
     if (useEditor.getState().readOnly) {
       viewer.viewerDown(e);
       return;
@@ -164,6 +196,28 @@ function toolController() {
       projected.down(e);
       return;
     }
+    // (a finger's press is the tool's only once it is plain that it is not the first of two: see fingers.ts)
+    if (touch?.pointerDown(e)) return;
+    pressed(withHeld(e));
+  };
+
+  /**
+   * Whether a finger dragged from a press works the tool in hand, or moves the map. A distance is
+   * measured by taps; Select drags only what it already holds, or with one of its keys lit on the
+   * screen (a frame, adding to what is picked).
+   */
+  const drags = (e: PointerEvent): boolean => {
+    const tool = useEditor.getState().tool;
+    if (tool === 'measure') return false;
+    if (tool !== 'select' || useEditor.getState().sitePick) return true;
+    const held = useHeld.getState();
+    if (held.shift || held.ctrl || held.alt) return true;
+    const [x, y] = s.world(e);
+    return select.holds(x, y);
+  };
+
+  /** The main press, as a mouse makes it: the tool in hand begins what it does. */
+  const pressed = (e: PointerEvent) => {
     s.shift = e.shiftKey;
     s.alt = e.altKey;
     const [x, y] = s.world(e);
@@ -236,6 +290,11 @@ function toolController() {
       projected.projectedMove(e);
       return;
     }
+    if (touch?.pointerMove(e)) return;
+    moved(withHeld(e));
+  };
+
+  const moved = (e: PointerEvent) => {
     s.shift = e.shiftKey;
     s.alt = e.altKey;
     const r = s.canvas!.getBoundingClientRect();
@@ -262,6 +321,11 @@ function toolController() {
       projected.up(e);
       return;
     }
+    if (touch?.pointerUp(e)) return;
+    released(withHeld(e));
+  };
+
+  const released = (e: PointerEvent) => {
     const d = s.drag;
     s.drag = null;
     if (!d && s.tool === 'area' && editor.model) {
@@ -340,6 +404,8 @@ function toolController() {
     refreshCursor: look.updateCursorStyle,
     /** Re-label the measurement (e.g. after the display units changed). */
     refreshMeasure: measure.refreshMeasure,
+    /** What Enter, Backspace and Esc do to a line being drawn or a distance measured. */
+    draft: keys.draft,
   };
 }
 

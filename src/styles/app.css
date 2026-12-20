@@ -2004,21 +2004,21 @@ input[type='range']::-moz-range-thumb {
 /* the header narrows in steps when its contents don't fit (TopBar measures it, so this works
    for texts of any length): link labels, then the wordmark, then the view chips (also in View),
    then the save status text, then the Generate and View labels */
-.topbar:is([data-fit='1'], [data-fit='2'], [data-fit='3'], [data-fit='4'], [data-fit='5']) .community-links span,
-.topbar:is([data-fit='2'], [data-fit='3'], [data-fit='4'], [data-fit='5']) .brand span,
-.topbar:is([data-fit='3'], [data-fit='4'], [data-fit='5']) .chip,
-.topbar:is([data-fit='4'], [data-fit='5']) .save-ind span,
-.topbar[data-fit='5'] .tb-group .btn span {
+.topbar:is([data-fit='1'], [data-fit='2'], [data-fit='3'], [data-fit='4'], [data-fit='5'], [data-fit='6'], [data-fit='7']) .community-links span,
+.topbar:is([data-fit='2'], [data-fit='3'], [data-fit='4'], [data-fit='5'], [data-fit='6'], [data-fit='7']) .brand span,
+.topbar:is([data-fit='3'], [data-fit='4'], [data-fit='5'], [data-fit='6'], [data-fit='7']) .chip,
+.topbar:is([data-fit='4'], [data-fit='5'], [data-fit='6'], [data-fit='7']) .save-ind span,
+.topbar:is([data-fit='5'], [data-fit='6'], [data-fit='7']) .tb-group .btn span {
   display: none;
 }
-.topbar:is([data-fit='2'], [data-fit='3'], [data-fit='4'], [data-fit='5']) .project-name input {
+.topbar:is([data-fit='2'], [data-fit='3'], [data-fit='4'], [data-fit='5'], [data-fit='6'], [data-fit='7']) .project-name input {
   width: 130px;
 }
 
-.topbar[data-fit='5'] .support-btn span {
+.topbar:is([data-fit='5'], [data-fit='6'], [data-fit='7']) .support-btn span {
   display: none;
 }
-.topbar[data-fit='5'] .project-name input {
+.topbar:is([data-fit='5'], [data-fit='6'], [data-fit='7']) .project-name input {
   width: 90px;
 }
 

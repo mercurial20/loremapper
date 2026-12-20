@@ -35,6 +35,7 @@ const ROOT: Record<string, Layer> = {
   'analytics.ts': 'shared',
   'announcement.ts': 'shared',
   'community.ts': 'shared',
+  'device.ts': 'shared',
   'online.ts': 'shared',
   'version.ts': 'shared',
   'App.tsx': 'app',
@@ -42,6 +43,7 @@ const ROOT: Record<string, Layer> = {
   'env.d.ts': 'app',
   'architecture.test.ts': 'app',
   'analytics.test.ts': 'shared',
+  'device.test.ts': 'shared',
   'online.test.ts': 'shared',
 };
 

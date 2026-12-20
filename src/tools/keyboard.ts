@@ -133,11 +133,19 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
   }
 
   /** Delete takes away the draft's last point, or the selection, or the source being edited. */
+  /** The line being drawn loses its last point; false: no line is being drawn. */
+  function shorten(): boolean {
+    if (!draw.draft) return false;
+    draw.draft.points.pop();
+    draw.draft.on.pop();
+    if (!draw.draft.points.length) draw.cancelDraft();
+    else draw.showDraft(draw.draft.points, null);
+    return true;
+  }
+
   function remove(e: KeyboardEvent, st: ReturnType<typeof useEditor.getState>) {
-    if (draw.draft) {
-      draw.draft.points.pop();
-      if (!draw.draft.points.length) draw.cancelDraft();
-      else draw.showDraft(draw.draft.points, null);
+    if (shorten()) {
+      // (the line's last point went)
     } else if (st.selection.length) deleteRefs(st.selection);
     // the Building tool or Select: the plot or the buildings picked go
     else if ((st.tool === 'building' || st.tool === 'select') && st.plot) removePlot(st.plot.area, st.plot.id);
@@ -306,5 +314,8 @@ export function keyboard(s: Session, look: PointerLook, draw: DrawTool, measure:
     if (e.key === 'Shift' || e.key === 'Alt') look.updateBrushCursor();
   };
 
-  return { onKeyDown, onKeyUp };
+  /** The keys of a line being drawn or a distance measured, for the buttons that stand for them where there is no keyboard. */
+  const draft = { finish: enter, shorten, cancel: () => escape(useEditor.getState()) };
+
+  return { onKeyDown, onKeyUp, draft };
 }

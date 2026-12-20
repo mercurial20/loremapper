@@ -11,6 +11,13 @@ export function measureTool(s: Session) {
   let measure: Vec2[] = [];
   let measureDone = false;
 
+  /** Whether a distance is being measured is told to the page (it offers the keys as buttons where there is no keyboard). */
+  function told() {
+    const st = useEditor.getState();
+    const now = measure.length ? 'measure' : st.drafting === 'measure' ? null : st.drafting;
+    if (st.drafting !== now) st.set({ drafting: now });
+  }
+
   function measureClick(x: number, y: number) {
     if (measureDone) {
       measure = [];
@@ -59,6 +66,7 @@ export function measureTool(s: Session) {
     }
     s.overlay().set({ measure: pts.length ? { points: pts, arcs, labels } : null });
     editor.requestRender();
+    told();
   }
 
   function clearMeasure() {
@@ -66,6 +74,7 @@ export function measureTool(s: Session) {
     measureDone = false;
     s.overlay().set({ measure: null });
     editor.requestRender();
+    told();
   }
 
   return { measureClick, finish, hover, refreshMeasure, clearMeasure };

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
 /** The most compact header step (see the `data-fit` rules in app.css). */
-const MAX_FIT = 5;
+const MAX_FIT = 7;
 
 /**
  * Pick the roomiest header layout whose contents fit, leaving a little slack

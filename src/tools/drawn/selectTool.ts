@@ -190,6 +190,19 @@ function feel(a: At, st: Stage) {
 }
 
 export const select: Tool = {
+  // (a finger drags only what is already picked, or with one of the tool's keys lit; from anywhere else it moves the map)
+  holds(a, st) {
+    if (a.shift || a.alt || a.ctrl) return true;
+    if (gripUnder(a, st) || pointUnder(a, st) >= 0) return true;
+    const { build } = S();
+    if (build.picked.length || build.plot) {
+      const house = houseAt(a);
+      if (house && build.picked.some((r) => r.id === house.b.id)) return true;
+      if (build.plot && plotAt(a.x, a.y)?.p.id === build.plot.id) return true;
+    }
+    const p = pickAt(st, a);
+    return !!p && picksOf(S()).some((q) => q.id === p.id);
+  },
   down(a, st) {
     const { doc } = S();
     from = a;

@@ -1,3 +1,4 @@
+import { useHeld } from './held';
 import { create } from 'zustand';
 import type { Region } from '../model/drawn/regions';
 import { riverDefault, sizesFor, type HandSizes } from './drawnSizes';
@@ -345,6 +346,8 @@ export const useDrawn = create<DrawnState>()((set, get) => ({
   setHand: (p) => set((s) => ({ hand: { ...s.hand, ...p } })),
   setBuild: (p) => set((s) => ({ build: { ...s.build, ...p } })),
   setTool: (tool) => {
+    // (the keys lit on a touch screen are the tool's: another tool begins with none held)
+    useHeld.getState().clear();
     const s = get();
     if (s.before) s.cancel();
     // (a tool brings its task's panel, unless the open one has it too)

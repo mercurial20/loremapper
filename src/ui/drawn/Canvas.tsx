@@ -3,7 +3,9 @@ import { countTool } from '../../editor/drawn/counted';
 import { session } from '../../editor/drawn/session';
 import { goesRound, nearestTurn, onSheet } from '../../model/drawn/around';
 import { useDrawn, type DrawnTool } from '../../store/drawn';
+import { useHeld } from '../../store/held';
 import type { At } from '../../tools/drawn/tool';
+import { fingers } from '../../tools/fingers';
 import { resizeHand, toolNow } from '../../tools/drawn/tools';
 
 const CURSOR: Partial<Record<DrawnTool, string>> = { select: 'default', pan: 'grab' };
@@ -21,7 +23,6 @@ export function Canvas({ id, onMissing }: { id: string; onMissing: () => void })
     let space = false;
     /** East of where the pointer was told to be last. */
     let before: number | undefined;
-    const touches = new Map<number, { x: number; y: number }>();
     const at = (e: MouseEvent): At => {
       const r = el.getBoundingClientRect();
       const sx = e.clientX - r.left;
@@ -34,49 +35,45 @@ export function Canvas({ id, onMissing }: { id: string; onMissing: () => void })
         x = last === undefined ? onSheet(doc, x) : nearestTurn(doc, x, last);
         before = x;
       }
-      return { x, y, sx, sy, shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey || e.metaKey };
+      // (on a touch screen the keys are buttons on the map: see store/held.ts)
+      const held = useHeld.getState();
+      return { x, y, sx, sy, shift: e.shiftKey || held.shift, alt: e.altKey || held.alt, ctrl: e.ctrlKey || e.metaKey || held.ctrl };
     };
     const down = (e: PointerEvent) => {
       const st = session.stage;
       if (!st || !useDrawn.getState().doc) return;
       (document.activeElement as HTMLElement | null)?.blur?.();
-      el.setPointerCapture(e.pointerId);
-      if (e.pointerType === 'touch') {
-        touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-        if (touches.size > 1) {
-          // (a second finger: the map is moved and scaled, and what the first began is dropped)
-          if (drawing) useDrawn.getState().cancel();
-          drawing = false;
-          return;
-        }
+      try {
+        el.setPointerCapture(e.pointerId);
+      } catch {
+        // (a pointer the browser has already let go of cannot be held: its moves still come while it is over the map)
       }
+      // (a finger's press is the tool's only once it is plain that it is not the first of two: see tools/fingers.ts)
+      if (touch.pointerDown(e)) return;
       if (e.button === 1 || e.button === 2 || space) {
         moving = { x: e.clientX, y: e.clientY };
         el.style.cursor = 'grabbing';
         return;
       }
       if (e.button) return;
-      // (the map has the keys now, not the field of the panel that was last written in)
-      (document.activeElement as HTMLElement | null)?.blur?.();
+      pressed(e);
+    };
+    /** The main press, as a mouse makes it: the tool in hand begins what it does. */
+    const pressed = (e: PointerEvent) => {
+      const st = session.stage;
+      if (!st) return;
       drawing = true;
       countTool(useDrawn.getState().tool);
       toolNow().down?.(at(e), st);
     };
     const move = (e: PointerEvent) => {
+      if (!session.stage) return;
+      if (touch.pointerMove(e)) return;
+      moved(e);
+    };
+    const moved = (e: PointerEvent) => {
       const st = session.stage;
       if (!st) return;
-      const had = touches.get(e.pointerId);
-      if (had && touches.size > 1) {
-        const [other] = [...touches].filter(([k]) => k !== e.pointerId).map(([, v]) => v);
-        const r = el.getBoundingClientRect();
-        const d0 = Math.hypot(had.x - other.x, had.y - other.y);
-        const d1 = Math.hypot(e.clientX - other.x, e.clientY - other.y);
-        st.pan((e.clientX - had.x) / 2, (e.clientY - had.y) / 2);
-        if (d1 > 10) st.zoom(d0 / d1, (e.clientX + other.x) / 2 - r.left, (e.clientY + other.y) / 2 - r.top, false);
-        touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-        return;
-      }
-      if (had) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       const a = at(e);
       st.pointer = [a.sx, a.sy];
       st.invalidate();
@@ -92,8 +89,11 @@ export function Canvas({ id, onMissing }: { id: string; onMissing: () => void })
       } else if (e.pointerType !== 'touch') toolNow().hover?.(a, st);
     };
     const up = (e: PointerEvent) => {
+      if (touch.pointerUp(e)) return;
+      released(e);
+    };
+    const released = (e: PointerEvent) => {
       const st = session.stage;
-      touches.delete(e.pointerId);
       if (moving) {
         moving = null;
         el.style.cursor = '';
@@ -103,6 +103,23 @@ export function Canvas({ id, onMissing }: { id: string; onMissing: () => void })
       drawing = false;
       toolNow().up?.(at(e), st);
     };
+    const touch = fingers(el, {
+      drags: (e) => (session.stage ? (toolNow().holds?.(at(e), session.stage) ?? true) : true),
+      press: pressed,
+      move: moved,
+      // (a finger lifted is nowhere: no line runs on to where it was, no brush stands there)
+      release(e) {
+        released(e);
+        leave();
+      },
+      // (a second finger: the map is moved and scaled, and what the first began is dropped)
+      giveUp() {
+        if (drawing) useDrawn.getState().cancel();
+        drawing = false;
+      },
+      pan: (dx, dy) => session.stage?.pan(dx, dy),
+      zoom: (k, sx, sy) => session.stage?.zoom(1 / k, sx, sy, false),
+    });
     const leave = () => {
       if (!session.stage) return;
       session.stage.pointer = null;

@@ -17,6 +17,8 @@ export interface At {
 
 export interface Tool {
   down?(a: At, st: Stage): void;
+  /** Under a finger: whether a drag from this press works the tool (absent: it does); false: it moves the map, and only a tap there is the tool's (see tools/fingers.ts). */
+  holds?(a: At, st: Stage): boolean;
   /** The pointer moves while it is down. */
   drag?(a: At, st: Stage): void;
   up?(a: At, st: Stage): void;
