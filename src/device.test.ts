@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compactOf, NARROW_BELOW, sizeOf, WIDE_FROM } from './device';
+import { compactOf, NARROW_BELOW, sizeOf, wantsHomeScreen, WIDE_FROM } from './device';
 
 describe('the device', () => {
   it('tells a window by its width: a phone, an open folding phone or an upright tablet, a tablet on its side', () => {
@@ -20,5 +20,18 @@ describe('the device', () => {
     expect(compactOf(false, 'medium')).toBe(false);
     expect(compactOf(false, 'wide')).toBe(false);
     expect(compactOf(false, 'narrow')).toBe(true);
+  });
+
+  it('advises the Home Screen on an iPhone or iPad whose page was not opened from it', () => {
+    const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1';
+    const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15';
+    expect(wantsHomeScreen({ userAgent: iphone }, false)).toBe(true);
+    // (an iPad says it is a Mac, and has a touch screen)
+    expect(wantsHomeScreen({ userAgent: mac, platform: 'MacIntel', maxTouchPoints: 5 }, false)).toBe(true);
+    expect(wantsHomeScreen({ userAgent: mac, platform: 'MacIntel', maxTouchPoints: 0 }, false)).toBe(false);
+    // (opened from the Home Screen: nothing to advise)
+    expect(wantsHomeScreen({ userAgent: iphone, standalone: true }, false)).toBe(false);
+    expect(wantsHomeScreen({ userAgent: iphone }, true)).toBe(false);
+    expect(wantsHomeScreen({ userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36' }, false)).toBe(false);
   });
 });

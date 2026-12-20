@@ -26,6 +26,7 @@ import { SupportCard } from './ui/support/Support';
 import { Toast } from './ui/Toast';
 import { WORLD_TOUCH_KEYS } from './ui/touchKeys';
 import { useLightWorld } from './ui/useLightEditor';
+import { useTouchVisit } from './ui/touchVisit';
 import { tools } from './tools/ToolController';
 import { ViewerNotice } from './ui/ViewerNotice';
 import { Welcome } from './ui/Welcome';
@@ -57,6 +58,7 @@ export default function App() {
   const style = useDoc((s) => s.doc.view.style);
   const preset = STYLE_PRESETS[style] ?? STYLE_PRESETS.parchment;
   useLightWorld();
+  useTouchVisit();
   return (
     <div className={'app' + (readOnly ? ' viewer' : '') + (panelHidden ? ' panel-hidden' : '') + (inspecting ? ' inspecting' : '') + (projected ? ' projected' : '') + (place3D ? ' place-3d' : '') + ((taskPanelOpen || assetPanelOpen) && !readOnly ? ' panel-open' : '')}>
       <ErrorBoundary label={t('Top bar')}>

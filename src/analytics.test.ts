@@ -100,6 +100,9 @@ describe('event properties', () => {
     expect(cleanProps('building_edit', { action: 'fence', fence: fenceOfKind('fence-hedge'), id: 'bld-1' })).toEqual({ action: 'fence', fence: 'hedge' });
     expect(cleanProps('river_drawn', { follow: 'on', carve: 'off', into: 'river', name: 'Arn' })).toEqual({ follow: 'on', carve: 'off', into: 'river' });
     expect(cleanProps('select_built', { what: 'plot', id: 'h-3' })).toEqual({ what: 'plot' });
+    // (a device worked by a finger: how wide its window is, never which device nor its exact size)
+    expect(cleanProps('touch', { action: 'open', size: 'medium', installed: 'no', width: 884, agent: 'Mozilla/5.0' })).toEqual({ action: 'open', size: 'medium', installed: 'no' });
+    expect(cleanProps('touch', { action: 'stick' })).toEqual({ action: 'stick' });
     // (a place seen in 3D: opened, left, what the visit was; never which place, nor where the camera went)
     expect(cleanProps('place_3d', { action: 'open', built: 'over_500', id: 'area-1', name: 'Yrarmoor' })).toEqual({ action: 'open', built: 'over_500' });
     expect(cleanProps('place_3d', { action: 'close', stay: '1_5m', fps: 'over_50', cameras: 'orbit_fly', far: 'near', did: 'built', seconds: 184, x: 12 })).toEqual({ action: 'close', stay: '1_5m', fps: 'over_50', cameras: 'orbit_fly', far: 'near', did: 'built' });

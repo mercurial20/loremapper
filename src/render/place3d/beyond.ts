@@ -6,6 +6,7 @@ import type { FacadeAtlas } from './facadeAtlas';
 import { buildRoadsAndPlots3D } from './roadsAndPlots3d';
 import { clearings } from './vegetation3d';
 import type { BeyondUnit, Place3DData } from './sceneData';
+import { LITTLE_MEMORY } from '../../device';
 
 /*
  * What stands beyond the place: the world's other places, with their buildings, walls and plots,
@@ -24,7 +25,7 @@ import type { BeyondUnit, Place3DData } from './sceneData';
 /** How near the camera comes to a unit's edge before it is built, metres. */
 export const BEYOND_NEAR_M = 14_000;
 /** How much of built units is kept, bytes of vertices and indices; past it the farthest are let go. */
-export const BEYOND_ROOM = 160 * 1024 * 1024;
+export const BEYOND_ROOM = (LITTLE_MEMORY ? 64 : 160) * 1024 * 1024;
 /** How far apart a road's points are laid beyond the place, metres: the world's ground is smooth there. */
 const ROAD_STEP_M = 18;
 

@@ -1,3 +1,5 @@
+import { LITTLE_MEMORY } from '../device';
+
 export interface HistoryEntry {
   label: string;
   undo(): void;
@@ -16,7 +18,8 @@ export interface HistoryEntry {
 type Listener = (action: 'push' | 'undo' | 'redo' | 'clear') => void;
 
 const MAX_ENTRIES = 120;
-const MAX_COST = 400 * 1024 * 1024;
+/** What the undo steps may take together, bytes; on a phone or a tablet less (see device.ts). */
+const MAX_COST = (LITTLE_MEMORY ? 120 : 400) * 1024 * 1024;
 const MERGE_WINDOW_MS = 1200;
 
 /** Linear undo/redo stack shared by raster and vector edits. */

@@ -99,6 +99,12 @@ const SCHEMA = {
     far: ['place', 'near', 'far', 'world'],
     did: ['looked', 'built', 'road', 'both'],
   },
+  // (the app on a device worked by a finger. `open`: opened there, and how wide its window is (a phone, an open folding
+  // phone or an upright tablet, a tablet on its side) and whether from the Home Screen. `resized`: the window became of
+  // another width while open (a fold opened or closed, a tablet turned), and of which. Then, once a visit each, what
+  // was used of what stands for a mouse and a keyboard: the map moved or scaled by two fingers, a key lit on the screen,
+  // a line ended or shortened by its button, the stick of the 3D view)
+  touch: { action: ['open', 'resized', 'two_fingers', 'held_key', 'line_button', 'stick'], size: ['narrow', 'medium', 'wide'], installed: ['yes', 'no'] },
   // (what stands in a place picked with Select, as a road is: a building, a plot, buildings in a frame; once a visit for each)
   select_built: { what: ['building', 'plot', 'frame'] },
   // (a road drawn: which of its ends were put on another road, whether it took the kind of the road it was begun on, whether it was laid straight from click to click, and where: on the map or in a place's 3D view)
@@ -149,7 +155,7 @@ export type EventProps<E extends ProductEvent> = { [K in keyof Schema[E]]?: Sche
 /** Counted at most once per page load (whatever their properties). */
 const ONCE: ReadonlySet<ProductEvent> = new Set<ProductEvent>(['project_reopened', 'first_edit']);
 /** Counted at most once per page load for each value (which tools, styles, projections, lists were used in a visit). */
-const ONCE_PER_VALUE: ReadonlySet<ProductEvent> = new Set<ProductEvent>(['tool_used', 'style_changed', 'projection_viewed', 'set_aside', 'select_built']);
+const ONCE_PER_VALUE: ReadonlySet<ProductEvent> = new Set<ProductEvent>(['tool_used', 'style_changed', 'projection_viewed', 'set_aside', 'select_built', 'touch']);
 /** Technical fields PostHog needs to accept an anonymous event. */
 const KEEP = ['token', 'distinct_id', '$lib', '$lib_version', '$process_person_profile'] as const;
 

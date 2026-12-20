@@ -2,6 +2,7 @@ import { Copy, FolderOpen, Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import '../../styles/drawn.css';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { wantsHomeScreen } from '../../device';
 import { copyMap, deleteMap, keepOpened, listMaps, openedMap, openFile, openMap, renameMap, type MapEntry, type MapKind } from '../../editor/maps';
 import { formatNumber, getLocale } from '../../i18n';
 import { useSay } from '../../i18n/drawn';
@@ -30,6 +31,8 @@ export function MapsList({ onNew, onClose, onError }: { onNew?: () => void; onCl
   const say = useSay();
   const [maps, setMaps] = useState<MapEntry[]>([]);
   const [storage, setStorage] = useState<{ usage: number; quota: number } | null>(null);
+  // (an iPhone's or iPad's browser forgets a site not visited for a week: said where the maps are listed)
+  const [homeScreen] = useState(() => wantsHomeScreen(navigator, matchMedia('(display-mode: standalone)').matches));
   const [only, setOnly] = useState<MapKind | 'all'>('all');
   const [working, setWorking] = useState(false);
   const readOnly = !onNew;
@@ -93,6 +96,7 @@ export function MapsList({ onNew, onClose, onError }: { onNew?: () => void; onCl
           </small>
         )}
       </div>
+      {homeScreen && <p className="hint home-screen-note">{t('On an iPhone or iPad, add Loremapper to the Home Screen (Share, then Add to Home Screen). Safari may delete the maps of a site not opened for a week; the maps of a Home Screen app are kept.')}</p>}
       {both && (
         <Segmented<MapKind | 'all'>
           value={only}

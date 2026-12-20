@@ -111,6 +111,7 @@ function toolController() {
         editor.renderer!.camera.zoomAt(sx, sy, k, false);
         editor.renderer!.viewChanged();
       },
+      two: () => track('touch', { action: 'two_fingers' }),
     });
   }
 

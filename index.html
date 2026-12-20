@@ -2,7 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- (viewport-fit: the page reaches under a phone's notch and home bar, and keeps its bars clear of them itself, see styles/device.css) -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Loremapper — Free Fantasy Map Maker &amp; Worldbuilding Map Editor</title>
     <meta
       name="description"
@@ -14,6 +15,11 @@
     <meta name="google-site-verification" content="p4k5g-oh4DCXa36kwV2D18UjJymPgPOIwkvmFPd426U" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- Added to a phone's or a tablet's Home Screen, it opens as an app of its own (no service worker: it needs the network to open) -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Loremapper" />
 
     <!-- Link previews (Open Graph: Reddit, Discord, Facebook, Threads…; Twitter/X cards) -->
     <meta property="og:type" content="website" />

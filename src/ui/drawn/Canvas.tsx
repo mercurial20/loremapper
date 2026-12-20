@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { track } from '../../analytics';
 import { countTool } from '../../editor/drawn/counted';
 import { session } from '../../editor/drawn/session';
 import { goesRound, nearestTurn, onSheet } from '../../model/drawn/around';
@@ -119,6 +120,7 @@ export function Canvas({ id, onMissing }: { id: string; onMissing: () => void })
       },
       pan: (dx, dy) => session.stage?.pan(dx, dy),
       zoom: (k, sx, sy) => session.stage?.zoom(1 / k, sx, sy, false),
+      two: () => track('touch', { action: 'two_fingers' }),
     });
     const leave = () => {
       if (!session.stage) return;

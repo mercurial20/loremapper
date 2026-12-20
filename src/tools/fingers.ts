@@ -35,6 +35,8 @@ export interface FingerTarget {
   pan(dx: number, dy: number): void;
   /** The map scaled by `k` (over 1: nearer) about a point of the canvas. */
   zoom(k: number, sx: number, sy: number): void;
+  /** Two fingers are on the map (told as the second lands). */
+  two?(): void;
 }
 
 /** How long a finger's press waits for a second finger, ms. */
@@ -101,6 +103,7 @@ export function fingers(canvas: HTMLElement, to: FingerTarget) {
     } else if (mode === 'tool') to.giveUp(e);
     mode = 'view';
     was = span();
+    to.two?.();
     return true;
   }
 

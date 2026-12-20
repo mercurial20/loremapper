@@ -1,3 +1,4 @@
+import { outOfRoom } from '../persistence/db';
 import { putProjectRecord, saveDirtyTiles } from '../persistence/projects';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
@@ -54,7 +55,7 @@ export class Autosave {
       } catch (e) {
         console.error(e);
         useEditor.getState().set({ saveStatus: 'error' });
-        useEditor.getState().notify(t('Saving failed: {error}', { error: e instanceof Error ? e.message : String(e) }), 'error');
+        useEditor.getState().notify(outOfRoom(e) ? t('The browser has no room left to save this map. Export it to a file now, then delete maps you no longer need.') : t('Saving failed: {error}', { error: e instanceof Error ? e.message : String(e) }), 'error');
       } finally {
         this.saving = null;
       }

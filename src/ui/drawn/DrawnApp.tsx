@@ -33,6 +33,7 @@ import { Inspector, useInspecting } from './Inspector';
 import { MapKeys, type DraftKeys } from '../MapKeys';
 import { DRAWN_TOUCH_KEYS } from '../touchKeys';
 import { useLightDrawn } from '../useLightEditor';
+import { useTouchVisit } from '../touchVisit';
 import { PanelToggle } from '../PanelToggle';
 import { Panel, Rail } from './Panel';
 import { PlaceBar } from './PlaceBar';
@@ -362,6 +363,7 @@ export default function DrawnApp({ id }: { id: string }) {
   useKeys();
   useNews();
   useLightDrawn();
+  useTouchVisit();
   return (
     <div className={'app drawn' + (inspecting && !tucked ? ' inspecting' : '') + (open && ready ? ' panel-open' : '')}>
       <ErrorBoundary label={say('Top bar')}>

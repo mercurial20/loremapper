@@ -1,6 +1,7 @@
 import { track } from '../../analytics';
+import { t } from '../../i18n';
 import { say } from '../../i18n/drawn';
-import { getSetting, setSetting } from '../../persistence/db';
+import { getSetting, outOfRoom, setSetting } from '../../persistence/db';
 import { deleteDrawn, loadDrawn, noLongerFresh, putDrawnAsset, saveDrawn, type DrawnAsset } from '../../persistence/drawnMaps';
 import type { Box, DrawnDoc, Underlay } from '../../model/drawn/types';
 import { aroundDoc } from '../../model/drawn/around';
@@ -144,7 +145,7 @@ class DrawnSession {
       if (useDrawn.getState().doc === doc) useDrawn.setState({ saved: true });
     } catch (e) {
       console.error(e);
-      useDrawn.getState().notify(say('Saving failed: {error}', { error: e instanceof Error ? e.message : String(e) }), 'error');
+      useDrawn.getState().notify(outOfRoom(e) ? t('The browser has no room left to save this map. Export it to a file now, then delete maps you no longer need.') : say('Saving failed: {error}', { error: e instanceof Error ? e.message : String(e) }), 'error');
     }
   }
 

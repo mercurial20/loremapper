@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { track } from '../analytics';
 
 /*
  * The stick of a place's 3D view: what the keys W A S D do, for a thumb.
@@ -60,6 +61,7 @@ export function Stick3D({ setKey, fly }: { setKey(code: string, down: boolean): 
   const down = (e: ReactPointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     capture(e);
+    track('touch', { action: 'stick' });
     const r = e.currentTarget.getBoundingClientRect();
     from.current = { id: e.pointerId, x: r.left + r.width / 2, y: r.top + r.height / 2 };
     lean(e.clientX - from.current.x, e.clientY - from.current.y);

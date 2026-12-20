@@ -153,6 +153,13 @@ export async function setSetting(key: string, value: unknown) {
   await (await db()).put('settings', { key, value });
 }
 
+/**
+ * Whether a save failed because the browser has no room left for the site. A phone gives a site
+ * far less room than a computer does, so there it is worth telling apart from any other failure:
+ * the user can do something about it.
+ */
+export const outOfRoom = (e: unknown): boolean => e instanceof DOMException && e.name === 'QuotaExceededError';
+
 /** Ask the browser not to evict our data under storage pressure. */
 export async function requestPersistentStorage() {
   try {

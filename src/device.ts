@@ -85,6 +85,26 @@ if (typeof window !== 'undefined' && typeof matchMedia === 'function') {
   matchMedia('(hover: none) and (pointer: coarse)').addEventListener?.('change', check);
 }
 
+/**
+ * Whether the device is taken to have little memory: one worked by a finger when the page opened,
+ * a phone or a tablet. There the system closes a page that takes too much, without a word, and
+ * well before a computer would feel it; so what is only kept to save time (undo steps, drawn
+ * tiles, far land in a 3D view) is kept in less. Told once: a budget does not change under a map
+ * that is open.
+ */
+export const LITTLE_MEMORY: boolean = now.touch;
+
+/**
+ * Whether this is an iPhone's or iPad's browser with the page not opened from the Home Screen.
+ * Safari deletes what a site has kept when it is not visited for seven days; a page added to the
+ * Home Screen is kept as an app's is. The maps live in the browser, so there it is worth saying.
+ */
+export function wantsHomeScreen(nav: { userAgent: string; platform?: string; maxTouchPoints?: number; standalone?: boolean }, standaloneDisplay: boolean): boolean {
+  // (an iPad says it is a Mac, and is told from one by its touch screen)
+  const apple = /iPad|iPhone|iPod/.test(nav.userAgent) || (nav.platform === 'MacIntel' && (nav.maxTouchPoints ?? 0) > 1);
+  return apple && !nav.standalone && !standaloneDisplay;
+}
+
 /** The device as it is now. The same object until something about it changes. */
 export const device = (): Device => now;
 

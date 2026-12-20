@@ -1,5 +1,6 @@
 import { Check, Delete, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { track } from '../analytics';
 import { useHeld } from '../store/held';
 import type { TouchKey } from './touchKeys';
 import { useDevice } from './useDevice';
@@ -26,7 +27,7 @@ function HeldKeys({ keys }: { keys: TouchKey[] }) {
   return (
     <div className="held-keys" role="group">
       {keys.map((k) => (
-        <button key={k.key} className={'chip' + (held[k.key] ? ' on' : '')} aria-pressed={held[k.key]} onClick={() => held.toggle(k.key)}>
+        <button key={k.key} className={'chip' + (held[k.key] ? ' on' : '')} aria-pressed={held[k.key]} onClick={() => (held.toggle(k.key), track('touch', { action: 'held_key' }))}>
           {t(k.name)}
         </button>
       ))}
@@ -37,7 +38,7 @@ function HeldKeys({ keys }: { keys: TouchKey[] }) {
 function DraftBar({ draft }: { draft: DraftKeys }) {
   const { t } = useTranslation();
   return (
-    <div className="draft-bar" role="group">
+    <div className="draft-bar" role="group" onClick={() => track('touch', { action: 'line_button' })}>
       {draft.finish && (
         <button className="btn primary" onClick={draft.finish}>
           <Check size={16} /> {t('Done')}

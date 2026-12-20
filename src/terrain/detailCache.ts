@@ -1,3 +1,5 @@
+import { LITTLE_MEMORY } from '../device';
+
 /** Shared by regenerable height tiles and off-screen textures. A stroke, history
  * and the textures currently on screen must never be reclaimed by the cache. */
 export class DetailCache {
@@ -35,7 +37,8 @@ export class DetailCache {
 }
 
 export const CACHE_SIZES = [128, 256, 512, 1024] as const;
-export const DEFAULT_CACHE = 256;
+/** (the least of the sizes on a phone or a tablet: see device.ts) */
+export const DEFAULT_CACHE = LITTLE_MEMORY ? 128 : 256;
 export const detailCache = new DetailCache(DEFAULT_CACHE * 1024 ** 2);
 
 /** Values are private to one grid. Keep the per-grid ordering as well as the
