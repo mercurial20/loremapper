@@ -69,18 +69,27 @@ export function PlaceView3D() {
     rendererRef.current?.setMode(mode);
   }, [mode]);
 
-  // (counted: the view opened, each camera chosen after the first, building begun)
-  const counted = useRef<string | null>(null);
+  // (counted, see place_3d in analytics.ts: the view opened and left, and of the visit what the leaving tells; each
+  // camera, time of day and height of the land chosen after the first; building begun, the Road tool taken up)
+  const visit = useRef({ opened: false, closed: false, leaving: 0, at: 0, cameras: new Set<string>(), built: false, road: false, frames: [] as number[], farthestM: 0 });
+  const counted = useRef<{ mode: string; sun: string; relief: number } | null>(null);
   useEffect(() => {
-    if (counted.current === null) track('place_3d', { action: 'open' });
-    else if (counted.current !== mode) track('place_3d', { action: 'camera', camera: mode });
-    counted.current = mode;
-  }, [mode]);
+    const was = counted.current;
+    if (was && was.mode !== mode) track('place_3d', { action: 'camera', camera: mode });
+    if (was && was.sun !== sun) track('place_3d', { action: 'sun', sun });
+    if (was && was.relief !== relief) track('place_3d', { action: 'relief', relief: String(relief) as '1' | '1.5' | '2' | '3' });
+    counted.current = { mode, sun, relief };
+    visit.current.cameras.add(mode);
+  }, [mode, sun, relief]);
   useEffect(() => {
-    if (building3D) track('place_3d', { action: 'build' });
+    if (!building3D) return;
+    track('place_3d', { action: 'build' });
+    visit.current.built = true;
   }, [building3D]);
   useEffect(() => {
-    if (road3D) track('place_3d', { action: 'road' });
+    if (!road3D) return;
+    track('place_3d', { action: 'road' });
+    visit.current.road = true;
   }, [road3D]);
 
   useEffect(() => {
@@ -93,6 +102,7 @@ export function PlaceView3D() {
 
   useEffect(() => {
     if (resetRev <= 0) return;
+    track('place_3d', { action: 'reset' });
     rendererRef.current?.camera.reset(false);
     // (the frame of the whole place is the orbit's: the bar is told so)
     if (useEditor.getState().place3DMode !== 'orbit') useEditor.getState().set({ place3DMode: 'orbit' });
@@ -103,6 +113,7 @@ export function PlaceView3D() {
     if (!areaId) return;
     let cancelled = false;
     const key = `${areaId}:${styleId}`;
+    const tally = visit.current;
 
     const syncSubMode = () => {
       const ctrl = buildRef.current;
@@ -161,6 +172,7 @@ export function PlaceView3D() {
       const area = doc.areas[areaId];
       if (!world || !area) {
         if (!cancelled) setViewState({ key, error: t('Could not open 3D view for this place.'), stats: null });
+        track('place_3d', { action: 'failed', why: 'other' });
         return;
       }
 
@@ -168,6 +180,7 @@ export function PlaceView3D() {
       if (cancelled) return;
       if (!land || !canvasRef.current || !hostRef.current) {
         setViewState({ key, error: t('Could not load this place’s terrain for 3D view.'), stats: null });
+        track('place_3d', { action: 'failed', why: 'ground' });
         return;
       }
 
@@ -234,9 +247,17 @@ export function PlaceView3D() {
         roadRef.current = createPlace3DRoad(() => rendererRef.current);
         syncPickedHighlight();
         setViewState({ key, error: null, stats: { ...renderer.stats } });
+        if (!visit.current.opened) {
+          visit.current.opened = true;
+          visit.current.at = performance.now();
+          const n = scene.buildings.length;
+          track('place_3d', { action: 'open', built: n === 0 ? 'none' : n < 50 ? 'under_50' : n <= 500 ? '50_500' : 'over_500' });
+        }
       } catch (e) {
         console.error('PlaceView3D init failed', e);
         if (!cancelled) setViewState({ key, error: e instanceof Error ? e.message : String(e), stats: null });
+        // (the browser's 3D graphics refused: no WebGL2, or a shader it would not take)
+        track('place_3d', { action: 'failed', why: /webgl|shader/i.test(String(e)) ? 'graphics' : 'other' });
       }
     };
 
@@ -418,11 +439,48 @@ export function PlaceView3D() {
       buildRef.current = null;
       roadRef.current?.cancel();
       roadRef.current = null;
+      // (what this renderer saw of the visit is kept for the leaving: the view may be built again, for another style)
+      const seen = rendererRef.current?.visit();
+      if (seen) {
+        if (seen.fps !== null) tally.frames.push(seen.fps);
+        tally.farthestM = Math.max(tally.farthestM, seen.farthestM);
+      }
       rendererRef.current?.destroy();
       rendererRef.current = null;
       useEditor.getState().set({ cursor: null });
     };
   }, [areaId, styleId, t]);
+
+  // The view left (after the renderer above is taken down, which hands over what it saw), or the page closed with the
+  // view open: the visit is told, once. Told a moment after the view is taken down, and not at all if it is set up
+  // again at once: in development React takes every view down and sets it up again as soon as it is shown.
+  useEffect(() => {
+    const v = visit.current;
+    window.clearTimeout(v.leaving);
+    const leave = () => {
+      if (!v.opened || v.closed) return;
+      v.closed = true;
+      const live = rendererRef.current?.visit();
+      const fpsAll = live && live.fps !== null ? [...v.frames, live.fps] : v.frames;
+      const fps = fpsAll.length ? Math.min(...fpsAll) : null;
+      const farM = Math.max(v.farthestM, live?.farthestM ?? 0);
+      const s = (performance.now() - v.at) / 1000;
+      const cams = (['orbit', 'walk', 'fly'] as const).filter((c) => v.cameras.has(c));
+      track('place_3d', {
+        action: 'close',
+        stay: s < 10 ? 'under_10s' : s < 60 ? '10_60s' : s < 300 ? '1_5m' : s < 900 ? '5_15m' : 'over_15m',
+        fps: fps === null ? 'unknown' : fps < 15 ? 'under_15' : fps < 30 ? '15_30' : fps < 50 ? '30_50' : 'over_50',
+        cameras: cams.length === 3 ? 'all' : (cams.join('_') as 'orbit' | 'walk' | 'fly' | 'orbit_walk' | 'orbit_fly' | 'walk_fly'),
+        far: farM <= 0 ? 'place' : farM < 5000 ? 'near' : farM < 50000 ? 'far' : 'world',
+        did: v.built && v.road ? 'both' : v.built ? 'built' : v.road ? 'road' : 'looked',
+      });
+    };
+    window.addEventListener('pagehide', leave);
+    return () => {
+      window.removeEventListener('pagehide', leave);
+      v.leaving = window.setTimeout(leave, 0);
+    };
+  }, []);
 
   // Pointer, click-vs-drag, wheel & multi-touch navigation isolated cleanly on the 3D canvas.
   const pointers = useRef(new Map<number, { x: number; y: number; button: number }>());

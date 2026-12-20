@@ -79,8 +79,26 @@ const SCHEMA = {
   settlement_changed: { action: ['remove', 'rebuild'] },
   // (a town drawn by hand with the Building tool: a wall laid from corner to corner (once a wall), a tower or a gatehouse set into a wall, a row drawn out along a stretch of a road, several buildings picked with a frame, moved, taken away, or made again beside themselves; a plot laid by hand)
   building_edit: { action: ['wall', 'joint', 'row', 'frame', 'group_move', 'group_remove', 'duplicate', 'kind_search', 'kind_recent', 'plot', 'fence', 'gate'], fence: ['rail', 'wattle', 'picket', 'palisade', 'stone', 'hedge', 'iron'] },
-  // (a place seen in 3D: the view opened, building begun in it, the Road tool taken up in it, a camera chosen: round the place, on foot in it, or a flight over the world)
-  place_3d: { action: ['open', 'build', 'road', 'camera'], camera: ['orbit', 'walk', 'fly'] },
+  // (a place seen in 3D. `open`: the view opened, and how much is built in the place. `failed`: it could not be opened,
+  // and for want of what: the browser's 3D graphics, the place's ground, or something else. `camera`: a camera chosen:
+  // round the place, on foot in it, or a flight over the world. `sun`, `relief`: the time of day and how tall the land
+  // is drawn, chosen. `reset`: the whole place brought back into view. `build`, `road`: building begun in the view,
+  // the Road tool taken up in it. `close`: the view left, and of that visit: how long it was, how smoothly the view
+  // was drawn (frames a second), which cameras were used, how far from the place a flight went (not out of it, within
+  // 5 km, within 50 km, farther), and whether anything was built or a road laid in it)
+  place_3d: {
+    action: ['open', 'failed', 'close', 'camera', 'sun', 'relief', 'reset', 'build', 'road'],
+    camera: ['orbit', 'walk', 'fly'],
+    built: ['none', 'under_50', '50_500', 'over_500'],
+    why: ['graphics', 'ground', 'other'],
+    sun: ['morning', 'day', 'golden', 'dusk'],
+    relief: ['1', '1.5', '2', '3'],
+    stay: ['under_10s', '10_60s', '1_5m', '5_15m', 'over_15m'],
+    fps: ['under_15', '15_30', '30_50', 'over_50', 'unknown'],
+    cameras: ['orbit', 'walk', 'fly', 'orbit_walk', 'orbit_fly', 'walk_fly', 'all'],
+    far: ['place', 'near', 'far', 'world'],
+    did: ['looked', 'built', 'road', 'both'],
+  },
   // (what stands in a place picked with Select, as a road is: a building, a plot, buildings in a frame; once a visit for each)
   select_built: { what: ['building', 'plot', 'frame'] },
   // (a road drawn: which of its ends were put on another road, whether it took the kind of the road it was begun on, whether it was laid straight from click to click, and where: on the map or in a place's 3D view)

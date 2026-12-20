@@ -161,6 +161,9 @@ export class PlaceRenderer3D {
   private frontsRoom = 0;
   /** How much of the shadows is cast, 0 to 1 (see where it is set). */
   private shadowStrength = 1;
+  private frames = 0;
+  private frameSeconds = 0;
+  private farthestM = 0;
   /** The time the clouds go by, seconds (see cloudShade in the shaders). */
   private cloudTime = 0;
   private shadowFbo!: WebGLFramebuffer;
@@ -307,6 +310,11 @@ export class PlaceRenderer3D {
     this.startT = performance.now();
     this.lastT = this.startT;
     this.loop();
+  }
+
+  /** Of the view so far: how many frames a second it was drawn at (null: too few to tell), and how far out of the place the camera has been, metres (0: not out of it). */
+  visit(): { fps: number | null; farthestM: number } {
+    return { fps: this.frames >= 30 && this.frameSeconds > 0 ? this.frames / this.frameSeconds : null, farthestM: Math.max(0, this.farthestM) };
   }
 
   setSun(preset: SunPreset) {
@@ -664,8 +672,19 @@ export class PlaceRenderer3D {
     if (this.destroyed) return;
     this.raf = requestAnimationFrame(this.loop);
     const now = performance.now();
-    const dt = Math.min(0.05, (now - this.lastT) / 1000);
+    const gap = (now - this.lastT) / 1000;
+    const dt = Math.min(0.05, gap);
     this.lastT = now;
+    // (how smoothly the view is drawn: the frames that followed one another, not those after the tab was away)
+    if (gap < 0.25) {
+      this.frames++;
+      this.frameSeconds += gap;
+    }
+    // (how far out of the place a flight has been; the camera that goes round the place stands out of it by itself)
+    if (this.camera.mode === 'fly') {
+      const eye = this.camera.eye;
+      this.farthestM = Math.max(this.farthestM, Math.abs(eye[0]) - this.scene.halfW, Math.abs(eye[2]) - this.scene.halfD);
+    }
 
     // Continuous WASD / Arrow camera motion
     let fwd = 0;

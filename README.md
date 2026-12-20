@@ -457,7 +457,8 @@ uses two small analytics services and a counter, only so we can see whether the 
   | a settlement was removed or built anew | which of the two |
   | a detail area was entered | by which way: the offer shown when it is made, a double click, or its button in the list |
   | the list of places was used | which: a search begun, a kind chosen, more shown, the list brought back |
-  | a road was drawn | which of its ends were put on another road (none, the first, the last, both), whether it took the kind of the road it starts on, and whether it was laid as a curve or straight |
+  | a road was drawn | which of its ends were put on another road (none, the first, the last, both), whether it took the kind of the road it starts on, whether it was laid as a curve or straight, and whether on the map or in a place's 3D view |
+  | a place was seen in 3D | which: the view opened (and how much is built in the place: nothing, under 50 buildings, 50 to 500, more), it could not be opened (for want of the browser's 3D graphics, of the place's ground, or of something else), a camera chosen (round the place, on foot, a flight), the time of day or the height of the land chosen, the place brought back into view, building or a road begun in it, the view left; of a view left: how long it was open (under 10 seconds, up to a minute, up to 5 minutes, up to 15, longer), how smoothly it was drawn (under 15 frames a second, 15 to 30, 30 to 50, more), which cameras were used, how far from the place a flight went (not out of it, within 5 km, within 50 km, farther), and whether anything was built or a road laid |
   | snapping was switched | for roads, buildings, plots or fences, on or off |
   | a river was drawn | whether it followed the land, whether it cut a valley, and where it ended (the sea or a lake, another river, on land) |
   | a generated world was peopled | how many realms (0, 1, 2–4, 5 or more) |

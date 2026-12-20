@@ -100,6 +100,12 @@ describe('event properties', () => {
     expect(cleanProps('building_edit', { action: 'fence', fence: fenceOfKind('fence-hedge'), id: 'bld-1' })).toEqual({ action: 'fence', fence: 'hedge' });
     expect(cleanProps('river_drawn', { follow: 'on', carve: 'off', into: 'river', name: 'Arn' })).toEqual({ follow: 'on', carve: 'off', into: 'river' });
     expect(cleanProps('select_built', { what: 'plot', id: 'h-3' })).toEqual({ what: 'plot' });
+    // (a place seen in 3D: opened, left, what the visit was; never which place, nor where the camera went)
+    expect(cleanProps('place_3d', { action: 'open', built: 'over_500', id: 'area-1', name: 'Yrarmoor' })).toEqual({ action: 'open', built: 'over_500' });
+    expect(cleanProps('place_3d', { action: 'close', stay: '1_5m', fps: 'over_50', cameras: 'orbit_fly', far: 'near', did: 'built', seconds: 184, x: 12 })).toEqual({ action: 'close', stay: '1_5m', fps: 'over_50', cameras: 'orbit_fly', far: 'near', did: 'built' });
+    expect(cleanProps('place_3d', { action: 'failed', why: 'graphics', message: 'WebGL2 is not available' })).toEqual({ action: 'failed', why: 'graphics' });
+    expect(cleanProps('place_3d', { action: 'relief', relief: '1.5' })).toEqual({ action: 'relief', relief: '1.5' });
+    expect(cleanProps('road_drawn', { snap: 'none', kind: 'own', lay: 'curve', view: '3d' })).toEqual({ snap: 'none', kind: 'own', lay: 'curve', view: '3d' });
     // (a generator's world peopled and one of its towns built: how many realms, what size, never their names)
     expect(cleanProps('world_peopled', { realms: '2-4', names: ['Arn', 'Vel'] })).toEqual({ realms: '2-4' });
     expect(cleanProps('mark_built', { size: 'city', end: 'done', name: 'Yrarmoor' })).toEqual({ size: 'city', end: 'done' });
