@@ -5,17 +5,19 @@ import { useEditor } from '../../store/editorStore';
 import { RedditMark } from '../icons';
 import { Modal } from './Modal';
 import { hideShareOffer } from '../share';
+import { SupportLink } from '../support/Support';
 import { track } from '../../analytics';
 import { Trans, useTranslation } from 'react-i18next';
 
-/** Shown after a map image is saved: an invitation to post it on r/LoreMapper. */
-export function ShareDialog() {
+/** Shown after a map image is saved: an invitation to post it on r/LoreMapper, and a word that the project can be supported. A drawn map's page closes it its own way (`onClose`). */
+export function ShareDialog({ onClose }: { onClose?: () => void } = {}) {
   const { t } = useTranslation();
   const set = useEditor((s) => s.set);
   const [hide, setHide] = useState(false);
   const close = () => {
     if (hide) hideShareOffer();
-    set({ dialog: null });
+    if (onClose) onClose();
+    else set({ dialog: null });
   };
   return (
     <Modal
@@ -54,6 +56,10 @@ export function ShareDialog() {
           </p>
           <p className="hint">{t('Reddit opens in a new tab. Nothing is uploaded from Loremapper; you choose what to post.')}</p>
         </div>
+      </div>
+      <div className="share-support">
+        <span>{t('You can also support the project itself.')}</span>
+        <SupportLink from="export" />
       </div>
     </Modal>
   );

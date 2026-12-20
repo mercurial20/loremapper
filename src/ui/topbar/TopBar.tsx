@@ -8,6 +8,7 @@ import { COMMUNITY_LINKS } from '../../community';
 import { APP_VERSION } from '../../version';
 import { CompassRose, GitHubMark, RedditMark } from '../icons';
 import { useTranslation } from 'react-i18next';
+import { SupportButton } from '../support/Support';
 import { Popover } from './Popover';
 import { SaveIndicator } from './SaveIndicator';
 import { ViewMenu } from './ViewMenu';
@@ -99,6 +100,7 @@ export function TopBar() {
           <MessageSquarePlus size={16} />
         </a>
       </nav>
+      <SupportButton />
       {!readOnly && (
         <>
           <div className="tb-tools">

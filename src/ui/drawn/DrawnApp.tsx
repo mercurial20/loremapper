@@ -21,6 +21,7 @@ import { ErrorBoundary } from '../ErrorBoundary';
 import { COMMUNITY_LINKS } from '../../community';
 import { CompassRose, GitHubMark, RedditMark } from '../icons';
 import { LanguageSwitch } from '../LanguageSwitch';
+import { SupportButton, SupportCard } from '../support/Support';
 import { Popover } from '../topbar/Popover';
 import { useHeaderFit } from '../topbar/useHeaderFit';
 import { UnitsSwitch } from '../UnitsSwitch';
@@ -121,6 +122,7 @@ function TopBar() {
           <MessageSquarePlus size={16} />
         </a>
       </nav>
+      <SupportButton />
       <div className="tb-tools">
         <button className="icon-btn" onClick={() => set({ dialog: 'settings' })} disabled={!doc} title={t('Map settings')} aria-label={t('Map settings')}>
           <Globe size={18} />
@@ -316,6 +318,7 @@ export default function DrawnApp({ id }: { id: string }) {
   const ready = useDrawn((s) => s.packs > 0);
   const planet = useDrawn((s) => s.planet && s.packs > 0);
   const round = useDrawn((s) => s.doc?.kind === 'planet');
+  const quiet = useDrawn((s) => s.packs > 0 && !s.dialog && !s.busy) && !missing;
   useKeys();
   useNews();
   return (
@@ -352,6 +355,7 @@ export default function DrawnApp({ id }: { id: string }) {
             )}
           </div>
           <Notice />
+          <SupportCard ready={quiet} />
           <ErrorBoundary label={say('Tools')}>
             <PlaceBar />
           </ErrorBoundary>

@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.8-alpha.1] — 2026-12-19
+
+### Added
+
+- **Support Loremapper on Ko-fi.** A *Support* button in the top bar opens [the project's page](https://ko-fi.com/loremapper). A small card reminds of it now and then, at most once in 30 days. It is voluntary: everything stays free, with no ads and no paid features.
+- **The invitation to share a saved picture** on r/LoreMapper now follows an export of a drawn map too, as on a world's map.
+
+### Fixed
+
+- **The window after an export** holds all its buttons in Russian too.
+
 ## [1.5.7-alpha.2] — 2026-12-17
 
 ### Fixed

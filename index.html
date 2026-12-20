@@ -6,7 +6,7 @@
     <title>Loremapper — Free Fantasy Map Maker &amp; Worldbuilding Map Editor</title>
     <meta
       name="description"
-      content="Create fantasy maps for free. Generate continents, sculpt terrain, draw kingdoms, rivers and roads, and place custom assets. Open source, no signup required."
+      content="Create fantasy maps for free. Generate worlds with real terrain, build cities and battlefields on them down to the streets, or paint a map by hand. Open source, no signup."
     />
     <link rel="canonical" href="https://mercurial20.github.io/loremapper/" />
     <meta name="robots" content="index, follow, max-image-preview:large" />
@@ -22,7 +22,7 @@
     <meta property="og:title" content="Loremapper — Free Fantasy Map Maker & Worldbuilding Map Editor" />
     <meta
       property="og:description"
-      content="Create fantasy maps for free. Generate continents, sculpt terrain, draw kingdoms, rivers and roads, and place custom assets. Open source, no signup required."
+      content="Create fantasy maps for free. Generate worlds with real terrain, build cities and battlefields on them down to the streets, or paint a map by hand. Open source, no signup."
     />
     <meta property="og:url" content="https://mercurial20.github.io/loremapper/" />
     <meta property="og:image" content="https://mercurial20.github.io/loremapper/social-preview.jpg" />
@@ -34,10 +34,20 @@
     <meta name="twitter:title" content="Loremapper — Free Fantasy Map Maker & Worldbuilding Map Editor" />
     <meta
       name="twitter:description"
-      content="Create fantasy maps for free. Generate continents, sculpt terrain, draw kingdoms, rivers and roads, and place custom assets. Open source, no signup required."
+      content="Create fantasy maps for free. Generate worlds with real terrain, build cities and battlefields on them down to the streets, or paint a map by hand. Open source, no signup."
     />
     <meta name="twitter:image" content="https://mercurial20.github.io/loremapper/social-preview.jpg" />
     <meta name="twitter:image:alt" content="The Loremapper editor showing a hand-made fantasy kingdom with mountains, forests, rivers, castles and a dashed border." />
+
+    <style>
+      body { margin: 0; background: #111317; }
+      .before { max-width: 620px; margin: 0 auto; padding: 22vh 24px 0; text-align: center; font: 16px/1.6 system-ui, sans-serif; color: #c9c4b8; animation: before-in 0.4s 0.8s both; }
+      .before h1 { margin: 0 0 12px; font: 600 34px/1.2 Georgia, serif; color: #e0b060; }
+      .before ul { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 18px; margin: 22px 0; padding: 0; list-style: none; }
+      .before a { color: #e0b060; }
+      .before .small { font-size: 13px; color: #8f8a80; }
+      @keyframes before-in { from { opacity: 0; } }
+    </style>
 
     <script type="application/ld+json">
       {
@@ -45,41 +55,58 @@
         "@type": "WebApplication",
         "name": "Loremapper",
         "url": "https://mercurial20.github.io/loremapper/",
-        "description": "Free, open-source fantasy map maker and worldbuilding map editor that runs in the browser. Generate continents from a seed, sculpt terrain with real elevation, paint biomes, draw rivers, roads and kingdom borders, place illustrated or custom assets and add fog of war. Maps are saved locally in the browser.",
+        "description": "Free, open-source fantasy map maker and worldbuilding map editor that runs in the browser. Generate worlds with real elevation, zoom in to cities, villages and battlefields down to the streets, paint maps by hand, start from a region of the real Earth, draw kingdoms, rivers and roads, and export a separate map for the players. Maps are saved locally in the browser.",
         "applicationCategory": "DesignApplication",
         "operatingSystem": "Any desktop operating system with a modern web browser",
         "browserRequirements": "Requires JavaScript and WebGL 2",
-        "inLanguage": "en",
+        "inLanguage": ["en", "ru"],
         "isAccessibleForFree": true,
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
         "license": "https://github.com/mercurial20/loremapper/blob/main/LICENSE",
-        "softwareHelp": { "@type": "CreativeWork", "url": "https://github.com/mercurial20/loremapper#readme" },
+        "softwareHelp": { "@type": "CreativeWork", "url": "https://mercurial20.github.io/guides/" },
+        "releaseNotes": "https://mercurial20.github.io/releases/",
         "sameAs": "https://github.com/mercurial20/loremapper",
         "image": "https://mercurial20.github.io/loremapper/social-preview.jpg",
         "screenshot": "https://mercurial20.github.io/loremapper/social-preview.jpg",
         "featureList": [
-          "Continent, island and archipelago generation from a seed",
+          "World, continent and island generation from a seed",
           "Terrain brushes with elevation in metres",
-          "Biome painting, rivers and roads",
-          "Kingdom borders and curved labels",
+          "Cities, towns and villages generated on the world map and changed house by house",
+          "Battle sites with the camps of two armies",
+          "Hand-painted maps with drawings, and drawn worlds generated",
+          "Maps of fourteen regions of the real Earth",
+          "Biome painting, rivers, roads, kingdom borders and curved labels",
           "Built-in illustrated assets and custom PNG, WebP or SVG assets",
-          "Fog of war with a player-view export",
+          "Fog of war, secrets and a separate map for the players",
           "PNG, heightmap and project file export"
         ]
       }
     </script>
   </head>
   <body>
-    <div id="root"></div>
-    <noscript>
-      <h1>Loremapper — free fantasy map maker</h1>
-      <p>
-        Loremapper is a free, open-source fantasy map editor for worldbuilding and tabletop campaigns such as D&amp;D. Generate a
-        fantasy continent from a seed, sculpt terrain, paint forests and deserts, draw rivers, roads and kingdoms, and place
-        castles, cities and your own artwork. Maps stay in your browser; no account is needed.
-      </p>
-      <p>The editor needs JavaScript and WebGL 2. Source code: <a href="https://github.com/mercurial20/loremapper">github.com/mercurial20/loremapper</a></p>
-    </noscript>
+    <!-- What stands here while the editor loads, and for readers that run no scripts: the app takes its place at its first drawing.
+         It comes into sight only when the loading takes a while, so that a quick start does not flicker. -->
+    <div id="root">
+      <main class="before">
+        <h1>Loremapper</h1>
+        <p>
+          A free, open-source fantasy map generator and editor in your browser. Generate a world with real terrain, zoom in to its cities, villages and
+          battlefields down to the streets, or paint a map by hand. For worldbuilding, stories and tabletop games such as D&amp;D.
+        </p>
+        <ul>
+          <li><a href="https://mercurial20.github.io/fantasy-map-generator/">Fantasy map generator</a></li>
+          <li><a href="https://mercurial20.github.io/fantasy-city-generator/">Cities and battlefields</a></li>
+          <li><a href="https://mercurial20.github.io/hand-drawn-fantasy-map-maker/">Hand-drawn maps</a></li>
+          <li><a href="https://mercurial20.github.io/alternate-history-map-maker/">The real Earth</a></li>
+          <li><a href="https://mercurial20.github.io/guides/">Guides</a></li>
+          <li><a href="https://mercurial20.github.io/ru/" lang="ru" hreflang="ru">По-русски</a></li>
+        </ul>
+        <p class="small">Maps stay in your browser; no account is needed.</p>
+        <noscript>
+          <p class="small">The editor needs JavaScript and WebGL 2. Source code: <a href="https://github.com/mercurial20/loremapper">github.com/mercurial20/loremapper</a></p>
+        </noscript>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
