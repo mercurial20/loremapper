@@ -78,7 +78,7 @@ export function WorldPicker({ onBack, onCreated, sample }: { onBack: () => void;
             ? t('A whole planet of {r} radius.', { r: formatLength(pick.map.radiusKm, units) })
             : t('A flat map of {w} × {h}.', { w: formatLength(pick.map.widthKm, units), h: formatLength(pick.map.heightKm, units) })}{' '}
           {t('The generator builds its relief, rivers, climate and towns, so you can reshape everything afterwards.')}
-          {pick.local && ' ' + t('Kept on this computer only.')}
+          {pick.local && ' ' + t('Kept on this device only.')}
         </p>
       </div>
       {!sample && <TextField label={t('Name')} value={name} placeholder={t(pick.name)} onChange={setName} />}

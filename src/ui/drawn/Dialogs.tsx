@@ -164,7 +164,7 @@ function ExportDialog({ onClose }: { onClose: () => void }) {
       )}
       {tab === 'project' && (
         <div className="export-body">
-          <p className="hint">{t('Your work is already saved automatically in this browser — use this for backups and moving between computers.')}</p>
+          <p className="hint">{t('Your work is already saved automatically in this browser — use this for backups and moving between devices.')}</p>
           <div className="btn-row end">
             <button className="btn primary" onClick={() => void exportDrawnFile().then(() => onClose(), (e) => notify(errorText(e), 'error'))}>
               <FileArchive size={14} /> {t('Export project')}

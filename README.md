@@ -6,7 +6,7 @@
 
 **Draw the world your stories happen in.**
 
-A free fantasy map editor that runs in your browser.<br/>
+A free fantasy map editor that runs in your browser: on a computer, a tablet or a phone.<br/>
 Sculpt real terrain, paint forests and deserts, draw rivers, roads and borders,<br/>
 drop in castles and dragons, and hide the unexplored under fog of war.
 
@@ -32,7 +32,7 @@ drop in castles and dragons, and hide the unexplored under fog of war.
 - **A planet or a flat map.** Make a whole round world, or a flat map of a kingdom or region (say 500 × 500 km).
 - **Your art is welcome.** It ships with 57 illustrated map icons, and you can drop in your own PNG, WebP or SVG files. They stay in your library.
 - **Built for game masters.** Paint fog of war over unexplored lands and export a player-safe version of the map.
-- **Your maps never leave your computer.** There's no account and no cloud. Maps are saved automatically in your browser. Use it [online](https://mercurial20.github.io/loremapper/) with nothing to install, or run your own copy with one command.
+- **Your maps never leave your device.** There's no account and no cloud. Maps are saved automatically in your browser. Use it [online](https://mercurial20.github.io/loremapper/) with nothing to install, or run your own copy with one command.
 
 <p align="center">
   <img src="docs/images/sculpting.gif" width="680" alt="Animation: raising an island from the ocean, building a mountain range, painting a forest and drawing a river" /><br/>
@@ -522,7 +522,7 @@ What this means for you:
 
 ## 🌐 Browser support
 
-You need a desktop browser with **WebGL 2**, and a mouse or trackpad.
+You need a browser with **WebGL 2**. Loremapper is worked with a mouse or trackpad on a computer and by touch on a tablet or a phone: maps are made on all three (see [On phones and tablets](#on-phones-and-tablets)).
 
 | Browser | Status |
 |---|---|

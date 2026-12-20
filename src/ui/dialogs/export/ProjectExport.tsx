@@ -26,7 +26,7 @@ export function ProjectExport({ shown, run }: { shown: boolean; run: RunExport }
           components={{ b: <b />, code: <code />, i: <i /> }}
         />
       </p>
-      <p className="hint">{t('Your work is already saved automatically in this browser — use this for backups and moving between computers.')}</p>
+      <p className="hint">{t('Your work is already saved automatically in this browser — use this for backups and moving between devices.')}</p>
       {reference && (
         <Toggle
           label={t('Include reference image') + (referenceMb ? ` (${referenceMb})` : '')}

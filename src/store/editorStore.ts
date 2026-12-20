@@ -212,7 +212,7 @@ interface EditorState {
   newsUnseen: boolean;
   /** Which raise-brush preset the terrain brush follows ('custom' once a slider is moved). */
   terrainPreset: TerrainPreset;
-  /** Read-only viewer (phones and tablets): look around, no editing. */
+  /** Read-only viewer (asked for in the address): look around, no editing. */
   /** A line is being drawn by clicks, or a distance measured: its keys (Enter, Backspace, Esc) are offered as buttons where there is no keyboard. */
   drafting: 'line' | 'measure' | null;
   readOnly: boolean;

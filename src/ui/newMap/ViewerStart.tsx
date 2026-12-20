@@ -10,8 +10,8 @@ import { useTranslation } from 'react-i18next';
 import { Card } from './Card';
 
 /**
- * Phones and tablets: there's nothing to look at yet. Maps live in the
- * browser that made them, so offer something to explore instead.
+ * The viewer with nothing to look at yet. Maps live in the browser that made
+ * them, so offer something to explore instead.
  */
 export function ViewerStart() {
   const { t } = useTranslation();
@@ -37,7 +37,7 @@ export function ViewerStart() {
   return (
     <div className="new-map">
       <p className="hint">
-        {t('Maps are saved in the browser where they were made, so maps from your computer aren’t here. On this device you can explore a map; to create and edit maps, open Loremapper in a desktop browser.')}
+        {t('Maps are saved in the browser where they were made, so maps from your other devices aren’t here. This is the viewer: explore a map here. Your own maps are made in the editor, on a computer, a tablet or a phone.')}
       </p>
       <div className="start-cards two">
         <Card icon={<Castle size={22} />} title={t('Explore a built-in world')} onClick={() => setWorlds(true)}>

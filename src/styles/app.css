@@ -2938,10 +2938,14 @@ input[type='range']::-moz-range-thumb {
   }
 }
 
-/* ------------------------------------------------------------ read-only viewer (phones & tablets) */
+/* ------------------------------------------------------------ read-only viewer */
 
 .map-host canvas {
   touch-action: none;
+}
+.viewer-notice a {
+  color: var(--accent);
+  white-space: nowrap;
 }
 .viewer-notice {
   position: absolute;
