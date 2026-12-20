@@ -3324,8 +3324,9 @@ input[type='range']::-moz-range-thumb {
   gap: 14px;
 }
 @media (max-width: 720px) {
+  /* (minmax(0, …): a bare 1fr is as wide as its widest word-that-will-not-wrap, and a narrow dialog would scroll sideways) */
   .whats-new {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 .whats-new-card {
@@ -3377,7 +3378,8 @@ input[type='range']::-moz-range-thumb {
 }
 .whats-new-invite p {
   margin: 0;
-  flex: 1 1 320px;
+  min-width: 0;
+  flex: 1 1 240px;
   font-size: 13px;
   line-height: 1.5;
   color: var(--muted);
@@ -3387,6 +3389,7 @@ input[type='range']::-moz-range-thumb {
 }
 .whats-new-invite div {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .whats-new-invite .btn {

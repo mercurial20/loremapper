@@ -22,7 +22,7 @@ import { Modal } from './Modal';
 
 interface News {
   /** What the card is about; "Try it" takes its user there (see `tryIt`). */
-  id: 'drawn' | 'drawnWorlds' | 'drawnStreets' | 'drawnOwn' | 'real' | 'cities' | 'peopled' | 'shores' | 'marks' | 'straight' | 'places' | 'fields' | 'walls' | 'group' | 'ground' | 'snap' | 'secrets' | 'settle' | 'towns' | 'peoples' | 'steads' | 'land' | 'workspace' | 'realms' | 'areas' | 'roads';
+  id: 'touch' | 'drawn' | 'drawnWorlds' | 'drawnStreets' | 'drawnOwn' | 'real' | 'cities' | 'peopled' | 'shores' | 'marks' | 'straight' | 'places' | 'fields' | 'walls' | 'group' | 'ground' | 'snap' | 'secrets' | 'settle' | 'towns' | 'peoples' | 'steads' | 'land' | 'workspace' | 'realms' | 'areas' | 'roads';
   title: string;
   text: string;
   image: string;
@@ -31,7 +31,23 @@ interface News {
   chief?: boolean;
 }
 
-/** The releases before the latest one (whose news, the way to support the project, is told in `support` below), the latest first: their cards stay, each release's under its own heading. */
+/** The latest release's news, at the head of the dialog. */
+const LATEST: News[] = [
+  {
+    id: 'touch',
+    title: N_('On tablets and phones'),
+    text: N_(
+      'Loremapper is now worked by touch, so maps can be made on a tablet or a phone as on a computer. A tablet, or an open folding phone, has the whole editor; a phone has a lighter one, without the relief brushes and the inside of a place. One finger works the tool in hand, two move and zoom the map, and buttons on the map stand for the keys of a keyboard. Open Loremapper in the browser of your device and try it.',
+    ),
+    image: 'whats-new/touch.jpg',
+    alpha: true,
+    chief: true,
+  },
+];
+
+/** The release before it, whose news is no card: the way to support the project (`support` below). */
+const SUPPORT_IN = '1.5.8';
+/** The releases before that, the latest first: their cards stay, each release's under its own heading. */
 const BEFORE: { in: string; news: News[] }[] = [
   {
     in: '1.5.6',
@@ -312,6 +328,8 @@ export function WhatsNewDialog({ drawn }: { drawn?: { close: () => void } } = {}
     else set({ dialog: null });
   };
   const tryIt = (n: News) => {
+    // (touch has no "Try it": see `card`)
+    if (n.id === 'touch') return;
     void setSetting(ANNOUNCEMENT_KEY, ANNOUNCEMENT);
     track('whats_new', { action: n.id });
     // (on a drawn map, what is about drawn maps is tried on the map that is open)
@@ -383,7 +401,8 @@ export function WhatsNewDialog({ drawn }: { drawn?: { close: () => void } } = {}
           {t(n.title)} {n.alpha && <span className="alpha-badge static">{t('alpha')}</span>}
         </h3>
         <p>{t(n.text)}</p>
-        {(!drawn || n.id.startsWith('drawn')) && (
+        {/* (touch is tried on a device of one's own, not from here) */}
+        {n.id !== 'touch' && (!drawn || n.id.startsWith('drawn')) && (
           <button className={'btn small' + (n.chief ? ' primary' : '')} onClick={() => tryIt(n)}>
             {t('Try it')}
           </button>
@@ -401,6 +420,19 @@ export function WhatsNewDialog({ drawn }: { drawn?: { close: () => void } } = {}
     <aside className="whats-new-invite">
       <p>
         <b>{t('Cities are just beginning.')}</b> {t('How should a city work on your map? What is missing? Tell us: your idea may shape what comes next.')}
+      </p>
+      <div>
+        {ideas(COMMUNITY_LINKS.reddit.href, t('Write on r/LoreMapper'))}
+        {ideas(COMMUNITY_LINKS.feedback.href, t('Suggest on GitHub'))}
+      </div>
+    </aside>
+  );
+  // (touch is new and tried on few devices: those who use it are asked how it goes; and where their maps are, since a second device has none of the first one's)
+  const touchInvite = (
+    <aside className="whats-new-invite">
+      <p>
+        <b>{t('Touch is brand new.')}</b>{' '}
+        {t('Tell us how it works on your tablet or phone, and what gets in the way. Maps stay in the browser of each device: to carry one over, export a project file and import it on the other device.')}
       </p>
       <div>
         {ideas(COMMUNITY_LINKS.reddit.href, t('Write on r/LoreMapper'))}
@@ -439,6 +471,9 @@ export function WhatsNewDialog({ drawn }: { drawn?: { close: () => void } } = {}
     >
       <div className="whats-new">
         <h4 className="whats-new-earlier first">{t('New in {v}', { v: NEWS_SINCE })}</h4>
+        {LATEST.map(card)}
+        {touchInvite}
+        <h4 className="whats-new-earlier">{t('In {v}', { v: SUPPORT_IN })}</h4>
         {support}
         {BEFORE.map((b) => (
           <Fragment key={b.in}>
