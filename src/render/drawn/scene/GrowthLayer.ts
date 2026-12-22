@@ -28,6 +28,10 @@ const STAMPS = SORTS.length;
 const COME = 0.28;
 /** How fast the shown scale may follow the view's, doublings a second. */
 const FOLLOW = 9;
+/** How far past the view what grows is made ahead, css pixels: about a piece, so that moving the map one finds the woods standing there already. */
+const AHEAD = 420;
+/** More pieces of a sort than this are never asked for: the view has run far ahead of them. */
+const MOST = 420;
 
 const VERTEX = `
 in vec2 aAt; in vec2 aTall; in float aId; in float aSort; in float aFrom; in float aBorn; in float aRot; in float aFlip;
@@ -117,13 +121,15 @@ void main() {
 /** What of one sort is shown: the scale of its lattice, and how far it has gone to the next coarser one. */
 interface Shown {
   deep: number | null;
-  /** When each piece that is shown came, seconds; those that came with a change of scale have been there all along. */
+  /** When each piece that is shown came, seconds; those that came with a change of scale, or were made before they came into view, have been there all along. */
   born: Map<string, number>;
+  /** The pieces in view that were not made yet: they come up when they are. */
+  late: Set<string>;
 }
 
 /** What one view shows of it all. */
 export class Growth {
-  shown: Shown[] = SORTS.map(() => ({ deep: null, born: new Map() }));
+  shown: Shown[] = SORTS.map(() => ({ deep: null, born: new Map(), late: new Set() }));
   /** The things of the pieces in view, the farther first. */
   merged = new Float32Array(0);
   count = 0;
@@ -181,13 +187,13 @@ export class GrowthLayer {
     return (now - this.drawings.since) / 1000;
   }
 
-  /** The pieces of a sort's lattice of a scale that a view needs: things lean in from the sides and stand up from below. */
-  private need(n: number, level: number, box: Box, doc: DrawnDoc): Piece<GrownPiece>[] {
-    const reach = reachOfSort(SORTS[n], level);
+  /** The pieces of a sort's lattice of a scale that a view needs, and those `pad` metres past it: things lean in from the sides and stand up from below. */
+  private need(n: number, level: number, box: Box, doc: DrawnDoc, pad = 0): Piece<GrownPiece>[] {
+    const reach = reachOfSort(SORTS[n], level) + pad;
     const p = this.sorts[n];
-    const [i0, i1, j0, j1] = p.span(level, { x0: box.x0 - reach, y0: box.y0 - reach * 0.1, x1: box.x1 + reach, y1: box.y1 + reach }, doc.w, doc.h);
+    const [i0, i1, j0, j1] = p.span(level, { x0: box.x0 - reach, y0: box.y0 - (reach - pad) * 0.1 - pad, x1: box.x1 + reach, y1: box.y1 + reach }, doc.w, doc.h);
     const out: Piece<GrownPiece>[] = [];
-    if ((i1 - i0 + 1) * (j1 - j0 + 1) > 420) return out;
+    if ((i1 - i0 + 1) * (j1 - j0 + 1) > MOST) return out;
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) out.push(p.at(level, i, j));
     return out;
   }
@@ -206,6 +212,7 @@ export class GrowthLayer {
       const unseen = !doc.view.trees || (n === LITTER_AT && (s.m / css - 2.2) / 5 <= 0);
       if (unseen) {
         o.born.clear();
+        o.late.clear();
         o.deep = null;
         return;
       }
@@ -258,14 +265,22 @@ export class GrowthLayer {
       o.deep = to;
       if (Math.abs(to - exact) > 1e-4) g.moving = true;
       const seen = new Map<string, number>();
+      const late = new Set<string>();
       for (const p of this.need(n, at, box, doc)) {
-        if (p.data === undefined) continue;
-        const born = o.born.get(p.key) ?? this.seconds(now);
+        if (p.data === undefined) {
+          late.add(p.key);
+          continue;
+        }
+        const born = o.born.get(p.key) ?? (o.late.has(p.key) ? this.seconds(now) : all);
         seen.set(p.key, born);
         if (this.seconds(now) - born < COME) g.moving = true;
         if (p.data.things.length) shown.push({ piece: p, sort: n, born });
       }
       o.born = seen;
+      o.late = late;
+      this.inView[n] = target.length;
+      // (what lies past the view's edges is made next: the map may be moved any way)
+      if (!instant) ask(this.need(n, level, box, doc, AHEAD * css), want.soon);
       // (the lattices on both sides are got ready while the hand rests)
       if (!instant && !want.now.length && s.px) {
         const part = exact - level;
@@ -434,7 +449,10 @@ export class GrowthLayer {
     return all;
   }
 
+  /** How many pieces of each sort the view needed last: a great window needs many. */
+  private inView: number[] = SORTS.map(() => 0);
+
   trim() {
-    for (const p of this.sorts) p.trim(260);
+    this.sorts.forEach((p, n) => p.trim(Math.max(260, this.inView[n] * 2 + 60)));
   }
 }

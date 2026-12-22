@@ -7,7 +7,9 @@ import type { Piece, Pieces } from './Pieces';
  * happen. The view is laid out in cells of one scale, and each cell shows the best piece there is
  * for it: its own, or the part of a coarser one that covers it. When a better one comes the cell
  * goes over to it softly. Stepping back, the finer pieces stay until all the coarser ones that
- * the view needs are ready, and then all cells go over to them at once.
+ * the view needs are ready, and then all cells go over to them at once; or until there is no room
+ * for the last of those beside the finer ones, which would wait for one another for ever: then too
+ * all go over, the cells whose piece is still to come to a coarser one for the moment.
  */
 
 /** How long a cell goes over from one piece to another, milliseconds. */
@@ -66,7 +68,7 @@ export class Cells<T> {
       this.level = this.source = target;
     }
     if (target < this.level) this.finer(target);
-    else if (target < this.source || (target > this.source && ready)) this.source = target;
+    else if (target < this.source || (target > this.source && (ready || pieces.full))) this.source = target;
     if (this.source > this.level && [...this.cells.values()].every((c) => !c.b && c.a && c.a.level >= this.source)) this.coarser(this.source);
     for (;;) {
       const [x0, x1, y0, y1] = pieces.span(this.level, box, w, h);

@@ -1,4 +1,5 @@
 import { hash2 } from '../../../core/math';
+import { goesRound } from '../../../model/drawn/around';
 import { biomeOf } from '../../../model/drawn/biomes';
 import type { Box, DrawnBiome, DrawnDoc } from '../../../model/drawn/types';
 import type { Made } from '../crew.worker';
@@ -24,7 +25,9 @@ export interface FieldPiece {
   layer: number;
 }
 
+/** Pieces the card holds; and how many of those are left for what a change of scale still shows. */
 const LAYERS = 352;
+const SPARE = 24;
 const GRAIN = 512;
 /** The finest scale of a piece: a shore told by every twelfth of a metre has nothing more to show from nearer. */
 const FINEST = -4;
@@ -70,6 +73,8 @@ export class GroundLayer {
   private rowOf = new Map<string, number>();
   private levels = new Float32Array(LAYERS);
   private cells = new Float32Array(0);
+  /** How many pieces each part of the view held to when it was last planned at rest, and when. */
+  private inUse = new Map<Cells<FieldPiece>, { pieces: number; clock: number }>();
   private tableData = new Float32Array(5 * ROWS * 4);
 
   /** `changed`: the picture is to be drawn again. */
@@ -107,7 +112,7 @@ export class GroundLayer {
     if (made?.kind !== 'field') return had;
     let layer = had?.layer ?? this.free.pop();
     if (layer === undefined) {
-      this.pieces.trim(LAYERS - 24);
+      this.pieces.trim(LAYERS - SPARE);
       layer = this.free.pop();
       if (layer === undefined) return undefined;
     }
@@ -171,7 +176,16 @@ export class GroundLayer {
   plan(cells: Cells<FieldPiece>, v: View, doc: DrawnDoc, box: Box, now: number, instant: boolean, crew: Crew, want: { now: Job[]; soon: Job[] }) {
     const g = Math.log2(cssMpp(v)) + 0.35;
     const top = GroundLayer.top(doc);
-    const target = cells.aim(Math.max(FINEST, g));
+    let target = cells.aim(Math.max(FINEST, g));
+    const many = ([i0, i1, j0, j1]: number[]) => (i1 - i0 + 1) * (j1 - j0 + 1);
+    // (a window so great that the card has no room for all of its pieces is drawn by coarser ones;
+    // over a planet's seam its two parts are counted together)
+    const inView = (level: number) => {
+      const [i0, i1, j0, j1] = this.pieces.span(level, box, doc.w, doc.h);
+      const across = Math.min(doc.w, v.w * v.mpp) / (FIELD_SIDE * 2 ** level);
+      return (goesRound(doc) ? Math.ceil(across) + 2 : i1 - i0 + 1) * (j1 - j0 + 1);
+    };
+    while (target < top && inView(target) > LAYERS - SPARE * 2) target++;
     const ask = (level: number, i: number, j: number) => ({ kind: 'field', level, i, j }) as const;
     const [a0, a1, b0, b1] = this.pieces.span(Math.max(top, target), { x0: 0, y0: 0, x1: doc.w, y1: doc.h }, doc.w, doc.h);
     for (let j = b0; j <= b1; j++)
@@ -190,11 +204,25 @@ export class GroundLayer {
       if (job) want.now.push(job);
     }
     if (instant || want.now.length) return need.every((p) => p.done === p.rev);
-    // (the next coarser are made while the hand rests: however fast one steps back, they are there)
+    // (the next coarser are made while the hand rests: however fast one steps back, they are there;
+    // no more of them than there is room for beside the view's own: those of a great window would
+    // take one another's places without end; a planet's two turns in view share the room)
+    const own = need.length + many([a0, a1, b0, b1]);
+    let room = LAYERS - SPARE - own;
+    for (const [other, u] of this.inUse) {
+      if (u.clock < this.pieces.clock - 3) this.inUse.delete(other);
+      else if (other !== cells) room -= u.pieces;
+    }
+    const free = room;
     for (let k = target + 1; k < top; k++) {
-      const pad = k === target + 1 ? 0.5 : 0.15;
-      const [w, h] = [(box.x1 - box.x0) * pad, (box.y1 - box.y0) * pad];
-      const [i0, i1, j0, j1] = this.pieces.span(k, { x0: box.x0 - w, y0: box.y0 - h, x1: box.x1 + w, y1: box.y1 + h }, doc.w, doc.h);
+      const span = (pad: number) => {
+        const [w, h] = [(box.x1 - box.x0) * pad, (box.y1 - box.y0) * pad];
+        return this.pieces.span(k, { x0: box.x0 - w, y0: box.y0 - h, x1: box.x1 + w, y1: box.y1 + h }, doc.w, doc.h);
+      };
+      const wide = [k === target + 1 ? 0.5 : 0.15, 0].map(span).find((s) => many(s) <= room);
+      if (!wide) break;
+      room -= many(wide);
+      const [i0, i1, j0, j1] = wide;
       for (let j = j0; j <= j1; j++)
         for (let i = i0; i <= i1; i++) {
           const p = this.pieces.at(k, i, j);
@@ -202,6 +230,7 @@ export class GroundLayer {
           if (job) want.soon.push(job);
         }
     }
+    this.inUse.set(cells, { pieces: own + free - room, clock: this.pieces.clock });
     return true;
   }
 

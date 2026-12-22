@@ -73,11 +73,21 @@ export class Pieces<T> {
         if (this.map.get(p.key) !== p) return;
         p.data = this.take(made, p.data);
         // (made, but there was no room for it on the card: it is asked for again)
-        if (made && p.data === undefined) return;
+        if (made && p.data === undefined) {
+          this.fullAt = this.clock;
+          return;
+        }
         p.done = rev;
       },
     };
   }
+  /** When a piece made last found no room on the card. */
+  private fullAt = -Infinity;
+  /** There was no room just now for a piece that is wanted: what is shown holds it all. */
+  get full(): boolean {
+    return this.clock - this.fullAt < 4;
+  }
+
   /** The count a piece being made was asked for at, where it was changed since. */
   private asked = new Map<string, number>();
 
