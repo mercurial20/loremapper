@@ -61,16 +61,23 @@ const AREA_TS = 256;
 export const EDGE_CELLS = 24;
 /** Cells of a place's fine grid to one of its middle grid, along a side (see `AreaLand.middle`). */
 export const MIDDLE_RATIO = 16;
+/**
+ * The same on a small map, where a grid so coarse would be no finer than the world's own (its cell
+ * is under some 45 m): cells of the fine grid to one of the grid that shows the place from afar
+ * (see `AreaLand.afar`). A place over the whole of a map 4096 cells across, which is 4096 fine
+ * tiles, is 256 tiles of it.
+ */
+export const SMALL_RATIO = 4;
 
 /**
- * The frame and grid of the middle level of a place on the lattice: a lattice MIDDLE_RATIO times
- * as coarse (a cell of some 15 m where the place's is a metre), over the place's frame taken
- * outwards to that lattice's whole tiles. Null: the world's cell is too small for such a level to
- * be finer than the world, or the tiles would run off the map.
+ * The frame and grid of the level that shows a place on the lattice from afar: a lattice
+ * MIDDLE_RATIO times as coarse (a cell of some 15 m where the place's is a metre), or SMALL_RATIO
+ * times on a small map, over the place's frame taken outwards to that lattice's whole tiles.
+ * Null: the tiles would run off the map.
  */
-function middleArea(world: TerrainModel, area: DetailArea): DetailArea | null {
-  const lattice = area.lattice! / MIDDLE_RATIO;
-  if (lattice < 4 || lattice !== Math.floor(lattice)) return null;
+function afarArea(world: TerrainModel, area: DetailArea): DetailArea | null {
+  const lattice = area.lattice! / (area.lattice! >= MIDDLE_RATIO * 4 ? MIDDLE_RATIO : SMALL_RATIO);
+  if (lattice < 1 || lattice !== Math.floor(lattice)) return null;
   const step = AREA_TS / lattice;
   const x0 = Math.floor(area.x / step) * step;
   const y0 = Math.floor(area.y / step) * step;
@@ -191,14 +198,28 @@ export class AreaLand {
    * enlarged smoothly onto the fine grid), plus what was sculpted on the fine one; each level
    * keeps its own hand detail and nothing of the other's. The middle level shows the place from
    * afar: the kernel's relief at its own cell, its own detail, and the fine level's detail, lakes
-   * and biomes each as the mean of a cell of its own. Null: the place has none (see middleArea).
+   * and biomes each as the mean of a cell of its own. Null: the place has none: the map is small.
    */
-  middle: AreaLand | null = null;
+  get middle(): AreaLand | null {
+    return this.afar?.ratio === MIDDLE_RATIO ? this.afar : null;
+  }
+  /**
+   * (A place on the lattice.) The level that shows it from afar: its middle level; on a small map,
+   * where it has no such level, a grid SMALL_RATIO times as coarse as its own, which only shows
+   * the place. Nothing is sculpted on that one, kept of it or read from it, so what is made in the
+   * place is the same with it or without. Null: none could be laid (see afarArea).
+   */
+  afar: AreaLand | null = null;
+  /** (A level that shows a place from afar.) Cells of the place's fine grid to one of its own, along a side. */
+  readonly ratio: number;
+  /** (A level that shows a place from afar.) The place. */
   readonly owner: AreaLand | null;
   /** (A middle level.) The part of its grid that is the place's frame, cells (its own frame is the place's taken outwards to whole tiles). */
   private inner: { x0: number; y0: number; x1: number; y1: number } | null = null;
-  /** (The fine level.) Each tile's hand detail as the middle level shows it: the mean of every MIDDLE_RATIO cells a side; of the tiles told (see `settle`). */
+  /** (The fine level.) Each tile's hand detail as the level from afar shows it: the mean of every `ratio` cells a side; of the tiles told (see `settle`). */
   private coarse = new Map<number, Float32Array>();
+  /** (The fine level.) Tiles whose biomes a stroke not ended yet has painted (see `adoptBiomes`, which makes them the place's own). */
+  private painted = new Set<number>();
 
   /** The map's pattern seed (the shader's `uSeed`): the shore's fretting its relief is laid with (see detail/v3.ts). */
   readonly patternSeed: number;
@@ -210,10 +231,11 @@ export class AreaLand {
     this.kernelVersion = owner ? owner.kernelVersion : kernelOf(area);
     this.sparse = !!area.lattice;
     this.owner = owner;
+    this.ratio = owner ? Math.round(owner.sx / area.lattice!) : 1;
     this.lay(area);
     if (this.sparse && !owner) {
-      const m = middleArea(world, area);
-      if (m) this.middle = new AreaLand(world, m, this);
+      const m = afarArea(world, area);
+      if (m) this.afar = new AreaLand(world, m, this);
     }
   }
 
@@ -238,6 +260,7 @@ export class AreaLand {
       m.lake.source = (tx, ty) => this.lakeTile(tx, ty);
       // (heights written to: their hand detail is told from them when the edit is done)
       m.subscribe((layer, rect) => {
+        if (layer === 'biome' && rect) this.paintedIn(rect);
         if (layer !== 'height') return;
         const hg = m.height;
         if (!rect) {
@@ -254,7 +277,7 @@ export class AreaLand {
         const o = this.owner;
         const x0 = Math.round((o.rect.x - this.rect.x) * this.sx);
         const y0 = Math.round((o.rect.y - this.rect.y) * this.sy);
-        this.inner = { x0, y0, x1: x0 + o.nx / MIDDLE_RATIO, y1: y0 + o.ny / MIDDLE_RATIO };
+        this.inner = { x0, y0, x1: x0 + o.nx / this.ratio, y1: y0 + o.ny / this.ratio };
       }
     }
   }
@@ -263,15 +286,74 @@ export class AreaLand {
 
   /** (On the lattice.) Ground of this level changed in a rect of its cells (null: anywhere): the other level's ground there is made again. */
   private tellOther(rect: CellRect | null) {
-    const R = MIDDLE_RATIO;
     if (this.owner && this.inner) {
+      const R = this.ratio;
       // (a cell of the middle level reaches two of its cells either way on the fine grid: it is enlarged smoothly)
       const i = this.inner;
       this.owner.groundAgain(rect && { x0: (rect.x0 - i.x0 - 2) * R, y0: (rect.y0 - i.y0 - 2) * R, x1: (rect.x1 - i.x0 + 3) * R, y1: (rect.y1 - i.y0 + 3) * R });
-    } else if (this.middle?.inner) {
-      const i = this.middle.inner;
-      this.middle.groundAgain(rect && { x0: i.x0 + Math.floor(rect.x0 / R), y0: i.y0 + Math.floor(rect.y0 / R), x1: i.x0 + Math.floor(rect.x1 / R), y1: i.y0 + Math.floor(rect.y1 / R) });
+    } else this.afar?.groundAgain(rect && this.onAfar(rect));
+  }
+
+  /** (The fine level.) The cells of the level that shows it from afar over a rect of its own cells. */
+  private onAfar(r: CellRect): CellRect | null {
+    const i = this.afar?.inner;
+    if (!i) return null;
+    const R = this.afar!.ratio;
+    return { x0: i.x0 + Math.floor(r.x0 / R), y0: i.y0 + Math.floor(r.y0 / R), x1: i.x0 + Math.floor(r.x1 / R), y1: i.y0 + Math.floor(r.y1 / R) };
+  }
+
+  /**
+   * (On the lattice.) A stroke painted biomes in a rect of its cells. On a small map the level
+   * that shows the place from afar shows the stroke while it is still on, as the fine grid would.
+   */
+  private paintedIn(rect: CellRect) {
+    const g = this.model.biome;
+    const span = g.TS * g.scale;
+    for (let ty = Math.max(0, Math.floor(rect.y0 / span)); ty <= Math.min(g.NY - 1, Math.floor(rect.y1 / span)); ty++)
+      for (let tx = Math.max(0, Math.floor(rect.x0 / span)); tx <= Math.min(g.NX - 1, Math.floor(rect.x1 / span)); tx++) this.painted.add(g.key(tx, ty));
+    const r = this.onAfar(rect);
+    if (!r || this.middle) return;
+    // (laid on the tiles it has made; one that held nothing before is made when looked at)
+    const far = this.afar!.model;
+    const fg = far.biome;
+    fg.forgetBut((tx, ty) => fg.tiles.has(fg.key(tx, ty)));
+    const only = { x0: Math.floor(r.x0 / fg.scale), y0: Math.floor(r.y0 / fg.scale), x1: Math.floor(r.x1 / fg.scale), y1: Math.floor(r.y1 / fg.scale) };
+    for (let ty = Math.max(0, Math.floor(only.y0 / fg.TS)); ty <= Math.min(fg.NY - 1, Math.floor(only.y1 / fg.TS)); ty++)
+      for (let tx = Math.max(0, Math.floor(only.x0 / fg.TS)); tx <= Math.min(fg.NX - 1, Math.floor(only.x1 / fg.TS)); tx++) {
+        const t = fg.tiles.get(fg.key(tx, ty));
+        if (t) this.biomesOverMiddle(tx, ty, t, only);
+      }
+    far.redraw('biome', r);
+  }
+
+  /** (The fine level.) Its own biomes changed in these tiles: the level that shows it from afar takes them again there. */
+  private biomesToAfar(tiles: Iterable<number>) {
+    if (!this.afar) return;
+    const g = this.model.biome;
+    const span = g.TS * g.scale;
+    let r: CellRect | null = null;
+    for (const k of tiles) {
+      const [tx, ty] = g.tileXY(k);
+      const [x0, y0] = [tx * span, ty * span];
+      r = r ? { x0: Math.min(r.x0, x0), y0: Math.min(r.y0, y0), x1: Math.max(r.x1, x0 + span - 1), y1: Math.max(r.y1, y0 + span - 1) } : { x0, y0, x1: x0 + span - 1, y1: y0 + span - 1 };
     }
+    if (r) this.afar.deriveLayer('biome', this.onAfar(r));
+  }
+
+  /** (On the lattice.) The tiles of the level that shows it from afar under which something was made in the place (see `holdsWork`), by key. */
+  workAfar(): Set<number> {
+    const out = new Set<number>();
+    const far = this.afar;
+    if (!far?.inner) return out;
+    const g = this.model.height;
+    const fg = far.model.height;
+    const n = AREA_TS / far.ratio;
+    for (const tiles of this.work)
+      for (const k of tiles.keys()) {
+        const [tx, ty] = g.tileXY(k);
+        out.add(fg.key(Math.floor((far.inner.x0 + tx * n) / AREA_TS), Math.floor((far.inner.y0 + ty * n) / AREA_TS)));
+      }
+    return out;
   }
 
   /** (On the lattice.) The ground in a rect of its cells (null: all) is made again when next looked at: the other level's part of it changed. Its own hand detail is as it was. */
@@ -321,7 +403,7 @@ export class AreaLand {
    */
   private overFine(tx: number, ty: number): Float32Array | null {
     if (!this.inner || (!this.detail.size && !this.loose.size)) return null;
-    const R = MIDDLE_RATIO;
+    const R = this.ratio;
     const TS = AREA_TS;
     // (the cells of its own the tile lies over, and two more either way; none of them sculpted: nothing)
     const m0x = this.inner.x0 + (tx * TS) / R - 2;
@@ -337,9 +419,9 @@ export class AreaLand {
     return enlarge((ix, iy) => this.liveDetail(ix, iy), { x: this.inner.x0, y: this.inner.y0, sx: R, sy: R }, TS, TS, tx * TS, ty * TS);
   }
 
-  /** (The fine level.) A tile's hand detail as the middle level shows it (see `coarse`): MIDDLE_RATIO × MIDDLE_RATIO means, row by row. Null: the tile has none. */
+  /** (The fine level.) A tile's hand detail as the level from afar shows it (see `coarse`): the means of `ratio` × `ratio` cells, row by row. Null: the tile has none. */
   private coarseOf(k: number): Float32Array | null {
-    const R = MIDDLE_RATIO;
+    const R = this.afar!.ratio;
     const TS = AREA_TS;
     const n = TS / R;
     const g = this.model.height;
@@ -373,12 +455,13 @@ export class AreaLand {
   /**
    * (The fine level.) The lakes made in the place, laid on a tile of the middle level's lakes
    * (`out`, as the lakes' layer holds them): a cell of that grid holds a lake's water where a
-   * quarter of the fine cells under it do, at the highest of their levels. True: some was laid.
+   * quarter of the fine cells under it do, at the highest of their levels; and is dry under the
+   * sea's level where half of them are marked so. True: some was laid.
    */
   private lakesOverMiddle(mtx: number, mty: number, out: Float32Array): boolean {
-    const mid = this.middle;
+    const mid = this.afar;
     if (!mid?.inner || !this.own.size) return false;
-    const R = MIDDLE_RATIO;
+    const R = mid.ratio;
     const TS = AREA_TS;
     const n = TS / R;
     const g = this.model.lake;
@@ -391,18 +474,20 @@ export class AreaLand {
       for (let by = 0; by < n; by++)
         for (let bx = 0; bx < n; bx++) {
           let wet = 0;
+          let dry = 0;
           let level = -Infinity;
           for (let j = 0; j < R; j++) {
             const o = (by * R + j) * TS + bx * R;
             for (let i = 0; i < R; i++) {
               const v = t[o + i];
+              if (v === DRY_LAND) dry++;
               if (!isLake(v)) continue;
               wet++;
               if (v > level) level = v;
             }
           }
-          if (wet * 4 < R * R) continue;
-          out[(cy + by) * TS + cx + bx] = level;
+          if (wet * 4 < R * R && dry * 2 < R * R) continue;
+          out[(cy + by) * TS + cx + bx] = wet * 4 < R * R ? DRY_LAND : level;
           any = true;
         }
     }
@@ -411,12 +496,12 @@ export class AreaLand {
 
   /** (The fine level.) Whether biomes painted in the place lie under a tile of the middle level's biomes. */
   private biomesUnderMiddle(mtx: number, mty: number): boolean {
-    const mid = this.middle;
-    if (!mid?.inner || !this.ownBiome.size) return false;
+    const mid = this.afar;
+    if (!mid?.inner || !(this.ownBiome.size + this.painted.size)) return false;
     const g = this.model.biome;
     const TS = g.TS;
-    const n = TS / MIDDLE_RATIO;
-    for (const k of this.ownBiome.keys()) {
+    const n = TS / mid.ratio;
+    for (const k of [...this.ownBiome.keys(), ...this.painted]) {
       const [tx, ty] = g.tileXY(k);
       const cx = mid.inner.x0 / 2 + tx * n - mtx * TS;
       const cy = mid.inner.y0 / 2 + ty * n - mty * TS;
@@ -428,31 +513,41 @@ export class AreaLand {
   /**
    * (The fine level.) The biomes painted in the place, laid on a tile of the middle level's
    * biomes (`out`, as the biomes' layer holds them): a cell of that grid is the place's own where
-   * half of the fine cells under it are, with the mean of their biomes.
+   * half of the fine cells under it are, with the mean of their biomes. Of a tile that a stroke is
+   * painting, the mean of all its cells, as they are now. `only`: the cells of the middle level's
+   * biomes to be laid, all other are left as they are.
    */
-  private biomesOverMiddle(mtx: number, mty: number, out: RasterArray) {
-    const mid = this.middle;
+  private biomesOverMiddle(mtx: number, mty: number, out: RasterArray, only: CellRect = { x0: 0, y0: 0, x1: Infinity, y1: Infinity }) {
+    const mid = this.afar;
     if (!mid?.inner) return;
-    const R = MIDDLE_RATIO;
+    const R = mid.ratio;
     const g = this.model.biome;
     const C = g.channels;
     const TS = g.TS;
     const n = TS / R;
     const sum = new Float64Array(C);
-    for (const [k, t] of this.ownBiome) {
+    for (const k of new Set([...this.ownBiome.keys(), ...this.painted])) {
+      const live = this.painted.has(k) ? g.tiles.get(k) : undefined;
+      const t = live ?? this.ownBiome.get(k);
+      if (!t) continue;
+      // (a cell of its own biomes has a byte more than a cell of the layer: whether it is the place's own)
+      const step = live ? C : C + 1;
       const [tx, ty] = g.tileXY(k);
       const cx = mid.inner.x0 / 2 + tx * n - mtx * TS;
       const cy = mid.inner.y0 / 2 + ty * n - mty * TS;
       if (cx < 0 || cy < 0 || cx >= TS || cy >= TS) continue;
-      for (let by = 0; by < n; by++)
-        for (let bx = 0; bx < n; bx++) {
+      const bx0 = Math.max(0, only.x0 - mtx * TS - cx);
+      const bx1 = Math.min(n - 1, only.x1 - mtx * TS - cx);
+      const by1 = Math.min(n - 1, only.y1 - mty * TS - cy);
+      for (let by = Math.max(0, only.y0 - mty * TS - cy); by <= by1; by++)
+        for (let bx = bx0; bx <= bx1; bx++) {
           let mine = 0;
           sum.fill(0);
           for (let j = 0; j < R; j++) {
-            const o = ((by * R + j) * TS + bx * R) * (C + 1);
+            const o = ((by * R + j) * TS + bx * R) * step;
             for (let i = 0; i < R; i++) {
-              const oi = o + i * (C + 1);
-              if (!t[oi + C]) continue;
+              const oi = o + i * step;
+              if (!live && !t[oi + C]) continue;
               mine++;
               for (let c = 0; c < C; c++) sum[c] += t[oi + c];
             }
@@ -469,10 +564,10 @@ export class AreaLand {
    * that grid's cells the mean of the fine detail over it. Null: nothing was sculpted there.
    */
   private overMiddle(mtx: number, mty: number): Float32Array | null {
-    const mid = this.middle;
+    const mid = this.afar;
     if (!mid?.inner || (!this.detail.size && !this.loose.size)) return null;
     const TS = AREA_TS;
-    const n = TS / MIDDLE_RATIO;
+    const n = TS / mid.ratio;
     const g = this.model.height;
     let out: Float32Array | null = null;
     for (const k of new Set([...this.detail.keys(), ...this.loose])) {
@@ -550,6 +645,7 @@ export class AreaLand {
     this.lakesDirty.clear();
     this.biomesDirty.clear();
     this.loose.clear();
+    this.painted.clear();
     this.bases.clear();
     this.riverCache = null;
     this.drawnField = null;
@@ -574,13 +670,13 @@ export class AreaLand {
     }
     this.riverPieces(this.paths);
     this.coarse.clear();
-    // (its middle level lies over the new frame taken outwards to its own whole tiles)
-    if (this.middle) {
-      const m = middleArea(this.world, area);
-      if (m) this.middle.reframe(m);
+    // (the level that shows it from afar lies over the new frame taken outwards to its own whole tiles)
+    if (this.afar) {
+      const m = afarArea(this.world, area);
+      if (m) this.afar.reframe(m);
       else {
-        this.middle.dispose();
-        this.middle = null;
+        this.afar.dispose();
+        this.afar = null;
       }
     }
     this.onLakes?.();
@@ -615,7 +711,7 @@ export class AreaLand {
     const h = enlargeOf(this.kernelVersion, this)((ix, iy) => w.height.get(ix, iy), { x: this.rect.x, y: this.rect.y, sx: this.sx, sy: this.sy }, TS, TS, tx * TS, ty * TS);
     cutBeds(h, TS, TS, this.pieces().kernel, tx * TS, ty * TS);
     // (and what the other level holds of the place's ground: see `middle`)
-    const other = this.owner ? this.owner.overMiddle(tx, ty) : (this.middle?.overFine(tx, ty) ?? null);
+    const other = this.owner ? this.owner.overMiddle(tx, ty) : (this.afar?.overFine(tx, ty) ?? null);
     if (other) for (let i = 0; i < h.length; i++) h[i] += other[i];
     this.bases.set(k, h);
     if (this.bases.size > AreaLand.BASES) this.bases.delete(this.bases.keys().next().value!);
@@ -662,27 +758,32 @@ export class AreaLand {
     this.loose.clear();
   }
 
+  /** (On the lattice.) What was made in the place, by tile: hand detail, lakes and biomes of its own, and what a stroke is making now. */
+  private get work() {
+    return [this.detail, this.loose, this.own, this.ownBiome, this.painted] as const;
+  }
+
   /** (On the lattice.) Whether something made in the place lies in a tile: hand detail, a lake or a biome of its own. Such tiles are shown from afar too. */
   holdsWork(tx: number, ty: number): boolean {
     const k = this.model.height.key(tx, ty);
-    return this.detail.has(k) || this.loose.has(k) || this.own.has(k) || this.ownBiome.has(k);
+    return this.work.some((tiles) => tiles.has(k));
   }
 
   /** (On the lattice.) The tiles that hold something made in the place (see `holdsWork`). */
   workTiles(): [number, number][] {
     const g = this.model.height;
-    return [...new Set([...this.detail.keys(), ...this.loose, ...this.own.keys(), ...this.ownBiome.keys()])].map((k) => g.tileXY(k));
+    return [...new Set(this.work.flatMap((tiles) => [...tiles.keys()]))].map((k) => g.tileXY(k));
   }
 
   /**
    * (On the lattice.) Let go of the tiles `keep` does not hold, in every layer: they are made
    * again, the same, when next asked for. A tile written to and not yet told (see `settle`: a
-   * stroke may still be on it) is not let go of.
+   * stroke may still be on it), or painted by a stroke not ended, is not let go of.
    */
   trim(keep: (tx: number, ty: number) => boolean) {
     const m = this.model;
     const NX = m.height.NX;
-    for (const layer of ['height', 'biome', 'water', 'lake'] as const) m.grid(layer).forgetBut((tx, ty) => keep(tx, ty) || this.loose.has(ty * NX + tx));
+    for (const layer of ['height', 'biome', 'water', 'lake'] as const) m.grid(layer).forgetBut((tx, ty) => keep(tx, ty) || this.loose.has(ty * NX + tx) || this.painted.has(ty * NX + tx));
   }
 
   /**
@@ -714,7 +815,7 @@ export class AreaLand {
     this.lakeReach = null;
     this.model.redraw('height', null);
     this.model.redraw('lake', null);
-    this.middle?.reground(paths);
+    this.afar?.reground(paths);
   }
 
   /**
@@ -776,7 +877,7 @@ export class AreaLand {
 
   /** The breadth of the band at its frame's edge over which it fades into the world's land, cells (0: a share of the frame, as an area made before fades). */
   get edgeCells(): number {
-    return !this.sparse ? 0 : this.owner ? Math.max(1, EDGE_CELLS / MIDDLE_RATIO) : EDGE_CELLS;
+    return !this.sparse ? 0 : this.owner ? Math.max(1, EDGE_CELLS / this.ratio) : EDGE_CELLS;
   }
 
   /** The area cells of a rect of world cells. */
@@ -815,7 +916,7 @@ export class AreaLand {
       // (nothing is made until it is looked at)
       this.paths = paths;
       this.riverPieces(paths);
-      this.middle?.bake(paths);
+      this.afar?.bake(paths);
       return;
     }
     this.base = this.kernel(paths);
@@ -844,7 +945,7 @@ export class AreaLand {
       this.bases.clear();
       this.fresh = false;
       // (its middle level: with no detail until it is given its own, see areaLands.open)
-      if (this.middle) this.middle.bake(paths);
+      this.afar?.bake(paths);
       this.tellOther(null);
       return;
     }
@@ -1139,7 +1240,7 @@ export class AreaLand {
       const was = this.riverCache?.kernel;
       this.paths = paths;
       const { kernel } = this.riverPieces(paths);
-      this.middle?.syncRivers(paths, standWater);
+      this.afar?.syncRivers(paths, standWater);
       if (kernel === was) return null;
       // (the rivers over the place changed: their beds and their water are made again where looked at)
       this.reground(paths);
@@ -1464,7 +1565,7 @@ export class AreaLand {
     this.own.clear();
     for (const [k, t] of tiles) if (t.length === n) this.own.set(k, t);
     this.lakesDirty.clear();
-    this.middle?.deriveLayer('lake', null);
+    this.afar?.deriveLayer('lake', null);
     this.onLakes?.();
   }
 
@@ -1582,7 +1683,7 @@ export class AreaLand {
       this.lakesDirty.add(k);
     }
     this.deriveLayer('lake', null);
-    this.middle?.deriveLayer('lake', null);
+    this.afar?.deriveLayer('lake', null);
     this.onLakes?.();
   }
 
@@ -1591,9 +1692,10 @@ export class AreaLand {
     const g = this.model.biome;
     const n = g.TS ** 2 * (g.channels + 1);
     this.ownBiome.clear();
+    this.painted.clear();
     for (const [k, t] of tiles) if (t.length === n) this.ownBiome.set(k, t);
     this.biomesDirty.clear();
-    this.middle?.deriveLayer('biome', null);
+    this.afar?.deriveLayer('biome', null);
   }
 
   /** A tile of its own biomes, to be kept (null: it holds none). */
@@ -1618,6 +1720,8 @@ export class AreaLand {
     const cells = g.TS ** 2;
     const before = new Map<number, Uint8Array | null>();
     const after = new Map<number, Uint8Array | null>();
+    // (the stroke is ended)
+    this.painted.clear();
     for (const [k, a] of change.after) {
       const b = change.before.get(k) ?? null;
       const was = this.ownBiome.get(k) ?? null;
@@ -1640,7 +1744,7 @@ export class AreaLand {
       this.ownBiome.set(k, t!);
       this.biomesDirty.add(k);
     }
-    this.middle?.deriveLayer('biome', null);
+    this.biomesToAfar(after.keys());
     return { before, after };
   }
 
@@ -1651,8 +1755,9 @@ export class AreaLand {
       else this.ownBiome.delete(k);
       this.biomesDirty.add(k);
     }
+    this.painted.clear();
     this.deriveLayer('biome', null);
-    this.middle?.deriveLayer('biome', null);
+    this.biomesToAfar(tiles.keys());
   }
 
   /** The lakes made again after the area's own ground changed (their shores go by it). */
@@ -1811,7 +1916,7 @@ export class AreaLand {
   dispose() {
     this.bases.clear();
     this.rivers.dispose();
-    this.middle?.dispose();
+    this.afar?.dispose();
   }
 }
 

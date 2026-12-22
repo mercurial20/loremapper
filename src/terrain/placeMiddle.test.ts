@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { flatMap } from '../core/planet';
 import type { DetailArea } from '../model/types';
-import { NO_WATER, TerrainModel } from './TerrainModel';
-import { AreaLand, MIDDLE_RATIO } from './areaLand';
+import { DRY_LAND, NO_WATER, TerrainModel } from './TerrainModel';
+import { AreaLand, MIDDLE_RATIO, SMALL_RATIO } from './areaLand';
 import { Stroke } from './brushes';
 
 /*
@@ -160,6 +160,79 @@ describe('the middle level of a place', () => {
     expect(m.frame).toEqual({ x0: 0, y0: 64, x1: 160, y1: 192 });
     const [ax, ay] = a.toArea(wx, wy);
     expect(a.model.height.get(Math.floor(ax), Math.floor(ay))).toBeCloseTo(raised, 3);
+    a.dispose();
+  });
+});
+
+/*
+ * On a small map (its cell under some 45 m) a middle level would be no finer than the world, and a
+ * place has none: nothing is sculpted on one. It is shown from afar by a level that is nothing
+ * but a coarser picture of its fine grid: whole on the screen, a place may hold thousands of tiles.
+ */
+describe('a place of a small map', () => {
+  /** A world 5 km across, a cell of 4.9 m, wooded; a place over the whole of it: 16 by 16 tiles of the fine grid, 4 by 4 of the level from afar. */
+  function small() {
+    const w = new TerrainModel({ ...flatMap(5, 5), gridWidth: 1024, gridHeight: 1024 });
+    w.height.loadFull(new Float32Array(w.W * w.H).fill(100));
+    const wood = new Uint8Array(512 * 512 * w.biome.channels);
+    for (let i = 0; i < 512 * 512; i++) wood[i * w.biome.channels + 1] = 255;
+    w.biome.loadFull(wood);
+    const a = new AreaLand(w, { id: 'p', name: 'p', kind: 'relief', x: 0, y: 0, w: 1024, h: 1024, cells: 4096, lattice: 4, createdAt: 0 });
+    a.bake({});
+    return { a, far: a.afar! };
+  }
+  const paint = (a: AreaLand) => new Stroke(a.model, 'paint', brush(0.2), { biome: 0, seed: 1 });
+
+  it('has no middle level, and one that only shows it', () => {
+    const { a, far } = small();
+    expect(a.middle).toBeNull();
+    expect(far.ratio).toBe(SMALL_RATIO);
+    expect(far.owner).toBe(a);
+    expect([a.model.height.NX, far.model.height.NX]).toEqual([16, 4]);
+    expect(a.workAfar().size).toBe(0);
+    a.dispose();
+  });
+
+  it('shows from afar a biome painted in it, while the stroke is on, ended and undone', () => {
+    const { a, far } = small();
+    // (the fine cell 1536, 2560 is the far level's 384, 640, its biomes' 192, 320)
+    const at = () => [far.model.biome.get(192, 320, 0), far.model.biome.get(192, 320, 1)];
+    expect(at()).toEqual([0, 255]);
+    const stroke = paint(a);
+    for (let i = 0; i < 6; i++) stroke.dab(1536, 2560);
+    const live = at();
+    expect(live[0]).toBeGreaterThan(200);
+    expect([...a.workAfar()]).toEqual([2 * 4 + 1]);
+    // (let go of all that is not shown, what the stroke has painted stays)
+    a.trim(() => false);
+    const own = a.adoptBiomes(stroke.finish()!)!;
+    expect(Math.abs(at()[0] - live[0])).toBeLessThanOrEqual(1);
+    // (let go of and made again, the same)
+    far.forget();
+    expect(Math.abs(at()[0] - live[0])).toBeLessThanOrEqual(1);
+    expect(far.model.biome.get(20, 20, 1)).toBe(255);
+    a.setOwnBiomes(own.before);
+    expect(at()).toEqual([0, 255]);
+    expect(a.workAfar().size).toBe(0);
+    a.dispose();
+  });
+
+  it('shows from afar the ground sculpted in it, its lakes and its dry land under the sea’s level, and keeps none of it', () => {
+    const { a, far } = small();
+    const stroke = new Stroke(a.model, 'raise', brush(0.2));
+    for (let i = 0; i < 5; i++) stroke.dab(1200, 2200);
+    const live = far.model.height.get(300, 550);
+    expect(live).toBeGreaterThan(101);
+    expect(live).toBeCloseTo(a.model.height.get(1202, 2202), 1);
+    stroke.finish();
+    a.settle();
+    expect(far.model.height.get(300, 550)).toBeCloseTo(live, 3);
+    const lake = new Float32Array(256 * 256).fill(NO_WATER);
+    for (let j = 0; j < 64; j++) for (let i = 0; i < 128; i++) lake[j * 256 + i] = i < 64 ? 120 : DRY_LAND;
+    a.setOwnLakes(new Map([[a.model.lake.key(4, 4), lake]]));
+    expect([far.model.lake.get(258, 258), far.model.lake.get(258 + 16, 258), far.model.lake.get(258 + 32, 258)]).toEqual([120, DRY_LAND, NO_WATER]);
+    expect(far.workTiles()).toEqual([]);
+    expect(far.model.persistDirty.height.size).toBe(0);
     a.dispose();
   });
 });

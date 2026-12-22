@@ -34,7 +34,11 @@ const FLOW_SIZE = 512;
  * where something was made in it, the world's own land showing between them.
  */
 const CLOSE_TILES = 120;
-/** And of those, from afar, this many at most (the nearest the middle of the view). */
+/**
+ * And of those, from afar, this many at most (the nearest the middle of the view). A place of a
+ * small map, whole on the screen, may have thousands of them: where they are more, or narrower
+ * than WORK_TILE_PX, the level that shows the place from afar shows them all in their stead.
+ */
 const FAR_TILES = 400;
 /** From so far off that a tile is narrower than this on the screen, px, none is shown: the world's own land alone. */
 const TILE_LEAST_PX = 6;
@@ -96,8 +100,8 @@ export class AreaTerrainLayer implements WorldLayer {
 
   add(land: AreaLand) {
     if (this.entries.has(land.id)) return;
-    // (a place's middle level, which shows it from afar, lies under its fine grid)
-    if (land.middle) this.add(land.middle);
+    // (the level that shows a place from afar lies under its fine grid)
+    if (land.afar) this.add(land.afar);
     const { layer, uniforms } = this.renderer.createAreaTerrain(land.model);
     const holder = new Container();
     holder.addChild(layer.container);
@@ -135,8 +139,8 @@ export class AreaTerrainLayer implements WorldLayer {
         addressMode: 'clamp-to-edge', autoGenerateMipmaps: false, alphaMode: 'no-premultiply-alpha',
       }) : null;
       e.layer.setFlow(e.water ?? e.flow);
-      const mid = e.land.middle && this.entries.get(e.land.middle.id);
-      if (mid) mid.layer.setFlow(e.water ?? mid.flow);
+      const far = e.land.afar && this.entries.get(e.land.afar.id);
+      if (far) far.layer.setFlow(e.water ?? far.flow);
       old?.destroy();
     }
     this.renderer.requestRender();
@@ -145,7 +149,7 @@ export class AreaTerrainLayer implements WorldLayer {
   remove(id: string) {
     const e = this.entries.get(id);
     if (!e) return;
-    if (e.land.middle) this.remove(e.land.middle.id);
+    if (e.land.afar) this.remove(e.land.afar.id);
     e.unsub();
     e.land.rivers.onDrawn = null;
     this.container.removeChild(e.holder);
@@ -214,6 +218,8 @@ export class AreaTerrainLayer implements WorldLayer {
    * all in view, whenever the fine grid does not show all of the place.
    */
   private tilesInView(land: AreaLand, view: ViewRect, zoom: number): Set<number> {
+    const place = land.owner ?? land;
+    if (place.afar && !place.middle) return this.tilesOfSmall(place, land !== place, view, zoom);
     const keys = new Set<number>();
     const g = land.model.height;
     const TS = g.TS;
@@ -230,6 +236,55 @@ export class AreaTerrainLayer implements WorldLayer {
       const work = land.workTiles().filter(([tx, ty]) => tx >= v.tx0 && tx <= v.tx1 && ty >= v.ty0 && ty <= v.ty1);
       if (work.length > FAR_TILES) work.sort((a, b) => Math.hypot(a[0] - cx, a[1] - cy) - Math.hypot(b[0] - cx, b[1] - cy));
       for (const [tx, ty] of work.slice(0, FAR_TILES)) keys.add(g.key(tx, ty));
+    }
+    return keys;
+  }
+
+  /**
+   * The same for a place of a small map (see AreaLand.afar). Its fine grid as ever: close up, all in
+   * view; from farther off, the tiles where something was made in it, over the world's own land.
+   * Null: they are too narrow on the screen, or too many: the level from afar shows them.
+   */
+  private fineOfSmall(place: AreaLand, view: ViewRect, zoom: number): Set<number> | null {
+    const g = place.model.height;
+    const tilePx = (zoom * g.TS) / place.sx;
+    if (tilePx < TILE_LEAST_PX) return null;
+    const v = this.range(place, view);
+    const keys = new Set<number>();
+    if (this.close(place, view, zoom)) {
+      for (let ty = v.ty0; ty <= v.ty1; ty++) for (let tx = v.tx0; tx <= v.tx1; tx++) keys.add(g.key(tx, ty));
+      return keys;
+    }
+    if (tilePx < WORK_TILE_PX) return null;
+    for (const [tx, ty] of place.workTiles()) if (tx >= v.tx0 && tx <= v.tx1 && ty >= v.ty0 && ty <= v.ty1) keys.add(g.key(tx, ty));
+    return keys.size > FAR_TILES ? null : keys;
+  }
+
+  /**
+   * The tiles to show of one of the two levels of a place of a small map (`far`: of the one that
+   * shows it from afar, and of it only the tiles under which something was made). When one takes
+   * the other's place, what was shown stays until all of the other's tiles are made: they are made
+   * a few a frame, and the world's land would be seen in their stead.
+   */
+  private tilesOfSmall(place: AreaLand, far: boolean, view: ViewRect, zoom: number): Set<number> {
+    const fine = this.fineOfSmall(place, view, zoom);
+    if (far === !fine) return fine ?? this.farOfSmall(place, view);
+    const e = this.entries.get(far ? place.afar!.id : place.id);
+    const other = this.entries.get(far ? place.id : place.afar!.id);
+    if (view.whole || !e?.shown.size || !other || other.layer.has(fine ?? this.farOfSmall(place, view))) return new Set();
+    // (and once they are made, a frame without it)
+    this.renderer.requestRender();
+    return e.shown;
+  }
+
+  private farOfSmall(place: AreaLand, view: ViewRect): Set<number> {
+    const land = place.afar!;
+    const g = land.model.height;
+    const v = this.range(land, view);
+    const keys = place.workAfar();
+    for (const k of keys) {
+      const [tx, ty] = g.tileXY(k);
+      if (tx < v.tx0 || tx > v.tx1 || ty < v.ty0 || ty > v.ty1) keys.delete(k);
     }
     return keys;
   }
@@ -349,7 +404,7 @@ export class AreaTerrainLayer implements WorldLayer {
         u.uPickedLocal = 1;
       }
       // (a place on the lattice makes its tiles a few a frame: the rest in the frames after)
-      if (e.layer.sync()) this.renderer.requestRender();
+      if (e.layer.sync(view.whole)) this.renderer.requestRender();
     }
   }
 

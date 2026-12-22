@@ -595,8 +595,9 @@ class AreaLands {
       // (a place on the lattice shows its own land only in the tiles it draws now: elsewhere the land seen is the world's)
       if (x < r.x || y < r.y || x >= r.x + r.w || y >= r.y + r.h) continue;
       if (this.layer?.drawsAt(land.id, ...land.toArea(x, y))) return land;
-      // (from afar the place shows its middle level there: that is the land seen)
-      if (land.middle && this.layer?.drawsAt(land.middle.id, ...land.middle.toArea(x, y))) return land.middle;
+      // (from afar the place shows its middle level there: that is the land seen; on a small map, a
+      // coarser picture of its fine land, which is the land seen then too: see AreaLand.afar)
+      if (land.afar && this.layer?.drawsAt(land.afar.id, ...land.afar.toArea(x, y))) return land.middle ?? land;
     }
     return null;
   }
@@ -696,7 +697,7 @@ class AreaLands {
           this.surfaces.delete(id);
           this.layer.remove(id);
           if (land.sparse) land.forget();
-          if (land.middle?.sparse) land.middle.forget();
+          land.afar?.forget();
         }
       } else if (land.fresh && id !== this.insideId && !this.held.has(id) && !this.own(a)) this.close(id);
       else if (!this.layer.has(id)) {

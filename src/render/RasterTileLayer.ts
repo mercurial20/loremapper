@@ -166,6 +166,12 @@ export class RasterTileLayer {
     }
   }
 
+  /** (A layer that makes its tiles when wanted.) Whether all of these tiles are made: shown, they would be seen at once. */
+  has(keys: Iterable<number>): boolean {
+    for (const k of keys) if (!this.tiles.get(k)?.ready) return false;
+    return true;
+  }
+
   /** How many tiles have textures now. */
   get tileCount(): number {
     return this.tiles.size;
@@ -524,9 +530,10 @@ export class RasterTileLayer {
   /**
    * Upload dirty tiles. Call once per frame before rendering. True: tiles are still to be made
    * (a layer that makes its tiles when wanted makes them for a few milliseconds a frame), and
-   * another frame is to be drawn.
+   * another frame is to be drawn. `whole`: all are made now, for no frame follows this one (a
+   * picture to be saved).
    */
-  sync(): boolean {
+  sync(whole = false): boolean {
     if (!this.anyDirty) return false;
     this.anyDirty = false;
     // sources dropped this pass; destroyed only after no shader references them
@@ -538,7 +545,7 @@ export class RasterTileLayer {
       if (this.sparse) {
         // (a tile not wanted now waits; so do the rest once this frame's time is spent)
         if (!this.wanted.has(key)) continue;
-        if (more || performance.now() - began > MAKE_MS) {
+        if (!whole && (more || performance.now() - began > MAKE_MS)) {
           more = true;
           continue;
         }
