@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.6.0-alpha.5] — 2026-12-25
+
+### Added
+
+- **A holiday dress for a town's walls, for those who took the Fallen star.** Pick a wall, a tower or a gate inside a place and turn on *Holiday dress*, or dress the whole wall with one button. It has strings of coloured lamps, thin snow, a wreath over a gate, and gnomes: guards at the gates, others with a lantern or asleep at the towers. It is drawn on the map and in the place's 3D view, where the lamps shine by evening. Everybody who opens such a map sees it, and can take it off.
+
+### Fixed
+
+- **A gate's passage is dark by evening in a place's 3D view.** It shone like a lit window.
+
 ## [1.6.0-alpha.4] — 2026-12-25
 
 ### Added
