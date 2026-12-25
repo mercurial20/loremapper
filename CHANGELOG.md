@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.6.0-alpha.4] — 2026-12-25
+
+### Added
+
+- **The Fallen star, a rare symbol for a map, on 25 December only.** A card in the map's corner offers it once; whoever closes the card finds a golden star in the top bar until the day ends. A star that was taken stays in this browser's symbol library for good, and one put on a map is seen by everybody who opens that map. World maps only: drawn maps have a library of their own.
+- **New Year's lights until 10 January:** a garland along the map's upper edge, snow on the logo and on the start screen, a snowflake while something is being made, and fireworks at midnight on 1 January, by the clock of your own device, if Loremapper is open. The snowflake button in the top bar puts them all away and is remembered. They are no part of the map: a saved picture has none of them.
+
 ## [1.6.0-alpha.3] — 2026-12-22
 
 ### Fixed
