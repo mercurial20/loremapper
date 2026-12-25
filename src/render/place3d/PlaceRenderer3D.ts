@@ -884,6 +884,14 @@ export class PlaceRenderer3D {
     this.buffers = this.buffers.filter((b) => b !== d.vbo && b !== d.ibo);
   }
 
+  /** The walls put in their holiday dress, all of them, or out of it: the place's at once, those beyond it when they are next built. */
+  setFestive(on: boolean) {
+    if (this.destroyed || on === !!this.scene.festive) return;
+    this.scene.festive = on;
+    this.syncBuildings(this.scene.buildings);
+    for (const u of this.scene.beyond) if (u.buildings.length) this.letGo(u.id);
+  }
+
   /** A unit of the world beyond the place taken off the card. */
   private letGo(id: string) {
     const u = this.beyond.get(id);

@@ -65,6 +65,8 @@ export function buildRoadDraft(scene: Place3DData, road: PathFeature): Structure
 /** A unit built on the world's ground. */
 export function buildBeyond(scene: Place3DData, unit: BeyondUnit, fronts: FacadeAtlas | null = null): BeyondMesh {
   const view = worldView(scene, unit.buildings, unit.plots, unit.roads, ROAD_STEP_M);
+  // (the lights' dress is a third of a walled town's weight again: where memory is short, the towns afar go without)
+  if (LITTLE_MEMORY) view.festive = false;
   const buildings = buildBuildings3D(view, fronts);
   const laid = buildRoadsAndPlots3D(view);
   return {

@@ -6,6 +6,8 @@ import { deleteDrawn, loadDrawn, noLongerFresh, putDrawnAsset, saveDrawn, type D
 import type { Box, DrawnDoc, Underlay } from '../../model/drawn/types';
 import { aroundDoc } from '../../model/drawn/around';
 import { seenDoc } from '../../model/drawn/seen';
+import { asLit } from '../../render/drawn/asLit';
+import { HOUSES_FROM } from '../../render/drawn/mass';
 import { Pack } from '../../render/drawn/pack';
 import type { View } from '../../render/drawn/scene/gl';
 import { paintNames } from '../../render/drawn/names';
@@ -34,6 +36,8 @@ export interface PictureWish {
   fog?: boolean;
   /** For whom it is: the players' has fog over it and nothing secret on it, the master's has all and no fog. None: as the map is looked at now. */
   reader?: 'players' | 'master';
+  /** As it is on the screen, with what the New Year lights put on it: for the small picture in the list of maps, made while the map is worked on. */
+  lights?: boolean;
   onProgress?: (f: number) => void;
 }
 
@@ -139,7 +143,7 @@ class DrawnSession {
       let thumb: Blob | undefined;
       if (withThumb || Date.now() - this.thumbAt > 15000) {
         this.thumbAt = Date.now();
-        thumb = (await this.picture({ w: 480 }).catch(() => null)) ?? undefined;
+        thumb = (await this.picture({ w: 480, lights: true }).catch(() => null)) ?? undefined;
       }
       await saveDrawn(doc, thumb, !saved);
       if (useDrawn.getState().doc === doc) useDrawn.setState({ saved: true });
@@ -257,16 +261,18 @@ class DrawnSession {
     const parts: [number, number][] = [];
     for (let y = 0; y < h; y += side) for (let x = 0; x < o.w; x += side) parts.push([x, y]);
     const windows = parts.map(([x, y]): View => ({ x0: b.x0 + x * mpp, y0: b.y0 + y * mpp, mpp, w: Math.min(side, o.w - x), h: Math.min(side, h - y), u }));
-    // (the screen's own map is laid again after, if this is another reader's)
-    const other = seen !== aroundDoc(seenDoc(open));
-    if (other) stage.scene.show(seen);
+    // (the New Year lights are no part of the map, nor is the dress they put on its walls: a picture near enough to show its houses is without it)
+    const laid = !o.lights && 1 / (mpp * u) >= HOUSES_FROM ? seen : asLit(seen);
+    // (the screen's own map is laid again after, if this one is another)
+    const other = laid !== asLit(aroundDoc(seenDoc(open)));
+    if (other) stage.scene.show(laid);
     try {
       for (const [k, [x, y]] of parts.entries()) {
         ctx.putImageData(await stage.scene.picture(windows[k]), x, y);
         o.onProgress?.((k + 1) / parts.length);
       }
     } finally {
-      if (other && this.stage === stage) stage.scene.show(aroundDoc(seenDoc(open)));
+      if (other && this.stage === stage) stage.scene.show(asLit(aroundDoc(seenDoc(open))));
     }
     const lay = doc.underlay;
     if (lay?.visible && lay.inExport && stage.underlay) {

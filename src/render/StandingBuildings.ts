@@ -5,6 +5,7 @@ import { frontM, type BuildingPalette } from './buildingView';
 import { drawFence } from './drawn/fence';
 import { drawBuilding, tallM } from './drawn/house';
 import { reached } from './drawn/joined';
+import { festivePlace } from './festive';
 import { boxInView, type Box, type ViewRect } from './vectorGeometry';
 
 /** Keep the roof colours of the world's meshes, including their tone order. */
@@ -37,12 +38,13 @@ interface Place {
 }
 
 /** A world cell need not be square in metres. Keep the anchor in cells,
- * and apply its latitude's horizontal scale to the entire elevation. */
-export function standingPlan(area: string, buildings: Building[], scaleAt: (y: number) => Scale): Foot[] {
+ * and apply its latitude's horizontal scale to the entire elevation. `seen`: how a building is drawn, where otherwise than it is. */
+export function standingPlan(area: string, buildings: Building[], scaleAt: (y: number) => Scale, seen: Record<string, Building> = {}): Foot[] {
   const joints = buildings.filter(isWallJoint);
   return buildings.map((b) => {
     const scale = scaleAt(b.y);
-    const drawn = isWall(b) && joints.length ? reached(b, joints, scale) : b;
+    const as = seen[b.id] ?? b;
+    const drawn = isWall(b) && joints.length ? reached(as, joints, scale) : as;
     const { x, y, w, d } = drawn;
     const radius = Math.hypot(w, d) / 2 + 2;
     const height = tallM(drawn, 1);
@@ -83,6 +85,7 @@ export class StandingBuildings {
   private complete = false;
   private style: BuildingPalette = { id: 'world', ink: '', walls: { light: roofs.plaster[1], shade: roofs.clay[1] }, roofs };
   private rise = 0;
+  private festive = false;
   private zoom = 0;
   private u = 1;
   private probe: CanvasRenderingContext2D | null = null;
@@ -93,6 +96,13 @@ export class StandingBuildings {
 
   invalidate() {
     this.lastView = null;
+  }
+
+  /** Whether the walls are drawn in their holiday dress (see festive.ts). */
+  setFestive(on: boolean) {
+    this.festive = on;
+    this.places.clear();
+    this.invalidate();
   }
 
   clear() {
@@ -140,7 +150,7 @@ export class StandingBuildings {
       }
       let place = this.places.get(area);
       if (place?.buildings !== g.buildings) {
-        place = { buildings: g.buildings, entries: standingPlan(area, Object.values(g.buildings), this.scaleAt) };
+        place = { buildings: g.buildings, entries: standingPlan(area, Object.values(g.buildings), this.scaleAt, this.festive ? festivePlace(g.buildings, this.scaleAt) : undefined) };
         this.places.set(area, place);
       }
       for (const f of place.entries) {

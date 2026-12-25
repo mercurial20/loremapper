@@ -21,6 +21,7 @@ import { localKind } from '../../model/architecture';
 import { isDressed } from '../../model/holidayDress';
 import { COVER } from '../buildingGeometry';
 import { reached } from '../drawn/joined';
+import { festiveList } from '../festive';
 import type { FacadeAtlas, FacadeRect } from './facadeAtlas';
 import { addHolidayDress, SNOW } from './holidayDress3d';
 import type { Place3DData } from './sceneData';
@@ -396,7 +397,7 @@ export function buildBuildings3DList(scene: Place3DData, list: readonly Building
 
 /** Build the complete 3D geometry for every building in the place. */
 export function buildBuildings3D(scene: Place3DData, fronts: FacadeAtlas | null = null): BuildingMesh {
-  return buildBuildings3DList(scene, scene.buildings, fronts);
+  return buildBuildings3DList(scene, scene.festive ? festiveList(scene.buildings, scene.scale) : scene.buildings, fronts);
 }
 
 /**

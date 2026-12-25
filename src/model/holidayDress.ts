@@ -4,7 +4,8 @@ import { wallEnds } from './walls';
 /*
  * The holiday dress of a town's defences: strings of lamps along the walls, snow on their
  * battlements, a wreath over a gate, and gnomes at the posts. A building bears it as a mark of its
- * own (Building.dress), so it goes with the building and is seen by everybody who opens the map.
+ * own (Building.dress), so it goes with the building and is seen by everybody who opens the map; and
+ * while the New Year's lights are up they are all drawn in it (see render/festive.ts).
  * Here is where everything of it hangs and stands, in metres of the building's own plan; the plan's
  * view and the 3D view both draw it from this.
  */
@@ -163,24 +164,49 @@ export const DECK_BOX_M = 0.7;
 /** How far the ends of two pieces of one wall may be from each other, metres. */
 const JOIN_M = 4;
 
-/** The wall a building is of: the lengths, the towers and the gates that are joined to it one after another, itself among them. */
+/** The walls there are among a place's buildings: each of the lengths, the towers and the gates that are joined to one another. */
+export function wallsOf(all: Iterable<Building>, s: Scale): Building[][] {
+  const stood = [...all].filter(dressable);
+  // (in metres from the first of them)
+  const pieces = stood.map((b) => ({
+    b,
+    reach: isWall(b) ? 0 : Math.hypot(b.w, b.d) / 2,
+    ends: (isWall(b) ? wallEnds(b, s) : [[b.x, b.y] as [number, number]]).map(([x, y]) => [(x - stood[0].x) * s.mx, (y - stood[0].y) * s.my]),
+  }));
+  type Piece = (typeof pieces)[number];
+  const side = JOIN_M + 2 * pieces.reduce((most, p) => Math.max(most, p.reach), 0);
+  const squares = new Map<string, Piece[]>();
+  for (const p of pieces)
+    for (const [x, y] of p.ends) {
+      const key = Math.floor(x / side) + '/' + Math.floor(y / side);
+      const there = squares.get(key);
+      if (there) there.push(p);
+      else squares.set(key, [p]);
+    }
+  const joined = (a: Piece, o: Piece) => a.ends.some(([ax, ay]) => o.ends.some(([ox, oy]) => Math.hypot(ax - ox, ay - oy) <= JOIN_M + a.reach + o.reach));
+  const taken = new Set<Piece>();
+  const walls: Building[][] = [];
+  for (const first of pieces) {
+    if (taken.has(first)) continue;
+    taken.add(first);
+    const wall = [first];
+    for (let i = 0; i < wall.length; i++)
+      for (const [x, y] of wall[i].ends)
+        for (let sx = Math.floor(x / side) - 1; sx <= Math.floor(x / side) + 1; sx++)
+          for (let sy = Math.floor(y / side) - 1; sy <= Math.floor(y / side) + 1; sy++)
+            for (const o of squares.get(sx + '/' + sy) ?? [])
+              if (!taken.has(o) && joined(wall[i], o)) {
+                taken.add(o);
+                wall.push(o);
+              }
+    walls.push(wall.map((p) => p.b));
+  }
+  return walls;
+}
+
+/** The wall a building is of, itself among it; none for what is no part of a wall. */
 export function wallAbout(b: Building, all: Iterable<Building>, s: Scale): Building[] {
-  if (!dressable(b)) return [];
-  const rest = new Set([...all].filter((o) => o.id !== b.id && dressable(o)));
-  const ends = (o: Building) => (isWall(o) ? wallEnds(o, s) : [[o.x, o.y] as [number, number]]);
-  const reach = (o: Building) => (isWall(o) ? 0 : Math.hypot(o.w, o.d) / 2);
-  const joined = (a: Building, o: Building) => {
-    const far = JOIN_M + reach(a) + reach(o);
-    return ends(a).some(([ax, ay]) => ends(o).some(([ox, oy]) => Math.hypot((ax - ox) * s.mx, (ay - oy) * s.my) <= far));
-  };
-  const found = [b];
-  for (let i = 0; i < found.length; i++)
-    for (const o of rest)
-      if (joined(found[i], o)) {
-        rest.delete(o);
-        found.push(o);
-      }
-  return found;
+  return wallsOf(all, s).find((wall) => wall.some((o) => o.id === b.id)) ?? [];
 }
 
 /** The side of a building that looks out of the wall it is of: away from the middle of the whole wall. */

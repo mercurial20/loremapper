@@ -14,6 +14,7 @@ import { extractPlace3D, sceneRoads } from '../render/place3d/sceneData';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
 import { useHeld } from '../store/held';
+import { lightsUp, useHoliday } from '../store/holiday';
 import type { PathFeature } from '../model/types';
 import { MapKeys, type DraftKeys } from './MapKeys';
 import { Stick3D } from './Stick3D';
@@ -196,6 +197,7 @@ export function PlaceView3D() {
       try {
         const seed = ((meta?.seed ?? 0) % 1000) + 0.5;
         const scene = extractPlace3D(area, land, world, doc, editor.rivers?.grid ?? null, seed, areaLands.surface(areaId) ?? null);
+        scene.festive = lightsUp();
 
         // Start 3D camera looking at where the user was looking in 2D if zoomed inside the place,
         // or framing the built settlement if the place has buildings and 2D was showing the whole place.
@@ -335,6 +337,8 @@ export function PlaceView3D() {
       }
     });
 
+    const unsubLights = useHoliday.subscribe(() => rendererRef.current?.setFestive(lightsUp()));
+
     const host = hostRef.current;
     const ro = host
       ? new ResizeObserver(() => {
@@ -450,6 +454,7 @@ export function PlaceView3D() {
       cancelled = true;
       unsubDoc();
       unsubEd();
+      unsubLights();
       ro?.disconnect();
       canvas?.removeEventListener('wheel', onWheelNative);
       window.removeEventListener('keydown', onKeyDown, true);

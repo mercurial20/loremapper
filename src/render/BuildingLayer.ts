@@ -5,6 +5,7 @@ import { plotsOf, type Plot } from '../model/plots';
 import { buildingMeshes, massMeshes, outlineMesh, plotMeshes, type ColourMesh } from './buildingGeometry';
 import { BLOCK_M } from './buildingDetails';
 import { buildingsOfPieces, changedPieces, PIECE_M, type PieceGrid } from './buildingPieces';
+import { festivePlace } from './festive';
 import { StandingBuildings } from './StandingBuildings';
 import type { WorldLayer } from './MapRenderer';
 import { boxInView, boxOf, type Box, type ViewRect } from './vectorGeometry';
@@ -545,6 +546,7 @@ export class BuildingLayer implements WorldLayer {
   private under = { plots: new Container(), mass: new Container(), shadows: new Container(), roofs: new Container() };
   private alphas = { plots: 1, mass: 0, shadows: 1, roofs: 1 };
   private rise = 0;
+  private festive = false;
   private ink = '';
   private standing: StandingBuildings;
   private raisedDraft: StandingBuildings;
@@ -573,6 +575,26 @@ export class BuildingLayer implements WorldLayer {
     if (rise === this.rise) return;
     this.rise = rise;
     this.redraw();
+  }
+
+  /** Whether the walls, the towers and the gates are drawn in their holiday dress: all of them, while the New Year's lights are up. */
+  setFestive(on: boolean) {
+    if (on === this.festive) return;
+    const made = [...this.groups.values()].filter((g) => g.made.roofs !== undefined).map((group) => ({ group, was: this.seen(group.buildings) }));
+    this.festive = on;
+    for (const { group, was } of made) {
+      const now = this.seen(group.buildings);
+      this.makePieces(group, now, changedPieces(group.grid, was, now));
+      group.box = bounds(group);
+      group.near = true;
+    }
+    this.standing.setFestive(on);
+    this.redraw();
+  }
+
+  /** A place's buildings as they are drawn. */
+  private seen(buildings: Record<string, Building>) {
+    return this.festive ? festivePlace(buildings, this.scale) : buildings;
   }
 
   setInk(ink: string) {
@@ -619,7 +641,10 @@ export class BuildingLayer implements WorldLayer {
         if (group.made.plots !== undefined) group.plots.set(plotMeshes(Object.values(plots), this.scale));
       }
       const touched = changedPieces(group.grid, group.buildings, buildings);
-      if (group.made.roofs !== undefined) this.makePieces(group, buildings, touched);
+      if (group.made.roofs !== undefined) {
+        const seen = this.seen(buildings);
+        this.makePieces(group, seen, this.festive ? changedPieces(group.grid, this.seen(group.buildings), seen) : touched);
+      }
       if (touched.size && group.made.mass !== undefined) group.mass.set(massMeshes(Object.values(buildings), (b) => this.scale(b.y)));
       group.buildings = buildings;
       group.box = bounds(group);
@@ -663,7 +688,7 @@ export class BuildingLayer implements WorldLayer {
   private make(group: Group, sheet: Sheet) {
     if (sheet === 'plots') group.plots.set(plotMeshes(Object.values(group.plotsOf), this.scale));
     else if (sheet === 'mass') group.mass.set(massMeshes(Object.values(group.buildings), (b) => this.scale(b.y)));
-    else this.makePieces(group, group.buildings, changedPieces(group.grid, {}, group.buildings));
+    else this.makePieces(group, this.seen(group.buildings), changedPieces(group.grid, {}, group.buildings));
     group.box = bounds(group);
     // (shown or held back at this frame, with the rest of the place)
     group.near = true;

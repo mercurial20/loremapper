@@ -13,7 +13,9 @@ import { isFence, outline, toWorld, type Building } from '../../model/buildings'
 import { FLAT } from '../../model/drawn/places';
 import { planOf } from '../../model/plots';
 import { sizeNow } from '../../store/drawnSizes';
+import { useHoliday } from '../../store/holiday';
 import { picksOf, shownDoc, useDrawn, type Builder, type Pick } from '../../store/drawn';
+import { asLit } from './asLit';
 import { drawFence } from './fence';
 import { drawBuilding } from './house';
 import { labelSize, paintNames, signAt, signHeight } from './names';
@@ -117,6 +119,8 @@ export class Stage {
     ro.observe(canvas.parentElement!);
     this.off.push(() => ro.disconnect());
     this.off.push(useDrawn.subscribe(() => this.invalidate()));
+    // (its walls are dressed while the New Year lights are up)
+    this.off.push(useHoliday.subscribe(() => this.invalidate()));
     this.resize();
   }
 
@@ -331,9 +335,10 @@ export class Stage {
     const px = cam.mpp / dpr;
     const x0 = cam.x - (W / 2) * px;
     const y0 = cam.y - (H / 2) * px;
-    if (doc && doc !== this.lastDoc) {
-      this.lastDoc = doc;
-      this.scene.show(doc);
+    const lit = doc && asLit(doc);
+    if (lit && lit !== this.lastDoc) {
+      this.lastDoc = lit;
+      this.scene.show(lit);
     }
     if (whole) this.scene.pick(s.region, whole, { x0, y0, x1: x0 + W * px, y1: y0 + H * px }, cam.mpp);
     const soft = this.scene.draw({ x0, y0, mpp: px, w: W, h: H, u: dpr, east: this.gone }, t0);

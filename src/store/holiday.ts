@@ -74,8 +74,10 @@ interface HolidayState {
 
 export const useHoliday = create<HolidayState>(() => ({ ...holidaysOn(dayOf(holidayNow())), off: !!remembered().off, card: 'away', justTaken: false }));
 
-/** Whether the lights are up. */
-export const useLights = () => useHoliday((s) => s.season && !s.off);
+const up = (s: HolidayState) => s.season && !s.off;
+/** Whether the lights are up; and the same outside of a component. */
+export const useLights = () => useHoliday(up);
+export const lightsUp = () => up(useHoliday.getState());
 
 export function turnLights(on: boolean) {
   remember({ off: !on });

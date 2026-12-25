@@ -165,6 +165,8 @@ export interface Place3DData {
   roadStepM?: number;
   /** All buildings inside the place (including any nested child areas). */
   buildings: Building[];
+  /** The walls are drawn in their holiday dress, all of them (see festive.ts); `buildings` are as the map has them. */
+  festive?: boolean;
   /** All plots inside the place (including any nested child areas). */
   plots: Plot[];
   /** Visible roads intersecting the place. */

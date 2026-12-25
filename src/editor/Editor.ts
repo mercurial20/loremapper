@@ -18,6 +18,7 @@ import { RiverField } from '../terrain/riverField';
 import { STYLE_PRESETS, hexToNumber } from '../render/styles';
 import { useDoc } from '../store/docStore';
 import { useEditor } from '../store/editorStore';
+import { lightsUp, useHoliday } from '../store/holiday';
 import { buildingRiseOf, keepBuildingRise, useDrawProbes, useViewInfo } from '../store/viewInfo';
 import type { ProjectionParams } from '../core/projections';
 import { ProjectedView } from './projectedView';
@@ -237,6 +238,8 @@ class Editor {
     };
     probes(useDrawProbes.getState());
     layers.buildings.setRise(buildingRise);
+    layers.buildings.setFestive(lightsUp());
+    this.unsubs.push(useHoliday.subscribe(() => layers.buildings.setFestive(lightsUp())));
     this.unsubs.push(useDrawProbes.subscribe((s, was) => {
       if (s.buildingRise !== was.buildingRise) {
         layers.buildings.setRise(s.buildingRise);

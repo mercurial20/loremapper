@@ -4,6 +4,7 @@ import { playersDoc } from '../../model/secrets';
 import type { MapDocument } from '../../model/types';
 import { useDoc } from '../../store/docStore';
 import { useEditor } from '../../store/editorStore';
+import { lightsUp } from '../../store/holiday';
 import { editor } from '../Editor';
 import { downloadBlob, encodePng, safeFileName } from '../png';
 import { t } from '../../i18n';
@@ -57,6 +58,8 @@ async function renderToPng(x0: number, y0: number, x1: number, y1: number, outW:
   const peaksVisible = L.peaks.container.visible;
   const refVisible = L.reference.container.visible;
   L.overlay.container.visible = false;
+  // (the New Year's lights are no part of the map, nor is the dress they put on its walls)
+  L.buildings.setFestive(false);
   r.showPicked(false);
   // the tracing picture is drawn only when it's switched on for exports
   if (!useDoc.getState().doc.reference?.inExport) L.reference.container.visible = false;
@@ -136,6 +139,7 @@ async function renderToPng(x0: number, y0: number, x1: number, y1: number, outW:
     L.peaks.screenScale = L.settlements.screenScale = L.names.screenScale = L.labels.screenScale = 1;
     r.showPicked(true);
     L.overlay.container.visible = overlayVisible;
+    L.buildings.setFestive(lightsUp());
     r.fog.container.visible = fogVisible;
     L.peaks.container.visible = peaksVisible;
     L.reference.container.visible = refVisible;
@@ -171,6 +175,7 @@ export async function renderWorldPixels(outW: number, outH: number, what: 'terra
   const fogVisible = r.fog.container.visible;
   const bgAlpha = r.renderer.background.alpha;
   for (const c of vectorRoots) c.visible = false;
+  L.buildings.setFestive(false);
   r.showPicked(false);
   if (what === 'fog') {
     // players' fog (applying the style resets layer visibility, so hide the terrain after it)
@@ -209,6 +214,7 @@ export async function renderWorldPixels(outW: number, outH: number, what: 'terra
   } finally {
     rt.destroy(true);
     vectorRoots.forEach((c, i) => (c.visible = saved[i]));
+    L.buildings.setFestive(lightsUp());
     L.territories.setLabelsVisible(true);
     r.showPicked(true);
     r.terrain.container.visible = terrainVisible;
