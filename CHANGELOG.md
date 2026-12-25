@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.6.0-alpha.6] — 2026-12-25
+
+### Added
+
+- **Town walls are dressed for the holidays by themselves.** While the New Year lights are on, every wall, tower and gate has its strings of lamps, its snow and its gnomes, for everybody: on a world's map from above and standing, in a place's 3D view, and on a drawn map. Nothing has to be turned on, and nothing of it is written to the map. The snowflake button takes it off together with the lights, it is gone after 10 January, and a saved picture has none of it.
+
+### Changed
+
+- **The switch for those who took the Fallen star now says whether the dress stays.** While the lights are on it reads *Keep the dress after the holidays*: turned on, the dress is part of the map, stays when the lights are gone, and is on saved pictures. What was dressed before stays dressed.
+
 ## [1.6.0-alpha.5] — 2026-12-25
 
 ### Added
