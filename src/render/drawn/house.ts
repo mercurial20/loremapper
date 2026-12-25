@@ -2,6 +2,8 @@ import { localKind } from '../../model/architecture';
 import { roofPanels, sweptRoof } from '../regionalRoofs';
 import { details, specialBuilding, type Material, type Point } from '../buildingDetails';
 import { COVER_TONES, isGatehouse, isWall, isWallJoint, kindOf, onFigure, ROOF_PITCH, ROUND_SIDES, STOREY_M, type Building, type BuildingPart, type RoofKind } from '../../model/buildings';
+import { isDressed } from '../../model/holidayDress';
+import { DRESS_FROM, drawDress, SNOW } from './dress';
 import { lit } from './light';
 import { facade } from './facade';
 import { courses } from './masonry';
@@ -68,7 +70,18 @@ function cast(ctx: Ctx, foot: [number, number][], dx: number, dy: number) {
   });
 }
 
+/** Between a gate's towers the wall goes on over the arch, with its battlements: from aside a roof there makes a house of it. */
+const overArch = <T extends { storeys: number; roof: RoofKind }>(kind: string | undefined, part: T): T => (kind === 'gatehouse' ? { ...part, storeys: 3, roof: 'flat' } : part);
+
 export function drawBuilding(ctx: Ctx, b: Building, o: HouseView) {
+  if (!isDressed(b) || o.ppm < DRESS_FROM * o.u) return drawPlain(ctx, b, o);
+  const middle = (p: Building) => overArch(b.kind, p);
+  drawDress(ctx, b, o, 'behind', middle);
+  drawPlain(ctx, b, o);
+  drawDress(ctx, b, o, 'before', middle);
+}
+
+function drawPlain(ctx: Ctx, b: Building, o: HouseView) {
   const { ppm, u, rise, style } = o;
   const big = Math.max(b.w, b.d) * ppm;
   const cos = Math.cos(b.rot);
@@ -85,9 +98,17 @@ export function drawBuilding(ctx: Ctx, b: Building, o: HouseView) {
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
     ctx.closePath();
   };
+  /** Snow along the foot of a roof's face, from its eaves up towards its ridge. */
+  const snowOn = (e0: [number, number], e1: [number, number], r0: [number, number], r1: [number, number]) => {
+    const up = (e: [number, number], r: [number, number]): [number, number] => [e[0] + (r[0] - e[0]) * 0.24, e[1] + (r[1] - e[1]) * 0.24];
+    trace([e0, e1, up(e1, r1), up(e0, r0)]);
+    ctx.fillStyle = SNOW;
+    ctx.fill();
+  };
   const tone = (b.tone ?? 0) % COVER_TONES;
   const ruin = b.state === 'ruin';
   const site = b.state === 'site';
+  const snowy = isDressed(b);
 
   if (big < 5 * u && b.figure === 'round') {
     const [x, y] = at(0, 0, b.storeys * STOREY_M);
@@ -126,8 +147,7 @@ export function drawBuilding(ctx: Ctx, b: Building, o: HouseView) {
   const local = b.kind ? localKind.get(b.kind) : undefined;
   const timberFort = local?.culture === 'slavic' || local?.culture === 'north';
   const parts = (kind?.parts ?? [{ ...whole, storeys: b.storeys, roof: b.roof, figure: b.figure }]).map((part) => {
-    // (between a gate's towers the wall goes on over the arch, with its battlements: from aside a roof there makes a house of it)
-    const p: BuildingPart = b.kind === 'gatehouse' && part.u === 0 ? { ...part, storeys: 3, roof: 'flat' } : part;
+    const p: BuildingPart = part.u === 0 ? overArch(b.kind, part) : part;
     const w = p.w * b.w;
     const d = p.d * b.d;
     const cu = p.u * b.w;
@@ -340,7 +360,7 @@ export function drawBuilding(ctx: Ctx, b: Building, o: HouseView) {
             const thick = Math.min(0.75, Math.min(hw, hd) * 0.4) * ppm;
             const [ix, iy] = inward(a, c);
             const raised = ([x, y]: [number, number], by: number): [number, number] => [x + ix * thick * by, y + iy * thick * by - z];
-            ctx.fillStyle = lit(wall, 1.06);
+            ctx.fillStyle = snowy ? SNOW : lit(wall, 1.06);
             trace([raised(e, 0), raised(f, 0), raised(f, 1), raised(e, 1)]);
             ctx.fill();
             ctx.stroke();
@@ -383,6 +403,7 @@ export function drawBuilding(ctx: Ctx, b: Building, o: HouseView) {
         ctx.fillStyle = lit(roofColor, 1.02 - 0.34 * Math.max(-0.6, Math.min(1, mx / (hw * ppm))));
         trace([e.v, e.w, tip]);
         ctx.fill();
+        if (snowy) snowOn(e.v, e.w, tip, tip);
       }
       const row = top.slice().sort((a, c) => a[0] - c[0]);
       ctx.beginPath();
@@ -492,6 +513,10 @@ export function drawBuilding(ctx: Ctx, b: Building, o: HouseView) {
         ctx.stroke();
         ctx.globalAlpha = 1;
         ctx.lineWidth = ink;
+        trace(f.s);
+      }
+      if (snowy && !f.gable) {
+        snowOn(f.s[0], f.s[1], f.s[f.s.length - 1], f.s.length === 4 ? f.s[2] : f.s[f.s.length - 1]);
         trace(f.s);
       }
       ctx.stroke();

@@ -1,3 +1,5 @@
+import { LAMP_BEAT_GLSL } from './lampGlow';
+
 /*
  * WebGL2 GLSL 300 es shaders for the 3D place view:
  * sky dome, shadow depth passes, inner terrain + cliff strata,
@@ -668,6 +670,7 @@ uniform float uFrontSpan;
 
 ${COMMON_GLSL}
 ${SHADOW_SAMPLE_GLSL}
+${LAMP_BEAT_GLSL}
 
 // A roof's covering laid in courses: each rowH up the slope, its pieces colW wide, a course half a piece aside of
 // the one under it. A piece has a tone of its own, a joint to either side, and the shadow of the course over it along
@@ -700,6 +703,7 @@ void main() {
   float mpp = max(length(pdx), length(pdy));
   float crisp = clamp(1.0 - mpp * 1.4, 0.0, 1.0);
   float emissive = 0.0;
+  float lamp = 0.0;
   float specPower = 0.0;
   float specAmt = 0.0;
 
@@ -723,6 +727,20 @@ void main() {
       k = 0.84 + 0.28 * vnoise(p * 1.4);
     }
     col *= k;
+  } else if (mat >= 20.5) {
+    // ---- The holiday dress (gnomes3d.ts): 21 a lamp's glass, 22 a striped pike, 23 wool, 24 hair and fur, 25 anything smooth
+    if (mat < 21.5) {
+      lamp = lampBeat(seed, uCloudTime);
+      specPower = 40.0;
+      specAmt = 0.6;
+    } else if (mat < 22.5) {
+      float turn = fract(p.x + p.y * 2.2);
+      col = mix(col, vec3(0.78, 0.08, 0.09), smoothstep(0.46, 0.5, turn) * (1.0 - smoothstep(0.96, 1.0, turn)));
+    } else if (mat < 23.5) {
+      col *= 0.9 + 0.2 * vnoise(vWorld.xz * 9.0 + vLocalY * 13.0);
+    } else if (mat < 24.5) {
+      col *= 0.86 + 0.24 * vnoise(vec2(p.x * 60.0, p.y * 5.0));
+    }
   } else if (mat >= 19.5) {
     // ---- A wall with its front laid on it
     float sheet = floor(seed + 0.5);
@@ -738,6 +756,8 @@ void main() {
     float lum = dot(f.rgb, vec3(0.3, 0.5, 0.2)) / max(f.a, 0.001);
     float glass = smoothstep(0.9, 0.99, f.a) * (1.0 - smoothstep(0.18, 0.24, lum));
     float litWin = step(0.5, hash21(floor(vWorld.xz * 0.45) + floor(vLocalY / 2.9) * 7.0));
+    // (a wall with a way through it: what is drawn in ink up to the top of its arch is the way, not a window)
+    if (mat > 20.1) glass *= step(4.9, vLocalY);
     col = mix(col, vec3(1.0, 0.72, 0.32), glass * uWindowGlow * litWin * 0.9);
     emissive = glass * uWindowGlow * litWin * 0.9;
     specPower = 32.0;
@@ -870,6 +890,10 @@ void main() {
     lit += sunL * spec;
   }
   lit += toLinear(vec3(1.0, 0.72, 0.32)) * emissive * 1.35;
+  // (a lamp of the holiday dress: its own colour, and paler in its midst the brighter it burns)
+  if (lamp > 0.0) lit += (base + 0.03 * uWindowGlow) * lamp * (0.5 + 1.25 * uWindowGlow);
+  // (and what stands among the lamps has a little of their light)
+  else if (mat >= 21.5) lit += base * vec3(1.0, 0.84, 0.62) * (0.06 + 0.42 * uWindowGlow);
 
   fragColor = vec4(finishColor(lit, vWorld, uEyePos, uFogColor, uSkyHorizon, uVisRange, uExposure), 1.0);
 }

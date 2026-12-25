@@ -6,6 +6,7 @@ import { isFence, isFenceGate, isWall, kindOf, type BuildingShape } from '../../
 import { setSnap, useEditor } from '../../../store/editorStore';
 import { track } from '../../../analytics';
 import { Fold, Hint, Segmented, Toggle } from '../../controls/controls';
+import { DressInHand } from '../../holiday/Dress';
 import { toolDef } from '../../toolDefs';
 import { PickedHead, retypePicked, usePicked } from '../inspectors/BuildingInspector';
 import { BuildingPack } from './BuildingPack';
@@ -102,6 +103,7 @@ export function BuildingOptions() {
           <Toggle label={t('A tower at each corner')} checked={wallTowers} onChange={(v) => set({ wallTowers: v })} />
         </>
       )}
+      {!mine && inHand && <DressInHand shape={cur} change={(patch) => change(patch, 'dress')} />}
       {!mine && inHand && isFence(cur) && <FenceOptions gate={isFenceGate(cur)} on={snapFences} change={(v) => setSnap('fences', v)} />}
       {/* (the pack: the kind in hand, or the picked one's, is marked; with nothing in hand none) */}
       <BuildingPack marked={mine || inHand ? (cur.kind ?? 'house') : null} onChoose={choose} />

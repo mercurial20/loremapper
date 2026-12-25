@@ -1,7 +1,7 @@
 import type { Building } from '../../model/buildings';
 import type { Plot } from '../../model/plots';
 import type { PathFeature } from '../../model/types';
-import { buildBuildings3D, type StructureMesh } from './buildings3d';
+import { buildBuildings3D, type BuildingMesh, type StructureMesh } from './buildings3d';
 import type { FacadeAtlas } from './facadeAtlas';
 import { buildRoadsAndPlots3D } from './roadsAndPlots3d';
 import { clearings } from './vegetation3d';
@@ -31,7 +31,7 @@ const ROAD_STEP_M = 18;
 
 /** A unit built: its buildings, what stands on its plots and roads (fences, bridges, stacks), what is laid on the ground (plots, roads), and where, for all of these, nothing grows (see groundCover.ts). */
 export interface BeyondMesh {
-  buildings: StructureMesh;
+  buildings: BuildingMesh;
   structures: StructureMesh;
   draped: StructureMesh;
   taken: (x: number, z: number) => boolean;

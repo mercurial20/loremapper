@@ -10,6 +10,7 @@ import { namesOf } from '../../../model/settlements';
 import { useDoc } from '../../../store/docStore';
 import { useEditor } from '../../../store/editorStore';
 import { Hint } from '../../controls/controls';
+import { PickedDress } from '../../holiday/Dress';
 import { BuildingPack } from '../toolOptions/BuildingPack';
 import { BuildingShapeFolds } from '../toolOptions/BuildingShapeFolds';
 
@@ -70,6 +71,7 @@ export function PickedHead({ where, retype, onRetype }: { where: 'tool' | 'selec
           <Trash2 size={13} /> {many ? t('Remove {n} buildings', { n: all.length }) : t('Remove the building')}
         </button>
       </div>
+      <PickedDress picked={all} />
       {/* (the settlement the building is of, as a whole: taken away or made anew at a stroke) */}
       {whole && whole.count >= 3 && (
         <div className="field settlement-whole">

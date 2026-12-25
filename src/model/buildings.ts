@@ -43,6 +43,8 @@ export interface Building {
   flat?: boolean;
   /** How it stands, where it is not whole: being built (its walls up, its roof's timbers bare, a scaffold by it) or a ruin (what is left of its walls, open to the sky). None: whole. */
   state?: BuildingState;
+  /** A wall, a tower or a gate in its holiday dress, and which of its sides the gnomes stand on (see holidayDress.ts). None: undressed. */
+  dress?: 'front' | 'back';
   /** Which generated settlement it is of: what was made with it at one stroke (its houses, plots and streets) bears the same, so the whole can be taken away or made anew. None: set down by hand, or made before settlements were told apart so. */
   set?: string;
 }

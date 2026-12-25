@@ -18,9 +18,11 @@ import {
   type RoofCover,
 } from '../../model/buildings';
 import { localKind } from '../../model/architecture';
+import { isDressed } from '../../model/holidayDress';
 import { COVER } from '../buildingGeometry';
 import { reached } from '../drawn/joined';
 import type { FacadeAtlas, FacadeRect } from './facadeAtlas';
+import { addHolidayDress, SNOW } from './holidayDress3d';
 import type { Place3DData } from './sceneData';
 
 /*
@@ -51,6 +53,8 @@ import type { Place3DData } from './sceneData';
 
 /** The material of a wall that has its front laid on it. */
 export const FACADE_MAT = 20;
+/** The same for a wall with a way through it: under its arch it is dark by evening, with no lamp lit behind it as in a window. */
+const PASSAGE_MAT = 20.25;
 
 /** What stands on posts, its ground floor open: no door or window is drawn there. */
 const STILTED = new Set(['house-stilts', 'north-store', 'east-grain', 'ridge-grain', 'east-garden']);
@@ -60,6 +64,11 @@ export const STRUCT_STRIDE = 14;
 export interface StructureMesh {
   vertices: Float32Array;
   indices: Uint32Array;
+}
+
+/** Buildings stood up, and the lamps of those in their holiday dress, for the light about them (see LAMP_STRIDE). */
+export interface BuildingMesh extends StructureMesh {
+  lamps: Float32Array;
 }
 
 /** Exact Loremapper roof cover palette (matches buildingGeometry.ts). */
@@ -138,6 +147,7 @@ function hashId(id: string): number {
 export class StructureBuilder {
   readonly verts: number[] = [];
   readonly idx: number[] = [];
+  readonly lamps: number[] = [];
 
   pushVert(
     x: number,
@@ -188,17 +198,17 @@ export class StructureBuilder {
   }
 
   /** A wall's face along the plan's edge `(a -> b)` from `y0` to `y1`, with its front laid on it: the front's left is at b, as it is drawn. */
-  facadeQuad(ax: number, az: number, bx: number, bz: number, y0: number, y1: number, groundY: number, col: [number, number, number], at: FacadeRect) {
+  facadeQuad(ax: number, az: number, bx: number, bz: number, y0: number, y1: number, groundY: number, col: [number, number, number], at: FacadeRect, mat = FACADE_MAT) {
     const dx = bx - ax;
     const dz = bz - az;
     const segLen = Math.hypot(dx, dz);
     if (segLen < 1e-4 || y1 <= y0) return;
     const nx = dz / segLen;
     const nz = -dx / segLen;
-    const b0 = this.pushVert(ax, groundY, az, y0, nx, 0, nz, col[0], col[1], col[2], at.x1, at.bottom, FACADE_MAT, at.sheet);
-    const t0 = this.pushVert(ax, groundY, az, y1, nx, 0, nz, col[0], col[1], col[2], at.x1, at.top, FACADE_MAT, at.sheet);
-    const t1 = this.pushVert(bx, groundY, bz, y1, nx, 0, nz, col[0], col[1], col[2], at.x0, at.top, FACADE_MAT, at.sheet);
-    const b1 = this.pushVert(bx, groundY, bz, y0, nx, 0, nz, col[0], col[1], col[2], at.x0, at.bottom, FACADE_MAT, at.sheet);
+    const b0 = this.pushVert(ax, groundY, az, y0, nx, 0, nz, col[0], col[1], col[2], at.x1, at.bottom, mat, at.sheet);
+    const t0 = this.pushVert(ax, groundY, az, y1, nx, 0, nz, col[0], col[1], col[2], at.x1, at.top, mat, at.sheet);
+    const t1 = this.pushVert(bx, groundY, bz, y1, nx, 0, nz, col[0], col[1], col[2], at.x0, at.top, mat, at.sheet);
+    const b1 = this.pushVert(bx, groundY, bz, y0, nx, 0, nz, col[0], col[1], col[2], at.x0, at.bottom, mat, at.sheet);
     this.idx.push(b0, t0, t1, b0, t1, b1);
   }
 
@@ -306,10 +316,11 @@ export class StructureBuilder {
     this.topPoly(ring, y1, groundY, col, mat, seed);
   }
 
-  build(): StructureMesh {
+  build(): BuildingMesh {
     return {
       vertices: new Float32Array(this.verts),
       indices: new Uint32Array(this.idx),
+      lamps: new Float32Array(this.lamps),
     };
   }
 }
@@ -373,7 +384,7 @@ function wallStyle(whole: Building, part: Building, tint: number): { col: [numbe
  * Build the complete 3D geometry for an arbitrary list of buildings (full place, ghost, or selection). With an atlas
  * of fronts their walls have the fronts the map draws for them; with none, a pattern by the wall's material.
  */
-export function buildBuildings3DList(scene: Place3DData, list: readonly Building[], fronts: FacadeAtlas | null = null): StructureMesh {
+export function buildBuildings3DList(scene: Place3DData, list: readonly Building[], fronts: FacadeAtlas | null = null): BuildingMesh {
   const builder = new StructureBuilder();
   // (a length of wall is drawn right up to the tower or the gatehouse at its end, as the map draws it: the plan leaves a step between them)
   const joints = scene.buildings.filter(isWallJoint);
@@ -384,7 +395,7 @@ export function buildBuildings3DList(scene: Place3DData, list: readonly Building
 }
 
 /** Build the complete 3D geometry for every building in the place. */
-export function buildBuildings3D(scene: Place3DData, fronts: FacadeAtlas | null = null): StructureMesh {
+export function buildBuildings3D(scene: Place3DData, fronts: FacadeAtlas | null = null): BuildingMesh {
   return buildBuildings3DList(scene, scene.buildings, fronts);
 }
 
@@ -551,6 +562,7 @@ function addBuilding(out: StructureBuilder, whole: Building, scene: Place3DData,
     return;
   }
   const parts = partsOf(whole, scene.scale);
+  const dressed = isDressed(whole);
 
   for (let pi = 0; pi < parts.length; pi++) {
     const b = parts[pi];
@@ -643,7 +655,7 @@ function addBuilding(out: StructureBuilder, whole: Building, scene: Place3DData,
         const front = fronted && seg >= 1.2
           ? fronts.wall({ kind: whole.kind, cover: b.cover, w: seg, height: wallH, storeys: b.storeys, side: i, stone, passage, defended, stilt: STILTED.has(kind), main })
           : null;
-        if (front) out.facadeQuad(a[0], a[1], c[0], c[1], 0, effectiveWallH, baseGroundY, wallCol, front);
+        if (front) out.facadeQuad(a[0], a[1], c[0], c[1], 0, effectiveWallH, baseGroundY, wallCol, front, passage ? PASSAGE_MAT : FACADE_MAT);
         else out.wallQuad(a[0], a[1], c[0], c[1], 0, effectiveWallH, baseGroundY, wallCol, wallMat, partSeed, uAccum, 0, uLen);
         uAccum += uLen;
       }
@@ -683,12 +695,12 @@ function addBuilding(out: StructureBuilder, whole: Building, scene: Place3DData,
           out.localBox(toXZ, -fw, -fw, fw, fw, effectiveWallH + domeH - 0.1, effectiveWallH + domeH + fh, baseGroundY, [0.85, 0.72, 0.32], 6, partSeed);
         }
       } else if (b.roof === 'flat') {
-        addFlatRoof(out, b, toXZ, ringXZ, effectiveWallH, baseGroundY, roofCol, wallCol, fortified(whole), partSeed);
+        addFlatRoof(out, b, toXZ, ringXZ, effectiveWallH, baseGroundY, roofCol, wallCol, fortified(whole), partSeed, dressed);
       } else {
         addRoundConeRoof(out, bx, bz, b, toXZ, effectiveWallH, rise, baseGroundY, roofCol, roofMat, partSeed);
       }
     } else if (b.roof === 'flat') {
-      addFlatRoof(out, b, toXZ, ringXZ, effectiveWallH, baseGroundY, roofCol, wallCol, fortified(whole), partSeed);
+      addFlatRoof(out, b, toXZ, ringXZ, effectiveWallH, baseGroundY, roofCol, wallCol, fortified(whole), partSeed, dressed);
     } else {
       addPitchedRoof(out, b, onFig, effectiveWallH, baseGroundY, roofCol, wallCol, roofMat, wallMat, partSeed, fronted ? fronts : null);
     }
@@ -737,6 +749,7 @@ function addBuilding(out: StructureBuilder, whole: Building, scene: Place3DData,
         out.wallQuad(a[0], a[1], c[0], c[1], 0, gh, baseGroundY, dark, 0, partSeed, 0, 0);
       }
     }
+    if (dressed) addHolidayDress(out, whole, parts, pi, toXZ, baseGroundY, (x, z) => scene.heightAt(x, z));
   }
 }
 
@@ -873,6 +886,7 @@ function addFlatRoof(
   wallCol: [number, number, number],
   crenellated: boolean,
   seed: number,
+  snowy = false,
 ) {
   const parapetH = crenellated ? 0.95 : 0.45;
   const thick = Math.min(0.55, Math.min(b.w, b.d) * 0.18);
@@ -899,7 +913,7 @@ function addFlatRoof(
     // Inner face of parapet (faces inward -> reverse edge order i1 -> i0)
     out.wallQuad(i1[0], i1[1], i0[0], i0[1], eavesY, py, groundY, paraCol, paraMat, seed);
     // Top cap of parapet
-    out.topPoly([o0, o1, i1, i0], py, groundY, paraCol, 0, seed);
+    out.topPoly([o0, o1, i1, i0], py, groundY, snowy ? SNOW : paraCol, 0, seed);
   }
 
   // Crenellations / merlons along fortifications (walls, castles, gatehouses, towers)
@@ -921,6 +935,7 @@ function addFlatRoof(
         const uMid = -hw + 0.3 + (k + 0.5) * actualStep;
         const mhw = Math.min(merlonW * 0.5, actualStep * 0.28);
         out.localBox(toXZ, uMid - mhw, v0, uMid + mhw, v1, y0, y1, groundY, paraCol, 0, seed);
+        if (snowy) out.localBox(toXZ, uMid - mhw - 0.05, v0 - 0.05, uMid + mhw + 0.05, v1 + 0.05, y1, y1 + 0.15, groundY, SNOW, 0, seed);
       }
     }
     // Along west & east sides (only if deep enough, e.g., towers/gatehouses, not thin wall segments)
@@ -934,6 +949,7 @@ function addFlatRoof(
           const vMid = -hd + thick + (k + 0.5) * actualStep;
           const mhv = Math.min(merlonW * 0.5, actualStep * 0.28);
           out.localBox(toXZ, u0, vMid - mhv, u1, vMid + mhv, y0, y1, groundY, paraCol, 0, seed);
+          if (snowy) out.localBox(toXZ, u0 - 0.05, vMid - mhv - 0.05, u1 + 0.05, vMid + mhv + 0.05, y1, y1 + 0.15, groundY, SNOW, 0, seed);
         }
       }
     }

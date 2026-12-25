@@ -108,7 +108,7 @@ export function Gift({ ready }: { ready: boolean }) {
           onClick={() => {
             track('gift', { action: 'taken' });
             void assetLibrary.takeGift(FALLEN_STAR);
-            useHoliday.setState({ card: 'flying' });
+            useHoliday.setState({ card: 'flying', justTaken: true });
           }}
         >
           {t('Take it')}

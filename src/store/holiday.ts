@@ -38,6 +38,8 @@ export const holidayNow = () => Date.now() + shift;
 interface Memory {
   off?: boolean;
   cardShown?: boolean;
+  /** Whoever took the star was told of the walls' dress. */
+  dressTold?: boolean;
 }
 const KEY = 'loremapper.holiday';
 
@@ -64,11 +66,13 @@ interface HolidayState {
   season: boolean;
   /** The user has turned them off. */
   off: boolean;
-  /** The gift's card: away, shown, or taken, its star on the way. */
-  card: 'away' | 'shown' | 'flying';
+  /** The gift's card: away, shown, or taken, its star on the way; or the word of the walls' dress that came with it. */
+  card: 'away' | 'shown' | 'flying' | 'dress';
+  /** The gift was taken in this very visit. */
+  justTaken: boolean;
 }
 
-export const useHoliday = create<HolidayState>(() => ({ ...holidaysOn(dayOf(holidayNow())), off: !!remembered().off, card: 'away' }));
+export const useHoliday = create<HolidayState>(() => ({ ...holidaysOn(dayOf(holidayNow())), off: !!remembered().off, card: 'away', justTaken: false }));
 
 /** Whether the lights are up. */
 export const useLights = () => useHoliday((s) => s.season && !s.off);
@@ -82,6 +86,12 @@ export const cardWasShown = () => !!remembered().cardShown;
 export function showCard() {
   remember({ cardShown: true });
   useHoliday.setState({ card: 'shown' });
+}
+
+export const dressWasTold = () => !!remembered().dressTold;
+export function tellOfDress() {
+  remember({ dressTold: true });
+  useHoliday.setState({ card: 'dress' });
 }
 
 /** Follow the calendar while the page is open; returns what stops it. */

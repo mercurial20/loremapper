@@ -7,6 +7,7 @@ import { buildBuildings3D, buildBuildings3DList, raycastBuildings3D, STRUCT_STRI
 import { FACADE_PPM, FACADE_SIDE, FacadeAtlas } from './facadeAtlas';
 import { Camera3D, computeVisibilityRangeM, SUN_PRESETS, type CameraMode, type SunPreset } from './camera3d';
 import { FlightGround, flightIndices, type FlightSheet } from './flightGround';
+import { LampGlow, LAMP_SHADERS } from './lampGlow';
 import { shadowMatrix, unproject, type Mat4 } from './math3d';
 import { buildRoadsAndPlots3D, DRAPED_STRIDE, type OrchardTree } from './roadsAndPlots3d';
 import { ROAD_UNIT, type BeyondUnit, type Place3DData } from './sceneData';
@@ -56,6 +57,8 @@ interface ProgramHandle {
   prog: WebGLProgram;
   u: Map<string, WebGLUniformLocation | null>;
 }
+
+const NO_LAMPS = new Float32Array(0);
 
 interface Drawable {
   vao: WebGLVertexArrayObject;
@@ -166,6 +169,8 @@ export class PlaceRenderer3D {
   private farthestM = 0;
   /** The time the clouds go by, seconds (see cloudShade in the shaders). */
   private cloudTime = 0;
+  /** The light about the lamps of dressed walls. */
+  private lampGlow!: LampGlow;
   private shadowFbo!: WebGLFramebuffer;
 
   private sunPreset: SunPreset = 'day';
@@ -272,6 +277,8 @@ export class PlaceRenderer3D {
     ]);
     this.draped = this.uploadStructMesh(roadsPlots.draped, DRAPED_STRIDE);
     this.buildings = this.uploadStructMesh(buildingsGeo, STRUCT_STRIDE);
+    this.lampGlow = new LampGlow(gl);
+    this.lampGlow.set('', buildingsGeo.lamps);
     this.extras = this.uploadStructMesh(roadsPlots.structures, STRUCT_STRIDE);
     this.ghost = this.uploadStructMesh({ vertices: new Float32Array(0), indices: new Uint32Array(0) }, STRUCT_STRIDE);
     this.picked = this.uploadStructMesh({ vertices: new Float32Array(0), indices: new Uint32Array(0) }, STRUCT_STRIDE);
@@ -368,6 +375,7 @@ export class PlaceRenderer3D {
     this.scene.buildings = buildings;
     const bMesh = buildBuildings3D(this.scene, this.fronts);
     this.updateDrawable(this.buildings, bMesh.vertices, bMesh.indices, false);
+    this.lampGlow.set('', bMesh.lamps);
     this.stats.buildings = buildings.length;
 
     if (plots && plots !== this.scene.plots) {
@@ -522,6 +530,7 @@ export class PlaceRenderer3D {
       bird: createProgram(gl, BIRD_VS, BIRD_FS),
       water: createProgram(gl, WATER_VS, WATER_FS),
       ghost: createProgram(gl, GHOST_VS, GHOST_FS),
+      lamp: createProgram(gl, LAMP_SHADERS.vs, LAMP_SHADERS.fs),
     };
   }
 
@@ -882,6 +891,7 @@ export class PlaceRenderer3D {
     this.free(u.buildings);
     this.free(u.structures);
     this.free(u.draped);
+    this.lampGlow.set(id, NO_LAMPS);
     this.beyond.delete(id);
     this.cover?.retake();
   }
@@ -902,6 +912,7 @@ export class PlaceRenderer3D {
         structures: this.uploadStructMesh(mesh.structures, STRUCT_STRIDE),
         draped: this.uploadStructMesh(mesh.draped, DRAPED_STRIDE),
       });
+      this.lampGlow.set(build.id, mesh.buildings.lamps);
       this.cover.retake();
     }
   }
@@ -1196,6 +1207,15 @@ export class PlaceRenderer3D {
       gl.disable(gl.BLEND);
     }
 
+    // 2f'. The light about the lamps of dressed walls
+    if (this.lampGlow.any) {
+      const lp = this.programs.lamp;
+      gl.useProgram(lp.prog);
+      this.setCommonLighting(lp, null);
+      gl.uniform1f(loc(gl, lp, 'uPixels'), this.canvas.height / (2 * Math.tan(cam.fovY / 2)));
+      this.lampGlow.draw();
+    }
+
     // 2g. Picked Building Highlight (warm amber-gold volumetric aura)
     if (this.picked.count > 0) {
       gl.enable(gl.BLEND);
@@ -1273,6 +1293,7 @@ export class PlaceRenderer3D {
       this.vegTimer = 0;
     }
     const gl = this.gl;
+    this.lampGlow.destroy();
     for (const p of Object.values(this.programs)) gl.deleteProgram(p.prog);
     for (const v of this.vaos) gl.deleteVertexArray(v);
     for (const b of this.buffers) gl.deleteBuffer(b);

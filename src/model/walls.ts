@@ -102,7 +102,7 @@ export function cornerTower(shape: BuildingShape, at: WallAnchor, id: string, in
     : shape.kind === 'wall-adobe' ? 'bastion'
     : shape.kind === 'wall-buttress' ? 'octagon'
     : index % 2 ? 'roundtower' : 'tower';
-  return { id, x: at.x, y: at.y, ...kindOf(kind)!.shape, kind, rot, cover: shape.cover, ...(shape.tone !== undefined ? { tone: shape.tone } : {}) };
+  return { id, x: at.x, y: at.y, ...kindOf(kind)!.shape, kind, rot, cover: shape.cover, ...(shape.tone !== undefined ? { tone: shape.tone } : {}), ...(shape.dress ? { dress: shape.dress } : {}) };
 }
 
 /**

@@ -1,9 +1,11 @@
 import { roofPanels, sweptRoof } from './regionalRoofs';
 import { planOf, type Plot, type PlotUse } from '../model/plots';
 import { COVER_TONES, ROOF_PITCH, corners, eavesM, isFence, isFenceGate, isWall, isWallJoint, onFigure, outline, partsOf, roofFaces, roofRiseM, toWorld, type Building, type RoofCover, type Scale } from '../model/buildings';
+import { isDressed } from '../model/holidayDress';
 import { fan, tintOf, type ColourMesh } from './colourMesh';
 import { details, specialBuilding, type Material, type Point } from './buildingDetails';
 import { fenceMesh } from './fenceGeometry';
+import { holidayDressPlan } from './holidayDressPlan';
 
 export type { ColourMesh } from './colourMesh';
 
@@ -234,6 +236,7 @@ export function buildingMeshes(buildings: Iterable<Building>, scale: (b: Buildin
     if (specialBuilding(whole)) {
       for (const p of partsOf(whole, s)) fan(shadows, shadowOf(p, s), [0, 0, 0, SHADOW_ALPHA]);
       fittings(roofs, whole, s, tint);
+      if (isDressed(whole)) holidayDressPlan(roofs, whole, partsOf(whole, s), s);
       continue;
     }
     // (a building of several parts: the lower parts first, so a tower stands over a nave)
@@ -308,6 +311,7 @@ export function buildingMeshes(buildings: Iterable<Building>, scale: (b: Buildin
       }
     }
     fittings(roofs, whole, s, tint);
+    if (isDressed(whole)) holidayDressPlan(roofs, whole, partsOf(whole, s), s);
   }
   return { roofs, shadows };
 }

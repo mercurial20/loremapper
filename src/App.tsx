@@ -8,6 +8,7 @@ import { MapKeys, type DraftKeys } from './ui/MapKeys';
 import { MapView } from './ui/MapView';
 import { MiniGlobe } from './ui/MiniGlobe';
 import { OnlineCount } from './ui/OnlineCount';
+import { DressNews } from './ui/holiday/Dress';
 import { Gift } from './ui/holiday/Gift';
 import { Season } from './ui/holiday/Lights';
 import { useHoliday } from './store/holiday';
@@ -105,6 +106,7 @@ export default function App() {
           <OnlineCount />
           <Season />
           {!readOnly && <Gift ready={quiet && !place3D} />}
+          {!readOnly && <DressNews ready={quiet && !place3D} />}
           {!readOnly && <SupportCard ready={quiet && !giftDay} />}
           {readOnly ? <ViewerNotice /> : <Welcome />}
           <Busy />
