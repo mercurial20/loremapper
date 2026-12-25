@@ -3,12 +3,14 @@ import { LanguageSwitch } from '../LanguageSwitch';
 import { useTranslation } from 'react-i18next';
 import { NewMapFlow } from './NewMapFlow';
 import { ViewerStart } from './ViewerStart';
+import { Snow } from '../holiday/Snow';
 
 /** First launch: no maps yet in this browser. */
 export function WelcomeScreen({ viewer }: { viewer?: boolean }) {
   const { t } = useTranslation();
   return (
     <div className="welcome-screen">
+      <Snow />
       <div className="welcome-card" role="dialog" aria-label={t('Welcome to Loremapper')}>
         <header>
           <div className="welcome-units">

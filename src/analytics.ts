@@ -140,6 +140,10 @@ const SCHEMA = {
   region_changed: { what: ['water', 'land'], action: ['name', 'remove', 'biome'] },
   // (a way to support the project: the card shown or closed, a way opened and from where)
   support: { action: ['shown', 'opened', 'closed'], from: ['bar', 'card', 'export', 'news'] },
+  // (the symbol given away for a day: its card came by itself, was opened from the top bar, closed, the symbol taken)
+  gift: { action: ['shown', 'opened', 'closed', 'taken'] },
+  // (the New Year's lights over the interface: turned off, turned on again, the new year greeted with fireworks in an open page)
+  holiday: { action: ['off', 'on', 'greeted'] },
   whats_new: { action: ['shown', 'close', 'ideas', 'drawn', 'drawnWorlds', 'drawnStreets', 'drawnOwn', 'real', 'cities', 'peopled', 'shores', 'marks', 'straight', 'places', 'fields', 'walls', 'group', 'ground', 'snap', 'secrets', 'settle', 'towns', 'peoples', 'steads', 'land', 'workspace', 'realms', 'areas', 'roads'] },
 } as const;
 

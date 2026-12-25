@@ -488,6 +488,8 @@ uses two small analytics services and a counter, only so we can see whether the 
   | a lake, a sea, an island or a land of a drawn map was changed as one thing | water or land; named, removed, or painted with a biome |
   | *What's new* was shown, closed, or one of its buttons pressed | which card or button |
   | the small card about supporting the project was shown or closed, or the Ko-fi page opened | which of them, and from where: the top bar, the card, the window after an export, *What's new* (never whether anything was given) |
+  | a symbol given away for a day | its card was shown, opened from the top bar, closed, or the symbol taken |
+  | the New Year lights over the interface | turned off, turned on again, or the new year greeted in an open page |
   | creating, generating, exporting, importing or settling failed | which of them (never the error message) |
 
 - The **Real land** generator (alpha), when you choose it, reads the relief of real

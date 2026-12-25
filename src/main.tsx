@@ -6,6 +6,7 @@ import { i18nReady } from './i18n';
 import { watchActivity } from './online';
 import './styles/app.css';
 import './styles/device.css';
+import './styles/holiday.css';
 import './device';
 
 // the interface language's texts load first, so the app never flashes in English

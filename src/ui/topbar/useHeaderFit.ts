@@ -16,8 +16,8 @@ export function useHeaderFit() {
     const spacer = el?.querySelector('.spacer');
     if (!el || !spacer) return;
     // the header re-renders often while drawing; trying the layouts makes the browser lay the page
-    // out again each time, so they are only tried when its texts or the window's width change
-    const sig = `${window.innerWidth}|${el.textContent}`;
+    // out again each time, so they are only tried when its texts, its buttons' number or the window's width change
+    const sig = `${window.innerWidth}|${el.getElementsByTagName('button').length}|${el.textContent}`;
     if (sig === fitted.current) return;
     fitted.current = sig;
     for (let level = 0; level <= MAX_FIT; level++) {

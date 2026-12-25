@@ -24,6 +24,7 @@ export function AssetPanel() {
     const s = q.trim().toLowerCase();
     return assets.filter(
       (a) =>
+        a.offered &&
         (showHidden || !a.hidden) &&
         (cat === 'All' || a.category === cat) &&
         (!s || a.name.toLowerCase().includes(s) || t(a.name).toLowerCase().includes(s) || t(a.category).toLowerCase().includes(s) || a.tags.some((tag) => tag.includes(s))),

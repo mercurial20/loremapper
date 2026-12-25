@@ -109,6 +109,9 @@ describe('event properties', () => {
     expect(cleanProps('place_3d', { action: 'failed', why: 'graphics', message: 'WebGL2 is not available' })).toEqual({ action: 'failed', why: 'graphics' });
     expect(cleanProps('place_3d', { action: 'relief', relief: '1.5' })).toEqual({ action: 'relief', relief: '1.5' });
     expect(cleanProps('road_drawn', { snap: 'none', kind: 'own', lay: 'curve', view: '3d' })).toEqual({ snap: 'none', kind: 'own', lay: 'curve', view: '3d' });
+    // (the symbol given away for a day, the New Year's lights: what was done with them, nothing of the map)
+    expect(cleanProps('gift', { action: 'taken', id: 'builtin:fallen-star', x: 12 })).toEqual({ action: 'taken' });
+    expect(cleanProps('holiday', { action: 'off', at: '2026-12-31' })).toEqual({ action: 'off' });
     // (a generator's world peopled and one of its towns built: how many realms, what size, never their names)
     expect(cleanProps('world_peopled', { realms: '2-4', names: ['Arn', 'Vel'] })).toEqual({ realms: '2-4' });
     expect(cleanProps('mark_built', { size: 'city', end: 'done', name: 'Yrarmoor' })).toEqual({ size: 'city', end: 'done' });

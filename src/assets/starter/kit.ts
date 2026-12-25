@@ -272,6 +272,8 @@ export interface StarterAsset {
   svg: string;
   /** height / width */
   aspect: number;
+  /** Given away for a time: the library offers it only where it was taken. */
+  gift?: boolean;
 }
 
 export function asset(id: string, name: string, category: string, tags: string[], w: number, h: number, body: string, defs = ''): StarterAsset {

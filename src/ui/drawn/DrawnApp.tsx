@@ -19,7 +19,8 @@ import { resizeHand, toolNow } from '../../tools/drawn/tools';
 import '../../styles/drawn.css';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { COMMUNITY_LINKS } from '../../community';
-import { CompassRose, GitHubMark, RedditMark } from '../icons';
+import { GitHubMark, RedditMark } from '../icons';
+import { BrandMark, LightsButton, Season } from '../holiday/Lights';
 import { LanguageSwitch } from '../LanguageSwitch';
 import { SupportButton, SupportCard } from '../support/Support';
 import { BarTail } from '../topbar/BarTail';
@@ -77,7 +78,7 @@ function TopBar() {
   return (
     <header className="topbar" ref={header}>
       <div className="brand">
-        <CompassRose size={26} />
+        <BrandMark />
         <span>Loremapper</span>
         <em className="stage" title={`v${APP_VERSION}`}>
           alpha
@@ -151,6 +152,7 @@ function TopBar() {
           </a>
         </nav>
         <SupportButton />
+        <LightsButton />
         <div className="tb-tools">
           <button className="icon-btn" onClick={() => set({ dialog: 'settings' })} disabled={!doc} title={t('Map settings')} aria-label={t('Map settings')}>
             <Globe size={18} />
@@ -399,6 +401,7 @@ export default function DrawnApp({ id }: { id: string }) {
           </div>
           <Notice />
           {!planet && <DrawnKeys />}
+          <Season />
           <SupportCard ready={quiet} />
           <ErrorBoundary label={say('Tools')}>
             <PlaceBar />

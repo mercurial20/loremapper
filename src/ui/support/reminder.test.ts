@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { dayOf, isDue, NOTHING_YET, QUIET_AFTER_OPENED, SHOWN_EVERY, withVisit } from './reminder';
+import { dayOf } from '../../core/day';
+import { isDue, NOTHING_YET, QUIET_AFTER_OPENED, SHOWN_EVERY, withVisit } from './reminder';
 
 const DAY = 86_400_000;
 const T = new Date(2026, 11, 19, 12).getTime();

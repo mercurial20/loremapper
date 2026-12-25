@@ -6,7 +6,9 @@ import { UnitsSwitch } from '../UnitsSwitch';
 import { LanguageSwitch } from '../LanguageSwitch';
 import { COMMUNITY_LINKS } from '../../community';
 import { APP_VERSION } from '../../version';
-import { CompassRose, GitHubMark, RedditMark } from '../icons';
+import { GitHubMark, RedditMark } from '../icons';
+import { GiftButton } from '../holiday/Gift';
+import { BrandMark, LightsButton } from '../holiday/Lights';
 import { useTranslation } from 'react-i18next';
 import { SupportButton } from '../support/Support';
 import { BarTail } from './BarTail';
@@ -45,7 +47,7 @@ export function TopBar() {
   return (
     <header ref={header} className={'topbar' + (readOnly ? ' viewer' : '')}>
       <div className="brand">
-        <CompassRose size={26} />
+        <BrandMark />
         <span>Loremapper</span>
         <em className="stage" title={t('Version {v}', { v: APP_VERSION })}>alpha</em>
       </div>
@@ -125,6 +127,8 @@ export function TopBar() {
           </a>
         </nav>
         <SupportButton />
+        {!readOnly && <GiftButton />}
+        <LightsButton />
         {!readOnly && (
           <div className="tb-tools">
             <button className="icon-btn" onClick={() => set({ dialog: 'planet' })} title={t('Map settings')}>

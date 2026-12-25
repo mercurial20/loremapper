@@ -19,6 +19,8 @@ export interface AssetInfo {
   /** Built-in whose artwork was replaced by the user. */
   replaced: boolean;
   hidden: boolean;
+  /** In this library to be picked. Not so a gift that was not taken here: it is only drawn where a map bears it. */
+  offered: boolean;
 }
 
 interface AssetState {
@@ -32,6 +34,8 @@ export const useAssets = create<AssetState>(() => ({ assets: [], categories: [],
 
 export const ACCEPTED_TYPES = ['image/png', 'image/webp', 'image/svg+xml'];
 const MAX_TEXTURE_PX = 512;
+/** Settings key: the ids of the gifts taken. */
+const GIFTS_TAKEN = 'giftsTaken';
 
 function svgUrl(svg: string): string {
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
@@ -73,10 +77,13 @@ class AssetLibrary {
   private objectUrls = new Map<string, string>();
   private textures = new Map<string, Promise<Texture>>();
   private textureListeners = new Set<(id: string) => void>();
+  /** The gifts taken in this browser. */
+  private taken = new Set<string>();
 
   async init() {
     const all = (await (await db()).getAll('assets')).map(hydrateAsset);
     for (const r of all) this.records.set(r.id, r);
+    this.taken = new Set(await getSetting<string[]>(GIFTS_TAKEN, []));
     const custom = await getSetting<string[]>('categories', []);
     const cats = [...STARTER_CATEGORIES, ...custom.filter((c) => !STARTER_CATEGORIES.includes(c))];
     for (const r of all) if (r.category && !cats.includes(r.category)) cats.push(r.category);
@@ -112,6 +119,7 @@ class AssetLibrary {
         mime: o?.mime ?? 'image/svg+xml',
         replaced: !!o?.blob,
         hidden: !!o?.hidden,
+        offered: !b.gift || this.taken.has(b.id),
       });
     }
     for (const r of this.records.values()) {
@@ -127,6 +135,7 @@ class AssetLibrary {
         mime: r.mime ?? 'image/png',
         replaced: false,
         hidden: false,
+        offered: true,
       });
     }
     useAssets.setState((s) => ({ assets: out, version: s.version + 1 }));
@@ -138,6 +147,14 @@ class AssetLibrary {
 
   has(id: string) {
     return this.builtins.has(id) || this.records.get(id)?.kind === 'user';
+  }
+
+  /** Take a gift: from now on this browser's library has it. */
+  async takeGift(id: string) {
+    if (!this.builtins.get(id)?.gift || this.taken.has(id)) return;
+    this.taken.add(id);
+    this.publish();
+    await setSetting(GIFTS_TAKEN, [...this.taken]);
   }
 
   /** Import PNG / WebP / SVG files into the permanent library. */

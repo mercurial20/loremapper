@@ -8,6 +8,9 @@ import { MapKeys, type DraftKeys } from './ui/MapKeys';
 import { MapView } from './ui/MapView';
 import { MiniGlobe } from './ui/MiniGlobe';
 import { OnlineCount } from './ui/OnlineCount';
+import { Gift } from './ui/holiday/Gift';
+import { Season } from './ui/holiday/Lights';
+import { useHoliday } from './store/holiday';
 import { WelcomeScreen } from './ui/newMap/WelcomeScreen';
 import { AssetPanel } from './ui/panels/assets/AssetPanel';
 import { RightPanel } from './ui/RightPanel';
@@ -54,6 +57,8 @@ export default function App() {
   const inspecting = hasInspector && !readOnly && !panelHidden;
   const quiet = useEditor((s) => !s.busy && !s.dialog && !s.welcome);
   const projected = useEditor((s) => s.viewProjection !== null);
+  // (one card at a time: on the day a symbol is given away, nobody is asked for support)
+  const giftDay = useHoliday((s) => s.gift);
   const place3D = useEditor((s) => s.placeView3D && s.insideArea !== null);
   const style = useDoc((s) => s.doc.view.style);
   const preset = STYLE_PRESETS[style] ?? STYLE_PRESETS.parchment;
@@ -98,7 +103,9 @@ export default function App() {
           <Toast />
           {!readOnly && !place3D && <WorldKeys />}
           <OnlineCount />
-          {!readOnly && <SupportCard ready={quiet} />}
+          <Season />
+          {!readOnly && <Gift ready={quiet && !place3D} />}
+          {!readOnly && <SupportCard ready={quiet && !giftDay} />}
           {readOnly ? <ViewerNotice /> : <Welcome />}
           <Busy />
           {!readOnly && (

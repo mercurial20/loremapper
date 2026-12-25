@@ -1,3 +1,5 @@
+import { dayOf } from '../../core/day';
+
 /**
  * When the small card that asks for support may be shown: not to someone who is only trying
  * Loremapper, not often, and not on top of other news. What is remembered is kept in this browser
@@ -25,12 +27,6 @@ export const SHOWN_EVERY = 30 * DAY;
 export const QUIET_AFTER_OPENED = 180 * DAY;
 
 export const NOTHING_YET: SupportMemory = { days: 0, lastDay: null, shownAt: null, openedAt: null, heldDay: null };
-
-/** The day by the user's own clock. */
-export const dayOf = (now: number) => {
-  const d = new Date(now);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
 
 export const withVisit = (m: SupportMemory, now: number): SupportMemory => (m.lastDay === dayOf(now) ? m : { ...m, days: Math.min(m.days + 1, FIRST_ON_DAY), lastDay: dayOf(now) });
 
