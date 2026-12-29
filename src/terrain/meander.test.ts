@@ -8,7 +8,7 @@ const free = (s: number) => Math.min(1, s / 10, (300 - s) / 10);
 
 describe('meanders', () => {
   it('does not leave alternating one-node teeth on a fine course', () => {
-    for (const sinuosity of [1.06, 1.25, 1.6, 1.95]) for (const seed of [11, 123, 1234]) {
+    for (const sinuosity of [1.06, 1.25, 1.6, 1.95]) for (const seed of [11, 123, 1234, 13, 35]) {
       const { points } = meander({ points: [[0, 0], [5, 0], [10, 0], [15, 0], [20, 0]], width: () => 0.3, mobility: (s) => Math.min(1, s / 0.9, (20 - s) / 0.9), allowed: () => true, seed, minStep: 0.1, wavelength: 8.3, sinuosity });
       const turns = points.slice(1, -1).map((p, i) => {
         const a = points[i], b = points[i + 2];
@@ -21,6 +21,26 @@ describe('meanders', () => {
       expect(points[0]).toEqual([0, 0]);
       expect(points.at(-1)).toEqual([20, 0]);
     }
+  });
+
+  it('keeps the banks, neighbouring channel and anchored ends on a fine course', () => {
+    const points: Vec2[] = [[0, 0], [5, 0], [10, 0], [15, 0], [20, 0]];
+    const input = {
+      points, width: () => 0.3, mobility: (s: number) => Math.min(1, s / 0.9, (20 - s) / 0.9),
+      allowed: (_x: number, y: number) => y >= -1.5,
+      allowedSegment: (a: Vec2, b: Vec2) => a[1] <= 0.6 && b[1] <= 0.6,
+      seed: 13, minStep: 0.1, wavelength: 8.3, sinuosity: 1.95,
+    };
+    const r = meander(input);
+    expect(r.points[0]).toEqual(points[0]);
+    expect(r.points.at(-1)).toEqual(points.at(-1));
+    expect(r.along[0]).toBe(0);
+    expect(r.along.at(-1)).toBeCloseTo(20, 8);
+    expect(r.along.every((s, i) => i === 0 || s >= r.along[i - 1])).toBe(true);
+    expect(r.points.every((p, i) => input.allowed(...p) && (!i || input.allowedSegment(r.points[i - 1], p)))).toBe(true);
+    expect(sinuosity(r.points)).toBeGreaterThan(1.05);
+    expect(meander(input)).toEqual(r);
+    expect(meander({ ...input, mobility: () => 0 }).points).toEqual(points);
   });
 
   it('wind a river on a flat floodplain about as much as lowland rivers wind', () => {
