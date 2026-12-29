@@ -222,6 +222,31 @@ export function meander(inp: MeanderInput): MeanderResult {
       if (mayMove(i, x, y)) { xs[i] = x; ys[i] = y; }
     }
   }
+  // The paired relaxation can leave a short reversal beside a held node, especially
+  // near the end of a fine course. Relax only neighbouring opposite turns; ordinary
+  // bends of a single sign are not shortened by this last pass.
+  // About two degrees: leave small inflections alone, but suppress visible teeth.
+  const tooth = (a: number, b: number) => a * b < 0 && Math.min(Math.abs(a), Math.abs(b)) > 0.04;
+  if (inp.wavelength !== undefined) for (let pass = 0; pass < 12; pass++) {
+    const n = xs.length;
+    const turns = new Float64Array(n);
+    for (let i = 1; i < n - 1; i++) {
+      const ax = xs[i] - xs[i - 1], ay = ys[i] - ys[i - 1];
+      const bx = xs[i + 1] - xs[i], by = ys[i + 1] - ys[i];
+      turns[i] = Math.atan2(ax * by - ay * bx, ax * bx + ay * by);
+    }
+    let changed = false;
+    for (let i = 1; i < n - 1; i++) {
+      if (mob(i) <= 0 || (!tooth(turns[i - 1], turns[i]) && !tooth(turns[i], turns[i + 1]))) continue;
+      const a = Math.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1]);
+      const b = Math.hypot(xs[i + 1] - xs[i], ys[i + 1] - ys[i]);
+      const f = a / Math.max(1e-9, a + b);
+      const x = xs[i] + 0.25 * (xs[i - 1] + f * (xs[i + 1] - xs[i - 1]) - xs[i]);
+      const y = ys[i] + 0.25 * (ys[i - 1] + f * (ys[i + 1] - ys[i - 1]) - ys[i]);
+      if (mayMove(i, x, y)) { xs[i] = x; ys[i] = y; changed = true; }
+    }
+    if (!changed) break;
+  }
   const points: Vec2[] = xs.map((x, i) => [x, ys[i]]);
   return { points, along: s0.slice(), oxbows };
 
